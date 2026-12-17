@@ -46,7 +46,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "Ok\\(bytes\\)\\s*=>\\s*Ok\\(Section::decode\\(&bytes\\)\\.ok\\(\\)\\.map\\(\\|section\\|\\s*owned_only\\(capped\\(section,\\s*cap\\),\\s*owned\\)\\)\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
+        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "Ok\\(bytes\\)\\s*=>\\s*Section::decode\\(&bytes\\)\\.ok\\(\\)\\.map\\(\\|section\\|\\s*\\{\\s*cap_run\\(owned_only\\(section, owned\\), key, cap\\)\\s*\\}\\)\\.transpose\\(\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
       }
     },
     {

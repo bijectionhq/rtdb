@@ -68,6 +68,8 @@ class ReadShellTests(ShellCase):
             ("the ordered witnessed guard refuses newly occupied places over its predecessor (R77)",
              "conflict: (new != 0).then_some(self.version)", ("conflict: None", "conflict: (new == 0).then_some(self.version)")),
             ("an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)",
+             "occupancy::is_occupancy(&premise.section) && ", ("",)),
+            ("an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)",
              "&& premise.erasure == self.erasure", ("&& true",)),
             ("an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)",
              "if !self.admits(table, premise) {", ("if false {",)),

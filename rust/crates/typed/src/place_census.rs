@@ -148,6 +148,7 @@ impl<'a> Census<'a> {
             stamp.update(name.as_bytes());
         }
         stamp.update(self.incarnation.to_be_bytes());
+        stamp.update(occupancy::key(self.table.table_ref()).identity);
     }
 
     /// Admit a fresh cut for exactly the same named enrollment and selection.
@@ -292,7 +293,7 @@ impl Predecessor<'_> {
     /// Whether the table's generations, the erase state and the reader's authority at this predecessor are those the premise was
     /// sealed under.
     pub fn admits(&self, table: &TableRef, premise: &PlaceCensusPremise) -> bool {
-        &premise.section.table == table && premise.erasure == self.erasure
+        occupancy::is_occupancy(&premise.section) && &premise.section.table == table && premise.erasure == self.erasure
             && self.retained_generation == Some(premise.generation) && self.generation == Some(premise.generation)
             && self.access == RowAccess::All
     }
@@ -378,7 +379,7 @@ mod tests {
     }
 
     fn posting_at(place: &[u8], at: u64) -> SignedEntry {
-        occupancy::posting(place, VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: at }, at, [])
+        occupancy::posting(place, VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: at }, at, i64::MIN, [])
     }
 
     fn premise(range: KeyRange) -> PlaceCensusRangePremise {
@@ -410,6 +411,9 @@ mod tests {
         // The page passed the keys through `m`; `c` was occupied at the cut (at 2), `e` and `z` were first put above it (at 6).
         let page = premise((occupancy::after(None).0, occupancy::after(Some(b"m")).0));
         let held = hold();
+        let mut obsolete = premise(page.range.clone());
+        obsolete.census.section.identity = [0; 32];
+        assert!(!predecessor.admits_range(&table, &obsolete, 4, Some(&held)));
         let verdict = |postings: &[SignedEntry], held: Option<&PlaceCensusHold>, since| {
             predecessor.judge_range(&table, &page, since, held, has_new_in(postings)).unwrap()
         };

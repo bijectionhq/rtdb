@@ -143,7 +143,7 @@ impl SegmentCompactor {
                     FileSection::Advertised(objects) => {
                         let mut intact = true;
                         for object in objects {
-                            let Some(section) = read_section(&self.store, object, input.cap(), input.trie().owned.as_deref(), &self.memory).await? else {
+                            let Some(section) = read_section(&self.store, object, &key, input.cap(), input.trie().owned.as_deref(), &self.memory).await? else {
                                 intact = false;
                                 break;
                             };

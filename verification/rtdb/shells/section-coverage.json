@@ -45,7 +45,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "compaction opens each selected run or discards the partial input before repair": "(?s)match file_section\\(input\\.trie\\(\\), &key\\) \\{\\s*FileSection::Predates => continue,\\s*FileSection::Advertised\\(objects\\) => \\{\\s*let mut intact = true;\\s*for object in objects \\{\\s*let Some\\(section\\) = read_section\\(&self\\.store, object, input\\.cap\\(\\), input\\.trie\\(\\)\\.owned\\.as_deref\\(\\), &self\\.memory\\)\\.await\\? else \\{\\s*intact = false;\\s*break;\\s*\\};\\s*sections\\.push\\(section\\);\\s*\\}\\s*if intact \\{ continue; \\}\\s*sections\\.truncate\\(before\\);\\s*\\}\\s*FileSection::Missing => \\{\\}\\s*\\}.*?derive_section_runs\\(snapshot, storage, repair, input\\.trie\\(\\), &key, cancellation\\)"
+        "compaction opens each selected run or discards the partial input before repair": "(?s)match file_section\\(input\\.trie\\(\\), &key\\) \\{\\s*FileSection::Predates => continue,\\s*FileSection::Advertised\\(objects\\) => \\{\\s*let mut intact = true;\\s*for object in objects \\{\\s*let Some\\(section\\) = read_section\\(&self\\.store, object, &key, input\\.cap\\(\\), input\\.trie\\(\\)\\.owned\\.as_deref\\(\\), &self\\.memory\\)\\.await\\? else \\{\\s*intact = false;\\s*break;\\s*\\};\\s*sections\\.push\\(section\\);\\s*\\}\\s*if intact \\{ continue; \\}\\s*sections\\.truncate\\(before\\);\\s*\\}\\s*FileSection::Missing => \\{\\}\\s*\\}.*?derive_section_runs\\(snapshot, storage, repair, input\\.trie\\(\\), &key, cancellation\\)"
       }
     },
     {

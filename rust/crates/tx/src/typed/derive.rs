@@ -678,7 +678,7 @@ fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Opt
     let at = applied_at.or_else(|| cells::written_position(stored))
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
         .ok_or_else(invalid)?;
-    Ok(Some(occupancy::posting(place, version_of(event), at, units)))
+    Ok(Some(occupancy::posting(place, version_of(event), at, event.valid_time.lower().0, units)))
 }
 
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
@@ -705,7 +705,7 @@ fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) 
     let at = at.or_else(|| cells::event_written_position(event))
         .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
         .ok_or_else(invalid)?;
-    Ok(occupancy::posting(place, header.version().into(), at, units))
+    Ok(occupancy::posting(place, header.version().into(), at, header.valid_time.lower().0, units))
 }
 
 fn derive_fork_events<'a>(
@@ -1152,6 +1152,20 @@ mod tests {
         let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();
         IndexRead::new(sections, cut, &mask).scan(&range).into_iter()
             .map(|entry| entry_row(&entry.key, 1).unwrap()).collect()
+    }
+
+    #[test]
+    fn retained_occupancy_keeps_the_same_start_at_apply_and_rebuild() {
+        let mut defined = parts();
+        defined.def.valid_time = true;
+        let mut stored = put(1, 1, &row(b"prior", b"p"));
+        stored.valid_time = Interval::from_micros(17, 25).unwrap();
+        let batch = test_page(std::slice::from_ref(&stored));
+        let view = batch.view();
+        let event = view.borrow_event(0).unwrap();
+        let applied = columnar_occupancy(&defined, &event, Some(1)).unwrap();
+        assert_eq!(occupancy::valid_from(&applied).unwrap(), 17);
+        assert_eq!(occupancy_section(&[stored]).unwrap().entries(), &[applied]);
     }
 
     #[test]

@@ -39,6 +39,7 @@
 -- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.
 -- A hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.
 -- Exhausting the frontier in one run still requires coverage from every remaining run.
+-- Both held and plain census continuations and their publication witnesses bind the occupancy section identity.
 -- The retained file inventory binds the inherited position, system time and optional valid-time limit of each capped file.
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.

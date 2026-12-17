@@ -5,7 +5,11 @@ Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` ·
 ## Retained place occupancy
 
 R77 uses an intrinsic section of every typed table to index retained occupancy.
-The ordered place key groups postings for retained puts, with an original event identity, commit coordinate and opaque attachment digests per posting.
+The ordered place key groups postings for retained puts, with an original event identity, commit coordinate, valid-time start and opaque attachment digests per posting.
+The v2 posting payload starts with the signed big-endian valid-time start in microseconds followed by the 32-byte unit digests.
+A bitemporal fork excludes a put starting after its inclusive valid-time limit even before compaction rebuilds the section.
+A put ending before the limit still contributes while retained.
+A census requires v2 coverage on every participating file and rejects cursors and witnesses from earlier section identities.
 The reader folds each place's eligible postings into its earliest and latest surviving commit at the cut.
 The section carries no application cells and receives no live-row retractions.
 `rtdb_typed_memory::memory::MemoryDatabase` adds the same posting in its commit's section delta and reads the resulting retained section under the family erase mask.

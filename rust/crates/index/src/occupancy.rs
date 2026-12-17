@@ -10,7 +10,7 @@ use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKe
 
 pub const MAX_PAGE_PLACES: usize = 256;
 
-fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v1\0").into() }
+fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v2\0").into() }
 
 /// Occupancy is intrinsic to the table and survives changes to its declared projections.
 /// The reader supplies the selected table generation's lower version bound.
@@ -21,21 +21,30 @@ pub fn is_occupancy(key: &SectionKey) -> bool { key.generation == 0 && key.ident
 /// The assertion uses no application payload. Unit fingerprints allow an inherited unit closure to mask a posting
 /// before the fork's own ledger names the exact version.
 pub fn posting(
-    place: &[u8], version: VersionId, at: u64, units: impl IntoIterator<Item = UnitDigest>,
+    place: &[u8], version: VersionId, at: u64, valid_from: i64, units: impl IntoIterator<Item = UnitDigest>,
 ) -> SignedEntry {
-    let payload = units.into_iter().flat_map(|unit| unit.0).collect();
+    let payload = valid_from.to_be_bytes().into_iter().chain(units.into_iter().flat_map(|unit| unit.0)).collect();
     SignedEntry {
         key: ordered_place(place), version, at, time: version.system_from, sign: Sign::Plus, payload,
         summary: Summary::default(),
     }
 }
 
-/// Tests only version and attachment metadata already carried by the index.
-pub fn closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 32]) -> bool) -> Result<bool> {
-    let (units, trailing) = entry.payload.as_chunks::<32>();
+fn parts(entry: &SignedEntry) -> Result<(i64, &[[u8; 32]])> {
+    let invalid = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy posting");
+    let (from, payload) = entry.payload.split_first_chunk::<8>().ok_or_else(invalid)?;
+    let (units, trailing) = payload.as_chunks::<32>();
     if entry.sign != Sign::Plus || !trailing.is_empty() {
-        return Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy posting"));
+        return Err(invalid());
     }
+    Ok((i64::from_be_bytes(*from), units))
+}
+
+/// A fork inherits even expired puts, but never a put starting after its inclusive valid-time cut.
+pub fn valid_from(entry: &SignedEntry) -> Result<i64> { Ok(parts(entry)?.0) }
+
+pub fn closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 32]) -> bool) -> Result<bool> {
+    let (_, units) = parts(entry)?;
     Ok(units.iter().any(&mut closes))
 }
 
@@ -160,7 +169,7 @@ mod tests {
         let mut frontier = Frontier::new(NonZeroUsize::new(3).unwrap());
         for run in [[(b"b", 9), (b"d", 6), (b"e", 4), (b"z", 1)], [(b"a", 5), (b"b", 2), (b"c", 7), (b"z", 3)]] {
             for (key, at) in run {
-                if frontier.offer(&posting(key, version, at, [])).is_break() { break; }
+                if frontier.offer(&posting(key, version, at, i64::MIN, [])).is_break() { break; }
             }
             assert_eq!(frontier.entries.len(), 3);
         }
@@ -177,20 +186,25 @@ mod tests {
         let mut frontier = Frontier::for_guard();
         let entries = (0..=MAX_PAGE_PLACES).map(|key| {
             let at = if key == MAX_PAGE_PLACES { 2 } else { 1 };
-            posting(&(key as u16).to_be_bytes(), version, at, [])
+            posting(&(key as u16).to_be_bytes(), version, at, i64::MIN, [])
         }).collect::<Vec<_>>();
         frontier.offer_run(entries.iter().map(Ok), 0).unwrap();
         assert!(frontier.has_new(1).unwrap());
     }
 
     #[test]
-    fn retained_occupancy_posting_carries_only_place_version_and_opaque_attachments() {
+    fn retained_occupancy_separates_valid_start_from_opaque_attachments() {
         let unit = UnitDigest::of(b"closed unit");
         let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
-        let posting = posting(b"tenant\0branch", version, 6, [unit]);
+        let posting = posting(b"tenant\0branch", version, 6, -7, [unit]);
         assert_eq!(posting.key, ordered_place(b"tenant\0branch"));
         assert_eq!(posting.version, version);
         assert_eq!(posting.at, 6);
+        assert_eq!(valid_from(&posting).unwrap(), -7);
+        let mut malformed = posting.clone();
+        malformed.payload.truncate(32);
+        assert!(closed(&malformed, |_| false).is_err());
+        assert!(valid_from(&malformed).is_err());
         assert_eq!(posting.summary, Summary::default());
         assert!(closed(&posting, |held| held == &unit.0).unwrap());
         assert!(!closed(&posting, |_| false).unwrap());
@@ -200,9 +214,9 @@ mod tests {
     fn retained_occupancy_seeks_distinct_places_and_keeps_old_versions() {
         let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal };
         let sections = [Section::new(vec![
-            posting(b"a", version(0), 1, []), posting(b"a", version(1), 2, []),
-            posting(b"a\0", version(2), 3, []), posting(b"a\0", version(3), 5, []),
-            posting(b"b", version(4), 6, []),
+            posting(b"a", version(0), 1, i64::MIN, []), posting(b"a", version(1), 2, i64::MIN, []),
+            posting(b"a\0", version(2), 3, i64::MIN, []), posting(b"a\0", version(3), 5, i64::MIN, []),
+            posting(b"b", version(4), 6, i64::MIN, []),
         ])];
         let mask = EraseMask::new([version(1)]);
         let read = IndexRead::new(&sections, 5, &mask);
@@ -218,8 +232,8 @@ mod tests {
     fn retained_occupancy_premise_distinguishes_new_places_from_new_puts() {
         let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal };
         let sections = [Section::new(vec![
-            posting(b"held", version(0), 1, []), posting(b"held", version(1), 3, []),
-            posting(b"new", version(2), 4, []), posting(b"new", version(3), 5, []),
+            posting(b"held", version(0), 1, i64::MIN, []), posting(b"held", version(1), 3, i64::MIN, []),
+            posting(b"new", version(2), 4, i64::MIN, []), posting(b"new", version(3), 5, i64::MIN, []),
         ])];
         let mask = EraseMask::default();
         let range = after(None);

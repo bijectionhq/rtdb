@@ -31,7 +31,7 @@
       ],
       "require": {
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
-        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn visit_occupancy_runs.*?FileSection::Missing => return Err\\(uncovered\\(\\)\\),\\s*FileSection::Advertised\\(runs\\) => for object in runs \\{\\s*let section = read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, trie\\.owned\\.as_deref\\(\\), budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
+        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn visit_occupancy_runs.*?FileSection::Missing => return Err\\(uncovered\\(\\)\\),\\s*FileSection::Advertised\\(runs\\) => for object in runs \\{\\s*let section = read_section\\(storage\\.object_store\\(\\), object, &key, trie\\.fork_cap, trie\\.owned\\.as_deref\\(\\), budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
       }
     },
     {
@@ -48,7 +48,7 @@
       ],
       "require": {
         "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = count_new\\(premise\\.generation, since\\)\\?;\\s*Ok\\(Judgment::Checked \\{ conflict: \\(new != 0\\)\\.then_some\\(self\\.version\\) \\}\\)",
-        "an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)": "(?s)pub\\s*fn\\s*admits\\(\\&self,\\s*table:\\s*\\&TableRef,\\s*premise:\\s*\\&PlaceCensusPremise\\)\\s*\\->\\s*bool\\s*\\{\\s*\\&premise\\.section\\.table\\s*==\\s*table\\s*\\&\\&\\s*premise\\.erasure\\s*==\\s*self\\.erasure\\s*\\&\\&\\s*self\\.retained_generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.access\\s*==\\s*RowAccess::All\\s*\\}.*?if\\s*!self\\.admits\\(table,\\s*premise\\)\\s*\\{\\s*return\\s*Ok\\(Judgment::Invalid\\);\\s*\\}"
+        "an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)": "(?s)pub\\s*fn\\s*admits\\(\\&self,\\s*table:\\s*\\&TableRef,\\s*premise:\\s*\\&PlaceCensusPremise\\)\\s*\\->\\s*bool\\s*\\{\\s*occupancy::is_occupancy\\(&premise\\.section\\) && \\&premise\\.section\\.table\\s*==\\s*table\\s*\\&\\&\\s*premise\\.erasure\\s*==\\s*self\\.erasure\\s*\\&\\&\\s*self\\.retained_generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.access\\s*==\\s*RowAccess::All\\s*\\}.*?if\\s*!self\\.admits\\(table,\\s*premise\\)\\s*\\{\\s*return\\s*Ok\\(Judgment::Invalid\\);\\s*\\}"
       }
     },
     {
@@ -64,7 +64,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)fn row\\(&self\\) -> Option<&Row> \\{\\s*match &self\\.operation \\{\\s*EventOperation::Put\\(row\\) => Some\\(row\\),\\s*EventOperation::Delete \\| EventOperation::Erased => None,.*?if let Some\\(row\\) = event\\.row\\(\\) \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| rtdb_typed::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);"
+        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)fn row\\(&self\\) -> Option<&Row> \\{\\s*match &self\\.operation \\{\\s*EventOperation::Put\\(row\\) => Some\\(row\\),\\s*EventOperation::Delete \\| EventOperation::Erased => None,.*?if let Some\\(row\\) = event\\.row\\(\\) \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| rtdb_typed::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, event\\.valid\\.from,\\s*units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);"
       }
     },
     {

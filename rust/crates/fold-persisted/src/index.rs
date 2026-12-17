@@ -74,7 +74,7 @@ pub async fn materialize_total_clearance(
             FileSection::Predates => {}
             FileSection::Missing => return Err(section_missing(&key.table)),
             FileSection::Advertised(runs) => for run in runs {
-                admit(read_section(storage.object_store(), run, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                admit(read_section(storage.object_store(), run, key, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(|| section_missing(&key.table))?)?;
             },
         }
@@ -320,7 +320,7 @@ pub fn file_section<'a>(
 /// A masked file's section answers only for the rows at its owned cells (SHARD-v2 R60 P1 §5): every entry of another
 /// cell is dropped as it is read, as every read of the file's rows drops them.
 pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let size = object.expected.as_ref().and_then(|expected| expected.length);
@@ -335,7 +335,9 @@ pub async fn read_section(
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => Ok(Section::decode(&bytes).ok().map(|section| owned_only(capped(section, cap), owned))),
+        Ok(bytes) => Section::decode(&bytes).ok().map(|section| {
+            cap_run(owned_only(section, owned), key, cap)
+        }).transpose(),
         Err(error) if repairable(&error) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -346,6 +348,25 @@ fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> 
         Some(owned) => section.retaining(|entry| owned.holds(rtdb_value::cell::Cell::At(rtdb_value::id::Iid(entry.version.iid).cell()))),
         None => section,
     }
+}
+
+fn cap_run(section: Section, key: &SectionKey, cap: Option<ForkCap>) -> Result<Section> {
+    use rtdb_index::occupancy;
+
+    let Some(cut) = cap.filter(|_| occupancy::is_occupancy(key)) else {
+        return Ok(capped(section, cap));
+    };
+    let mut entries = section.into_entries();
+    let mut kept = 0;
+    for index in 0..entries.len() {
+        let entry = &entries[index];
+        if !cut.includes(Timestamp(entry.time), Some(entry.at)) { continue; }
+        if let Some(limit) = cut.valid_time && occupancy::valid_from(entry)? > limit.0 { continue; }
+        entries.swap(index, kept);
+        kept += 1;
+    }
+    entries.truncate(kept);
+    Ok(Section::new(entries))
 }
 
 fn capped(section: Section, cap: Option<ForkCap>) -> Section {
@@ -438,7 +459,7 @@ pub async fn visit_occupancy_runs(
             FileSection::Predates => {}
             FileSection::Missing => return Err(uncovered()),
             FileSection::Advertised(runs) => for object in runs {
-                let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                let section = read_section(storage.object_store(), object, &key, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(uncovered)?;
                 let mut memory = Admission::read(budget)?;
                 memory.charge(section.read_bytes())?;
@@ -551,7 +572,7 @@ async fn file_sections(
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
             for object in objects {
-                let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?;
+                let section = read_section(storage.object_store(), object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?;
                 let Some(section) = section else {
                     intact = false;
                     break;
@@ -666,6 +687,29 @@ mod tests {
         let section = Section::new(vec![earlier.clone(), later]);
         let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20), valid_time: None };
         assert_eq!(capped(section, Some(cap)).entries(), &[earlier]);
+    }
+
+    #[test]
+    fn inherited_occupancy_keeps_only_puts_starting_by_the_fork_cut() {
+        use rtdb_index::occupancy;
+
+        let key = occupancy::key(TableRef::new("app", "places"));
+        let post = |place: &[u8], at, from| {
+            let version = VersionId { iid: [1; 16], system_from: 20, version: at, ordinal: 0 };
+            occupancy::posting(place, version, at, from, [])
+        };
+        let cap = ForkCap { at: 5, position: 3, system_time: Timestamp(20), valid_time: Some(Timestamp(100)) };
+        let before = post(b"a", 1, -7);
+        let boundary = post(b"b", 2, 100);
+        let future = post(b"c", 3, 101);
+        let bytes = Section::new(vec![before.clone(), boundary.clone(), future.clone(), post(b"d", 4, 0)]).encode();
+        let inherited = cap_run(Section::decode(&bytes).unwrap(), &key, Some(cap)).unwrap();
+        assert_eq!(inherited.entries(), &[before, boundary]);
+        let unbounded = ForkCap { valid_time: None, ..cap };
+        let all = cap_run(Section::decode(&bytes).unwrap(), &key, Some(unbounded)).unwrap();
+        assert_eq!(all.entries().last(), Some(&future));
+        let broken = SignedEntry { payload: Vec::new(), ..future };
+        assert!(cap_run(Section::new(vec![broken]), &key, Some(cap)).is_err());
     }
 
     #[test]

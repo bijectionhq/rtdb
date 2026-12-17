@@ -623,7 +623,7 @@ mod tests {
             sequence: 1, lapse: Timestamp(10), footprint: vec![Footprint::Signed { predicate, dependency }],
         }], ..Check::default() };
         let posting = |place: &[u8], at| occupancy::posting(place,
-            VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 }, at, []);
+            VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 }, at, i64::MIN, []);
         let section = occupancy::key(held.clone());
         let mut delta = IndexDelta::from([
             (section.clone(), vec![posting(b"a", 3), posting(b"c", 1), posting(b"d", 3)]),

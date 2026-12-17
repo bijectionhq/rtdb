@@ -1139,7 +1139,8 @@ impl Table {
             let table = &self.def.def.table;
             let units = &row.units;
             self.unit_keys.extend(units.iter().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
-            let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, units.iter().map(|unit| UnitDigest::of(unit)));
+            let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, event.valid.from,
+                units.iter().map(|unit| UnitDigest::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
         self.rows.entry(key).or_default().push(event);
