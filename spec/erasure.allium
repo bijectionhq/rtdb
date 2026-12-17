@@ -365,6 +365,16 @@ rule FamilyReadAdmitsCommittedErase {
 -- A Flight SQL run ticket fixes the database and cut but not the closure; it carries no offset and re-executes whole under the closure admitted at redemption, which hides only erased rows.
 -- Completeness of this inventory over every answer path is a written proof obligation (PROOF-TASKS.md, read-time family admission completeness), not a proved law.
 
+---- Logical erasure cover
+
+-- LogicalErasure is one predicate over row versions: at family closure m, a version is erased iff an erase in m names its table and iid at or above its mark, names the exact version, or closes a unit the version carries.
+-- Four physical indexes decide it, each for the versions it serves, and each owes a two-sided cover at every admitted m: it hides every version the predicate erases, and it hides no version the predicate keeps.
+-- LineageErasures::hides decides iid marks, exact versions and ledger boundaries for row reads at the admitted closure, projected onto the receiving line through each boundary's shared prefix.
+-- typed::erase::Erased::is_erased decides unit closures for typed guards, persisted and embedded alike, over the same closed-unit digests the closure holds.
+-- index::section::EraseMask::hides decides exact version identities inside sealed sections and must be derived from the same closure as the row read that consults the section.
+-- The trie catalog's fork cap hides assertions above a fork or restore cap and never hides an erase event, so an ancestral erase reaches every descendant line.
+-- Each cover is indexed by m, not by line: a fork child, a restored incarnation and a loss successor read the closure their lineage chain admits.
+
 -- A captured unit closure masks a put by its attachments even when the ledger has no matching row coordinates.
 -- The masked version keeps its valid-time slice as a payload-free tombstone that shadows earlier versions.
 -- A flush removes signed assertions and retractions for each matching attachment it found in its rows.
