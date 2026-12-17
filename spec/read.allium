@@ -1602,3 +1602,5 @@ entity CertifiedOwnerPage {
 -- Null inputs retain the group but do not enter a numeric measure.
 -- Integer overflow at publication, invalid multiplicity or refused fanout invalidates the entire step.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
+-- Maintained floating sums fold value multiplicities in total value order at each touched group.
+-- A nonfinite total refuses publication, including when finite inputs overflow.

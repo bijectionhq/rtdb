@@ -208,7 +208,11 @@ impl<V: Ord + Clone> Accumulator<V> {
                     // A maintained answer cannot present overflow as an all-null group.
                     return i64::try_from(*integers).map(Cell::Integer).map_err(|_| Refusal::Overflow);
                 }
-                let total = *integers as f64 + floats.iter().map(|(n, w)| n.0 * *w as f64).sum::<f64>();
+                // Fold the final multiset in canonical value order on both
+                // seed and replay. Subtracting a prior rounded sum is lossy.
+                let fractional = floats.iter().fold(0.0, |sum, (n, w)| sum + n.0 * *w as f64);
+                let total = *integers as f64 + fractional;
+                if !total.is_finite() { return Err(Refusal::Overflow); }
                 Ok(Cell::Float(F64(if average { total / *count as f64 } else { total })))
             }
         }
@@ -350,6 +354,32 @@ mod tests {
         groups.change(1, &null, -1).unwrap();
         groups.finish(None, |_, _, w| assert_eq!(w, -1)).unwrap();
         assert!(groups.groups.is_empty());
+    }
+
+    #[test]
+    fn retracted_floats_match_the_ordered_seed_and_nonfinite_totals_refuse() {
+        use crate::model::F64;
+
+        let mut replay = Groups::<(), ()>::new(vec![Reduction::Sum, Reduction::Average]);
+        let mut seed = Groups::<(), ()>::new(vec![Reduction::Sum, Reduction::Average]);
+        let cells = |n| [Cell::Float(F64(n)), Cell::Float(F64(n))];
+        for n in [1.0, 1e20, 2.0] {
+            replay.change((), &cells(n), 1).unwrap();
+        }
+        replay.finish(None, |_, _, _| {}).unwrap();
+        replay.change((), &cells(1e20), -1).unwrap();
+        for n in [2.0, 1.0] {
+            seed.change((), &cells(n), 1).unwrap();
+        }
+        for groups in [&mut seed, &mut replay] {
+            let mut answer = None;
+            groups.finish(None, |_, values, w| {
+                if w > 0 { answer = Some(values.to_vec()); }
+            }).unwrap();
+            assert_eq!(answer, Some(vec![Cell::Float(F64(3.0)), Cell::Float(F64(1.5))]));
+            groups.change((), &cells(f64::MAX), 2).unwrap();
+            assert_eq!(groups.finish(None, |_, _, _| panic!()), Err(Refusal::Overflow));
+        }
     }
 
     #[test]
