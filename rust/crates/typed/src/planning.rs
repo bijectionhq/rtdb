@@ -103,6 +103,11 @@ pub enum JoinAccess {
     /// at a time admits each point by itself; a unique index holds at most
     /// one row per probe, so the probes are complete.
     Points,
+    /// Exact-prefix index reads, one probe at a time. A per-row protected
+    /// relation refuses unordered membership ranges (`anyOf`), so a non-unique
+    /// index or a residual predicate reads each probe's own exact-prefix run
+    /// with ordinary per-row admission, staged overlays and residual filtering.
+    Runs,
     /// One ordered membership range over the probes, truncated at the
     /// window. A truncated window settles every probe below its last key.
     Batch,
@@ -129,24 +134,31 @@ pub struct JoinAccessInputs {
     pub measurable: bool,
     /// The right side carries a residual predicate. A point lookup tests
     /// none, and a grouped read tests one only over its covering index, so
-    /// only the batched range reads the side under its own predicate.
+    /// a clear side reads the batched range and a per-row side reads exact-prefix runs.
     pub residual: bool,
 }
 
-/// Choose the right side's access. A residual predicate reads the batched
-/// range. Otherwise per-row disclosure with a unique point reads points. A semi or anti join over a measurable, unstaged relation
+/// Choose the right side's access. Per-row disclosure never uses membership
+/// batches (`anyOf`) or grouped existence: a unique key without a residual
+/// predicate reads points, and a non-unique key or residual predicate reads
+/// exact-prefix runs. On a clear relation, a residual predicate reads the
+/// batched range; a semi or anti join over a measurable, unstaged relation
 /// reads grouped existence, which keeps one entry per matched probe however
-/// hot the key, so fanout never changes its work. Everything else reads the
+/// hot the key, so fanout never changes its work; everything else reads the
 /// batched range, whose staged overlay and truncation rules are the
 /// operator's. Changing fanout, staging or authority between two calls may
 /// change the choice; it never changes pairs, order or refusals.
 pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
     let JoinAccessInputs { rows, per_row, unique_point, staged, measurable, residual } = inputs;
-    if residual {
+    if per_row {
+        if unique_point && !residual {
+            JoinAccess::Points
+        } else {
+            JoinAccess::Runs
+        }
+    } else if residual {
         JoinAccess::Batch
-    } else if per_row && unique_point {
-        JoinAccess::Points
-    } else if !rows && !per_row && !staged && measurable {
+    } else if !rows && !staged && measurable {
         JoinAccess::Existence
     } else {
         JoinAccess::Batch
@@ -467,16 +479,19 @@ mod tests {
         assert_eq!(join_access(JoinAccessInputs { measurable: false, ..semi }), JoinAccess::Batch);
         // Rows are needed: inner and left never use existence.
         assert_eq!(join_access(JoinAccessInputs { rows: true, ..semi }), JoinAccess::Batch);
-        // Per-row disclosure reads points on a unique key, whatever the mode or staging.
+        // Per-row disclosure reads points on a unique key without a residual,
+        // and exact-prefix runs on a non-unique key or with a residual predicate;
+        // it never selects membership batches or grouped existence.
         let point = JoinAccessInputs { per_row: true, unique_point: true, ..semi };
         for staged in [false, true] {
             for rows in [false, true] {
                 assert_eq!(join_access(JoinAccessInputs { staged, rows, ..point }), JoinAccess::Points);
+                assert_eq!(join_access(JoinAccessInputs { staged, rows, unique_point: false, ..point }), JoinAccess::Runs);
+                assert_eq!(join_access(JoinAccessInputs { staged, rows, residual: true, ..point }), JoinAccess::Runs);
+                assert_eq!(join_access(JoinAccessInputs { staged, rows, unique_point: false, residual: true, ..point }), JoinAccess::Runs);
             }
         }
-        assert_eq!(join_access(JoinAccessInputs { unique_point: false, ..point }), JoinAccess::Batch);
-        // A residual predicate is tested only by the batched range's own read.
+        // On a clear relation, a residual predicate is tested by the batched range's own read.
         assert_eq!(join_access(JoinAccessInputs { residual: true, ..semi }), JoinAccess::Batch);
-        assert_eq!(join_access(JoinAccessInputs { residual: true, ..point }), JoinAccess::Batch);
     }
 }

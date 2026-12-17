@@ -273,6 +273,7 @@ entity TypedRead {
     -- Exhausting the allowance or the read's admission while costing keeps the incumbent and never refuses or changes the answer.
     -- This precedes residuals, deduplication and staged edits and gives no authorization or absence evidence.
     -- Equality join probes a batched right window has not settled are read again as one batched window over the unsettled probes from the least of them, windows advancing in key order whatever the left order, or as that probe's own run when a batch from it settled nothing or room or probes number fewer than two.
+    -- A per-row protected right relation never reads a membership batch or grouped existence: a unique key without a residual reads points, and a non-unique key or residual predicate reads each probe's own exact-prefix run.
     -- After consecutive batches that each settled nothing, the next batch waits for a doubling number of runs, so hot keys add at most a logarithmic number of reads beyond their runs.
     -- The access is chosen from this request's admitted reads only, consults no statistic, never enters a position or seal and changes no pair, order, refusal or covered probe.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
