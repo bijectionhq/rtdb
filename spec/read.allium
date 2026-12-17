@@ -1576,3 +1576,12 @@ entity CertifiedOwnerPage {
 -- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
 -- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
+
+-- A passive maintained read consumes consolidated signed images from one admitted baseline.
+-- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.
+-- Missing and null join keys never match.
+-- Only first and last matches switch outer padding and semi or anti membership.
+-- Groups retract their prior answer and publish the final answer once per changed key.
+-- Null inputs retain the group but do not enter a numeric measure.
+-- Integer overflow at publication, invalid multiplicity or refused fanout invalidates the entire step.
+-- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.

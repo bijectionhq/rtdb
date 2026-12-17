@@ -8,6 +8,7 @@ pub mod errors;
 pub mod index_projection;
 pub mod filter;
 pub mod model;
+pub mod maintained;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;
