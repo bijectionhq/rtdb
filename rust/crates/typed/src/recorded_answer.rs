@@ -102,10 +102,16 @@ impl AnswerErasure {
     }
 
     pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
+        self.add_version_id(table, version, budget)?;
+        self.add_units(row, budget)
+    }
+
+    /// Record a signed version when its table has no attached units.
+    pub fn add_version_id(&mut self, table: &TableRef, version: VersionId, budget: &mut impl Admission) -> Result<()> {
         if self.versions.entry(table.clone()).or_default().insert(version) {
             budget.charge(std::mem::size_of::<VersionId>() as u64)?;
         }
-        self.add_units(row, budget)
+        Ok(())
     }
 }
 
@@ -207,7 +213,22 @@ impl RecordedAnswer {
         incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         let Some(mut recorded) = Self::capture(cut, incarnation, scope, query, answer)? else { return Ok(None); };
-        recorded.erasure = recorded.capture_erasure(source, budget, definitions, scope).await?;
+        // An index-only count can supply the complete pre-filter version set.
+        // Membership, staged and legal-hold reads have additional custody inputs.
+        recorded.erasure = if matches!(query.shape, Shape::Count | Shape::CompleteCount)
+            && !query.predicate.places.is_empty() && !query.predicate.has_membership()
+            && query.predicate.families.is_empty() && !query.predicate.table.is_legal_hold()
+            && query.staged.is_empty() && query.section_after.is_none()
+            && let Some(erasure) = &answer.row_erasure
+        {
+            // The returned answer retains its copy beside the recorded observation.
+            for versions in erasure.versions.values() {
+                budget.charge(versions.len().saturating_mul(std::mem::size_of::<VersionId>()) as u64)?;
+            }
+            erasure.clone()
+        } else {
+            recorded.capture_erasure(source, budget, definitions, scope).await?
+        };
         Ok(Some(recorded))
     }
 

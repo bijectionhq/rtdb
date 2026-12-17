@@ -250,6 +250,13 @@ entity TypedRead {
     -- A covered count or grouped aggregate reads only its ordered index sections.
     -- A covering read plan chooses between index-only count, index-only existence, index-only projection, and late materialization.
     -- Index-only count answers a total from live and persisted ordered index sections with zero base-table page reads.
+    -- Nested conjunctions contribute equality and range constraints without distributing disjunctions or negations.
+    -- Explicit nonempty places admitted by place visibility carry their own ordered prefix through count capture, replay and contributor redemption.
+    -- A recorded count needs every admitted valid version in the selected places before predicate filtering.
+    -- A complete ordered section can supply those identities without row bodies only when place admission suffices and there are no unit attachments, legal holds, overlays or fork ancestry.
+    -- A recorded ordered page retains version and unit dependencies even for candidates rejected by residuals.
+    -- A covering continuation uses the same cut, section, scope, erasure and incarnation validation as an ordinary ordered page.
+    -- A bounded existence fallback refuses an uncertified empty prefix.
     -- Index-only existence short-circuits at the first live non-erased matching ordered index entry with zero base-table page reads.
     -- Index-only projection reconstructs requested identity, place, valid-time, and losslessly encoded index-key columns directly from ordered index entries with zero base-table page reads.
     -- Late materialization evaluates ordered index predicates and section zone-map bounds first, retains only surviving row handles, and fetches only the required projected base-table columns for those handles.

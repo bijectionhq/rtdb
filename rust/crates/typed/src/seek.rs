@@ -441,6 +441,17 @@ pub fn aggregate_index<'a>(
         _ => return None,
     };
     let filter = query.predicate.row_filter();
+    // Every ordered key already starts with its place. The same proof must
+    // hold when replaying a recorded count or redeeming its contributors.
+    let labels = match labels {
+        Some((crate::model::PLACE, admitted)) if matches!(query.shape, Shape::Count | Shape::CompleteCount) => {
+            if !crate::read::ordered_rows_admitted(
+                &query.predicate, Some(crate::model::PLACE), rtdb_value::labels::RowAccess::Labels(admitted),
+            ) { return None; }
+            None
+        }
+        other => other,
+    };
     let label_constraint = if let Some((name, labels)) = labels {
         let column = def.column(name)?;
         // Visibility reads the stored cell; an older version's virtual backfill is not authority.
@@ -477,7 +488,7 @@ pub fn aggregate_index<'a>(
         // Every sought range must hold only admitted labels, including ranges visited by a sparse page.
         if let Some((label, _)) = labels && !columns[..pinned].iter().any(|column| column == label) { return None; }
         let bounded = !next.0.is_empty() || !next.1.is_empty();
-        let predicate_in_ranges = filter.is_none_or(|filter| conjuncts(filter).iter().all(|term| {
+        let predicate_in_ranges = filter.is_none_or(|filter| conjuncts(filter).all(|term| {
             match term {
                 Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
                 | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
@@ -582,15 +593,21 @@ impl OrderedWindow {
     }
 }
 
-fn conjuncts(filter: &Filter) -> &[Filter] {
-    match filter {
-        Filter::And(terms) => terms,
-        other => std::slice::from_ref(other),
-    }
+/// Conjunction leaves in predicate order. Disjunctions and negations remain indivisible.
+pub fn conjuncts(filter: &Filter) -> impl Iterator<Item = &Filter> {
+    let mut pending = vec![filter];
+    std::iter::from_fn(move || {
+        while let Some(term) = pending.pop() {
+            match term {
+                Filter::And(terms) => pending.extend(terms.iter().rev()),
+                other => return Some(other),
+            }
+        }
+        None
+    })
 }
 
-/// The non-null values a top-level conjunct of `filter` pins `column` to by equality or membership: every row the filter
-/// admits holds one of them there. `None` where no conjunct pins it.
+/// The non-null values required by equality or membership, intersected across conjuncts.
 fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     let mut found: Option<BTreeSet<Value>> = None;
     for term in conjuncts(filter) {
@@ -1170,6 +1187,45 @@ mod tests {
         for name in [b'a', b'b', b'c'] {
             let (key, _) = ordered_prefix(b"home", &[part(name)]).unwrap();
             assert_eq!(ranges.iter().any(|range| within(range, &key)), name != b'b');
+        }
+    }
+
+    #[test]
+    fn nested_and_exposes_a_prefix_but_or_and_not_remain_residuals() {
+        let def = parts_table();
+        let prefix = Filter::Compare {
+            column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(vec![1]),
+        };
+        let rank = Filter::Compare {
+            column: Column::Field("rank".into()), op: Compare::Gt, value: Value::Int64(2),
+        };
+        let query = Query {
+            predicate: every_place(Some(Filter::And(vec![Filter::And(vec![prefix.clone(), rank.clone()])]))),
+            shape: Shape::Count, staged: Default::default(), section_after: None,
+        };
+        let plan = aggregate_index(&def, &query, None).unwrap();
+        assert!(plan.predicate_in_ranges);
+        assert_eq!(plan.name, "by_part_rank");
+        for filter in [Filter::Or(vec![prefix.clone(), rank]), Filter::Not(Box::new(prefix))] {
+            assert!(matches!(read_seek(&def, Some(&filter)), ReadSeek::Places));
+        }
+    }
+
+    #[test]
+    fn place_scoped_count_replays_only_explicit_admitted_places() {
+        let def = parts_table();
+        let admitted = BTreeSet::from([vec![], b"home".to_vec()]);
+        let labels = Some((crate::model::PLACE, &admitted));
+        let mut query = Query {
+            predicate: every_place(None), shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
+        };
+        assert!(aggregate_index(&def, &query, labels).is_none());
+        query.predicate.places.insert(b"home".to_vec());
+        assert!(aggregate_index(&def, &query, labels).is_some());
+        for hidden in [vec![], b"away".to_vec()] {
+            query.predicate.places.insert(hidden.clone());
+            assert!(aggregate_index(&def, &query, labels).is_none());
+            query.predicate.places.remove(&hidden);
         }
     }
 

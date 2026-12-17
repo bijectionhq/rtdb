@@ -122,15 +122,6 @@ impl AdapterRows {
         read_typed_columnar(head, storage, queries, at, scope, record_answers, work).await
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn read_typed_at_columnar(
-        head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-        register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
-        tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
-    ) -> Result<Self> {
-        read_typed_at_mode(head, storage, queries, cut, register, scope, record_answers, tokens, work, true).await
-    }
-
     pub(crate) fn canonical_typed_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
         canonical_typed_row_bytes(row, origin)
     }
@@ -186,7 +177,8 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at(head, storage, queries, cut, register, scope, true, None, &work.into()).await
+    let options = TypedReadOptions { record_answers: true, ..Default::default() };
+    read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
 }
 
 /// Answers `queries` at the head or `at` and returns exact O(1) `RTDBDIR3` zone-map pruning counters.
@@ -200,8 +192,9 @@ pub async fn read_typed_with_zone_map_stats(
         None => head.census_register().clone(),
     };
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-    let rows = read_typed_at_mode_with_stats(
-        head, storage, queries, cut, register, scope, true, None, &work.into(), false, Some(&mut stats),
+    let options = TypedReadOptions { record_answers: true, ..Default::default() };
+    let rows = read_typed_at_mode_inner(
+        head, storage, queries, cut, register, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
     Ok((rows, stats))
 }
@@ -216,7 +209,8 @@ pub async fn read_typed_columnar(
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at_mode(head, storage, queries, cut, register, scope, record_answers, None, &work.into(), true).await
+    let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
+    read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
 }
 
 /// Columnar variant of [`read_typed_with_zone_map_stats`].
@@ -230,8 +224,9 @@ pub async fn read_typed_columnar_with_zone_map_stats(
         None => head.census_register().clone(),
     };
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-    let rows = read_typed_at_mode_with_stats(
-        head, storage, queries, cut, register, scope, record_answers, None, &work.into(), true, Some(&mut stats),
+    let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
+    let rows = read_typed_at_mode_inner(
+        head, storage, queries, cut, register, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
     Ok((rows, stats))
 }
@@ -248,19 +243,7 @@ pub async fn read_typed_with_index_stats(
     };
     let mut index_stats = IndexCoverageStats::default();
     let rows = read_typed_at_mode_inner(
-        head,
-        storage,
-        queries,
-        cut,
-        register,
-        scope,
-        options.record_answers,
-        None,
-        &work.into(),
-        options.prefer_columnar,
-        options.require_audit_proof,
-        None,
-        Some(&mut index_stats),
+        head, storage, queries, cut, register, scope, options, None, &work.into(), None, Some(&mut index_stats),
     ).await?;
     Ok((rows, index_stats))
 }
@@ -273,6 +256,9 @@ pub async fn index_exists(
 ) -> Result<(bool, IndexCoverageStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut admission = storage.read_budget()?;
+    if query.section_after.is_some() {
+        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Existence takes a predicate without a section cursor"));
+    }
     let names = read::TypedPages::plan(std::slice::from_ref(query)).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
     let shared_index_stats = Arc::new(std::sync::Mutex::new(IndexCoverageStats::default()));
@@ -287,11 +273,14 @@ pub async fn index_exists(
         return Ok((false, IndexCoverageStats::default()));
     }
 
+    // Existence asks about the predicate, regardless of the caller's row projection.
+    let mut probe_query = query.clone();
+    probe_query.shape = rtdb_typed::query::Shape::Count;
     if let Some(planned) = plan_typed_covering_query(
         head,
         &source,
         defined,
-        query,
+        &probe_query,
         source.cut,
         visibility,
         access,
@@ -309,34 +298,27 @@ pub async fn index_exists(
         }
     }
 
-    // Sound fallback: execute a LIMIT 1 query (LateMaterialize or base-table scan).
-    let mut probe_query = query.clone();
-    probe_query.shape = rtdb_typed::query::Shape::Rows {
-        project: rtdb_typed::query::Projection::Columns(BTreeSet::new()),
-        order: Vec::new(),
-        limit: 1,
-        after: None,
+    // A sparse section can be empty before a later match. Use the bounded primary
+    // reader for committed explicit places, which refuses an uncertified empty prefix.
+    let project = rtdb_typed::query::Projection::Columns(BTreeSet::new());
+    probe_query.shape = if query.staged.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership() {
+        rtdb_typed::query::Shape::PrimaryRows { project, limit: 1, after: None }
+    } else {
+        rtdb_typed::query::Shape::Rows { project, order: Vec::new(), limit: 1, after: None }
     };
-    let (rows, mut stats) = read_typed_with_index_stats(
-        head,
-        storage,
-        std::slice::from_ref(&probe_query),
-        at,
-        scope,
-        TypedReadOptions {
-            require_audit_proof,
-            record_answers: false,
-            prefer_columnar: false,
-        },
-        read::ReadReport::default(),
+    let probes = std::slice::from_ref(&probe_query);
+    let cut = source.cut;
+    source.populate_table_zone_maps(probes, &definitions);
+    let rows = read::TypedPages::plan(probes).evaluate(
+        &mut source, &mut admission, &definitions, cut, scope, head.erasure_fingerprint(),
+        head.incarnation_at(head.cut().basis.position()), None, &read::ReadReport::default(),
     ).await?;
     let exists = match rows.answers.first().map(|a| &a.answer) {
-        Some(rtdb_typed::query::Answer::Rows { rows, .. } | rtdb_typed::query::Answer::SectionRows { rows, .. }) => !rows.is_empty(),
-        _ => false,
+        Some(rtdb_typed::query::Answer::Rows { rows, .. }) => !rows.is_empty(),
+        Some(rtdb_typed::query::Answer::SectionRows { rows, .. }) if !rows.is_empty() => true,
+        _ => return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "Existence requires a match or a complete empty page")),
     };
-    if let Ok(guard) = shared_index_stats.lock() && !guard.plans.is_empty() && stats.plans.is_empty() {
-        stats.plans = guard.plans.clone();
-    }
+    let stats = shared_index_stats.lock().map(|g| g.clone()).unwrap_or_default();
     Ok((exists, stats))
 }
 
@@ -358,58 +340,24 @@ async fn seek_limited_ranges(
     captured.seek(table, &seeks, admission).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
+    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
-    read_typed_at_mode(head, storage, queries, cut, register, scope, record_answers, tokens, work, false).await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn read_typed_at_mode(
-    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport, prefer_columnar: bool,
-) -> Result<AdapterRows> {
-    read_typed_at_mode_with_stats(
-        head, storage, queries, cut, register, scope, record_answers, tokens, work, prefer_columnar, None,
-    ).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn read_typed_at_mode_with_stats(
-    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport, prefer_columnar: bool,
-    stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
-) -> Result<AdapterRows> {
-    read_typed_at_mode_inner(
-        head,
-        storage,
-        queries,
-        cut,
-        register,
-        scope,
-        record_answers,
-        tokens,
-        work,
-        prefer_columnar,
-        false,
-        stats_out,
-        None,
-    ).await
+    read_typed_at_mode_inner(head, storage, queries, cut, register, scope, options, tokens, work, None, None).await
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn read_typed_at_mode_inner(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport, prefer_columnar: bool,
-    require_audit_proof: bool,
+    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
+    let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof } = options;
     for query in queries {
         if query.is_strict_scan() {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan requires the certified Data Read path"));
@@ -495,7 +443,7 @@ async fn read_typed_at_mode_inner(
 
                 // Phase 1: Covering / index-only scans & late materialization on secondary ordered indexes.
                 if access != RowAccess::Hidden
-                    && let Some(planned) = plan_typed_covering_query(
+                    && let Some(mut planned) = plan_typed_covering_query(
                         head,
                         &source,
                         defined,
@@ -508,12 +456,21 @@ async fn read_typed_at_mode_inner(
                         false,
                     )
                 {
+                    if let Some(after) = &query.section_after {
+                        let frame = read::SectionPageCut {
+                            cut, scope: scope.read_fingerprint(), erasures, incarnation: current_incarnation,
+                        };
+                        frame.context(query, &planned.section_key)?;
+                        let rtdb_typed::query::SectionPosition::Rows { suffix, place } = &after.position else {
+                            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Expected a row section cursor"));
+                        };
+                        planned.ordered_page.as_mut().expect("only ordered rows resume here")
+                            .after_candidate(suffix.clone(), place.clone());
+                    }
                     recorded_plans[index] = Some(planned.plan.clone());
                     let started = clock.map(|now| now());
                     match &planned.plan {
-                        rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount
-                            if !can_record || planned.predicate_in_ranges =>
-                        {
+                        rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount => {
                             let (answer, qwork) = eval_index_only_count(
                                 &source,
                                 defined,
@@ -521,6 +478,7 @@ async fn read_typed_at_mode_inner(
                                 &planned,
                                 visibility,
                                 access,
+                                can_record,
                                 started,
                                 &now,
                                 &mut admission,
@@ -557,8 +515,7 @@ async fn read_typed_at_mode_inner(
                             output_columns,
                             ..
                         } if matches!(query.shape, rtdb_typed::query::Shape::Rows { .. })
-                            && planned.ordered_page.is_some()
-                            && (!can_record || query.section_after.is_none()) =>
+                            && planned.ordered_page.is_some() =>
                         {
                             let (answer, maybe_col, qwork) = eval_late_materialize_rows(
                                 &source,
@@ -592,6 +549,8 @@ async fn read_typed_at_mode_inner(
                 // Phase 2: Primary zero-copy Arrow columnar pipeline when requested.
                 if !handled
                     && prefer_columnar
+                    && !require_audit_proof
+                    && query.section_after.is_none()
                     && access != RowAccess::Hidden
                     && let Some(plan) = read::PrimaryColumnarPlan::try_new(
                         query,
@@ -3093,41 +3052,14 @@ fn decoded_entry_to_row(
     }
 }
 
-/// Evaluates only those top-level filter conjuncts whose referenced columns are all covered by `row`
-/// (i.e., present in `covered_cols`). Any conjunct referencing an unindexed column is deferred to
-/// the base-table residual check (sound: never rejects a potentially matching row).
-fn index_conjuncts_match(
-    filter: Option<&rtdb_typed::filter::Filter>,
-    covered_cols: &BTreeSet<String>,
-    row: &Row,
-) -> bool {
-    let Some(filter) = filter else { return true; };
-    let terms = match filter {
-        rtdb_typed::filter::Filter::And(terms) => terms.as_slice(),
-        other => std::slice::from_ref(other),
-    };
-    for term in terms {
-        let mut refs = BTreeSet::new();
-        filter_all_referenced_columns(term, &mut refs);
-        if refs.is_subset(covered_cols) && !term.matches(row) {
-            return false;
-        }
-    }
-    true
-}
-
 fn is_single_value_pinned_index(
     columns: &[String],
     filter: Option<&rtdb_typed::filter::Filter>,
 ) -> bool {
     use rtdb_typed::filter::{Column, Compare, Filter};
     let Some(filter) = filter else { return false; };
-    let terms = match filter {
-        Filter::And(terms) => terms.as_slice(),
-        other => std::slice::from_ref(other),
-    };
     columns.iter().all(|col| {
-        terms.iter().any(|term| match term {
+        rtdb_typed::seek::conjuncts(filter).any(|term| match term {
             Filter::Compare { column: Column::Field(name), op: Compare::Eq, value } => {
                 name == col && !value.is_null()
             }
@@ -3168,7 +3100,9 @@ fn plan_typed_covering_query(
     if query.predicate.places.is_empty()
         || !query.predicate.families.is_empty()
         || query.predicate.has_membership()
-        || query.section_after.is_some()
+        || (query.section_after.is_some() && (existence_only || !matches!(query.shape, Shape::Rows { .. })))
+        || !query.staged.is_empty()
+        || read::query_unit(query).is_some()
         || access == RowAccess::Hidden
     {
         return None;
@@ -3177,16 +3111,47 @@ fn plan_typed_covering_query(
     let table = defined.def.table.table_ref();
     let generation = source.generation(&table);
     let snap = head.fold().snapshot();
-    let has_overlays = !query.staged.is_empty() || snap.has_overlays();
+    // A base fetch can fill a missing column, but cannot discover a missing candidate.
+    if snap.has_overlays() { return None; }
+    let place_access = read::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
+    if !place_access && matches!(query.shape, Shape::Rows { .. }) {
+        return None;
+    }
+    // Count and existence open one enclosing interval. Let TypedPages split scoped reads.
+    if access != RowAccess::All && !matches!(query.shape, Shape::Rows { .. })
+        && query.predicate.places.len() != 1
+    {
+        return None;
+    }
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
     let has_unresolved_bitemporal = defined.def.valid_time && matches!(query.predicate.valid, ValidSelect::At(i64::MAX));
 
     // Resolve candidate ordered index, ranges/window, and shape.
     let (index_name, index_columns, window, predicate_in_ranges, ordered_page, use_primary_resume, shape) =
-        if existence_only {
-            let (name, cols, window, pred_in_ranges) =
-                if let Some(agg) = seek::aggregate_index(&defined.def, query, None) {
-                    (agg.name.to_owned(), agg.columns.to_vec(), agg.window, agg.predicate_in_ranges)
+        match &query.shape {
+            Shape::Count | Shape::CompleteCount => {
+                let shape = if existence_only { CoverageQueryShape::Exists } else { CoverageQueryShape::Count };
+                let labels = match access {
+                    RowAccess::All => None,
+                    RowAccess::Hidden => return None,
+                    RowAccess::Labels(labels) => Some((visibility?.column.as_str(), labels)),
+                };
+                if let Some(agg) = seek::aggregate_index(&defined.def, query, labels) {
+                    if !place_access && agg.window.ranges(query.predicate.places.first()?).nth(1).is_some() {
+                        return None;
+                    }
+                    (
+                        agg.name.to_owned(),
+                        agg.columns.to_vec(),
+                        Some(agg.window),
+                        agg.predicate_in_ranges,
+                        None,
+                        false,
+                        shape,
+                    )
+                } else if labels.is_some() {
+                    // Only aggregate_index proves that the stored label is pinned.
+                    return None;
                 } else if let ReadSeek::Ordered { index, window, .. } =
                     seek::read_seek(&defined.def, query.predicate.row_filter())
                 {
@@ -3195,116 +3160,75 @@ fn plan_typed_covering_query(
                     else {
                         return None;
                     };
-                    (index, columns.clone(), window, false)
+                    (index, columns.clone(), Some(window), false, None, false, shape)
                 } else {
                     return None;
-                };
-            (name, cols, Some(window), pred_in_ranges, None, false, CoverageQueryShape::Exists)
-        } else {
-            match &query.shape {
-                Shape::Count | Shape::CompleteCount => {
-                    let labels = match access {
-                        RowAccess::All => None,
-                        RowAccess::Hidden => return None,
-                        RowAccess::Labels(labels) => {
-                            let vis = visibility?;
-                            if vis.column == PLACE {
-                                if !query.predicate.places.iter().all(|p| labels.contains(p)) {
-                                    return None;
-                                }
-                                None
-                            } else {
-                                Some((vis.column.as_str(), labels))
-                            }
-                        }
-                    };
-                    if let Some(agg) = seek::aggregate_index(&defined.def, query, labels) {
-                        (
-                            agg.name.to_owned(),
-                            agg.columns.to_vec(),
-                            Some(agg.window),
-                            agg.predicate_in_ranges,
-                            None,
-                            false,
-                            CoverageQueryShape::Count,
-                        )
-                    } else if let ReadSeek::Ordered { index, window, .. } =
-                        seek::read_seek(&defined.def, query.predicate.row_filter())
-                    {
-                        let Some(IndexKind::Ordered { columns }) =
-                            defined.def.index(&index).map(|i| &i.kind)
-                        else {
-                            return None;
-                        };
-                        (index, columns.clone(), Some(window), false, None, false, CoverageQueryShape::Count)
-                    } else {
-                        return None;
-                    }
                 }
-                Shape::Rows { project, order, limit, after } => {
-                    let is_primary_order = query.predicate.places.len() == 1
-                        && !query.predicate.spans_places()
-                        && (order.is_empty()
-                            || (order.len() == 1 && order[0].column == rtdb_typed::filter::Column::Id));
-                    if is_primary_order && after.is_some() {
-                        // Primary-ordered pagination uses physical storage-key cursors; preserve exact primary path.
-                        return None;
-                    }
-                    let page = seek::ordered_page(&defined.def, &query.predicate, order, after.as_ref())?;
-                    let Some(IndexKind::Ordered { columns }) =
-                        defined.def.index(&page.index).map(|i| &i.kind)
-                    else {
-                        return None;
-                    };
-                    if is_primary_order && !is_single_value_pinned_index(columns, query.predicate.row_filter()) {
-                        // An unordered or id-ordered query whose index columns are not pinned to a single
-                        // equality value would emit rows in secondary-index order instead of `_id` order.
-                        return None;
-                    }
-                    let mut requested = vec![COL_ID.to_owned(), COL_PLACE.to_owned()];
-                    if defined.def.valid_time {
-                        requested.push(COL_VALID_FROM.to_owned());
-                        requested.push(COL_VALID_TO.to_owned());
-                    }
-                    if defined.def.expires {
-                        requested.push(COL_EXPIRES.to_owned());
-                    }
-                    match project {
-                        Projection::All => {
-                            for col in &defined.def.columns {
-                                requested.push(col.name.clone());
-                            }
-                            if defined.def.reads_written() {
-                                requested.push(WRITTEN_COLUMN.to_owned());
-                            }
-                        }
-                        Projection::Columns(cols) => {
-                            for col in cols {
-                                requested.push(col.clone());
-                            }
-                        }
-                    }
-                    let eff_limit = rtdb_typed::query::effective_limit(*limit);
-                    let shape = if eff_limit == 1
-                        && matches!(project, Projection::Columns(cols) if cols.is_empty())
-                        && after.is_none()
-                    {
-                        CoverageQueryShape::Exists
-                    } else {
-                        CoverageQueryShape::Project { requested_columns: requested }
-                    };
-                    (
-                        page.index.clone(),
-                        columns.clone(),
-                        None,
-                        false,
-                        Some(page),
-                        is_primary_order,
-                        shape,
-                    )
-                }
-                _ => return None,
             }
+            Shape::Rows { project, order, limit, after } => {
+                let is_primary_order = query.predicate.places.len() == 1
+                    && !query.predicate.spans_places()
+                    && (order.is_empty()
+                        || (order.len() == 1 && order[0].column == rtdb_typed::filter::Column::Id));
+                if is_primary_order && (record_answers || after.is_some()) {
+                    // Primary-ordered pagination uses physical storage-key cursors; preserve exact primary path.
+                    return None;
+                }
+                let page = seek::ordered_page(&defined.def, &query.predicate, order, after.as_ref())?;
+                let Some(IndexKind::Ordered { columns }) =
+                    defined.def.index(&page.index).map(|i| &i.kind)
+                else {
+                    return None;
+                };
+                if is_primary_order && !is_single_value_pinned_index(columns, query.predicate.row_filter()) {
+                    // An unordered or id-ordered query whose index columns are not pinned to a single
+                    // equality value would emit rows in secondary-index order instead of `_id` order.
+                    return None;
+                }
+                let mut requested = vec![COL_ID.to_owned(), COL_PLACE.to_owned()];
+                if defined.def.valid_time {
+                    requested.push(COL_VALID_FROM.to_owned());
+                    requested.push(COL_VALID_TO.to_owned());
+                }
+                if defined.def.expires {
+                    requested.push(COL_EXPIRES.to_owned());
+                }
+                match project {
+                    Projection::All => {
+                        for col in &defined.def.columns {
+                            requested.push(col.name.clone());
+                        }
+                        if defined.def.reads_written() {
+                            requested.push(WRITTEN_COLUMN.to_owned());
+                        }
+                    }
+                    Projection::Columns(cols) => {
+                        for col in cols {
+                            requested.push(col.clone());
+                        }
+                    }
+                }
+                let eff_limit = rtdb_typed::query::effective_limit(*limit);
+                let shape = if !has_fork_ancestry
+                    && eff_limit == 1
+                    && matches!(project, Projection::Columns(cols) if cols.is_empty())
+                    && after.is_none()
+                {
+                    CoverageQueryShape::Exists
+                } else {
+                    CoverageQueryShape::Project { requested_columns: requested }
+                };
+                (
+                    page.index.clone(),
+                    columns.clone(),
+                    None,
+                    false,
+                    Some(page),
+                    is_primary_order,
+                    shape,
+                )
+            }
+            _ => return None,
         };
 
     let index_def = defined.def.index(&index_name)?;
@@ -3314,7 +3238,7 @@ fn plan_typed_covering_query(
     // Check section completeness: if any live segment or persisted file lacks the section, we must not
     // claim zero-base-table index-only execution (repaired_sections_at would have to read base files).
     let coverage = section_coverage(snap, &section_key, cut.basis.position());
-    let has_unindexed_live_tail_or_overlay = has_overlays || !coverage.complete();
+    if !coverage.complete() { return None; }
 
     // Classify every indexed column's encoding fidelity strictly.
     let descriptor = IndexCoverageDescriptor::from_projection(
@@ -3343,10 +3267,7 @@ fn plan_typed_covering_query(
     // Visibility soundness check.
     let (requires_unindexed_visibility, indexed_visibility_column) = match (visibility, access) {
         (_, RowAccess::All) => (false, None),
-        (Some(vis), RowAccess::Labels(labels)) if vis.column == PLACE => {
-            let all_admitted = query.predicate.places.iter().all(|p| labels.contains(p));
-            (!all_admitted, None)
-        }
+        (Some(vis), RowAccess::Labels(_)) if vis.column == PLACE => (!place_access, None),
         (Some(vis), RowAccess::Labels(_)) => {
             let stored_in_index = defined
                 .def
@@ -3369,19 +3290,24 @@ fn plan_typed_covering_query(
 
     // For Rows answers returning `Row` (which includes `row.units` and `AdapterOrigin`), ensure
     // zero unit attachments and no cross-database fork ancestry before activating IndexOnly*.
-    let returns_rows = matches!(query.shape, Shape::Rows { .. }) && !existence_only;
+    let returns_rows = matches!(query.shape, Shape::Rows { .. });
     let requires_unindexed_erasure_units = returns_rows && table_has_any_units(head, &defined.def.table);
     let requires_base_origin_metadata = returns_rows && has_fork_ancestry;
 
-    // If `record_answers` is true on a `Count` with non-range residual, let TypedPages build `CoveredInputs`.
-    let _ = record_answers;
+    // Sparse counts need the prefix work cap and continuation. Recorded residual
+    // counts also need the typed evaluator's covered inputs.
+    if !existence_only && !predicate_in_ranges
+        && (matches!(query.shape, Shape::Count) || record_answers && matches!(query.shape, Shape::CompleteCount))
+    {
+        return None;
+    }
 
     let request = CoverageRequest {
         shape,
         predicate_in_ranges,
         residual_predicate_columns,
         require_audit_proof,
-        has_unindexed_live_tail_or_overlay,
+        has_unindexed_live_tail_or_overlay: false,
         has_unresolved_bitemporal_overlap: has_unresolved_bitemporal,
         requires_unindexed_visibility,
         requires_unindexed_erasure_units,
@@ -3489,6 +3415,7 @@ async fn eval_index_only_count(
     planned: &TypedCoveringPlan,
     visibility: Option<&Visibility>,
     access: RowAccess<'_>,
+    can_record: bool,
     started: Option<std::time::Instant>,
     now_clock: &dyn Fn() -> std::time::Instant,
     budget: &mut ReadBudget,
@@ -3553,6 +3480,35 @@ async fn eval_index_only_count(
         (0, rtdb_index::section::ContributorDigest::default())
     };
 
+    // The erasure obligation covers every admitted valid version in each
+    // selected place, including versions outside the predicate ranges.
+    let row_erasure = if can_record && planned.indexed_visibility_column.is_none()
+        && !defined.def.table.is_legal_hold()
+        && source.head.fold().meta.ancestors().is_empty() && source.head.fold().meta.fork_caps().is_empty()
+        && !table_has_any_units(source.head, &defined.def.table)
+    {
+        let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
+        for place in &query.predicate.places {
+            let range = prefix_range(ordered_place(place));
+            let held = source.sections(&planned.section_key, &range, &[], budget).await?;
+            let read = held.read();
+            let mut scanned = 0;
+            let record = |entry: &rtdb_index::section::SignedEntry| {
+                scanned += 1;
+                erasure.add_version_id(&planned.section_key.table, entry.version, budget)
+            };
+            if let Some((window, now)) = temporal {
+                read.scan_valid_slices(&range, window, now).try_for_each(record)?;
+            } else {
+                read.entries(&range, ScanDirection::Forward).try_for_each(record)?;
+            }
+            source.record_index_scan(read.sections().len(), 0, scanned);
+        }
+        Some(erasure)
+    } else {
+        None
+    };
+
     let derived = if planned.predicate_in_ranges {
         DerivedFootprint::summary(
             planned.section_key.clone(),
@@ -3589,7 +3545,7 @@ async fn eval_index_only_count(
         uncovered_fields: defined.uncovered_fields.clone(),
         answer: Answer::Count(count),
         section_footprint: Some(footprint),
-        row_erasure: None,
+        row_erasure,
         count_contributors: None,
     };
     Ok((answer, query_work))
@@ -4153,6 +4109,15 @@ async fn eval_late_materialize_rows(
     let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let covered_cols = planned.descriptor.lossless_column_names();
+    // Classify once per request. A mixed OR or NOT stays intact for the base row.
+    let index_terms: Vec<_> = query.predicate.row_filter().filter(|_| !can_record).into_iter()
+        .flat_map(seek::conjuncts)
+        .filter(|term| {
+            let mut refs = BTreeSet::new();
+            filter_all_referenced_columns(term, &mut refs);
+            refs.is_subset(&covered_cols)
+        })
+        .collect();
 
     let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = held
         .iter()
@@ -4247,31 +4212,21 @@ async fn eval_late_materialize_rows(
             candidates_examined += 1;
             last_suffix_place = Some((group_suffix.clone(), group_place.clone()));
 
-            // Index-side pre-filter: evaluate every index-evaluable conjunct BEFORE touching base pages!
-            let mut any_entry_passes_index_filter = false;
-            for entry in &group_entries {
-                entries_scanned += 1;
-                if let Some(decoded) = decode_ordered_entry(
+            // Recorded reads owe version and unit dependencies even for a rejected
+            // candidate. Get them from the base row before checking the residual.
+            entries_scanned += group_entries.len();
+            let any_entry_passes_index_filter = index_terms.is_empty() || group_entries.iter().any(|entry| {
+                let Some(decoded) = decode_ordered_entry(
                     entry,
                     planned.descriptor.partitions.len(),
                     planned.descriptor.key_columns.len(),
                     planned.descriptor.filter_columns.len(),
                     planned.descriptor.carries_valid_slices,
-                ) {
-                    let probe_row = decoded_entry_to_row(defined, &planned.index_columns, &decoded);
-                    if entry_visibility_admitted(&probe_row, planned.indexed_visibility_column.as_deref(), access)
-                        && query.predicate.valid.admits(&probe_row.valid)
-                        && index_conjuncts_match(query.predicate.row_filter(), &covered_cols, &probe_row)
-                    {
-                        any_entry_passes_index_filter = true;
-                        break;
-                    }
-                } else {
-                    // Conservative: if decoding fails (e.g., lossy encoding), keep candidate for base fetch.
-                    any_entry_passes_index_filter = true;
-                    break;
-                }
-            }
+                ) else { return true; };
+                let probe_row = decoded_entry_to_row(defined, &planned.index_columns, &decoded);
+                query.predicate.valid.admits(&probe_row.valid)
+                    && index_terms.iter().all(|term| term.matches(&probe_row))
+            });
             if !any_entry_passes_index_filter {
                 if candidates_examined == read::SECTION_PAGE_WORK {
                     break;
@@ -5497,6 +5452,26 @@ mod covering_scan_tests {
         assert_eq!(count_ge_res.answers[0].answer, Answer::Count(2));
         assert_eq!(count_ge_stats.base_table_page_reads, 0);
 
+        let mut complete = count_ge_q.clone();
+        complete.shape = Shape::CompleteCount;
+        complete.predicate.filter = Some(Filter::And(vec![open_ge_150.clone()]));
+        let recorded = TypedReadOptions { record_answers: true, ..Default::default() };
+        let (covered, stats) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&complete), None, &ReaderScope::Unrestricted, recorded, true,
+        ).await.unwrap();
+        let (reference, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&complete), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: true, ..recorded }, true,
+        ).await.unwrap();
+        assert_eq!(covered.work[0].executor, read::Executor::IndexOnlyCount);
+        assert_eq!(covered.answers[0].answer, Answer::Count(2));
+        assert_eq!(stats.base_table_page_reads, 0);
+        assert_eq!(stats.base_table_rows_fetched, 0);
+        assert_eq!(covered.answers[0].answer, reference.answers[0].answer);
+        let evidence = covered.recorded_answers[0].as_ref().unwrap().erasure();
+        assert_eq!(evidence, reference.recorded_answers[0].as_ref().unwrap().erasure());
+        assert!(evidence.intersects(|_| false, |_, version| version.version == 2 && version.ordinal == 0));
+
         // 2. IndexOnlyExists: short-circuits at first live match with 0 base-table page reads!
         let (exists_yes, exists_stats) = AdapterRows::index_exists(
             &head, &files, &count_q, None, &ReaderScope::Unrestricted, false,
@@ -5605,6 +5580,35 @@ mod covering_scan_tests {
             };
             assert_eq!(ids, expected_ids);
             assert!(resume.is_none());
+
+            // Resume after the middle candidate in both directions.
+            let mut resumed = proj_q.clone();
+            let mut suffix = Vec::new();
+            assert!(rtdb_value::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
+            rtdb_value::index_key::ordered_bytes(b"ord-7", &mut suffix);
+            let section = typed_section_key(&def, "by_status_amount", 0).unwrap();
+            resumed.section_after = Some(rtdb_typed::query::SectionCursor {
+                cut: idx_only.cut.basis,
+                context: rtdb_typed::query::SectionCursor::context(
+                    &proj_q, &section, ReaderScope::Unrestricted.read_fingerprint(),
+                    head.erasure_fingerprint(), head.incarnation_at(head.cut().basis.position()),
+                ),
+                position: rtdb_typed::query::SectionPosition::Rows { suffix, place: b"us".to_vec() },
+            });
+            for audit in [false, true] {
+                let (page, _) = AdapterRows::read_typed_with_index_stats(
+                    &head, &files, std::slice::from_ref(&resumed), None, &ReaderScope::Unrestricted,
+                    TypedReadOptions { require_audit_proof: audit, ..recorded }, true,
+                ).await.unwrap();
+                assert_eq!(page.work[0].executor, if audit { read::Executor::LateMaterialize } else { read::Executor::IndexOnlyRows });
+                let Answer::Rows { rows: tail, resume: None } = &page.answers[0].answer else { panic!() };
+                assert_eq!(tail.as_slice(), &rows[2..]);
+                assert!(page.recorded_answers[0].is_some());
+            }
+            resumed.predicate.filter = Some(open_ge_150.clone());
+            assert!(AdapterRows::read_typed_with_index_stats(
+                &head, &files, &[resumed], None, &ReaderScope::Unrestricted, recorded, true,
+            ).await.is_err());
         }
 
         // 4. LateMaterialize: non-covered output column (`notes`) + index range filter (`amount >= 150`)
@@ -5700,6 +5704,20 @@ mod covering_scan_tests {
         assert_eq!(res_rows.len(), 1);
         assert_eq!(res_rows[0].0.id, b"ord-7");
 
+        let mut budget = files.read_budget().unwrap();
+        let scope = ReaderScope::Unrestricted;
+        let (source, defs) = open_typed_sections(
+            &head, &files, res_out.cut, &scope, &BTreeSet::from([def.table.clone()]), &mut budget,
+        ).await.unwrap();
+        let labels = BTreeSet::from([b"us".to_vec()]);
+        let visibility = Visibility { column: "fat_blob".into() };
+        for (request, exists) in [(&residual_q, false), (&count_q, false), (&count_q, true)] {
+            assert!(plan_typed_covering_query(
+                &head, &source, &defs[&def.table], request, source.cut,
+                Some(&visibility), RowAccess::Labels(&labels), false, false, exists,
+            ).is_none());
+        }
+
         // 6. Staged overlay mutation conservatively avoids IndexOnly* and reflects the staged edit!
         let staged = Staged::new(
             vec![Row {
@@ -5717,6 +5735,11 @@ mod covering_scan_tests {
             Vec::new(),
         )
         .unwrap();
+        let staged_rows = Query { staged: staged.clone(), ..late_q.clone() };
+        assert!(plan_typed_covering_query(
+            &head, &source, &defs[&def.table], &staged_rows, source.cut,
+            None, RowAccess::All, false, false, false,
+        ).is_none());
         let staged_count_q = Query { staged, ..count_q.clone() };
         let (staged_res, staged_stats) = AdapterRows::read_typed_with_index_stats(
             &head,

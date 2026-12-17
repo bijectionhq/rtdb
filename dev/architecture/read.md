@@ -157,6 +157,15 @@ A covering ordered index can supply counts, groups, integer sums and extrema fro
 For a label-scoped reader, the range prefix fixes the stored visibility column to admitted labels, after any leading fields fixed by the predicate.
 The plan uses row resolution when a label cannot be fixed within the prefix bound or the index may contain a virtual backfill for that label.
 A count whose predicate is fully expressed by its key ranges adds their signed block summaries at the cut.
+For example, on `(status, amount)`, a nested conjunction fixing `status = open` and bounding `amount >= 150` selects one range per explicit place.
+When the caller records the count, the erasure set still includes the admitted versions below 150 and those with other statuses.
+On a complete unit-free section without fork ancestry, staged edits, overlays or legal holds, the durable reader can enumerate that set from signed entries if every row at each selected place is admitted.
+This costs a scan of the selected places even for a zero count.
+Otherwise recording can read base rows, and contributor redemption independently recovers the requested columns and occurrence evidence.
+A row request with an empty projection and limit one still owes identity, origin, units and a possible continuation.
+Only the separate predicate existence probe can stop at its first live match.
+On recorded ordered pages, late materialization fetches rejected candidates too when needed for erasure evidence.
+A work-limited continuation resumes the merge after its authenticated suffix and place, including when its last page contained no matches.
 Other covered aggregates seek the shortest prefixes fixing their residual predicate, group and measure fields.
 The reader folds each prefix once, weighted by the number of admitted valid slices at the cut.
 At the work bound a group or count answer carries the fragment and a continuation at the first unread prefix.

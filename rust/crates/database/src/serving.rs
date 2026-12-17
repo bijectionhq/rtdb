@@ -960,11 +960,8 @@ impl HostedDatabase {
                     // The writer's row cut includes the speculative suffix and excludes control-only log positions.
                     let cut = head.cut();
                     let register = head.census_register().clone();
-                    let rows = if prefer_columnar {
-                        crate::feeds::AdapterRows::read_typed_at_columnar(&head, &storage, &queries, cut, register, scope, false, None, work).await
-                    } else {
-                        crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, false, None, work).await
-                    };
+                    let options = crate::feeds::TypedReadOptions { prefer_columnar, ..Default::default() };
+                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
                     {
@@ -1031,13 +1028,12 @@ impl HostedDatabase {
                         crate::feeds::read_strict_scan_at(
                             &head, &storage, &queries[0], cut, register, authority.scope, work,
                         ).await
-                    } else if prefer_columnar {
-                        crate::feeds::AdapterRows::read_typed_at_columnar(
-                            &head, &storage, &queries, cut, register, authority.scope, true, Some(&self.tokens), work,
-                        ).await
                     } else {
+                        let options = crate::feeds::TypedReadOptions {
+                            record_answers: true, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit,
+                        };
                         read_typed_at(
-                            &head, &storage, &queries, cut, register, authority.scope, true, Some(&self.tokens), work,
+                            &head, &storage, &queries, cut, register, authority.scope, options, Some(&self.tokens), work,
                         ).await
                     };
                     if rows.is_err() && work.enabled()

@@ -218,7 +218,7 @@ pub struct TypedAnswer {
     pub answer: Answer<AdapterRow>,
     /// The signed ranges used by an ordered page or an index-served aggregate.
     pub section_footprint: Option<ReadFootprint>,
-    /// Dependencies for a row page, gathered from its bounded input window.
+    /// Dependencies for a row page or the full admitted, pre-filter input of a covered count.
     pub row_erasure: Option<AnswerErasure>,
     /// Present only on an explicit held Count redemption.
     pub count_contributors: Option<crate::count_contributors::Page>,
@@ -1434,15 +1434,16 @@ impl<'a> PageOperator<'a> {
     }
 }
 
-struct SectionPageCut {
-    cut: Cut,
-    scope: [u8; 32],
-    erasures: [u8; 32],
-    incarnation: u64,
+/// Retained identity shared by ordinary and covering section readers.
+pub struct SectionPageCut {
+    pub cut: Cut,
+    pub scope: [u8; 32],
+    pub erasures: [u8; 32],
+    pub incarnation: u64,
 }
 
 impl SectionPageCut {
-    fn context(&self, query: &Query, section: &SectionKey) -> Result<[u8; 32]> {
+    pub fn context(&self, query: &Query, section: &SectionKey) -> Result<[u8; 32]> {
         let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
         if let Some(after) = &query.section_after
             && (after.cut != self.cut.basis || after.context != context)
@@ -1518,12 +1519,12 @@ pub async fn read_subject_candidates<S: SectionSource>(
 }
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
-pub(crate) fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
+pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
     match access {
         RowAccess::All => true,
         RowAccess::Labels(labels) => visibility == Some(crate::model::PLACE)
             && !predicate.places.is_empty() && predicate.families.is_empty() && !predicate.has_membership()
-            && predicate.places.iter().all(|place| labels.contains(place)),
+            && predicate.places.iter().all(|place| !place.is_empty() && labels.contains(place)),
         RowAccess::Hidden => false,
     }
 }
