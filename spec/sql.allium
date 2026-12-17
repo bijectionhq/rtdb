@@ -12,6 +12,9 @@
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
 -- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
+-- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
+-- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
+-- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- SQL snapshot tokens name committed cuts and bind the database, principal and admitted history.
 -- Redemption admits the exact cut under the current authority and await floor before binding the statement against that cut.

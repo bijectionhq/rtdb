@@ -8,8 +8,8 @@
 //!
 //! Incoming rows worse than or tied with the heap root are rejected in `O(1)`
 //! without retaining their source batch; evicted batches whose refcount reaches
-//! zero are dropped immediately; and oversized retained batches are compacted
-//! into a single `<= K`-row batch so peak memory stays `O(K)`.
+//! zero are dropped immediately. Source slots are bounded by K plus one incoming
+//! batch. Retained payload bytes depend on batch size and compacted row width.
 
 use std::cmp::Ordering;
 use std::mem::size_of;
@@ -22,7 +22,7 @@ use arrow_array::{
 };
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{
     Column, ColumnBatch,
     gather::{GatherCustody, gather_rows},
@@ -377,6 +377,7 @@ pub(super) struct TopKHeap {
     dirs: Vec<KeyDir>,
     key_columns: Vec<usize>,
     sources: Vec<Option<Source>>,
+    free_slots: Vec<u32>,
     source_rows: usize,
     live_sources: usize,
     retained_bytes: usize,
@@ -394,9 +395,19 @@ impl TopKHeap {
         plan: &SortPlan,
         key_columns: &[usize],
     ) -> Result<Option<Self>> {
-        if limit == 0 || key_types.len() != plan.order.len() || key_types.len() != key_columns.len() {
+        if limit == 0 || limit >= u32::MAX as usize || key_types.is_empty() || key_types.len() != plan.order.len() || key_types.len() != key_columns.len() {
             return Ok(None);
         }
+        let heap_bytes = limit
+            .checked_mul(size_of::<HeapItem>())
+            .and_then(|b| b.checked_add(plan.order.len().checked_mul(
+                size_of::<KeyDir>() + size_of::<usize>() + size_of::<BoundCol<'_>>(),
+            )?))
+            .and_then(|b| b.checked_add(512))
+            .ok_or_else(sort_size_error)?;
+        let Some(reservation) = plan.work.memory().try_reserve(heap_bytes) else {
+            return Ok(None);
+        };
         let mut dirs = Vec::with_capacity(plan.order.len());
         for (ty, expr) in key_types.iter().zip(&plan.order) {
             let Some(spec) = TopKKeySpec::from_logical(ty) else {
@@ -404,18 +415,12 @@ impl TopKHeap {
             };
             dirs.push(KeyDir { spec, descending: expr.descending, nulls_first: expr.nulls_first });
         }
-        let heap_bytes = limit
-            .checked_mul(size_of::<HeapItem>())
-            .and_then(|b| b.checked_add(512))
-            .ok_or_else(sort_size_error)?;
-        let Some(reservation) = plan.work.memory().try_reserve(heap_bytes) else {
-            return Ok(None);
-        };
         Ok(Some(Self {
             limit,
             dirs,
             key_columns: key_columns.to_vec(),
             sources: Vec::new(),
+            free_slots: Vec::new(),
             source_rows: 0,
             live_sources: 0,
             retained_bytes: 0,
@@ -441,6 +446,9 @@ impl TopKHeap {
             return Ok(None);
         }
         let context = plan.work.as_ref();
+        if batch.len > u32::MAX as usize {
+            return Ok(Some(batch));
+        }
         let mut incoming_cols = Vec::with_capacity(self.dirs.len());
         for (&col_idx, &dir) in self.key_columns.iter().zip(&self.dirs) {
             let Some(bound) = batch
@@ -458,6 +466,9 @@ impl TopKHeap {
         let single_exact = self.dirs.len() == 1 && primary_dir.spec.is_exact_inline();
         let primary_exact = primary_dir.spec.is_exact_inline();
 
+        // Choose a slot before any eviction. Slots released during this pass may
+        // be reused by the next batch, never by comparisons against this one.
+        let incoming = self.free_slots.pop().unwrap_or(self.sources.len() as u32);
         let mut source_idx: Option<u32> = None;
         let mut accepted_from_batch = 0usize;
 
@@ -468,7 +479,7 @@ impl TopKHeap {
             let (p_valid, p_key) = primary_col.inline_key(row);
 
             if self.heap.len() < self.limit {
-                let b_idx = *source_idx.get_or_insert(self.sources.len() as u32);
+                let b_idx = *source_idx.get_or_insert(incoming);
                 accepted_from_batch += 1;
                 let item = HeapItem {
                     batch: b_idx,
@@ -477,6 +488,10 @@ impl TopKHeap {
                     primary_valid: p_valid,
                     primary_key: p_key,
                 };
+                if self.heap.len() == self.heap.capacity() {
+                    let target = self.limit.min(self.heap.len().saturating_mul(2));
+                    self.heap.reserve_exact(target - self.heap.len());
+                }
                 self.heap.push(item);
                 let pos = self.heap.len() - 1;
                 self.sift_up_with_incoming(pos, b_idx, &incoming_cols);
@@ -510,13 +525,13 @@ impl TopKHeap {
             }
 
             // Incoming row beats heap[0]: evict heap[0] and sift down.
-            let b_idx = *source_idx.get_or_insert(self.sources.len() as u32);
+            let b_idx = *source_idx.get_or_insert(incoming);
             accepted_from_batch += 1;
             let evicted = self.heap[0];
             if evicted.batch == b_idx {
                 accepted_from_batch -= 1;
             } else {
-                self.decrement_source(evicted.batch as usize);
+                self.decrement_source(evicted.batch as usize, plan)?;
             }
             self.heap[0] = HeapItem {
                 batch: b_idx,
@@ -532,11 +547,16 @@ impl TopKHeap {
         if accepted_from_batch > 0 {
             let batch_bytes = batch.working_set_bytes(context.memory())?;
             let batch_rows = batch.len;
-            self.sources.push(Some(Source { batch, remaining: accepted_from_batch }));
+            let source = Some(Source { batch, remaining: accepted_from_batch });
+            if incoming as usize == self.sources.len() {
+                self.reserve_source_slot()?;
+                self.sources.push(source);
+            } else {
+                self.sources[incoming as usize] = source;
+            }
             self.live_sources += 1;
             self.source_rows += batch_rows;
             self.retained_bytes = self.retained_bytes.saturating_add(batch_bytes);
-            self.sync_reservation(context.memory())?;
             // Compact if retained batches hold far more rows/bytes than `limit`.
             let mem_limit = context.options().memory_bytes;
             if self.retained_bytes > mem_limit / 2
@@ -544,35 +564,41 @@ impl TopKHeap {
             {
                 self.compact(plan)?;
             }
+        } else if (incoming as usize) < self.sources.len() {
+            self.free_slots.push(incoming);
         }
-        // If `accepted_from_batch == 0`, `batch` is dropped immediately here!
         Ok(None)
     }
 
-    fn decrement_source(&mut self, idx: usize) {
+    fn decrement_source(&mut self, idx: usize, plan: &SortPlan) -> Result<()> {
         if let Some(src) = self.sources[idx].as_mut() {
             src.remaining -= 1;
             if src.remaining == 0 {
                 let rows = src.batch.len;
+                let bytes = src.batch.working_set_bytes(plan.work.memory())?;
+                self.retained_bytes = self.retained_bytes.saturating_sub(bytes);
                 self.sources[idx] = None;
+                self.free_slots.push(idx as u32);
                 self.live_sources = self.live_sources.saturating_sub(1);
                 self.source_rows = self.source_rows.saturating_sub(rows);
             }
         }
+        Ok(())
     }
 
-    fn sync_reservation(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let bytes = self
-            .heap
-            .capacity()
-            .saturating_mul(size_of::<HeapItem>())
-            .saturating_add(self.sources.capacity().saturating_mul(size_of::<Option<Source>>()))
-            .saturating_add(512);
-        let lease = Arc::get_mut(&mut self.reservation).expect("TopKHeap owns its reservation");
-        if bytes > lease.bytes() {
-            lease.grow_to(bytes)?;
+    // Reserve room for each source and its eventual vacant slot together.
+    fn reserve_source_slot(&mut self) -> Result<()> {
+        let capacity = self.sources.capacity();
+        if self.sources.len() == capacity {
+            let target = capacity.saturating_mul(2).max(4).min(self.limit + 1);
+            let growth = (target - capacity)
+                .checked_mul(size_of::<Option<Source>>() + size_of::<u32>())
+                .ok_or_else(sort_size_error)?;
+            let lease = Arc::get_mut(&mut self.reservation).expect("TopKHeap owns its reservation");
+            lease.grow_to(lease.bytes().checked_add(growth).ok_or_else(sort_size_error)?)?;
+            self.sources.reserve_exact(target - capacity);
+            self.free_slots.reserve_exact(target - self.free_slots.len());
         }
-        let _ = memory;
         Ok(())
     }
 
@@ -583,27 +609,11 @@ impl TopKHeap {
             return Ok(());
         }
         let memory = plan.work.memory();
-        let width = plan.schema.len();
-        let all_cols: Vec<usize> = (0..width).collect();
-        let mut slot_map = vec![usize::MAX; self.sources.len()];
-        let mut live_batches = Vec::with_capacity(self.live_sources);
-        let mut rows = Vec::with_capacity(self.heap.len());
-        for item in &self.heap {
-            let src_idx = item.batch as usize;
-            let mapped = if slot_map[src_idx] != usize::MAX {
-                slot_map[src_idx]
-            } else {
-                let id = live_batches.len();
-                slot_map[src_idx] = id;
-                live_batches.push(&self.sources[src_idx].as_ref().expect("live source").batch);
-                id
-            };
-            rows.push((mapped, item.row as usize));
-        }
-        let compacted = gather_rows(&live_batches, &rows, &all_cols, GatherCustody::Compact, memory)?;
+        let compacted = self.gather_survivors(plan)?;
         let compacted_bytes = compacted.working_set_bytes(memory)?;
         let compacted_len = compacted.len;
         self.sources.clear();
+        self.free_slots.clear();
         self.sources.push(Some(Source { batch: compacted, remaining: self.heap.len() }));
         for (new_row, item) in self.heap.iter_mut().enumerate() {
             item.batch = 0;
@@ -838,8 +848,17 @@ impl TopKHeap {
         }
         // Preserve original arrival order so fallback stable sort keeps exact tie-breaking!
         self.heap.sort_unstable_by_key(|item| item.seq);
+        self.gather_survivors(plan).map(Some)
+    }
+
+    fn gather_survivors(&self, plan: &SortPlan) -> Result<ColumnBatch> {
         let memory = plan.work.memory();
         let width = plan.schema.len();
+        let scratch = width.saturating_mul(size_of::<usize>())
+            .saturating_add(self.sources.len().saturating_mul(size_of::<usize>()))
+            .saturating_add(self.live_sources.saturating_mul(size_of::<&ColumnBatch>()))
+            .saturating_add(self.heap.len().saturating_mul(size_of::<(usize, usize)>()));
+        let _charge = memory.reserve(scratch)?;
         let all_cols: Vec<usize> = (0..width).collect();
         let mut slot_map = vec![usize::MAX; self.sources.len()];
         let mut live_batches = Vec::with_capacity(self.live_sources);
@@ -856,8 +875,7 @@ impl TopKHeap {
             };
             rows.push((mapped, item.row as usize));
         }
-        let batch = gather_rows(&live_batches, &rows, &all_cols, GatherCustody::Compact, memory)?;
-        Ok(Some(batch))
+        gather_rows(&live_batches, &rows, &all_cols, GatherCustody::Compact, memory)
     }
 
     /// Sorts the surviving `<= limit` rows, skips `offset` rows immediately without
@@ -872,27 +890,26 @@ impl TopKHeap {
 
         let skip = offset.min(items.len());
         for evicted in &items[..skip] {
-            self.decrement_source(evicted.batch as usize);
+            self.decrement_source(evicted.batch as usize, plan)?;
         }
         let kept = &items[skip..];
+        let mut output = context.memory().reserve(kept.len().saturating_mul(
+            size_of::<(usize, usize)>() + size_of::<usize>(),
+        ))?;
         let positions: Vec<(usize, usize)> = kept
             .iter()
             .map(|item| (item.batch as usize, item.row as usize))
             .collect();
         let order: Vec<usize> = (0..positions.len()).collect();
 
-        let bytes = positions
-            .capacity()
-            .saturating_mul(size_of::<(usize, usize)>())
-            .saturating_add(order.capacity().saturating_mul(size_of::<usize>()))
-            .saturating_add(self.sources.capacity().saturating_mul(size_of::<Option<Source>>()))
-            .saturating_add(256);
+        drop(items);
+        drop(self.free_slots);
+        drop(self.dirs);
+        drop(self.key_columns);
+        let source_bytes = self.sources.capacity().saturating_mul(size_of::<Option<Source>>());
         let lease = Arc::get_mut(&mut self.reservation).expect("TopKHeap owns its reservation");
-        if bytes > lease.bytes() {
-            lease.grow_to(bytes)?;
-        } else {
-            lease.shrink_to(bytes)?;
-        }
+        lease.shrink_to(source_bytes.saturating_add(256))?;
+        lease.absorb(Arc::get_mut(&mut output).expect("exclusive output charge"))?;
         Ok(MemoryRun {
             batches: self.sources,
             positions,

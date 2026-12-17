@@ -1261,27 +1261,7 @@ impl Spec {
         let mut build = JoinPositions::new();
         let mut runs = ProbeRuns::new();
 
-        let handle_null = |row: usize, build: &mut JoinPositions<Option<(usize, usize)>>, runs: &mut ProbeRuns, unmatched: &mut Option<(Vec<u8>, Arc<MemoryReservation>)>| -> Result<()> {
-            let mut matched = false;
-            if nulls_match {
-                let null_ords = prim.null_ordinals();
-                if is_single && null_ords.len() > 1 {
-                    return Err(crate::cardinality_violation());
-                }
-                for &ord in null_ords {
-                    matched = true;
-                    if let Some((flags, _)) = unmatched.as_mut() {
-                        flags[ord as usize] = 0;
-                    }
-                    build.push_outer(Some(prim.position(ord)), memory)?;
-                }
-            }
-            if !matched && preserves_probe {
-                build.push_outer(None, memory)?;
-            }
-            runs.end_row(row, build.rows.len(), memory)
-        };
-
+        let null_match = if nulls_match { prim.lookup_null() } else { None };
         let handle_found = |row: usize, found: Option<(u32, u32)>, build: &mut JoinPositions<Option<(usize, usize)>>, runs: &mut ProbeRuns, unmatched: &mut Option<(Vec<u8>, Arc<MemoryReservation>)>| -> Result<()> {
             let mut matched = false;
             if let Some((head, count)) = found {
@@ -1306,14 +1286,14 @@ impl Spec {
             BoundProbeCol::AllNull => {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
-                    handle_null(row, &mut build, &mut runs, unmatched)?;
+                    handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
                 }
             }
             BoundProbeCol::I64(vals, nulls) => {
                 for (row, &val) in vals.iter().enumerate() {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_null(row, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
                     } else {
                         handle_found(row, prim.lookup_i64(val), &mut build, &mut runs, unmatched)?;
                     }
@@ -1324,7 +1304,7 @@ impl Spec {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_null(row, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
                     } else {
                         let found = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches);
                         handle_found(row, found, &mut build, &mut runs, unmatched)?;
@@ -1336,7 +1316,7 @@ impl Spec {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_null(row, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
                     } else {
                         let found = prim.lookup_bytes(arr.value(row), build_batches);
                         handle_found(row, found, &mut build, &mut runs, unmatched)?;

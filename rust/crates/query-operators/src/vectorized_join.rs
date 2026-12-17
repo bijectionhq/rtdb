@@ -162,7 +162,7 @@ pub(crate) struct PrimitiveJoinIndex {
     build_key_col: usize,
     positions: Vec<(u32, u32)>,
     next: Vec<u32>,
-    null_rows: Vec<u32>,
+    null_chain: Option<(u32, u32)>,
     slots: IndexSlots,
     _reservation: Arc<MemoryReservation>,
 }
@@ -230,7 +230,20 @@ impl PrimitiveJoinIndex {
 
         let mut positions = Vec::with_capacity(rows);
         let mut next = vec![EMPTY; rows];
-        let mut null_rows = Vec::new();
+        // NULLs have ordinals just like ordinary keys. Link them in the funded
+        // next array, preserving build order across batch boundaries.
+        let mut null_head = EMPTY;
+        let mut null_tail = EMPTY;
+        let mut null_count = 0u32;
+        let mut append_null = |ord: u32, next: &mut [u32]| {
+            if null_tail == EMPTY {
+                null_head = ord;
+            } else {
+                next[null_tail as usize] = ord;
+            }
+            null_tail = ord;
+            null_count += 1;
+        };
         let mut tails = vec![EMPTY; capacity];
 
         let slots = match key_type {
@@ -250,7 +263,7 @@ impl PrimitiveJoinIndex {
                         let ord = positions.len() as u32;
                         positions.push((b_idx as u32, row as u32));
                         if nulls.is_some_and(|n| !n.is_valid(row)) {
-                            null_rows.push(ord);
+                            append_null(ord, &mut next);
                             continue;
                         }
                         let mut idx = (mix64(val as u64) as usize) & mask;
@@ -292,14 +305,14 @@ impl PrimitiveJoinIndex {
                         let bytes = match bound {
                             BoundBuildCol::Utf8(arr) => {
                                 if arr.is_null(row) {
-                                    null_rows.push(ord);
+                                    append_null(ord, &mut next);
                                     continue;
                                 }
                                 arr.value(row).as_bytes()
                             }
                             BoundBuildCol::Binary(arr) => {
                                 if arr.is_null(row) {
-                                    null_rows.push(ord);
+                                    append_null(ord, &mut next);
                                     continue;
                                 }
                                 arr.value(row)
@@ -340,23 +353,12 @@ impl PrimitiveJoinIndex {
             }
         };
 
-        // Account for `null_rows` capacity if any NULL build rows were stored.
-        let mut reservation = reservation;
-        if !null_rows.is_empty() {
-            let extra = null_rows.capacity().saturating_mul(size_of::<u32>());
-            let total = retained_bytes.saturating_add(extra);
-            let lease = Arc::get_mut(&mut reservation).expect("PrimitiveJoinIndex owns reservation");
-            if lease.grow_to(total).is_err() {
-                return Ok(None);
-            }
-        }
-
         Ok(Some(Self {
             key_type,
             build_key_col,
             positions,
             next,
-            null_rows,
+            null_chain: (null_count != 0).then_some((null_head, null_count)),
             slots,
             _reservation: reservation,
         }))
@@ -433,8 +435,8 @@ impl PrimitiveJoinIndex {
     }
 
     #[inline]
-    pub(crate) fn null_ordinals(&self) -> &[u32] {
-        &self.null_rows
+    pub(crate) fn lookup_null(&self) -> Option<(u32, u32)> {
+        self.null_chain
     }
 
     #[inline]

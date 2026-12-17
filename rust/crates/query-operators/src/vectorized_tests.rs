@@ -889,11 +889,10 @@ async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_o
         seq.push(r as i64);
     }
 
-    let make_input = || -> VecDeque<ColumnBatch> {
+    let make_input = |sizes: &[usize]| -> VecDeque<ColumnBatch> {
         let mut q = VecDeque::new();
         let mut pos = 0;
-        let sizes = [11, 0, 37, 64, 53, 80, 75];
-        for sz in sizes {
+        for &sz in sizes {
             let end = (pos + sz).min(total_rows);
             let len = end - pos;
             q.push_back(make_batch(
@@ -964,33 +963,67 @@ async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_o
 
         for (offset, fetch) in [(0u64, 10u64), (5, 15), (25, 25), (315, 20), (400, 10)] {
             let limit = offset + fetch;
-            let sort = BatchSort::new(
-                BatchInput::native(Box::new(VecBatches(make_input()))),
-                schema.clone(),
-                order.clone(),
-                Arc::new(exec.clone()),
-                offset,
-                limit,
-            )
-            .unwrap();
-            let actual_batches = drain_cursor(sort).await.unwrap();
-            let actual = collect_rows(&actual_batches);
-
             let start = (offset as usize).min(total_rows);
             let end = (limit as usize).min(total_rows);
             let expected: Vec<Vec<Value>> = indices[start..end].iter().map(|&i| full_rows[i].clone()).collect();
 
-            assert_rows_bit_eq(
-                &actual,
-                &expected,
-                &format!("TopK spec={spec:?} offset={offset} fetch={fetch}"),
-            );
+            for sizes in [&[total_rows][..], &[11, 0, 37, 64, 53, 80, 75][..]] {
+                let sort = BatchSort::new(
+                    BatchInput::native(Box::new(VecBatches(make_input(sizes)))),
+                    schema.clone(),
+                    order.clone(),
+                    Arc::new(exec.clone()),
+                    offset,
+                    limit,
+                )
+                .unwrap();
+                let actual_batches = drain_cursor(sort).await.unwrap();
+                let actual = collect_rows(&actual_batches);
+
+                assert_rows_bit_eq(
+                    &actual,
+                    &expected,
+                    &format!("TopK spec={spec:?} offset={offset} fetch={fetch}"),
+                );
+            }
         }
     }
 
     let mem_budget = Arc::clone(&exec.context.memory);
     drop(exec);
     assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn top_k_recycles_evicted_sources_across_single_row_batches() {
+    struct Descending {
+        remaining: i64,
+        memory: Arc<MemoryBudget>,
+    }
+
+    #[async_trait]
+    impl BatchCursor for Descending {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+            if self.remaining == 0 {
+                return Ok(None);
+            }
+            self.remaining -= 1;
+            let key = arrow_col("k", Arc::new(Int64Array::from(vec![self.remaining])), LogicalType::Scalar(ScalarType::I64));
+            Ok(Some(make_batch(vec![key], 1, &self.memory)))
+        }
+    }
+
+    let exec = TestExecution::new(TestOptions::default(), 128 * 1024);
+    let memory = Arc::clone(&exec.context.memory);
+    let key = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64));
+    let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
+    let input = Descending { remaining: 8192, memory: Arc::clone(&memory) };
+    let sort = BatchSort::new(
+        BatchInput::native(Box::new(input)), Schema::new(vec![key]).unwrap(), order, Arc::new(exec), 0, 1,
+    ).unwrap();
+    let rows = collect_rows(&drain_cursor(sort).await.unwrap());
+    assert_rows_bit_eq(&rows, &[vec![Value::I64(0)]], "last batch wins");
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[tokio::test]
@@ -1287,6 +1320,18 @@ async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds
         let actual = collect_rows(&out);
         let expected = reference_join(&build_ref, &probe_ref, kind, swapped);
         assert_rows_bit_eq(&actual, &expected, &format!("I64 join kind={kind:?} swapped={swapped}"));
+
+        let one_batch = |keys: &[Option<i64>], values: &[i64]| {
+            vec![make_batch(vec![
+                arrow_col("key", Arc::new(Int64Array::from(keys.to_vec())), i64_ty.clone()),
+                arrow_col("value", Arc::new(Int64Array::from(values.to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], keys.len(), mem)]
+        };
+        let single = run_primitive_join_case(
+            i64_ty.clone(), one_batch(&build_k, &build_v), one_batch(&probe_k, &probe_v),
+            kind, swapped, false, &exec,
+        ).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&single), &expected, "single-batch nullable I64 join");
     }
 
     // Inner count_only fast path
