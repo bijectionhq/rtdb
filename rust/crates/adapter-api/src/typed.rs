@@ -655,6 +655,7 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
         };
         let joined = match &query.shape {
             Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().and_then(|right| right.staged.as_ref()),
+            Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().and_then(|right| right.staged.as_ref()),
             _ => None,
         };
         query.staged.iter().chain(joined).chain(components.iter().filter_map(|component| component.staged.as_ref()))
@@ -668,7 +669,7 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     let total_edits: usize = decoded.iter().map(|q| {
         let fuse_edits: usize = match &q.query.shape {
             Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
-            Shape::SpatialJoin { right, .. } => right.staged.changes().count(),
+            Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. } => right.staged.changes().count(),
             _ => 0,
         };
         q.query.staged.changes().count().saturating_add(fuse_edits)
@@ -744,7 +745,7 @@ pub struct DecodedQuery {
 }
 
 pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
-    use proto::{query::{Shape as Wire, spatial::Area}, measure::Measure as WireMeasure};
+    use proto::{query::Shape as Wire, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
         Wire::Describe(describe) => {
             if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some() {
@@ -813,36 +814,9 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                 moving_valid_time: frame.moving_valid_time,
             }),
         },
-        Wire::Text(text) => Shape::Text {
-            index: text.index.clone(), query: text.query.clone(), project: projection(text.project.as_ref()), limit: text.limit,
-            after: text.after.as_ref().map(ranked_cursor).transpose()?,
-        },
-        Wire::Vector(vector) => Shape::Vector {
-            index: vector.index.clone(),
-            vector: vector.vector.iter().map(|item| F32(*item)).collect(),
-            near: nearness(vector.nearness.as_ref())?,
-            project: projection(vector.project.as_ref()),
-            limit: vector.limit,
-            after: vector.after.as_ref().map(ranked_cursor).transpose()?,
-            within: vector.within.map(F64),
-        },
-        Wire::Spatial(spatial) => Shape::Spatial {
-            index: spatial.index.clone(),
-            area: match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
-                Area::Within(within) => SpatialArea::Within {
-                    west: F64(within.west), south: F64(within.south), east: F64(within.east), north: F64(within.north),
-                },
-                Area::Near(near) => SpatialArea::Near { lon: F64(near.lon), lat: F64(near.lat), radius_m: F64(near.radius_m) },
-                Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
-                    wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
-                },
-                Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
-                Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
-            },
-            project: projection(spatial.project.as_ref()),
-            limit: spatial.limit,
-            after: spatial.after.as_ref().map(ranked_cursor).transpose()?,
-        },
+        Wire::Text(text) => text_shape(text)?,
+        Wire::Vector(vector) => vector_shape(vector)?,
+        Wire::Spatial(spatial) => spatial_shape(spatial)?,
         Wire::Fuse(fuse) => {
             use proto::query::fuse::component::Rank;
             if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some()
@@ -892,21 +866,26 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                     Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
                     Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
                 },
-                right: JoinRight {
-                    predicate: Predicate {
-                        table: table(right.table.as_ref())?,
-                        places: right.places.iter().map(|place| place.to_vec()).collect(),
-                        families: right.families.iter().map(|family| family.to_vec()).collect(),
-                        valid: valid_select(right.valid.as_ref())?,
-                        filter: right.filter.as_ref().map(filter).transpose()?,
-                    },
-                    index: right.index.clone(),
-                    project: projection(right.project.as_ref()),
-                    staged: right.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
-                },
+                right: join_right(right)?,
                 distance_m: join.distance_m.map(F64),
                 project: projection(join.project.as_ref()),
                 limit: join.limit,
+                after: join.after.as_ref().map(join_cursor).transpose()?,
+            }
+        }
+        Wire::NearestJoin(join) => {
+            use proto::query::nearest_join::Left;
+            let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left ranking"))? {
+                Left::Text(text) => text_shape(text)?,
+                Left::Vector(vector) => vector_shape(vector)?,
+                Left::Spatial(spatial) => spatial_shape(spatial)?,
+            };
+            Shape::NearestJoin {
+                left: Box::new(left),
+                origin: join.origin.clone(),
+                right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
+                radius_m: F64(join.radius_m),
+                per: join.per,
                 after: join.after.as_ref().map(join_cursor).transpose()?,
             }
         }
@@ -1000,6 +979,61 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
     })
 }
 
+fn text_shape(text: &proto::query::Text) -> Result<Shape, Status> {
+    Ok(Shape::Text {
+        index: text.index.clone(), query: text.query.clone(), project: projection(text.project.as_ref()), limit: text.limit,
+        after: text.after.as_ref().map(ranked_cursor).transpose()?,
+    })
+}
+
+fn vector_shape(vector: &proto::query::Vector) -> Result<Shape, Status> {
+    Ok(Shape::Vector {
+        index: vector.index.clone(),
+        vector: vector.vector.iter().map(|item| F32(*item)).collect(),
+        near: nearness(vector.nearness.as_ref())?,
+        project: projection(vector.project.as_ref()),
+        limit: vector.limit,
+        after: vector.after.as_ref().map(ranked_cursor).transpose()?,
+        within: vector.within.map(F64),
+    })
+}
+
+fn spatial_shape(spatial: &proto::query::Spatial) -> Result<Shape, Status> {
+    use proto::query::spatial::Area;
+    Ok(Shape::Spatial {
+        index: spatial.index.clone(),
+        area: match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
+            Area::Within(within) => SpatialArea::Within {
+                west: F64(within.west), south: F64(within.south), east: F64(within.east), north: F64(within.north),
+            },
+            Area::Near(near) => SpatialArea::Near { lon: F64(near.lon), lat: F64(near.lat), radius_m: F64(near.radius_m) },
+            Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
+                wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
+            },
+            Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
+            Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
+        },
+        project: projection(spatial.project.as_ref()),
+        limit: spatial.limit,
+        after: spatial.after.as_ref().map(ranked_cursor).transpose()?,
+    })
+}
+
+fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, Status> {
+    Ok(JoinRight {
+        predicate: Predicate {
+            table: table(right.table.as_ref())?,
+            places: right.places.iter().map(|place| place.to_vec()).collect(),
+            families: right.families.iter().map(|family| family.to_vec()).collect(),
+            valid: valid_select(right.valid.as_ref())?,
+            filter: right.filter.as_ref().map(filter).transpose()?,
+        },
+        index: right.index.clone(),
+        project: projection(right.project.as_ref()),
+        staged: right.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+    })
+}
+
 pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed::query::JoinCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
     let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a join cursor database id must hold 16 bytes"))?;
@@ -1053,11 +1087,12 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::SpatialJoin(_)) => None,
+            Some(Shape::SpatialJoin(_) | Shape::NearestJoin(_)) => None,
             Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let joined = match &query.shape {
             Some(Shape::SpatialJoin(join)) => join.after.as_ref(),
+            Some(Shape::NearestJoin(join)) => join.after.as_ref(),
             _ => None,
         };
         let intent = match (ranked, joined, &query.section_after) {

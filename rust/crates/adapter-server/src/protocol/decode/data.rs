@@ -465,9 +465,10 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                 Some(proto::query::Shape::Fuse(fuse)) => {
                     for component in &fuse.components { table(component.table.as_ref())?; }
                 }
-                Some(proto::query::Shape::SpatialJoin(join)) => {
+                Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
+                    | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
                     table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-                    table(join.right.as_ref().and_then(|right| right.table.as_ref()))?;
+                    table(right.as_ref().and_then(|right| right.table.as_ref()))?;
                 }
                 Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
                 None => return Err(invalid_request_status("a query names its shape")),
@@ -646,9 +647,10 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 Some(proto::query::Shape::Fuse(fuse)) => {
                     for component in &fuse.components { table(component.table.as_ref()).map_err(Malformed)?; }
                 }
-                Some(proto::query::Shape::SpatialJoin(join)) => {
+                Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
+                    | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
                     table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?;
-                    table(join.right.as_ref().and_then(|right| right.table.as_ref())).map_err(Malformed)?;
+                    table(right.as_ref().and_then(|right| right.table.as_ref())).map_err(Malformed)?;
                 }
                 Some(_) => { table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?; }
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
@@ -827,11 +829,12 @@ pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
-/// Whether a query's fusion components or spatial join right side carry staged edits.
+/// Whether a query's fusion components or spatial or nearest join right side carry staged edits.
 fn component_staged(query: &proto::Query) -> bool {
     match &query.shape {
         Some(proto::query::Shape::Fuse(fuse)) => fuse.components.iter().any(|component| component.staged.is_some()),
         Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
+        Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
         _ => false,
     }
 }

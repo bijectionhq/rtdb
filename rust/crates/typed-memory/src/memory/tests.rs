@@ -2657,6 +2657,176 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     assert!(right.iter().flat_map(|page| &page.rows).all(|((row, _), _)| row.id != [16]));
 }
 
+#[test]
+fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_resumes_only_its_ranking() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_typed::{model::{F32, F64}, query::{JoinRight, Nearness}};
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
+    def.indexes.push(IndexDef {
+        name: "by_shape".into(),
+        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+    });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let point = |lon, lat| Geometry::new(Kind::Point, Coords::Point([lon, lat]), wgs84.clone());
+    let fact = |id: u8, place: &[u8], body: &str, geometry: Option<&Geometry>| {
+        let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        if let Some(geometry) = geometry { row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb()))); }
+        Mutation::Put { table, row }
+    };
+    // Left, in place one, every report matching "fox": one on the antimeridian, one without a location and one
+    // with two equidistant right facts east and west of it. Right, in place two: a fact 2.2 km across the
+    // antimeridian, the equidistant pair about 1.1 km away and a fact 55 km away.
+    apply(&mut db, 2, vec![
+        fact(1, b"one", "fox", Some(&point(179.99, 0.0))), fact(2, b"one", "fox", None),
+        fact(3, b"one", "fox", Some(&point(10.0, 10.0))),
+        fact(11, b"two", "clinic", Some(&point(-179.99, 0.0))), fact(12, b"two", "clinic", Some(&point(10.01, 10.0))),
+        fact(13, b"two", "clinic", Some(&point(9.99, 10.0))), fact(14, b"two", "clinic", Some(&point(10.0, 10.5))),
+    ]);
+    let nearest = |radius_m: f64, per: u32, limit: u32| {
+        let Shape::Text { index, query, .. } = text().shape else { unreachable!() };
+        Query {
+            shape: Shape::NearestJoin {
+                left: Box::new(Shape::Text {
+                    index, query, project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit, after: None,
+                }),
+                origin: "shape".into(),
+                right: JoinRight {
+                    predicate: Predicate { places: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
+                    index: "by_shape".into(),
+                    project: Projection::Columns(["body".to_owned()].into_iter().collect()),
+                    staged: Default::default(),
+                },
+                radius_m: F64(radius_m), per, after: None,
+            },
+            ..text()
+        }
+    };
+    // Reads every page, returning each left fact's nearest right facts, metres and has-more evidence, in rank order.
+    type Listed = Vec<(u8, Vec<(u8, f64)>, bool)>;
+    let pages = |db: &MemoryDatabase, scope: &ReaderScope, at: u64, mut query: Query| -> Result<(Listed, usize), String> {
+        let mut listed = Vec::new();
+        let mut pages = 0;
+        loop {
+            let read = complete(db.read(&[query.clone()], Some(at), scope, 1 << 20, Timestamp(9), None))
+                .map_err(|refusal| format!("{refusal:?}"))?;
+            let Answer::Joined { left, right, resume, .. } = &read.result.answers[0].answer else { panic!("a nearest page") };
+            assert_eq!(left.rows.len(), right.len());
+            assert!(left.resume.is_none());
+            assert!(resume.as_ref().is_none_or(|resume| resume.skip == 0 && resume.right.is_none()));
+            for (((row, _), _), page) in left.rows.iter().zip(right) {
+                assert!(!row.columns.contains_key("shape"), "the left projection applies to the returned facts");
+                let metres: Vec<_> = page.rows.iter().map(|((near, _), score)| (near.id[0], score.0)).collect();
+                assert!(metres.windows(2).all(|pair| pair[0].1 <= pair[1].1), "nearest first");
+                listed.push((row.id[0], metres, page.resume.is_some()));
+            }
+            pages += 1;
+            assert!(pages <= 8);
+            let Shape::NearestJoin { after, .. } = &mut query.shape else { unreachable!() };
+            match resume.clone() {
+                Some(resume) => *after = Some(resume),
+                None => return Ok((listed, pages)),
+            }
+        }
+    };
+    let by_id = |listed: &Listed, id: u8| listed.iter().find(|(left, ..)| *left == id).cloned().expect("every ranked fact is listed");
+    let unrestricted = ReaderScope::Unrestricted;
+    let at = db.cut().basis.position();
+
+    let (whole, count) = pages(&db, &unrestricted, at, nearest(5_000.0, 2, 8)).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(whole.iter().map(|(id, ..)| *id).collect::<BTreeSet<_>>(), BTreeSet::from([1, 2, 3]));
+    // Across the antimeridian, about 2.2 km.
+    let (_, across, more) = by_id(&whole, 1);
+    assert_eq!(across.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![11]);
+    assert!(across[0].1 > 2_000.0 && across[0].1 < 2_400.0 && !more);
+    // No location is not the same as no neighbour: it holds an empty page with no evidence of more.
+    assert_eq!(by_id(&whole, 2), (2, Vec::new(), false));
+    // Both equidistant facts, and the 55 km fact lies outside 5 km.
+    let (_, pair, more) = by_id(&whole, 3);
+    assert_eq!(pair.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>(), BTreeSet::from([12, 13]));
+    assert_eq!(pair[0].1, pair[1].1);
+    assert!(!more);
+    // One per fact: the tie resolves in the index's order, the same on every read, and says more lie within reach.
+    let (single, _) = pages(&db, &unrestricted, at, nearest(5_000.0, 1, 8)).unwrap();
+    let (_, first, more) = by_id(&single, 3);
+    assert!(more && first.len() == 1 && pair.iter().any(|(id, _)| *id == first[0].0));
+    assert_eq!(pages(&db, &unrestricted, at, nearest(5_000.0, 1, 8)).unwrap().0, single);
+    // A closed radius: exactly the antimeridian distance keeps it, one metre less drops it.
+    let (_, exact, _) = by_id(&pages(&db, &unrestricted, at, nearest(across[0].1, 2, 8)).unwrap().0, 1);
+    assert_eq!(exact.len(), 1);
+    let (_, short, _) = by_id(&pages(&db, &unrestricted, at, nearest(across[0].1 - 1.0, 2, 8)).unwrap().0, 1);
+    assert!(short.is_empty());
+    // One ranked fact a page lists the same facts in the same order over three pages.
+    let (paged, count) = pages(&db, &unrestricted, at, nearest(5_000.0, 2, 1)).unwrap();
+    assert_eq!((paged, count), (whole.clone(), 3));
+
+    // The cursor binds the radius, per, both projections, both overlays and the cut.
+    let first = complete(db.read(&[nearest(5_000.0, 2, 1)], Some(at), &unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+    let Answer::Joined { resume: Some(cursor), .. } = &first.result.answers[0].answer else { panic!("more ranked facts") };
+    let mut next = nearest(5_000.0, 2, 1);
+    let Shape::NearestJoin { after, .. } = &mut next.shape else { unreachable!() };
+    *after = Some(cursor.clone());
+    assert!(pages(&db, &unrestricted, at, next.clone()).is_ok());
+    for change in 0..7 {
+        let mut altered = next.clone();
+        let Shape::NearestJoin { right, radius_m, per, after: Some(cursor), .. } = &mut altered.shape else { unreachable!() };
+        match change {
+            0 => *radius_m = F64(4_000.0),
+            1 => *per = 1,
+            2 => right.project = Projection::All,
+            3 => right.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"two".to_vec(), vec![12])]).unwrap(),
+            4 => cursor.skip = 1,
+            5 => cursor.generation[0] ^= 1,
+            _ => altered.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"one".to_vec(), vec![3])]).unwrap(),
+        }
+        assert!(pages(&db, &unrestricted, at, altered).is_err(), "change {change} must not resume");
+    }
+
+    // Bounds and left rankings the read refuses.
+    for refused in [nearest(5_000.0, 0, 8), nearest(5_000.0, 65, 8), nearest(-1.0, 1, 8), nearest(f64::NAN, 1, 8), nearest(5_000.0, 1, 33)] {
+        assert!(pages(&db, &unrestricted, at, refused).is_err());
+    }
+    let mut approximate = nearest(5_000.0, 1, 8);
+    let Shape::NearestJoin { left, .. } = &mut approximate.shape else { unreachable!() };
+    **left = Shape::Vector {
+        index: "by_shape".into(), vector: vec![F32(1.0)], near: Some(Nearness::Approximate { recall: F64(0.9) }),
+        project: Projection::All, limit: 1, after: None, within: None,
+    };
+    assert!(pages(&db, &unrestricted, at, approximate).is_err());
+    let mut own_cursor = nearest(5_000.0, 1, 8);
+    let Shape::NearestJoin { left, .. } = &mut own_cursor.shape else { unreachable!() };
+    let Shape::Text { after, .. } = left.as_mut() else { unreachable!() };
+    *after = cursor.left.clone();
+    assert!(pages(&db, &unrestricted, at, own_cursor).is_err());
+
+    // A reader who cannot read the right side's place is refused rather than served a partial page.
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
+    assert!(pages(&db, &scoped, at, nearest(5_000.0, 2, 8)).is_err());
+    // Staged right retractions leave a located fact with no neighbour, still located.
+    let mut staged = nearest(5_000.0, 2, 8);
+    let Shape::NearestJoin { right, .. } = &mut staged.shape else { unreachable!() };
+    right.staged = rtdb_typed::query::Staged::new(Vec::new(), (11..=14).map(|id| (b"two".to_vec(), vec![id])).collect()).unwrap();
+    let (none, _) = pages(&db, &unrestricted, at, staged).unwrap();
+    assert!(none.iter().all(|(_, near, more)| near.is_empty() && !more));
+
+    // A later write is invisible at the held cut and visible at a fresh one.
+    apply(&mut db, 3, vec![fact(15, b"two", "clinic", Some(&point(10.0, 10.001)))]);
+    assert_eq!(pages(&db, &unrestricted, at, next.clone()).unwrap().0, whole[1..].to_vec());
+    let fresh = db.cut().basis.position();
+    let (_, closer, _) = by_id(&pages(&db, &unrestricted, fresh, nearest(5_000.0, 2, 8)).unwrap().0, 3);
+    assert_eq!(closer[0].0, 15);
+    // An origin that is not a point is refused rather than ranked from an arbitrary position.
+    let line = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 1.0]]), wgs84.clone());
+    apply(&mut db, 4, vec![fact(4, b"one", "fox", Some(&line))]);
+    assert!(pages(&db, &unrestricted, db.cut().basis.position(), nearest(5_000.0, 2, 8)).is_err());
+}
+
 fn point_wkb_with_negative_zero() -> Vec<u8> {
     let mut wkb = vec![1, 1, 0, 0, 0];
     wkb.extend_from_slice(&(-0.0f64).to_le_bytes());

@@ -751,7 +751,7 @@ async fn evaluate_pages<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
-    if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. })) {
+    if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. })) {
         // A join's right reads depend on its left page, so each query of the batch is answered in turn at the cut.
         let mut answers = Vec::with_capacity(queries.len());
         let mut fuse_inputs = BTreeMap::new();
@@ -759,6 +759,8 @@ async fn evaluate_pages<S: SectionSource>(
         for (number, query) in queries.iter().enumerate() {
             let result = if matches!(query.shape, Shape::SpatialJoin { .. }) {
                 join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report).await?
+            } else if matches!(query.shape, Shape::NearestJoin { .. }) {
+                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report).await?
             } else {
                 Box::pin(evaluate_pages(
                     captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, report,
@@ -960,6 +962,84 @@ async fn join_answer<S: SectionSource>(
     if let Some(cursor) = &mut resume { cursor.generation = generation(cursor); }
     page.resume = None;
     page.rows = kept;
+    answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
+    answer.section_footprint = None;
+    answer.row_erasure = None;
+    let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
+    if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
+    Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
+}
+
+/// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
+/// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
+/// footprint and work bound. Each right read is complete, so the page resumes its left ranking alone; a right
+/// page's cursor only says that more facts lie within the radius.
+#[allow(clippy::too_many_arguments)]
+async fn nearest_answer<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+) -> Result<ReadResult> {
+    let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { unreachable!() };
+    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
+    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
+    query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
+    let selection = |def: &TableDef, name: &str| {
+        section_key(def, name, captured.generation(&def.table.table_ref()))
+            .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No ranked projection"))
+    };
+    let left_index = query.nearest_left_index().expect("the left ranking was checked");
+    let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
+    let request = bincode::serialize(&(
+        (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
+        (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
+    )).expect("a typed nearest join has a fixed serialization");
+    let binding = Sha256::new_with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0").chain_update(request);
+    let generation = |left: &Option<crate::query::RankedCursor>| -> [u8; 32] {
+        let position = bincode::serialize(left).expect("a ranked position has a fixed serialization");
+        binding.clone().chain_update(position).finalize().into()
+    };
+    if let Some(cursor) = after {
+        cursor.check(cut.basis, generation(&cursor.left))?;
+    }
+    let mut parts = Vec::new();
+    let read = Box::pin(evaluate_pages(
+        captured, admission, definitions, std::slice::from_ref(&query.nearest_left()), cut, scope, erasures, incarnation, clock,
+        report,
+    )).await?;
+    let mut answer = read.answers.into_iter().next().expect("one left answer");
+    parts.extend(read.work);
+    let mut page = match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
+        Answer::Ranked(page) | Answer::Nearest { page, .. } => page,
+        _ => return Err(invalid_predicate("A correlated nearest read's left side answers a ranked page")),
+    };
+    let mut pages = Vec::with_capacity(page.rows.len());
+    for ((row, _), _) in &page.rows {
+        let probe = query.nearest_right(row.columns.get(origin)).map_err(invalid_predicate)?;
+        let right_page = match probe {
+            Some(probe) => {
+                let read = Box::pin(evaluate_pages(
+                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock,
+                    report,
+                )).await?;
+                parts.extend(read.work);
+                match read.answers.into_iter().next().map(|answer| answer.answer) {
+                    Some(Answer::Ranked(page)) => page,
+                    _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
+                }
+            }
+            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into() },
+        };
+        pages.push(right_page);
+    }
+    let resume = page.resume.take().map(|left| {
+        let generation = generation(&Some(left.clone()));
+        JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }
+    });
+    // The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
+    let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
+        unreachable!("the left ranking was checked")
+    };
+    page.rows = page.rows.into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
@@ -1431,7 +1511,7 @@ impl<'a> PageOperator<'a> {
             Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
                 | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
                 unit.map_or(Self::Scalar, Self::Units),
-            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } =>
+            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
                 unreachable!("the evaluator handles these shapes before selecting a page operator"),
         }
     }
@@ -3011,7 +3091,8 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
-        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } => unreachable!(),
+        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
+            unreachable!(),
     }
 }
 

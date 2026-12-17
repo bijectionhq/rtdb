@@ -481,7 +481,28 @@ pub fn query_to_wire(
                 after: after.as_ref().map(join_cursor_to_wire),
             })
         }
-
+        Shape::NearestJoin { left, origin, right, radius_m, per, after } => {
+            use q::nearest_join::Left;
+            let ranked = Query { predicate: query.predicate.clone(), shape: left.as_ref().clone(), staged: Default::default(), section_after: None };
+            let left = match query_to_wire(&ranked, None)?.shape {
+                Some(q::Shape::Text(text)) => Left::Text(text),
+                Some(q::Shape::Vector(vector)) => Left::Vector(vector),
+                Some(q::Shape::Spatial(spatial)) => Left::Spatial(spatial),
+                _ => return Err(invalid("a correlated nearest read ranks its left facts by text, vector or spatial index")),
+            };
+            let p = predicate_to_wire(&right.predicate);
+            q::Shape::NearestJoin(q::NearestJoin {
+                left: Some(left),
+                origin: origin.clone(),
+                right: Some(q::spatial_join::Right {
+                    table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
+                    staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: projected(&right.project),
+                }),
+                radius_m: radius_m.0,
+                per: *per,
+                after: after.as_ref().map(join_cursor_to_wire),
+            })
+        }
     };
     Ok(proto::Query {
         predicate: (!matches!(query.shape, Shape::Fuse { .. })).then(|| predicate_to_wire(&query.predicate)),

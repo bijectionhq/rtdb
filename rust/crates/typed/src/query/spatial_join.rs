@@ -14,21 +14,33 @@
 //! completed. Every left page reads at most [`JOIN_LEFT_ROWS`] facts, and
 //! every right read inspects at most [`super::MAX_SPATIAL_CANDIDATES`]
 //! candidates, so a page's work is bounded.
+//!
+//! A correlated nearest read (`Shape::NearestJoin`) composes the same way
+//! over a left ranked page: text, exact vector or spatial. It keeps the left
+//! ranking's order and reads, for each left fact, the right facts nearest the
+//! point in its origin column within a radius, as one ordinary distance read
+//! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
+//! always ends after its last left fact and resumes the left ranking alone.
 
 use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind as GeometryKind};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::coord::Cut;
 
-use super::{Projection, Query, RankedCursor, Shape, SpatialArea, Staged, check_ranked_cut};
+use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, check_ranked_cut};
 use crate::{
     filter::Predicate,
-    model::{F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
+    model::{ColumnType, F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
 };
 
 /// The left facts one join page reads. A page that pairs none of them
 /// still advances past them.
 pub const JOIN_LEFT_ROWS: u32 = 32;
+
+/// The most right facts a correlated nearest read lists for one left fact.
+/// With [`JOIN_LEFT_ROWS`] left facts a page holds at most 2,048 right facts.
+pub const NEAREST_PER: u32 = 64;
+const _: () = assert!(JOIN_LEFT_ROWS * NEAREST_PER <= MAX_ANSWER_ROWS);
 
 /// The right side of a join: a spatial index of a table, read at the same
 /// cut, with its own places, filter, valid-time selection and staged edits.
@@ -110,8 +122,104 @@ impl Query {
 
     /// Every predicate the join reads: its left and right sides.
     pub(super) fn join_predicates(&self) -> Option<[&Predicate; 2]> {
-        let Shape::SpatialJoin { right, .. } = &self.shape else { return None };
+        let (Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. }) = &self.shape else { return None };
         Some([&self.predicate, &right.predicate])
+    }
+
+    /// The index of a correlated nearest read's left ranking.
+    pub fn nearest_left_index(&self) -> Option<&str> {
+        let Shape::NearestJoin { left, .. } = &self.shape else { unreachable!() };
+        match left.as_ref() {
+            Shape::Text { index, .. } | Shape::Vector { index, .. } | Shape::Spatial { index, .. } => Some(index),
+            _ => None,
+        }
+    }
+
+    /// A correlated nearest read's left page: its ranked shape with every column, so each fact's origin is at
+    /// hand, resumed at the left position of `after`.
+    pub fn nearest_left(&self) -> Query {
+        let Shape::NearestJoin { left, after: cursor, .. } = &self.shape else { unreachable!() };
+        let mut shape = left.as_ref().clone();
+        if let Shape::Text { after, project, .. } | Shape::Vector { after, project, .. }
+            | Shape::Spatial { after, project, .. } = &mut shape
+        {
+            *after = cursor.as_ref().and_then(|cursor| cursor.left.clone());
+            *project = Projection::All;
+        }
+        Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None }
+    }
+
+    /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one
+    /// fact ahead, so its cursor is set exactly when another fact lies within the radius. None when the origin
+    /// holds no position: it is null or an empty point. Any other origin is refused, since a distance read ranks
+    /// from one position.
+    pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
+        let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { unreachable!() };
+        let [lon, lat] = match origin {
+            None | Some(Value::Null) => return Ok(None),
+            Some(Value::Point { lon, lat }) => [lon.0, lat.0],
+            Some(Value::Geometry(wkb)) => match rtdb_index::spatial::stored_shape(wkb) {
+                Some(geometry) if matches!(geometry.kind, GeometryKind::Point) && geometry.is_empty() => return Ok(None),
+                Some(Geometry { kind: GeometryKind::Point, coords: Coords::Point(position), .. }) => position,
+                _ => return Err("A correlated nearest origin is a point".into()),
+            },
+            Some(_) => return Err("A correlated nearest origin is a point".into()),
+        };
+        Ok(Some(Query {
+            predicate: right.predicate.clone(),
+            shape: Shape::Spatial {
+                index: right.index.clone(), area: SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m: *radius_m },
+                project: right.project.clone(), limit: *per, after: None,
+            },
+            staged: right.staged.clone(),
+            section_after: None,
+        }))
+    }
+
+    /// The correlated nearest read's own bounds and both sides' shapes, against their tables. The left ranking
+    /// is exact and single: text, exact vector or spatial. An approximate or fused left ranking carries
+    /// evidence that one right read per fact would not preserve.
+    pub fn check_nearest(&self, left_def: &TableDef, right_def: &TableDef) -> Result<(), String> {
+        let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { unreachable!() };
+        let limit = match left.as_ref() {
+            Shape::Text { limit, after: None, .. } | Shape::Spatial { limit, after: None, .. }
+                | Shape::Vector { limit, after: None, near: Some(Nearness::Exact), .. } => *limit,
+            Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { near: Some(Nearness::Exact), .. } =>
+                return Err("A correlated nearest read resumes its left ranking through its own cursor".into()),
+            _ => return Err("A correlated nearest read ranks its left facts by text, exact vector or spatial index".into()),
+        };
+        if limit == 0 || limit > JOIN_LEFT_ROWS {
+            return Err(format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"));
+        }
+        if *per == 0 || *per > NEAREST_PER {
+            return Err(format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"));
+        }
+        if !radius_m.0.is_finite() || radius_m.0 < 0.0 {
+            return Err("A correlated nearest distance must be finite and nonnegative".into());
+        }
+        if self.section_after.is_some() {
+            return Err("A correlated nearest read resumes through its own cursor".into());
+        }
+        if self.predicate.has_membership() || right.predicate.has_membership() {
+            return Err("A correlated nearest read reads named places on both sides".into());
+        }
+        if after.as_ref().is_some_and(|after| after.skip != 0 || after.right.is_some()) {
+            return Err("A correlated nearest cursor resumes only its left ranking".into());
+        }
+        if !matches!(left_def.column(origin).map(|column| &column.ty), Some(ColumnType::Point | ColumnType::Geometry)) {
+            return Err(format!("Table {} has no point column {origin}", left_def.table));
+        }
+        if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
+            return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
+        }
+        let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
+            unreachable!("the left ranking was matched above")
+        };
+        project.check(left_def)?;
+        self.nearest_left().check(left_def)?;
+        let probe = self.nearest_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }))?
+            .expect("a point is an origin");
+        probe.check(right_def)
     }
 
     /// The join's own bounds and both sides' shapes, against their tables.

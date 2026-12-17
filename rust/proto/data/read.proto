@@ -336,6 +336,33 @@ message Query {
     uint32 limit = 9;
     JoinCursor after = 10;
   }
+  // For each fact of a left ranked page, in its rank order, at most `per`
+  // facts of the right spatial index nearest the point in the left `origin`
+  // column, within radius_m closed geodesic WGS84 metres, nearest first, ties
+  // in the index's order. The enclosing Query's predicate and staged edits
+  // select the left side. The left Text, exact Vector or Spatial ranks 1 to 32
+  // facts and names no cursor of its own: `after` resumes it. Its projection
+  // applies to the returned left facts; the read itself sees every column.
+  // Each right read is a Near read of one origin at the same cut. A left fact
+  // whose origin is null or an empty point has an empty right page; any other
+  // origin that is not a point is refused. Answer.Joined holds one right page
+  // per left fact, whose cursor only says that more facts lie within the
+  // radius. Neither side may name an indexed place set.
+  message NearestJoin {
+    oneof left {
+      Text text = 1;
+      Vector vector = 2;
+      Spatial spatial = 3;
+    }
+    string origin = 4;
+    SpatialJoin.Right right = 5;
+    double radius_m = 6;
+    // 1 to 64 right facts per left fact.
+    uint32 per = 7;
+    // Echo Answer.Joined.resume unchanged, at the same cut. It never holds a
+    // skip or a right cursor.
+    JoinCursor after = 8;
+  }
   // Echo Answer.Joined.resume unchanged, at the same cut.
   message JoinCursor {
     // The left page the join reads; absent for the first.
@@ -404,6 +431,7 @@ message Query {
     StrictScan strict_scan = 31;
     FamilySubjects family_subjects = 32;
     SpatialJoin spatial_join = 33;
+    NearestJoin nearest_join = 34;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

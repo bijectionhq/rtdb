@@ -337,7 +337,9 @@ message Answer {
   }
   // One spatial join page. right[i] holds the matches of left's i-th fact,
   // in leaf order; each Rows keeps its own footprint. left.ranked_resume is
-  // unset: resume continues the join.
+  // unset: resume continues the join. For a NearestJoin, right[i] holds the
+  // nearest facts of left's i-th fact, nearest first, and its ranked_resume
+  // only says that more facts lie within the radius.
   message Joined {
     Rows left = 1;
     repeated Rows right = 2;

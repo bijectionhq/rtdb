@@ -84,6 +84,14 @@ Keep the left footprint and every attempted right footprint under the read's cus
 Joins refuse indexed place sets on either side and seal no selection witness or recorded answer.
 A speculative read refuses a join continuation.
 
+A correlated nearest read (`Shape::NearestJoin`, same module) composes a ranked left page with a right spatial index.
+The left ranking is text, exact vector or spatial, at most 32 facts, read with every column; the caller's left projection applies to the returned facts.
+For each left fact, in rank order, the point in its `origin` column is the centre of one ordinary `Near` read of at most `per` (1 to 64) right facts within the closed radius, nearest first, ties in the index's order.
+The window's one-fact lookahead sets the right page's cursor exactly when another fact lies within the radius, so it is has-more evidence and never resumed.
+A null or empty-point origin yields an empty right page without a cursor; any other non-point origin refuses the read.
+Every right read completes, so `Answer::Joined.resume` holds only the left ranked cursor, bound to the whole request by its generation.
+An approximate or fused left ranking is refused, since one right read per fact would drop its served evidence.
+
 A right probe can stop at its candidate bound with zero matches.
 Only the absence of a right cursor completes that fact.
 For example, if two matches consume two of three pair slots, the next probe may return one pair and a cursor.

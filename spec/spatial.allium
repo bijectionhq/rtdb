@@ -111,3 +111,20 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     ensures:
         pairs.count <= limit
 }
+
+rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
+    -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
+    -- For each left fact, in rank order, the point in its origin column is the centre of one ordinary right Near read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
+    -- A left fact whose origin is null or an empty point has an empty right page with no cursor: no location is distinct from no neighbour. Any other origin that is not a point refuses the read.
+    -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
+    -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.
+    -- Bind both selections, overlays, the left ranking, origin, right projection, radius, per, index identities, scope, incarnation and erase mask to the timed cut.
+    -- An approximate or fused left ranking is refused: one right read per fact would not preserve its served evidence.
+    -- Keep the left footprint and one footprint per right read under the read custody cover. Neither side names an indexed place set; the read seals no selection witness or recorded answer.
+    when: TypedNearestJoinExecuted(left_facts, right_pages, per)
+    requires: left_facts.count <= 32 and per <= 64 and right_pages.count = left_facts.count
+
+    ensures:
+        for page in right_pages:
+            page.rows.count <= per
+}
