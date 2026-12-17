@@ -586,7 +586,15 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         Executor::PrimaryArrowFilter => WireExecutor::PrimaryArrowFilter,
         Executor::StrictScan => WireExecutor::StrictScan,
     };
+    use proto::query_work::ExactFallback as WireFallback;
+    use rtdb_typed::read::ExactFallback;
+    let exact_fallback = match work.exact_fallback {
+        None => WireFallback::Unspecified,
+        Some(ExactFallback::ReaderLabels) => WireFallback::ReaderLabels,
+        Some(ExactFallback::NoActiveRouter) => WireFallback::NoActiveRouter,
+    };
     proto::QueryWork {
+        exact_fallback: exact_fallback as i32,
         executor: executor as i32,
         served_by_replica: None,
         join: work.join.map(|join| proto::JoinWork {

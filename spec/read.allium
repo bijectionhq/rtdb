@@ -722,6 +722,8 @@ entity SealedSnapshotRead {
 -- It rechecks visibility and deadline custody before returning the selected holder's cut and slot root.
 -- Hosted and embedded debt observations classify the same exact-place reaction slots from their captured deadline state.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
+-- QueryWork.exact_fallback names why a ranking that allowed approximation was answered exactly: the reader's labels filter versions inside a place, or no admitted place has an active router.
+-- It is unset when the request required an exact ranking, when the answer is approximate and when no place was admitted.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
 -- A Native query for a restricted reader returns rows at the current admitted view and an empty progress trailer.

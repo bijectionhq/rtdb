@@ -654,6 +654,7 @@ async fn read_typed_at_mode_inner(
                         sections_read: 0,
                         serve_ns: now().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
                         exact: true,
+                        exact_fallback: None,
                         member_roots: 0,
                     });
                     // Only decode final post-filter post-limit rows when `Guard::Answer` recording needs a digest.
@@ -3823,6 +3824,7 @@ async fn eval_index_only_count(
         sections_read: u64::from(count > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
+        exact_fallback: None,
         member_roots: 0,
     });
     let answer = TypedAnswer {
@@ -4322,6 +4324,7 @@ async fn eval_late_materialize_count(
         sections_read: u64::from(entries_scanned > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
+        exact_fallback: None,
         member_roots: 0,
     });
     let answer = TypedAnswer {
@@ -4462,6 +4465,7 @@ async fn eval_index_only_rows(
             sections_read: 0,
             serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
             exact: true,
+            exact_fallback: None,
             member_roots: 0,
         });
         return Ok((
@@ -4723,6 +4727,7 @@ async fn eval_index_only_rows(
         sections_read: u64::from(rows_examined > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
+        exact_fallback: None,
         member_roots: 0,
     });
 
@@ -4816,6 +4821,7 @@ async fn eval_late_materialize_rows(
             sections_read: 0,
             serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
             exact: true,
+            exact_fallback: None,
             member_roots: 0,
         });
         return Ok((
@@ -5281,6 +5287,7 @@ async fn eval_late_materialize_rows(
         sections_read: u64::from(rows_examined > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
+        exact_fallback: None,
         member_roots: 0,
     });
 

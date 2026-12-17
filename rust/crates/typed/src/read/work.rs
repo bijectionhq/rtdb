@@ -35,6 +35,16 @@ pub enum Executor {
     StrictScan,
 }
 
+/// Why a ranking that allowed approximation was answered exactly. The reader that declined the approximate path names it,
+/// so a new reason must be added here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExactFallback {
+    /// The reader's labels filter versions inside a place, where a router could count versions it may not see.
+    ReaderLabels,
+    /// No router is active at any admitted place.
+    NoActiveRouter,
+}
+
 /// Breakdown of the admitted total, including right reads with no matches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JoinWork {
@@ -61,6 +71,9 @@ pub struct QueryWork {
     pub sections_read: u64,
     pub serve_ns: u64,
     pub exact: bool,
+    /// Set only when the request allowed an approximate ranking and its answer is exact by fallback. A fusion keeps the
+    /// first in component order.
+    pub exact_fallback: Option<ExactFallback>,
     /// Distinct admitted PlaceSet roots, including roots without matching data.
     pub member_roots: u64,
 }
@@ -178,7 +191,7 @@ impl QueryWork {
             join: None,
             executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
-            member_roots: 0,
+            exact_fallback: None, member_roots: 0,
         }
     }
 
@@ -212,6 +225,7 @@ impl QueryWork {
             work.serve_ns = work.serve_ns.saturating_add(component.serve_ns);
             work.member_roots = work.member_roots.saturating_add(component.member_roots);
             work.exact &= component.exact;
+            work.exact_fallback = work.exact_fallback.or(component.exact_fallback);
         }
         work
     }
@@ -263,7 +277,7 @@ impl QueryWork {
 
 #[cfg(test)]
 mod tests {
-    use super::{JoinWork, QueryWork};
+    use super::{ExactFallback, JoinWork, QueryWork};
     use crate::optimizer::Choice;
 
     #[test]
@@ -283,6 +297,14 @@ mod tests {
         component.choice = Some(Choice::complete_zero(2));
         let work = QueryWork::fused([component, QueryWork::empty()].into_iter());
         assert_eq!(work.choice, None);
+    }
+
+    #[test]
+    fn a_fusion_keeps_the_reason_one_component_fell_back() {
+        let mut vector = QueryWork::empty();
+        vector.exact_fallback = Some(ExactFallback::NoActiveRouter);
+        assert_eq!(QueryWork::fused([QueryWork::empty(), vector].into_iter()).exact_fallback, Some(ExactFallback::NoActiveRouter));
+        assert_eq!(QueryWork::fused([QueryWork::empty(), QueryWork::empty()].into_iter()).exact_fallback, None);
     }
 
     #[test]

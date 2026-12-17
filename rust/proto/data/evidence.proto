@@ -311,6 +311,14 @@ message QueryWork {
   optional bool served_by_replica = 14;
   // Breakdown of rows_examined. Absent outside a completed join.
   JoinWork join = 15;
+  // Why a ranking that allowed approximation was answered exactly. Unspecified when the request required an exact
+  // ranking, when the answer is approximate and for unranked queries.
+  enum ExactFallback {
+    EXACT_FALLBACK_UNSPECIFIED = 0;
+    READER_LABELS = 1;
+    NO_ACTIVE_ROUTER = 2;
+  }
+  ExactFallback exact_fallback = 16;
 }
 
 message JoinWork {

@@ -3168,6 +3168,39 @@ fn a_place_scoped_spatial_rank_ignores_unadmitted_places_in_its_candidates_and_p
     });
 }
 
+#[test]
+fn an_approximate_request_answered_exactly_names_its_own_reason() {
+    use rtdb_typed::query::Nearness;
+    use rtdb_value::labels::LabelScope;
+
+    let world = |visibility: &str, hidden: u8| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![scoped_vector_table(visibility)]);
+        let hidden = (0..hidden).map(|id| scoped_vector(b"two", 10 + id, (1.0, 0.0), "keep", b"secret"));
+        apply(&mut db, 2, std::iter::once(scoped_vector(b"one", 1, (1.0, 0.0), "keep", b"one")).chain(hidden).map(put_scoped_vector).collect());
+        db
+    };
+    let approximate = || scoped_vector_query(&[b"one", b"two"], Default::default());
+    let mut exact = approximate();
+    let Shape::Vector { near, .. } = &mut exact.shape else { unreachable!() };
+    *near = Some(Nearness::Exact);
+    let tick = std::time::Instant::now();
+    let clock = || tick;
+    let reason = |db: &MemoryDatabase, query: Query, scope: &ReaderScope| {
+        let work = complete(db.read(&[query], None, scope, 1 << 20, Timestamp(9), Some(&clock))).unwrap().result.work.remove(0);
+        assert_eq!((work.access, work.exact), (read::AccessPath::VectorExact, true));
+        work.exact_fallback
+    };
+    let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
+    for hidden in [1, 24] {
+        let (places, labels) = (world(rtdb_typed::model::PLACE, hidden), world("label", hidden));
+        assert_eq!(reason(&places, approximate(), &ReaderScope::Unrestricted), Some(read::ExactFallback::NoActiveRouter));
+        assert_eq!(reason(&places, approximate(), &scoped), Some(read::ExactFallback::NoActiveRouter));
+        assert_eq!(reason(&labels, approximate(), &scoped), Some(read::ExactFallback::ReaderLabels));
+        assert_eq!(reason(&labels, exact.clone(), &scoped), None);
+    }
+}
+
 /// Two worlds differ only in the rows at a place the reader's place label does not admit.
 fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
     use rtdb_typed::{model::F64, query::RankedCursor};

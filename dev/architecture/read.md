@@ -893,6 +893,8 @@ Scoped requests for explicit cut selection, tracking, pagination or applied posi
 Its reported row payload count is zero.
 This contract is advertised as `typed.refusal-query-work`.
 The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
+`exact_fallback` names why a ranking that allowed approximation was answered exactly, and is unset when the request required an exact ranking or the answer is approximate.
+The reason depends on the reader's own labels and on the routers of admitted places only.
 `member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
 
 `Read` and `SealedRead` admit at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.

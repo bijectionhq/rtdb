@@ -86,7 +86,7 @@ pub(crate) async fn read_strict_scan_at(
         rows_examined: examined as u64, rows_returned: delivered.len() as u64, ranked_candidates: 0,
         sections_read: 0, serve_ns: storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std())
             .as_nanos().min(u128::from(u64::MAX)) as u64,
-        exact: true, member_roots: 0,
+        exact: true, exact_fallback: None, member_roots: 0,
     }).into_iter().collect();
     let answer = match end.filter(|end| Some(*end) != cells.end) {
         Some(next) => Answer::SectionRows {

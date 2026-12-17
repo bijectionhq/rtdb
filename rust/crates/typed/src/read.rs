@@ -71,7 +71,7 @@ pub use primary::{
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
-pub use work::{AccessPath, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
+pub use work::{AccessPath, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
     report.record(work);
@@ -2333,7 +2333,13 @@ async fn vector_page<S: RankedPageSource>(
     let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
     if captured.vector_routing() == VectorRouting::Exact || access != RankedAccess::Unrestricted { ranking = ranking.without_router(); }
-    if let Some(work) = &mut work { work.path(AccessPath::VectorExact, Some(name)); }
+    if let Some(work) = &mut work {
+        work.path(AccessPath::VectorExact, Some(name));
+        work.exact_fallback = (!mode.requires_exact() && !places.is_empty()).then_some(match access.rows() {
+            RowAccess::All => ExactFallback::NoActiveRouter,
+            RowAccess::Labels(_) | RowAccess::Hidden => ExactFallback::ReaderLabels,
+        });
+    }
     for row in additions {
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
             work.examined(1, false);
