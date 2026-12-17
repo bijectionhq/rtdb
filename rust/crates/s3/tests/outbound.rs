@@ -104,6 +104,12 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                     "<ListBucketResult><Name>test-bucket</Name><Prefix>registers/</Prefix>",
                     "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
                 ), None),
+                ("GET /test-bucket?list-type=2", "206 Partial Content", "",
+                    "<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>", None),
+                ("GET /test-bucket?list-type=2", "206 Partial Content", "",
+                    "<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>", None),
+                ("GET /test-bucket?versions", "206 Partial Content", "",
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", None),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -178,6 +184,14 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
         let empty = provider.registers.list_page(None, None, 1, &ctx).await.unwrap();
         assert!(empty.entries.is_empty() && empty.next.is_none());
+        let children = rtdb_blob::ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+        let flat = provider.registers.list_page(None, None, 1, &ctx).await;
+        let direct = provider.registers.list_children(&key, children, &ctx).await;
+        let Versioning::Versioned(inventory) = &provider.profile.versioning else { unreachable!() };
+        let versions = inventory.list_versions(None, None, 1).await;
+        assert!(matches!(flat, Err(Error::Remote { .. })), "{flat:?}");
+        assert!(matches!(direct, Err(Error::Remote { .. })), "{direct:?}");
+        assert!(matches!(versions, Err(Error::Remote { .. })), "{versions:?}");
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

@@ -33,7 +33,7 @@ use aws_sdk_s3::{
 use base64::Engine as _;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use logkeeper_net::{Continuation, ListError, list_page};
+use logkeeper_net::{CompleteS3Listing, Continuation, ListError, list_page};
 use logkeeper_proto::TaggedObject;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
@@ -676,7 +676,7 @@ async fn list_version_page(
             request = request.version_id_marker(version);
         }
     }
-    let page = request.send().await.map_err(|error| map_sdk_error(request_key, error))?;
+    let page = request.customize().interceptor(CompleteS3Listing).send().await.map_err(|error| map_sdk_error(request_key, error))?;
     if !version_request_matches(&page, bucket, physical_prefix, markers, max_keys) {
         return Err(Error::Remote {
             key: request_key.to_string(),
@@ -926,6 +926,7 @@ impl BlobStore for S3BlobStore {
             let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(&directory)
                 .delimiter("/").max_keys(limit.get() as i32)
                 .set_continuation_token(continuation.clone())
+                .customize().interceptor(CompleteS3Listing)
                 .send().await.map_err(|error| map_sdk_error(prefix, error))?;
             if page.encoding_type().is_some() {
                 return Err(Error::Remote {
