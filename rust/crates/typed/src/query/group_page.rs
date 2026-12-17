@@ -84,7 +84,8 @@ pub fn order_groups(
     if groups.windows(2).any(|pair| pair[0].key == pair[1].key) {
         return Err(invalid("A group page orders complete groups, one per key"));
     }
-    groups.sort_by(|a, b| compare(order, a, b));
+    // Distinct keys leave no tie, so sorting in place needs no scratch copy.
+    groups.sort_unstable_by(|a, b| compare(order, a, b));
     let start = match after {
         None => 0,
         Some(after) => 1 + groups.iter().position(|group| group.key == after)

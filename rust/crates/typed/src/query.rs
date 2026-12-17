@@ -3,14 +3,14 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
-use rtdb_value::exact_sum::{LinearSum, Total};
-use crate::summary_witness::SummaryWitness;
+use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
+use crate::{read::Admission, summary_witness::SummaryWitness, workspace};
 
 use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::coord::{Cut, TimedCut};
+use rtdb_value::{coord::{Cut, TimedCut}, error};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -78,6 +78,20 @@ impl Projection {
     pub fn apply(&self, mut row: Row) -> Row {
         row.columns.retain(|name, _| self.keeps(name));
         row
+    }
+
+    /// The answer's own copy of `row`. A column it does not carry is never copied.
+    pub fn copy(&self, row: &Row) -> Row {
+        Row {
+            id: row.id.clone(), place: row.place.clone(), units: row.units.clone(), valid: row.valid, expires: row.expires,
+            columns: row.columns.iter().filter(|(name, _)| self.keeps(name)).map(|(name, value)| (name.clone(), value.clone())).collect(),
+        }
+    }
+
+    /// The bytes [`Self::copy`] allocates.
+    pub fn held_bytes(&self, row: &Row) -> usize {
+        row.columns.iter().filter(|(name, _)| !self.keeps(name))
+            .fold(row.held_bytes(), |bytes, (name, value)| bytes.saturating_sub(workspace::field_bytes(name, value)))
     }
 }
 
@@ -552,7 +566,8 @@ impl LiveRows {
     }
 }
 
-/// Group measurements can fold either covered index values or resolved row values.
+/// Group measurements can fold either covered index values or resolved row values. Every group, extremum and floating
+/// sum is charged before it is held, through to the finished [`Group`]. A refused fold answers nothing.
 pub struct AggregateFold<'a> {
     keys: &'a [String],
     measures: &'a [Measure],
@@ -568,36 +583,40 @@ impl<'a> AggregateFold<'a> {
             Measure::Min(_) => MeasureFold::Min(None),
             Measure::Max(_) => MeasureFold::Max(None),
         }).collect();
+        // The empty key's one group is bounded by the query's measures alone.
         let groups = if keys.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
         Self { keys, measures, empty, groups }
     }
 
-    pub fn push(&mut self, row: &Row) {
-        self.push_repeated(&row.columns, LiveRows::ONE);
+    pub fn push(&mut self, row: &Row, budget: &mut impl Admission) -> error::Result<()> {
+        self.push_repeated(&row.columns, LiveRows::ONE, budget)
     }
 
     /// Folds the live count of one admitted prefix whose aggregate inputs are constant.
-    pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: LiveRows) {
-        let key = self.keys.iter().map(|column| fields.get(column).cloned().unwrap_or(Value::Null)).collect();
-        let empty = &self.empty;
-        let group = self.groups.entry(key).or_insert_with(|| empty.clone());
-        Self::push_measures(self.measures, group, fields, count);
+    pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
+        let key = self.keys.iter().map(|column| fields.get(column).unwrap_or(&NULL));
+        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.expect("an unbounded group count");
+        Self::push_measures(self.measures, group, fields, count, budget)
     }
 
-    fn push_measures(measures: &[Measure], group: &mut [MeasureFold], fields: &BTreeMap<String, Value>, count: LiveRows) {
+    fn push_measures(
+        measures: &[Measure], group: &mut [MeasureFold], fields: &BTreeMap<String, Value>, count: LiveRows,
+        budget: &mut impl Admission,
+    ) -> error::Result<()> {
         for (measure, fold) in measures.iter().zip(group) {
             let value = match measure {
                 Measure::Count => None,
                 Measure::Sum(field) | Measure::Min(field) | Measure::Max(field) => fields.get(field).filter(|value| !value.is_null()),
             };
-            fold.push(value, count);
+            fold.push(value, count, budget)?;
         }
+        Ok(())
     }
 
     /// One group lookup per consecutive key run, folding each live count with
     /// the same measure state as [`Self::push_repeated`], so batch boundaries
     /// and fragments cannot change an answer or its refusal.
-    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)]) {
+    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)], budget: &mut impl Admission) -> error::Result<()> {
         let mut start = 0;
         while start < rows.len() {
             let first = rows[start].0;
@@ -605,13 +624,14 @@ impl<'a> AggregateFold<'a> {
             while end < rows.len() && self.keys.iter().all(|key| first.get(key) == rows[end].0.get(key)) {
                 end += 1;
             }
-            let key = self.keys.iter().map(|name| first.get(name).cloned().unwrap_or(Value::Null)).collect();
-            let group = self.groups.entry(key).or_insert_with(|| self.empty.clone());
+            let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
+            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.expect("an unbounded group count");
             for (fields, count) in &rows[start..end] {
-                Self::push_measures(self.measures, group, fields, *count);
+                Self::push_measures(self.measures, group, fields, *count, budget)?;
             }
             start = end;
         }
+        Ok(())
     }
 
     pub fn finish(self) -> Vec<Group> {
@@ -641,6 +661,46 @@ fn integer_sum(sum: i128) -> Value {
     i64::try_from(sum).map_or(Value::Null, Value::Int64)
 }
 
+static NULL: Value = Value::Null;
+
+/// The bytes of one group beyond its key's values: its map entry, its accumulators, and the finished [`Group`] they
+/// become, so finishing a fold charges nothing.
+fn group_bytes(measures: usize) -> usize {
+    workspace::entry_bytes::<Vec<Value>, Vec<MeasureFold>>().saturating_add(size_of::<Group>())
+        .saturating_add(measures.saturating_mul(size_of::<MeasureFold>() + size_of::<Value>()))
+}
+
+/// The group of `key`, admitted if it is new. `None` when a new group would be the `limit + 1`th: the count bound is
+/// tested before the group's state is charged. The key is charged before it is copied, and returned when its group
+/// already holds one. A refusal leaves the groups and the budget as they were.
+fn admit_group<'g, 'v>(
+    groups: &'g mut BTreeMap<Vec<Value>, Vec<MeasureFold>>, key: impl Iterator<Item = &'v Value> + Clone,
+    empty: &[MeasureFold], limit: usize, budget: &mut impl Admission,
+) -> error::Result<Option<&'g mut Vec<MeasureFold>>> {
+    use std::collections::btree_map::Entry;
+
+    let key_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    budget.charge(key_bytes)?;
+    let held = groups.len();
+    match groups.entry(key.cloned().collect()) {
+        Entry::Occupied(entry) => {
+            budget.release(key_bytes);
+            Ok(Some(entry.into_mut()))
+        }
+        Entry::Vacant(_) if held >= limit => {
+            budget.release(key_bytes);
+            Ok(None)
+        }
+        Entry::Vacant(entry) => {
+            if let Err(refusal) = budget.charge(group_bytes(empty.len()) as u64) {
+                budget.release(key_bytes);
+                return Err(refusal);
+            }
+            Ok(Some(entry.insert(empty.to_vec())))
+        }
+    }
+}
+
 #[derive(Clone)]
 enum MeasureFold {
     /// None once a checked addition overflowed.
@@ -657,16 +717,23 @@ impl MeasureFold {
     /// that bound were ever broken the fold stays total instead of aborting:
     /// an overflowed count finishes null, never a plausible integer. A
     /// positive count makes an extremum independent of multiplicity.
-    fn push(&mut self, value: Option<&Value>, count: LiveRows) {
+    ///
+    /// The first floating contributor's exact state and a new extremum are charged before they are allocated; the
+    /// extremum they replace is returned after.
+    fn push(&mut self, value: Option<&Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
         let count = count.get();
         match (self, value) {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::Sum(sum), Some(Value::Int64(value))) => sum.add_integer(*value, count),
-            (Self::Sum(sum), Some(Value::Float64(value))) => sum.add_float(value.0, count),
-            (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => *best = Some(value.clone()),
-            (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => *best = Some(value.clone()),
+            (Self::Sum(sum), Some(Value::Float64(value))) => {
+                if sum.retained_bytes() == 0 { budget.charge(size_of::<ExactSum>() as u64)?; }
+                sum.add_float(value.0, count);
+            }
+            (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => replace(best, value, budget)?,
+            (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => replace(best, value, budget)?,
             _ => {}
         }
+        Ok(())
     }
 
     fn finish(self) -> Value {
@@ -682,9 +749,17 @@ impl MeasureFold {
     }
 }
 
+/// Both extrema are held while the new one is copied.
+fn replace(best: &mut Option<Value>, value: &Value, budget: &mut impl Admission) -> error::Result<()> {
+    budget.charge(value.heap_bytes() as u64)?;
+    if let Some(prior) = best.replace(value.clone()) { budget.release(prior.heap_bytes() as u64); }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace::Workspace;
     use crate::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
@@ -715,14 +790,15 @@ mod tests {
         let b = fields(Value::Null, Value::Int64(1));
         let c = fields(Value::Utf8("empty".into()), Value::Null);
         let d = fields(Value::Null, Value::Int64(-1));
+        let state = &mut Workspace::default();
         let mut scalar = AggregateFold::new(group_by, measures);
         let mut merger = AggregateMerger::new(&shape).unwrap();
         let w = |rows| LiveRows::new(rows).unwrap();
         for page in [vec![(&a, w(1)), (&b, w(2)), (&c, w(3)), (&c, w(4))], vec![(&d, w(2))]] {
             let mut section = AggregateFold::new(group_by, measures);
-            section.push_section(&page);
-            for (fields, weight) in page { scalar.push_repeated(fields, weight); }
-            assert!(merger.push_bounded(AggregateFragment::Groups(section.finish_fragment()), 2).unwrap());
+            section.push_section(&page, state).unwrap();
+            for (fields, weight) in page { scalar.push_repeated(fields, weight, state).unwrap(); }
+            assert!(merger.push_bounded(AggregateFragment::Groups(section.finish_fragment()), 2, state).unwrap());
         }
         assert_eq!(merger.finish(), MergedAggregate::Groups(scalar.finish()));
     }
@@ -742,7 +818,7 @@ mod tests {
             let mut maintained = Groups::<(), ()>::new(vec![Reduction::Sum]);
             let rotated = inputs.iter().cycle().skip(rotation).take(inputs.len());
             for &(x, weight) in rotated.clone().filter(|i| i.0 != 2.5) {
-                fold.push_repeated(&fields(x), LiveRows::new(weight).unwrap());
+                fold.push_repeated(&fields(x), LiveRows::new(weight).unwrap(), &mut Workspace::default()).unwrap();
             }
             // Maintained multiplicities stay legal: insertions before retractions.
             for &(x, weight) in rotated.clone().filter(|i| i.1 > 0).chain(rotated.filter(|i| i.1 < 0)) {
@@ -765,15 +841,61 @@ mod tests {
         let (keys, measures) = (vec![], vec![Measure::Sum("n".into())]);
         let n = |n| BTreeMap::from([("n".to_string(), Value::Int64(n))]);
         let mut fold = AggregateFold::new(&keys, &measures);
-        fold.push_repeated(&n(5), LiveRows::ONE);
-        fold.push_repeated(&n(-5), LiveRows::ONE);
+        let state = &mut Workspace::default();
+        fold.push_repeated(&n(5), LiveRows::ONE, state).unwrap();
+        fold.push_repeated(&n(-5), LiveRows::ONE, state).unwrap();
         assert_eq!(fold.finish()[0].measures, vec![Value::Int64(0)]);
         assert_eq!(AggregateFold::new(&keys, &measures).finish()[0].measures, vec![Value::Null]);
         // A section batch keeps signed intermediates exact and narrows once.
         let mut section = AggregateFold::new(&keys, &measures);
         let two = LiveRows::new(2).unwrap();
-        section.push_section(&[(&n(i64::MAX), two), (&n(i64::MIN), two)]);
+        section.push_section(&[(&n(i64::MAX), two), (&n(i64::MIN), two)], state).unwrap();
         assert_eq!(section.finish()[0].measures, vec![Value::Int64(-2)]);
+    }
+
+    /// 1,024 and 1,025 small groups take one path, and state follows bytes, not counts.
+    #[test]
+    fn group_state_is_charged_by_bytes_before_it_is_held() {
+        let (keys, measures) = (vec!["body".to_string()], vec![Measure::Count]);
+        let fields = |key: String| BTreeMap::from([("body".to_string(), Value::Utf8(key))]);
+        let held = |groups: usize| {
+            let (mut fold, mut state) = (AggregateFold::new(&keys, &measures), Workspace::default());
+            for at in 0..groups { fold.push_repeated(&fields(format!("{at:04}")), LiveRows::ONE, &mut state).unwrap(); }
+            let held = state.charged();
+            // Another row of a held group keeps nothing.
+            fold.push_repeated(&fields("0000".into()), LiveRows::ONE, &mut state).unwrap();
+            assert_eq!(state.charged(), held);
+            assert_eq!(fold.finish().len(), groups);
+            held
+        };
+        assert_eq!(held(1025) - held(1024), held(1));
+
+        // A key past the budget refuses with nothing added.
+        let mut state = Workspace::new(64 << 10);
+        let mut fold = AggregateFold::new(&keys, &measures);
+        fold.push_repeated(&fields("a".into()), LiveRows::ONE, &mut state).unwrap();
+        let before = state.charged();
+        assert!(fold.push_repeated(&fields("b".repeat(64 << 10)), LiveRows::ONE, &mut state).is_err());
+        assert_eq!((state.charged(), state.peak(), fold.finish().len()), (before, before, 1));
+    }
+
+    #[test]
+    fn extrema_and_floating_sums_are_charged_as_they_grow_and_shrink() {
+        let (keys, measures) = (vec![], vec![Measure::Min("body".into()), Measure::Sum("x".into())]);
+        let body = |text: String| BTreeMap::from([("body".to_string(), Value::Utf8(text))]);
+        let x = BTreeMap::from([("x".to_string(), Value::Float64(F64(0.5)))]);
+        let mut state = Workspace::default();
+        let mut fold = AggregateFold::new(&keys, &measures);
+        let mut push = |fields: &BTreeMap<String, Value>| {
+            let before = state.charged();
+            fold.push_repeated(fields, LiveRows::ONE, &mut state).unwrap();
+            state.charged() as i64 - before as i64
+        };
+        assert_eq!(push(&body("b".repeat(4096))), 4096);
+        assert_eq!(push(&body("c".repeat(8192))), 0);
+        assert_eq!(push(&body("a".into())), 1 - 4096);
+        assert_eq!(push(&x), size_of::<ExactSum>() as i64);
+        assert_eq!(push(&x), 0);
     }
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
@@ -797,7 +919,7 @@ mod tests {
         let rows = vec![row(b"a", b"p", 3, ""), row(b"b", b"p", 1, ""), row(b"c", b"q", 2, ""), row(b"d", b"p", 2, "")];
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
-        let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
+        let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap() else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
@@ -806,14 +928,14 @@ mod tests {
     fn an_integer_sum_that_overflows_answers_null() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
-        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
+        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap(), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
     }
 
     #[test]
     fn an_integer_sum_converts_only_after_all_values_contribute() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, ""), row(b"c", b"p", -1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
-        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
+        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap(), Answer::Groups(vec![
             Group { key: Vec::new(), measures: vec![Value::Int64(i64::MAX)] },
         ]));
     }
@@ -832,9 +954,9 @@ mod tests {
         let rows = [make(b"b", 0, float(1.0)), make(b"a", 1, float(-1e16)), make(b"a", 0, float(1e16)), make(b"c", 0, Value::Null)];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
         let expected = Answer::Groups(vec![Group { key: Vec::new(), measures: vec![float(1.0)] }]);
-        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), std::iter::once((&rows[3].0, &rows[3].1))),
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap(), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().rev().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap(), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), std::iter::once((&rows[3].0, &rows[3].1)), &mut Workspace::default()).unwrap(),
             Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Null] }]));
     }
 
@@ -889,7 +1011,7 @@ mod tests {
         read.check(&def).unwrap();
         let (_, mut ranking) = read.vector_rank(&def, cut(7), [3; 32]).unwrap();
         for (row, extra) in visible.iter().chain(staged) {
-            ranking.add(row, extra, None)?;
+            ranking.add(row, extra, None, &mut Workspace::unlimited())?;
         }
         let Answer::Nearest { page, served } = ranking.finish() else { panic!("expected nearest answer") };
         Ok((page, served))
@@ -955,7 +1077,7 @@ mod tests {
         let visible = [vector_row(b"a", b"p", [1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        for (row, extra) in &visible { ranking.add(row, extra, None).unwrap(); }
+        for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
         assert!(ranking.certifies_first_page(0.5));
         let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
         assert_eq!(page.rows[0].1, F64(0.0));
@@ -967,14 +1089,14 @@ mod tests {
         *after = page.resume;
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        for (row, extra) in &visible { ranking.add(row, extra, None).unwrap(); }
+        for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
         assert!(ranking.certifies_first_page(0.5));
         let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
         assert_eq!(error.expected_calibration_bound(), Some(1.0));
 
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        ranking.add(&visible[0].0, &visible[0].1, None).unwrap();
+        ranking.add(&visible[0].0, &visible[0].1, None, &mut Workspace::unlimited()).unwrap();
         let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
         assert_eq!(error.expected_calibration_bound(), None);
     }
@@ -1022,8 +1144,8 @@ mod tests {
         let definition = vector_def();
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None).unwrap();
-        ranking.add(&vector_row(b"b", b"p", [0.0, 1.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
+        ranking.add(&vector_row(b"b", b"p", [0.0, 1.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         // One hit cannot certify recall for four, but every omitted candidate lies beyond the ceiling.
         assert!(!ranking.certifies_first_page(0.5));
         assert!(ranking.excludes_omitted(0.5) && !ranking.excludes_omitted(0.25));
@@ -1034,7 +1156,7 @@ mod tests {
         // An omitted cell that can still hold a hit within the ceiling refuses as uncertified.
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         assert!(ranking.finish_calibrated(Some(0.25)).is_err());
     }
 
@@ -1047,14 +1169,14 @@ mod tests {
         let def = vector_def();
         let (_, ranking) = read.vector_rank(&def, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        ranking.add(&vector_row(b"learned", b"p", [0.0, 1.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"learned", b"p", [0.0, 1.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         let flat_limit = ranking.flat_place_limit();
         for id in 0u16..256 {
-            ranking.add(&vector_row(&id.to_be_bytes(), b"q", [1.0, 0.0]).0, &(), None).unwrap();
+            ranking.add(&vector_row(&id.to_be_bytes(), b"q", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         }
-        ranking.add(&vector_row(b"omit", b"q", [1.0, 0.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"omit", b"q", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         ranking.require_flat_place_limit(flat_limit).unwrap();
-        ranking.add(&vector_row(b"extra", b"q", [1.0, 0.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"extra", b"q", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         assert!(ranking.require_flat_place_limit(flat_limit).is_err());
     }
 

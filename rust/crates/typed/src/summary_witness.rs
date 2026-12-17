@@ -11,6 +11,7 @@ use crate::{
     filter::Filter,
     model::Value,
     query::{AggregateFold, LiveRows, Measure},
+    workspace::Workspace,
     seek::AggregateFields,
 };
 
@@ -133,13 +134,14 @@ impl SummaryMatch for SummaryWitness {
                     return Effect::Stable;
                 }
                 let answer = |inputs: &GroupInputs| {
+                    let mut state = Workspace::unlimited();
                     let mut aggregate = AggregateFold::new(keys, measures);
                     for (fields, rows) in inputs {
-                        if let Some(rows) = LiveRows::new(*rows) { aggregate.push_repeated(fields, rows); }
+                        if let Some(rows) = LiveRows::new(*rows) { aggregate.push_repeated(fields, rows, &mut state).ok()?; }
                     }
-                    aggregate.finish()
+                    Some(aggregate.finish())
                 };
-                let before = answer(inputs);
+                let Some(before) = answer(inputs) else { return Effect::Recheck; };
                 for (fields, delta) in deltas {
                     let rows = inputs.entry(fields).or_default();
                     let Ok(next) = i64::try_from(i128::from(*rows) + delta) else { return Effect::Recheck; };
@@ -147,7 +149,7 @@ impl SummaryMatch for SummaryWitness {
                     *rows = next;
                 }
                 inputs.retain(|_, rows| *rows > 0);
-                answer(inputs) != before
+                answer(inputs).is_none_or(|after| after != before)
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),

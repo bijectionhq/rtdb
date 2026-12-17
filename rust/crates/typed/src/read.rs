@@ -44,7 +44,7 @@ use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, Summary
 use crate::recorded_answer::AnswerErasure;
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}, workspace::Workspace};
 
 mod analytics;
 mod empty_range;
@@ -827,16 +827,23 @@ async fn evaluate_pages<S: SectionSource>(
             generation.update(key.identity);
         }
         let inputs: Vec<_> = individual.by_ref().take(components.len()).collect();
-        let hits: usize = inputs.iter().map(|input| match &input.answer {
-            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
+        // The components stay held as the fusion's inputs, so the fused page and its keys are copies of their images.
+        let images = |input: &TypedAnswer| match &input.answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.iter().map(|((row, _), _)| {
+                row.held_bytes() + row.place.len() + row.id.len()
+                    + size_of::<crate::query::FusedHit<AdapterRow>>() + components.len() * size_of::<Option<u32>>()
+            }).sum::<usize>(),
             _ => unreachable!("a fusion component answers a ranked window"),
-        }).sum();
-        admission.charge((hits
-            * (std::mem::size_of::<crate::query::FusedHit<AdapterRow>>() + components.len() * std::mem::size_of::<Option<u32>>())) as u64)?;
+        };
+        admission.charge(inputs.iter().map(images).sum::<usize>() as u64)?;
+        // The first component's copy lives until the fused page replaces it.
+        let first = images(&inputs[0]) as u64;
+        admission.charge(first)?;
         let mut fused = inputs[0].clone();
         let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
         fused.answer = query.fuse_rank(cut, Some(generation.finalize().into()), column,
             inputs.iter().map(|input| input.answer.clone()))?;
+        admission.release(first);
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
         answers.push(fused);
         fuse_inputs.insert(number, inputs);
@@ -1437,12 +1444,12 @@ async fn answer_at<S: SectionSource>(
                     if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
                         telemetry.examined(1, indexed);
                     }
-                }));
+                }), admission)?;
                 telemetry.section(telemetry.index_entries > 0 && telemetry.access == AccessPath::OrderedIndexSeek);
                 telemetry.elapsed(clock, started);
                 answer
             } else {
-                row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places())
+                row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places(), admission)?
             };
             (answer, None)
         };
@@ -1695,7 +1702,7 @@ async fn aggregate_answer<S: SectionSource>(
     let ranges = aggregate_ranges(query, plan, places, |bytes| budget.charge(bytes))?;
     let held = if ranges.is_empty() { None } else { Some(Held::open(captured, &key, &ranges, reach, budget).await?) };
     let reads = held.as_ref().map(Held::reads);
-    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), reads.as_ref(), work, |bytes| budget.charge(bytes))
+    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), reads.as_ref(), work, budget)
 }
 
 fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
@@ -1731,7 +1738,7 @@ fn aggregate_ranges(
 fn aggregate_page(
     def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
     (cut, context): (Cut, [u8; 32]), read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
-    mut charge: impl FnMut(u64) -> Result<()>,
+    budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Shape::LiveMin { column, .. } = &query.shape {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
@@ -1791,7 +1798,7 @@ fn aggregate_page(
                         // Reserve the candidate's ceiling before decoding it.
                         let reserved = bytes.saturating_add(analytics::Candidate::ceiling(entry.len(), &remaining, field_overhead));
                         if reserved > scratch {
-                            charge((reserved - scratch) as u64)?;
+                            budget.charge((reserved - scratch) as u64)?;
                             scratch = reserved;
                         }
                         let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
@@ -1815,7 +1822,7 @@ fn aggregate_page(
                         // unbuffered key untouched for the next iteration.
                         if next > analytics::BYTES && !batch.is_empty() { break; }
                         if next > scratch {
-                            charge((next - scratch) as u64)?;
+                            budget.charge((next - scratch) as u64)?;
                             scratch = next;
                         }
                         bytes = next;
@@ -1846,14 +1853,14 @@ fn aggregate_page(
                                     std::mem::size_of::<(String, TypedValue)>() + name.len() + value.charged_bytes()
                                 }).sum::<usize>();
                                 let bytes = std::mem::size_of::<(BTreeMap<String, TypedValue>, i64)>() + fields;
-                                charge(bytes.saturating_mul(2) as u64)?;
+                                budget.charge(bytes.saturating_mul(2) as u64)?;
                                 group_inputs.insert(prefix.fields.clone(), rows);
                             }
                             selected_rows.push((&prefix.fields, live));
                         }
                     }
                     if let Some(groups) = &mut groups {
-                        groups.push_section(&selected_rows);
+                        groups.push_section(&selected_rows, budget)?;
                     }
                     if resume.is_some() { break; }
                 }
@@ -1937,7 +1944,7 @@ impl<'a> AggregateReplay<'a> {
     pub fn answer(self, cut: Cut, read: Option<IndexRead<'_>>) -> Result<Answer<AdapterRow>> {
         // The original cursor was authenticated on capture. Only its position enters the logical comparison.
         let reads = read.map(Reads::whole);
-        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), reads.as_ref(), None, |_| Ok(()))
+        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), reads.as_ref(), None, &mut Workspace::unlimited())
             .map(|(answer, _)| answer)
     }
 }
@@ -1975,7 +1982,7 @@ async fn spatial_answer<S: SectionSource>(
                 work.examined(1, false);
                 work.ranked_candidates = work.ranked_candidates.saturating_add(1);
             }
-            window.add(row, &AdapterOrigin::Staged, rank);
+            window.add(row, &AdapterOrigin::Staged, rank, budget)?;
         }
     }
     let mut sought = Vec::new();
@@ -2021,7 +2028,7 @@ async fn spatial_answer<S: SectionSource>(
                                 work.ranked_candidates = work.ranked_candidates.saturating_add(1);
                             }
                             if let Some(rank) = probe.row_score(&row)? {
-                                window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal));
+                                window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal), budget)?;
                             }
                         }
                     }
@@ -2096,7 +2103,7 @@ async fn region_entries<'section, S: SectionSource>(
                     work.ranked_candidates = work.ranked_candidates.saturating_add(1);
                 }
                 if let Some(rank) = probe.row_score(&row)? {
-                    window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal));
+                    window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
                 }
             }
         }
@@ -2331,7 +2338,7 @@ async fn vector_page<S: RankedPageSource>(
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
             work.examined(1, false);
         }
-        ranking.add(row, &AdapterOrigin::Staged, None)?;
+        ranking.add(row, &AdapterOrigin::Staged, None, budget)?;
     }
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let held = HeldRanked::open(
@@ -2390,7 +2397,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
             work.examined(1, false);
         }
-        ranking.add(row, &AdapterOrigin::Staged, None)?;
+        ranking.add(row, &AdapterOrigin::Staged, None, budget)?;
     }
     let mut inputs = Vec::new();
     let mut cells = Vec::new();
@@ -2472,7 +2479,7 @@ async fn score_vector_candidates<S: RankedPageSource>(
         for (version, (row, origin)) in found.into_iter().flatten() {
             if versions.contains(&(version, visible_rank_slice(defined, &row))) {
                 if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
-                ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)))?;
+                ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)), budget)?;
             }
         }
         if let Some(limit) = flat_limit { ranking.require_flat_place_limit(limit)?; }
@@ -2692,10 +2699,10 @@ async fn text_page<S: RankedPageSource>(
             match hit.document {
                 Document::Stored { partition, version, slice } => {
                     for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time.then_some(slice))).into_iter().flatten() {
-                        window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal));
+                        window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
                     }
                 }
-                Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score),
+                Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
                 Document::Staged(_) => {}
             }
         }
@@ -3011,8 +3018,9 @@ pub(crate) fn admitted_staged_rows<'row, 'scope>(
 pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, committed: impl Iterator<Item = (&'r Row, &'r R)>,
     additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R, include_place: bool,
-) -> Answer<(Row, R)> {
-    row_answer(query, def, include_place, rows_with_staged(query, committed, additions, staged_origin))
+    budget: &mut impl Admission,
+) -> Result<Answer<(Row, R)>> {
+    row_answer(query, def, include_place, rows_with_staged(query, committed, additions, staged_origin), budget)
 }
 
 pub(crate) fn rows_with_staged<'r, R: 'r>(
@@ -3044,12 +3052,13 @@ impl<R> Ord for ReplayRow<'_, '_, R> {
     fn cmp(&self, other: &Self) -> Ordering { Keyset::compare(self.order, &self.key, &other.key) }
 }
 
-/// Replays rows, counts and aggregates over the visible inputs supplied by a judge.
+/// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds.
 pub(crate) fn row_answer<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
-) -> Answer<(Row, R)> {
+    budget: &mut impl Admission,
+) -> Result<Answer<(Row, R)>> {
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
-    match &query.shape {
+    Ok(match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after } => {
             let limit = effective_limit(*limit);
             let mut first = BinaryHeap::new();
@@ -3083,7 +3092,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
             // Floating sums are exact until finish, so row order cannot change them.
             let mut groups = AggregateFold::new(group_by, measures);
-            for (row, _) in selected { groups.push(row); }
+            for (row, _) in selected { groups.push(row, budget)?; }
             Answer::Groups(groups.finish())
         }
         Shape::LiveMin { column, .. } => minimum_answer(selected.filter_map(|(row, _)| {
@@ -3093,7 +3102,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
             unreachable!(),
-    }
+    })
 }
 
 #[cfg(test)]

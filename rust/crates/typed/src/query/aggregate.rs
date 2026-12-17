@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
+use crate::{read::Admission, workspace};
+
 use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value};
 
 /// The finished value of a paged count or grouped aggregate.
@@ -16,6 +18,9 @@ pub enum MergedAggregate {
 /// Follow the continuation of each `Answer::SectionAggregate` at the same pinned cut and push
 /// each fragment once, in page order.
 /// Call [`Self::finish`] after the final fragment.
+///
+/// Merged groups are charged to the caller's budget, and so are a page's pending updates until it commits. A page the
+/// budget refuses leaves the budget and the accumulated result as they were.
 pub struct AggregateMerger<'a>(State<'a>);
 
 enum State<'a> {
@@ -45,13 +50,20 @@ impl<'a> AggregateMerger<'a> {
     }
 
     /// Merge one page, leaving the accumulated result intact if the fragment is invalid.
-    pub fn push(&mut self, fragment: AggregateFragment) -> Result<()> {
-        self.push_bounded(fragment, usize::MAX).map(|_| ())
+    pub fn push(&mut self, fragment: AggregateFragment, budget: &mut impl Admission) -> Result<()> {
+        self.push_bounded(fragment, usize::MAX, budget).map(|_| ())
     }
 
     /// Return false without committing this page if its new distinct keys
     /// would exceed the caller's bound across all pages.
-    pub fn push_bounded(&mut self, fragment: AggregateFragment, limit: usize) -> Result<bool> {
+    pub fn push_bounded(&mut self, fragment: AggregateFragment, limit: usize, budget: &mut impl Admission) -> Result<bool> {
+        let before = budget.charged();
+        let merged = self.merge(fragment, limit, budget);
+        if !matches!(merged, Ok(true)) { budget.release(budget.charged() - before); }
+        merged
+    }
+
+    fn merge(&mut self, fragment: AggregateFragment, limit: usize, budget: &mut impl Admission) -> Result<bool> {
         match (&mut self.0, fragment) {
             (State::Count(total), AggregateFragment::Count(count)) => {
                 *total = total.checked_add(count).ok_or_else(overflow)?;
@@ -59,16 +71,22 @@ impl<'a> AggregateMerger<'a> {
             (State::Groups { key_width, measures, groups }, AggregateFragment::Groups(page)) => {
                 let mut updates = BTreeMap::new();
                 let mut distinct = groups.len();
+                let before = budget.charged();
                 if distinct > limit { return Ok(false); }
                 for GroupFragment { key, measures: terms } in page {
                     if key.len() != *key_width || terms.len() != measures.len() {
                         return Err(invalid_fragment());
                     }
+                    // A merged slot is one of its two inputs, so both cover it.
+                    budget.charge(group_bytes(&key, &terms) as u64)?;
                     let slots = match updates.entry(key) {
                         std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                         std::collections::btree_map::Entry::Vacant(entry) => {
                             let prior = match groups.get(entry.key()) {
-                                Some(slots) => slots.clone(),
+                                Some(slots) => {
+                                    budget.charge(group_bytes(entry.key(), slots) as u64)?;
+                                    slots.clone()
+                                }
                                 None => {
                                     if distinct == limit { return Ok(false); }
                                     distinct += 1;
@@ -82,7 +100,17 @@ impl<'a> AggregateMerger<'a> {
                         *slot = combine(measure, slot, term)?;
                     }
                 }
-                groups.extend(updates);
+                // Keep the committed groups' bytes and return the page's.
+                let pending = budget.charged() - before;
+                let (mut added, mut replaced) = (0u64, 0u64);
+                for (key, slots) in updates {
+                    added = added.saturating_add(group_bytes(&key, &slots) as u64);
+                    if let Some(prior) = groups.get(&key) {
+                        replaced = replaced.saturating_add(group_bytes(&key, prior) as u64);
+                    }
+                    groups.insert(key, slots);
+                }
+                budget.release(pending.saturating_add(replaced).saturating_sub(added));
             }
             _ => return Err(invalid_fragment()),
         }
@@ -99,6 +127,17 @@ impl<'a> AggregateMerger<'a> {
                 .collect()),
         }
     }
+}
+
+/// One merged group's bytes, with the finished [`Group`] it becomes.
+fn group_bytes(key: &[Value], measures: &[MeasureFragment]) -> usize {
+    let values = key.iter().map(Value::held_bytes).chain(measures.iter().map(|measure| {
+        size_of::<MeasureFragment>() + size_of::<Value>() + match measure {
+            MeasureFragment::IntegerSum(_) => 0,
+            MeasureFragment::Value(value) => value.heap_bytes(),
+        }
+    }));
+    values.fold(workspace::entry_bytes::<Vec<Value>, Vec<MeasureFragment>>() + size_of::<Group>(), usize::saturating_add)
 }
 
 fn invalid_fragment() -> Anomaly {
@@ -135,6 +174,7 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace::Workspace;
 
     #[test]
     fn merges_overlapping_groups_before_narrowing_integer_sums() {
@@ -148,13 +188,14 @@ mod tests {
             measures: vec![Scalar(Value::Int64(count)), sum, Scalar(min), Scalar(max)],
         };
         let mut merger = AggregateMerger::new(&shape).unwrap();
+        let state = &mut Workspace::default();
         merger.push(AggregateFragment::Groups(vec![
             group(2, 1, Scalar(Value::Null), Value::Null, Value::Null),
             group(1, 2, IntegerSum(i128::from(i64::MAX) + 10), Value::Int64(10), Value::Int64(i64::MAX)),
-        ])).unwrap();
+        ]), state).unwrap();
         merger.push(AggregateFragment::Groups(vec![
             group(1, 1, IntegerSum(-11), Value::Int64(-11), Value::Int64(-11)),
-        ])).unwrap();
+        ]), state).unwrap();
         assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
             Group { key: vec![Value::Int64(1)], measures: vec![
                 Value::Int64(3), Value::Int64(i64::MAX - 1), Value::Int64(-11), Value::Int64(i64::MAX),
@@ -170,9 +211,13 @@ mod tests {
             key: vec![key], measures: vec![MeasureFragment::Value(Value::Int64(1))],
         }).collect());
         let mut merger = AggregateMerger::new(&shape).unwrap();
-        assert!(merger.push_bounded(page(vec![Value::Null]), 1).unwrap());
-        assert!(!merger.push_bounded(page(vec![Value::Null, Value::Int64(1)]), 1).unwrap());
-        assert!(merger.push_bounded(page(vec![Value::Null, Value::Null]), 1).unwrap());
+        let state = &mut Workspace::default();
+        assert!(merger.push_bounded(page(vec![Value::Null]), 1, state).unwrap());
+        let held = state.charged();
+        assert!(!merger.push_bounded(page(vec![Value::Null, Value::Int64(1)]), 1, state).unwrap());
+        assert_eq!(state.charged(), held);
+        assert!(merger.push_bounded(page(vec![Value::Null, Value::Null]), 1, state).unwrap());
+        assert_eq!(state.charged(), held);
         assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
             Group { key: vec![Value::Null], measures: vec![Value::Int64(3)] },
         ]));
@@ -186,10 +231,39 @@ mod tests {
             measures: vec![MeasureFragment::Value(Value::Int64(count))],
         };
         let mut merger = AggregateMerger::new(&shape).unwrap();
-        merger.push(AggregateFragment::Groups(vec![group(1)])).unwrap();
-        assert!(merger.push(AggregateFragment::Groups(vec![group(2), group(-1)])).is_err());
+        let state = &mut Workspace::default();
+        merger.push(AggregateFragment::Groups(vec![group(1)]), state).unwrap();
+        let held = state.charged();
+        assert!(merger.push(AggregateFragment::Groups(vec![group(2), group(-1)]), state).is_err());
+        assert_eq!(state.charged(), held);
         assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
             Group { key: vec![], measures: vec![Value::Int64(1)] },
+        ]));
+    }
+
+    #[test]
+    fn a_page_past_the_byte_budget_refuses_whole_and_1025_small_groups_do_not() {
+        let shape = Shape::Aggregate { group_by: vec!["key".into()], measures: vec![Measure::Count] };
+        let page = |keys: Vec<String>| AggregateFragment::Groups(keys.into_iter().map(|key| GroupFragment {
+            key: vec![Value::Utf8(key)], measures: vec![MeasureFragment::Value(Value::Int64(1))],
+        }).collect());
+        let small = |from: usize, to: usize| page((from..to).map(|at| format!("{at:04}")).collect());
+        let mut state = Workspace::default();
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        assert!(merger.push_bounded(small(0, 1024), 8191, &mut state).unwrap());
+        let held = state.charged();
+        assert!(merger.push_bounded(small(1024, 1025), 8191, &mut state).unwrap());
+        assert_eq!(state.charged() - held, held / 1024);
+
+        let mut state = Workspace::new(1 << 20);
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        assert!(merger.push_bounded(small(0, 1), 8191, &mut state).unwrap());
+        let held = state.charged();
+        let huge = (0..4).map(|at| format!("{at}{}", "k".repeat(512 << 10))).collect();
+        assert!(merger.push_bounded(page(huge), 8191, &mut state).is_err());
+        assert_eq!(state.charged(), held);
+        assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
+            Group { key: vec![Value::Utf8("0000".into())], measures: vec![Value::Int64(1)] },
         ]));
     }
 }

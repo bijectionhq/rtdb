@@ -3,11 +3,13 @@
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
-use super::{Group, LiveRows, MeasureFold};
+use super::{Group, LiveRows, MeasureFold, NULL, admit_group};
 use crate::{
     errors::INVALID_PREDICATE,
     model::Value,
-    planning::{JoinMatches, JoinStrategy, Run},
+    planning::{JoinMatches, JoinStrategy, Run, run_workspace},
+    read::Admission,
+    workspace::with_scratch,
 };
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
 use std::collections::BTreeMap;
@@ -151,6 +153,17 @@ pub struct Column {
     pub name: String,
 }
 
+impl Column {
+    /// The column's value in a pair. A missing field or partner is null.
+    fn of<'r>(&self, left: &'r JoinedRow, right: Option<&'r JoinedRow>) -> &'r Value {
+        let row = match self.side {
+            Side::Left => Some(left),
+            Side::Right => right,
+        };
+        row.and_then(|row| row.get(&self.name)).unwrap_or(&NULL)
+    }
+}
+
 /// A measure over joined pairs. `Count` counts pairs, including a left or
 /// anti row without a partner. Sums take integer fields only.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -177,6 +190,9 @@ pub struct JoinedGroup<'a> {
     pub measures: &'a [JoinedMeasure],
 }
 
+/// One side's disclosed fields, lowered under its table's codecs.
+pub type JoinedRow = BTreeMap<String, Value>;
+
 /// The distinct group bound a reduction admits on every new group.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Fold<T> {
@@ -192,6 +208,15 @@ pub enum Fold<T> {
 /// sums keep the group rule (exact intermediate arithmetic, null only at
 /// [`Self::finish`] when unrepresentable). Memory is the admitted groups
 /// plus the caller's current window; it never grows with pairs.
+///
+/// State is charged to the caller's budget in bytes before it is held: each
+/// new group with its key, accumulators and finished answer, each extremum
+/// and floating sum as it grows, and a window's matching scratch while it is
+/// matched. The caller charges the windows it holds to the same budget, and
+/// returns the groups' bytes by dropping the budget with the reduction. Group
+/// count, pairs folded and bytes are separate bounds: a refused charge is
+/// [`ResourceExhausted`](rtdb_value::error::BusyKind::ResourceExhausted),
+/// never [`Fold::OverBound`], and either ends the reduction with no answer.
 ///
 /// Every window and run must come from reads at one cut, and each left slot
 /// must be folded exactly once against its complete right run, either in
@@ -223,6 +248,7 @@ impl JoinReduction {
             JoinedMeasure::Min(_) => MeasureFold::Min(None),
             JoinedMeasure::Max(_) => MeasureFold::Max(None),
         }).collect();
+        // The empty key's one group is bounded by the query's measures alone.
         let groups = if group.by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
         Ok(Self { mode, by: group.by.to_vec(), measures: group.measures.to_vec(), empty, groups, limit })
     }
@@ -233,36 +259,18 @@ impl JoinReduction {
     }
 
     /// Fold one pair, given its left row and its partner's row, if any.
-    fn pair(&mut self, left: &BTreeMap<String, Value>, right: Option<&BTreeMap<String, Value>>) -> Result<bool> {
-        let value = |column: &Column| -> Value {
-            let row = match column.side {
-                Side::Left => Some(left),
-                Side::Right => right,
-            };
-            row.and_then(|row| row.get(&column.name)).cloned().unwrap_or(Value::Null)
-        };
-        let key: Vec<Value> = self.by.iter().map(value).collect();
-        let mut observed = Vec::with_capacity(self.measures.len());
+    fn pair(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<bool> {
         for measure in &self.measures {
-            let Some(column) = measure.column() else {
-                observed.push(None);
-                continue;
-            };
-            let found = value(column);
-            if matches!(measure, JoinedMeasure::Sum(_)) && !matches!(found, Value::Null | Value::Int64(_)) {
+            if let JoinedMeasure::Sum(column) = measure && !matches!(column.of(left, right), Value::Null | Value::Int64(_)) {
                 return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
             }
-            observed.push((!found.is_null()).then_some(found));
         }
-        if !self.groups.contains_key(&key) {
-            if self.groups.len() == self.limit {
-                return Ok(false);
-            }
-            self.groups.insert(key.clone(), self.empty.clone());
-        }
-        let group = self.groups.get_mut(&key).expect("admitted group");
-        for (fold, value) in group.iter_mut().zip(&observed) {
-            fold.push(value.as_ref(), LiveRows::ONE);
+        let key = self.by.iter().map(|column| column.of(left, right));
+        let Some(group) = admit_group(&mut self.groups, key, &self.empty, self.limit, budget)? else {
+            return Ok(false);
+        };
+        for (fold, measure) in group.iter_mut().zip(&self.measures) {
+            fold.push(measure.column().map(|column| column.of(left, right)).filter(|value| !value.is_null()), LiveRows::ONE, budget)?;
         }
         Ok(true)
     }
@@ -272,8 +280,8 @@ impl JoinReduction {
     /// the same order as its `keys`; a missing field is null. Every probe
     /// of `left` must have its complete right run in `right`.
     pub fn window<K: Ord>(
-        &mut self, left: (&[Option<K>], &[BTreeMap<String, Value>]),
-        right: (&[Option<K>], &[BTreeMap<String, Value>]), scratch_bytes: usize,
+        &mut self, left: (&[Option<K>], &[&JoinedRow]), right: (&[Option<K>], &[JoinedRow]), scratch_bytes: usize,
+        budget: &mut impl Admission,
     ) -> Result<Fold<Receipt>> {
         let ((left_keys, left_rows), (right_keys, right_rows)) = (left, right);
         if left_keys.len() > SIDE_LIMIT || right_keys.len() > SIDE_LIMIT
@@ -281,15 +289,17 @@ impl JoinReduction {
         {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
         }
-        let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
-        let mut enumerated = 0;
-        for pair in pairs(self.mode, &index, left_keys.len()) {
-            enumerated += 1;
-            if !self.pair(&left_rows[pair.left], pair.right.map(|ordinal| &right_rows[ordinal]))? {
-                return Ok(Fold::OverBound);
+        with_scratch(budget, run_workspace(right_keys.len()), |budget| {
+            let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
+            let mut enumerated = 0;
+            for pair in pairs(self.mode, &index, left_keys.len()) {
+                enumerated += 1;
+                if !self.pair(left_rows[pair.left], pair.right.map(|ordinal| &right_rows[ordinal]), budget)? {
+                    return Ok(Fold::OverBound);
+                }
             }
-        }
-        Ok(Fold::Folded(Receipt { strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated, replayed: 0 }))
+            Ok(Fold::Folded(Receipt { strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated, replayed: 0 }))
+        })
     }
 
     /// Fold one page of a single key's right run, in right index order,
@@ -299,7 +309,7 @@ impl JoinReduction {
     /// run ended empty; a semi row folds once, at its first partner, so a
     /// semi or anti caller stops after one partner. Returns the pairs folded.
     pub fn run(
-        &mut self, left: &[&BTreeMap<String, Value>], partners: &[BTreeMap<String, Value>], before: usize, ended: bool,
+        &mut self, left: &[&JoinedRow], partners: &[JoinedRow], before: usize, ended: bool, budget: &mut impl Admission,
     ) -> Result<Fold<usize>> {
         if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT
             || (matches!(self.mode, Mode::Semi | Mode::Anti) && (before > 0 || partners.len() > 1))
@@ -307,18 +317,17 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
         let unmatched = ended && before == 0 && partners.is_empty();
-        let emitted: Vec<Option<&BTreeMap<String, Value>>> = match self.mode {
-            Mode::Left if unmatched => vec![None],
-            Mode::Inner | Mode::Left => partners.iter().map(Some).collect(),
-            Mode::Semi if before == 0 && !partners.is_empty() => vec![None],
-            Mode::Anti if unmatched => vec![None],
-            Mode::Semi | Mode::Anti => Vec::new(),
+        let alone = match self.mode {
+            Mode::Inner => false,
+            Mode::Left | Mode::Anti => unmatched,
+            Mode::Semi => before == 0 && !partners.is_empty(),
         };
+        let matched = if matches!(self.mode, Mode::Inner | Mode::Left) { partners } else { &[] };
         let mut folded = 0;
         for row in left {
-            for &partner in &emitted {
+            for partner in alone.then_some(None).into_iter().chain(matched.iter().map(Some)) {
                 folded += 1;
-                if !self.pair(row, partner)? {
+                if !self.pair(row, partner, budget)? {
                     return Ok(Fold::OverBound);
                 }
             }
@@ -338,7 +347,10 @@ impl JoinReduction {
 mod tests {
     use super::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
     use crate::query::Group;
-    use crate::{model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}};
+    use crate::{
+        model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, read::Admission, workspace::{OPERATOR_STATE_BYTES, Workspace},
+    };
+    use rtdb_value::error::{BusyKind, Kind};
     use std::collections::BTreeMap;
 
     fn all(mode: Mode, left: &[Option<&str>], right: &[Option<&str>], size: usize, bytes: &[usize]) -> Vec<Pair> {
@@ -447,7 +459,9 @@ mod tests {
     fn fold(mode: Mode, left: (&[Option<&str>], &[Row]), right: (&[Option<&str>], &[Row]), group: JoinedGroup<'_>, bytes: usize)
         -> rtdb_value::error::Result<(Vec<Group>, Receipt)> {
         let mut reduction = JoinReduction::new(mode, group, SIDE_LIMIT)?;
-        let Fold::Folded(receipt) = reduction.window(left, right, bytes)? else { panic!("over bound") };
+        let mut state = Workspace::default();
+        let rows: Vec<&Row> = left.1.iter().collect();
+        let Fold::Folded(receipt) = reduction.window((left.0, &rows), right, bytes, &mut state)? else { panic!("over bound") };
         Ok((reduction.finish(), receipt))
     }
 
@@ -511,7 +525,7 @@ mod tests {
         loop {
             let chunk = &run[before..(before + size).min(run.len())];
             let ended = before + chunk.len() == run.len() || matches!(mode, Mode::Semi | Mode::Anti);
-            assert!(matches!(reduction.run(left, chunk, before, ended).unwrap(), Fold::Folded(_)));
+            assert!(matches!(reduction.run(left, chunk, before, ended, &mut Workspace::default()).unwrap(), Fold::Folded(_)));
             before += chunk.len();
             if ended { return }
         }
@@ -542,14 +556,14 @@ mod tests {
                 match key {
                     Some("hot") => fold_run(&mut slots, mode, &[&left[slot]], &right, SIDE_LIMIT),
                     Some(_) => fold_run(&mut slots, mode, &[&left[slot]], &[], SIDE_LIMIT),
-                    None => assert!(matches!(slots.window((&[None], &left[slot..=slot]), (&[], &[]), 0).unwrap(), Fold::Folded(_))),
+                    None => assert!(matches!(slots.window((&[None], &[&left[slot]]), (&[], &[]), 0, &mut Workspace::default()).unwrap(), Fold::Folded(_))),
                 }
             }
             // Settled slots as one window, every hot row against pages of 7.
             let mut streamed = JoinReduction::new(mode, group, SIDE_LIMIT).unwrap();
             let settled_keys = [left_keys[1], left_keys[3]];
-            let settled_rows = [left[1].clone(), left[3].clone()];
-            assert!(matches!(streamed.window((&settled_keys, &settled_rows), (&[], &[]), 0).unwrap(), Fold::Folded(_)));
+            let settled_rows = [&left[1], &left[3]];
+            assert!(matches!(streamed.window((&settled_keys, &settled_rows), (&[], &[]), 0, &mut Workspace::default()).unwrap(), Fold::Folded(_)));
             let hot: Vec<&Row> = [0, 2, 4].iter().map(|&slot| &left[slot]).collect();
             fold_run(&mut streamed, mode, &hot, &right, 7);
             let streamed = streamed.finish();
@@ -577,13 +591,87 @@ mod tests {
         let by = [Column { side: Side::Right, name: "id".into() }];
         let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
         let mut reduction = JoinReduction::new(Mode::Inner, group, 2).unwrap();
+        let state = &mut Workspace::default();
         let left = rows(&[("x", Value::Null)]);
         let partners = rows(&[("id", Value::Int64(1)), ("id", Value::Int64(2)), ("id", Value::Int64(1))]);
-        assert_eq!(reduction.run(&[&left[0]], &partners, 0, false).unwrap(), Fold::Folded(3));
-        assert_eq!(reduction.run(&[&left[0]], &rows(&[("id", Value::Int64(3))]), 3, true).unwrap(), Fold::OverBound);
+        assert_eq!(reduction.run(&[&left[0]], &partners, 0, false, state).unwrap(), Fold::Folded(3));
+        let held = state.charged();
+        assert_eq!(reduction.run(&[&left[0]], &rows(&[("id", Value::Int64(3))]), 3, true, state).unwrap(), Fold::OverBound);
+        assert_eq!(state.charged(), held);
         assert_eq!(reduction.groups(), 2);
         assert!(JoinReduction::new(Mode::Inner, group, 0).is_err());
         let mut semi = JoinReduction::new(Mode::Semi, JoinedGroup { by: &[], measures: &[JoinedMeasure::Count] }, 1).unwrap();
-        assert!(semi.run(&[&left[0]], &partners, 0, false).is_err());
+        assert!(semi.run(&[&left[0]], &partners, 0, false, state).is_err());
+    }
+
+    /// One partner per group, each key `width` bytes wide.
+    fn keyed(groups: usize, width: usize) -> Vec<Row> {
+        (0..groups).map(|at| BTreeMap::from([("id".to_string(), Value::Utf8(format!("{at:0width$}")))])).collect()
+    }
+
+    #[test]
+    fn small_groups_past_1024_fold_and_huge_keys_refuse_on_bytes_not_count() {
+        let by = [Column { side: Side::Right, name: "id".into() }];
+        let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
+        let left = BTreeMap::new();
+        let exhausted = Kind::Busy(BusyKind::ResourceExhausted);
+        // 1,024 and 1,025 groups differ by one group's bytes and by nothing else.
+        let small = keyed(SIDE_LIMIT + 1, 8);
+        let held = |groups: usize| {
+            let mut state = Workspace::default();
+            let mut reduction = JoinReduction::new(Mode::Inner, group, 8191).unwrap();
+            for (page, chunk) in small[..groups].chunks(SIDE_LIMIT).enumerate() {
+                assert!(matches!(reduction.run(&[&left], chunk, page * SIDE_LIMIT, false, &mut state).unwrap(), Fold::Folded(_)));
+            }
+            assert_eq!(reduction.finish().len(), groups);
+            state.charged()
+        };
+        assert_eq!(held(1025) - held(1024), held(1));
+
+        // As many rows with 1 MiB keys refuse long before the count bound.
+        let huge = keyed(80, 1 << 20);
+        let mut state = Workspace::default();
+        let mut reduction = JoinReduction::new(Mode::Inner, group, 8191).unwrap();
+        let refused = reduction.run(&[&left], &huge, 0, true, &mut state).unwrap_err();
+        assert!(refused.is(&exhausted));
+        assert!(reduction.groups() < 64);
+        assert!(state.peak() <= OPERATOR_STATE_BYTES);
+        // The same groups fit a larger account.
+        let mut state = Workspace::new(128 << 20);
+        let mut reduction = JoinReduction::new(Mode::Inner, group, 8191).unwrap();
+        assert_eq!(reduction.run(&[&left], &huge, 0, true, &mut state).unwrap(), Fold::Folded(80));
+    }
+
+    #[test]
+    fn pairs_of_held_groups_keep_no_state_and_scratch_is_returned() {
+        let by = [Column { side: Side::Left, name: "region".into() }];
+        let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
+        let left = rows(&[("region", Value::Utf8("east".into()))]);
+        let left: Vec<&Row> = left.iter().collect();
+        let right = keyed(SIDE_LIMIT, 8);
+        let keys = vec![Some("hot"); SIDE_LIMIT];
+        for bytes in [0, JOIN_SCRATCH_BYTES] {
+            let mut state = Workspace::default();
+            let mut reduction = JoinReduction::new(Mode::Inner, group, 1).unwrap();
+            reduction.window((&[Some("hot")], &left), (&keys, &right), bytes, &mut state).unwrap();
+            let held = state.charged();
+            assert!(state.peak() > held);
+            for _ in 0..3 {
+                reduction.window((&[Some("hot")], &left), (&keys, &right), bytes, &mut state).unwrap();
+                assert_eq!(state.charged(), held);
+            }
+        }
+    }
+
+    #[test]
+    fn two_operators_of_one_request_share_one_account() {
+        let by = [Column { side: Side::Right, name: "id".into() }];
+        let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
+        let (left, partners) = (BTreeMap::new(), keyed(4, 64 << 10));
+        let mut state = Workspace::new(400 << 10);
+        let mut first = JoinReduction::new(Mode::Inner, group, 64).unwrap();
+        let mut second = JoinReduction::new(Mode::Inner, group, 64).unwrap();
+        assert_eq!(first.run(&[&left], &partners, 0, true, &mut state).unwrap(), Fold::Folded(4));
+        assert!(second.run(&[&left], &partners, 0, true, &mut state).is_err());
     }
 }

@@ -19,6 +19,7 @@ use crate::{
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
+    workspace::Workspace,
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
@@ -454,7 +455,7 @@ impl RecordedAnswer {
         }
         if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
-        let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places);
+        let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }
 
@@ -512,16 +513,17 @@ impl RecordedAnswer {
         if def.valid_time { return Ok(false); }
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let mut state = Workspace::unlimited();
         let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
         if !probe.is_region() {
             for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-                if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
+                if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
             }
             return Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest));
         }
         probe.cover();
         for row in additions {
-            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
+            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
         let mut entries: Vec<_> = rows.filter_map(|row| probe.sought_cell(row).map(|cell| (cell, row))).collect();
         entries.sort_unstable_by(|(left, a), (right, b)| (left, &a.id, &a.place).cmp(&(right, &b.id, &b.place)));
@@ -533,7 +535,7 @@ impl RecordedAnswer {
             if window.beyond_page(Rank { score: F64(0.0), cell }, order.1, order.2) { break; }
             if last != Some(order) && !probe.spend() { cut = last; break; }
             last = Some(order);
-            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
+            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
         let page = window.finish_cut(cut.map(|order| probe.region_cut(order)));
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
@@ -545,9 +547,10 @@ impl RecordedAnswer {
     ) -> Result<bool> {
         if def.valid_time || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
         let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
+        let mut state = Workspace::unlimited();
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-            rank.add(row, &(), None)?;
+            rank.add(row, &(), None, &mut state)?;
         }
         Ok(digest(&rank.finish())? == Some(self.digest))
     }

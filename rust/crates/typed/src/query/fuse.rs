@@ -212,7 +212,7 @@ impl Query {
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         };
         for ((table, ..), (row, extra), score, ranks) in candidates {
-            window.add_fused(&table, &row, &(table.clone(), extra, ranks), score);
+            window.add_fused(&table, row, (table.clone(), extra, ranks), score);
         }
         let mut page = window.finish();
         if self.shares_fuse_selection() {

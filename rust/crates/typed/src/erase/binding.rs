@@ -819,7 +819,7 @@ mod tests {
             let Shape::Rows { order, after, .. } = &query.shape else { panic!("expected a row query") };
             let plan = crate::seek::ordered_page(&def, &query.predicate, order, after.as_ref()).unwrap();
             assert_eq!(plan.index, "by_subject_issued_unit");
-            crate::read::row_answer(&query, &def, true, rows.iter().map(|&row| (row, &())))
+            crate::read::row_answer(&query, &def, true, rows.iter().map(|&row| (row, &())), &mut crate::workspace::Workspace::default()).unwrap()
         };
         let Answer::Rows { rows, resume } = page(scan.page(1, None), &[&first, &second, &hidden, &other_subject])
             else { panic!("expected subject rows") };

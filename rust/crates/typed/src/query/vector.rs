@@ -4,7 +4,7 @@ use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{
 use rtdb_value::{index_key::{prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}};
+use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}, read::Admission};
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
@@ -189,7 +189,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         Ok(())
     }
 
-    pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>) -> Result<()> {
+    pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>, budget: &mut impl Admission) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
         let Some(distance) = cosine_distance(stored.iter().map(|value| value.0), self.components.iter().map(|value| value.0)) else { return Ok(()) };
@@ -206,10 +206,9 @@ impl<R: Clone> VectorRanking<'_, R> {
             first_page.observe(distance.0);
         }
         match version {
-            Some(version) => self.window.add_version(row, extra, distance, version),
-            None => self.window.add(row, extra, distance),
+            Some(version) => self.window.add_version(row, extra, distance, version, budget),
+            None => self.window.add(row, extra, distance, budget),
         }
-        Ok(())
     }
 
     pub fn finish(self) -> Answer<(Row, R)> {

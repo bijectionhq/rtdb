@@ -81,6 +81,7 @@ It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by i
 `rtdb-text-epochs` owns cut-pinned text corpus deltas, drift-bounded per-label statistics epochs, multi-owner partials and source-backed erasure folds.
 `rtdb-index-witness` owns derived-read footprints, sealed witness evidence and live commit matchers over signed index sections.
 `rtdb-typed` owns the portable typed table and query models and the shared typed commit judge, including the escrowed bound ledger (`bound::ledger`) the judge moves.
+It also owns the byte account of passive operators (`workspace`), for callers that run them outside a native read.
 Its serving contracts include managed read-index scope, speculative decision notices and the descendant binding probe port.
 It adapts typed declarations and row images to the index model and executes cut-pinned queries through its section source.
 

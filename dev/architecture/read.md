@@ -993,6 +993,17 @@ Configured local callers use their trusted connection and the same cut evidence.
 These are planning units only, and emission costs up to left times right pairs for every strategy.
 No strategy enters a cursor, so every resumed window chooses again from its own inputs.
 
+### Operator state
+
+Operators charge the state they hold to one `rtdb_typed::read::Admission` before they allocate it.
+A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed::workspace::Workspace` to every operator of the request.
+`AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
+`JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
+`RankedWindow` charges a hit's projected copy before it makes it and returns the hit it evicts, so a page holds its hits, one lookahead and at most one copy more.
+A fused page charges the copies it takes of its components, which stay held as its inputs.
+A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and its message names no size.
+A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
+
 `rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
 An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.

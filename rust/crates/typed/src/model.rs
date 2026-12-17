@@ -206,6 +206,22 @@ impl Value {
         }
     }
 
+    /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.
+    pub fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) | Self::Point { .. }
+            | Self::Decimal { .. } => 0,
+            Self::Utf8(text) => text.len(),
+            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
+            Self::Vector(items) => items.len().saturating_mul(size_of::<F32>()),
+            Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.held_bytes())),
+            Self::Struct(fields) => crate::workspace::fields_bytes(fields),
+        }
+    }
+
+    /// The bytes this value holds in memory, its own slot included. [`Self::charged_bytes`] measures an envelope instead.
+    pub fn held_bytes(&self) -> usize { size_of::<Self>().saturating_add(self.heap_bytes()) }
+
     /// The value bytes a submit's envelope charges for this value: its payload at its fixed width, a struct's field
     /// names with their values, and nothing for `Null`.
     pub fn charged_bytes(&self) -> usize {
@@ -819,6 +835,15 @@ impl Row {
     /// only rows live at its own time (a read's cut, a decision's commit time); an expired row is absent to both,
     /// whether or not a sweep has removed it yet.
     pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }
+
+    /// The bytes this row holds in memory, as a clone of it allocates them.
+    pub fn held_bytes(&self) -> usize {
+        let units = self.units.iter().fold(0usize, |bytes, unit| {
+            bytes.saturating_add(crate::workspace::entry_bytes::<Vec<u8>, ()>()).saturating_add(unit.len())
+        });
+        size_of::<Self>().saturating_add(self.place.len()).saturating_add(self.id.len()).saturating_add(units)
+            .saturating_add(crate::workspace::fields_bytes(&self.columns))
+    }
 
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its
     /// storage key, its units, its valid time and expiry, and every column's name and value.

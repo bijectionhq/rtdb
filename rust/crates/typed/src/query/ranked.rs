@@ -8,7 +8,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::{filter::Predicate, model::{F64, MAX_ANSWER_ROWS, Row, TableName}};
+use crate::{filter::Predicate, model::{F64, MAX_ANSWER_ROWS, Row, TableName}, read::Admission};
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub(super) const MAX_RANKED_HITS: usize = 128;
@@ -155,6 +155,8 @@ impl RankOrder {
 }
 
 struct Scored<R> {
+    /// What this hit charged, returned when a better one evicts it.
+    bytes: u64,
     order: RankOrder,
     position: RankedPosition,
     row: R,
@@ -267,45 +269,64 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         })
     }
 
-    pub fn add(&mut self, row: &Row, extra: &R, score: impl Into<Rank>) {
-        self.add_version(row, extra, score, (Version(0), 0));
+    pub fn add(&mut self, row: &Row, extra: &R, score: impl Into<Rank>, budget: &mut impl Admission) -> Result<()> {
+        self.add_version(row, extra, score, (Version(0), 0), budget)
     }
 
-    pub(crate) fn add_version(&mut self, row: &Row, extra: &R, score: impl Into<Rank>, (version, ordinal): (Version, u64)) {
-        self.add_at(None, row, extra, score.into(), (version, ordinal));
+    /// Keeps a copy of the row if it ranks within the page. The copy is charged before it is made, and the hit it
+    /// evicts is returned after, so the budget holds the page and at most one hit more.
+    pub(crate) fn add_version(
+        &mut self, row: &Row, extra: &R, score: impl Into<Rank>, version: (Version, u64), budget: &mut impl Admission,
+    ) -> Result<()> {
+        let score = score.into();
+        if !self.reaches(None, row, score, version) { return Ok(()); }
+        // The heap at most triples its slots while it grows.
+        let bytes = (3 * size_of::<Scored<(Row, R)>>()).saturating_add(row.id.len()).saturating_add(row.place.len())
+            .saturating_add(self.project.held_bytes(row)) as u64;
+        budget.charge(bytes)?;
+        let position = self.position(None, row, score, version);
+        if let Some(evicted) = self.keep(Scored { bytes, order: self.order, position, row: (self.project.copy(row), extra.clone()) }) {
+            budget.release(evicted.bytes);
+        }
+        Ok(())
     }
 
-    pub(super) fn add_fused(&mut self, table: &TableName, row: &Row, extra: &R, score: F64) {
-        self.add_at(Some(table), row, extra, score.into(), (Version(0), 0));
+    /// Moves an image the fusion already holds into the page, so nothing is charged.
+    pub(super) fn add_fused(&mut self, table: &TableName, row: Row, extra: R, score: F64) {
+        let version = (Version(0), 0);
+        if !self.reaches(Some(table), &row, score.into(), version) { return; }
+        let position = self.position(Some(table), &row, score.into(), version);
+        self.keep(Scored { bytes: 0, order: self.order, position, row: (self.project.apply(row), extra) });
     }
 
-    fn add_at(&mut self, table: Option<&TableName>, row: &Row, extra: &R, score: Rank, (version, ordinal): (Version, u64)) {
+    fn position(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> RankedPosition {
+        RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from }
+    }
+
+    /// Whether the row ranks after the cursor and within the page and its lookahead.
+    fn reaches(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> bool {
         let compare = |position: &RankedPosition| self.order.compare_position(
             score, table, (&row.id, &row.place), (version, ordinal, row.valid.from), position,
         );
-        if self.after.as_ref().is_some_and(|after| {
+        self.after.as_ref().is_none_or(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
                 After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),
                 After::Slice(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position)
                     .then_with(|| row.valid.from.cmp(&position.valid_from)),
             };
-            !order.is_gt()
+            order.is_gt()
         })
-            || (self.best.len() > self.limit && self.best.peek().is_some_and(|worst| !compare(&worst.position).is_lt()))
-        {
-            return;
-        }
-        let scored = Scored {
-            order: self.order,
-            position: RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
-            row: (self.project.apply(row.clone()), extra.clone()),
-        };
+            && (self.best.len() <= self.limit || self.best.peek().is_none_or(|worst| compare(&worst.position).is_lt()))
+    }
+
+    /// Adds a hit that [`Self::reaches`] the page, and returns the one it evicts from a full page.
+    fn keep(&mut self, scored: Scored<(Row, R)>) -> Option<Scored<(Row, R)>> {
         if self.best.len() > self.limit {
-            *self.best.peek_mut().expect("a full page has a lookahead") = scored;
-        } else {
-            self.best.push(scored);
+            return Some(std::mem::replace(&mut *self.best.peek_mut().expect("a full page has a lookahead"), scored));
         }
+        self.best.push(scored);
+        None
     }
 
     /// The current lookahead distance, usable to prune candidates with strictly worse lower bounds.
@@ -374,7 +395,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ValidTime;
+    use crate::{model::{ValidTime, Value}, workspace::Workspace};
 
     const GENERATION: [u8; 32] = [7; 32];
     const RANKING: [u8; 32] = [9; 32];
@@ -401,7 +422,7 @@ mod tests {
         ).unwrap();
         for owner in feed {
             for (row, score) in owner.iter() {
-                window.add(row, &(), *score);
+                window.add(row, &(), *score, &mut Workspace::unlimited()).unwrap();
             }
         }
         window.finish()
@@ -419,8 +440,8 @@ mod tests {
             let mut window = RankedWindow::new(
                 RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
-            window.add_version(&row, &9, F64(1.0), (Version(9), 2));
-            window.add_version(&row, &8, F64(1.0), (Version(8), 3));
+            window.add_version(&row, &9, F64(1.0), (Version(9), 2), &mut Workspace::unlimited()).unwrap();
+            window.add_version(&row, &8, F64(1.0), (Version(8), 3), &mut Workspace::unlimited()).unwrap();
             window.finish()
         };
         let first = page(None);
@@ -444,7 +465,7 @@ mod tests {
             let mut window = RankedWindow::new(
                 RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
-            for (row, rank) in &hits { window.add(row, &(), *rank); }
+            for (row, rank) in &hits { window.add(row, &(), *rank, &mut Workspace::unlimited()).unwrap(); }
             assert!(window.beyond_page(Rank { score: F64(0.0), cell: 10 }, b"a", b"p") || after.is_some());
             window.finish()
         };
@@ -474,7 +495,7 @@ mod tests {
             let mut window = RankedWindow::new(
                 RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, limit, footprint.clone(),
             ).unwrap();
-            for (row, rank) in &hits { window.add(row, &(), *rank); }
+            for (row, rank) in &hits { window.add(row, &(), *rank, &mut Workspace::unlimited()).unwrap(); }
             window.finish_cut(Some(at))
         };
         let first = page(10, cut(5, "x"), None);
@@ -505,9 +526,47 @@ mod tests {
             let mut window = RankedWindow::new(
                 order, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 400, footprint.clone(),
             ).unwrap();
-            for row in &rows { window.add(row, &(), F64(0.0)); }
+            for row in &rows { window.add(row, &(), F64(0.0), &mut Workspace::unlimited()).unwrap(); }
             assert_eq!(window.finish().rows.len(), kept);
         }
+    }
+
+    /// However many candidates rank, the budget holds the page, its lookahead and one copy in hand.
+    #[test]
+    fn a_ranked_page_is_charged_by_its_kept_hits_and_never_by_an_unprojected_column() {
+        let wide = |n: u32, project: &Projection| {
+            let mut hit = row("p", &format!("{n:04}"), 0);
+            hit.columns = [("body".to_string(), Value::Utf8("b".repeat(64 << 10)))].into();
+            let held = project.held_bytes(&hit);
+            (hit, held as u64)
+        };
+        let footprint = || ReadFootprint::from(&Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        });
+        for (project, body) in [(Projection::All, true), (Projection::Columns(Default::default()), false)] {
+            let mut window = RankedWindow::new(
+                RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 2, footprint(),
+            ).unwrap();
+            let mut state = Workspace::default();
+            // Each better than the last, so each evicts.
+            for n in (0..40).rev() {
+                window.add(&wide(n, &project).0, &(), F64(f64::from(n)), &mut state).unwrap();
+            }
+            let held = state.charged();
+            assert_eq!(state.peak() - held, held / 3);
+            assert_eq!(held > 3 * (64 << 10), body);
+            // A worse candidate is neither copied nor charged.
+            window.add(&wide(50, &project).0, &(), F64(50.0), &mut state).unwrap();
+            assert_eq!((state.charged(), state.peak()), (held, held + held / 3));
+            assert_eq!(window.finish().rows.len(), 2);
+        }
+        let mut window = RankedWindow::new(
+            RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &Projection::All, 2, footprint(),
+        ).unwrap();
+        let mut state = Workspace::new(32 << 10);
+        assert!(window.add(&wide(1, &Projection::All).0, &(), F64(1.0), &mut state).is_err());
+        assert_eq!(state.charged(), 0);
     }
 
     #[test]
@@ -522,7 +581,7 @@ mod tests {
                 RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project,
                 crate::query::MAX_FUSE_WINDOW, footprint,
             ).unwrap();
-            for n in 0..count { window.add(&row("p", &format!("{n:04}"), 0), &(), F64(1.0)); }
+            for n in 0..count { window.add(&row("p", &format!("{n:04}"), 0), &(), F64(1.0), &mut Workspace::unlimited()).unwrap(); }
             let page = window.finish();
             assert_eq!(page.rows.len(), 128);
             assert_eq!(page.resume.is_some(), count == 129);
@@ -542,8 +601,8 @@ mod tests {
             let mut window = RankedWindow::new(
                 order, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
-            window.add_version(&late, &(), F64(1.0), (Version(8), 0));
-            window.add_version(&early, &(), F64(1.0), (Version(9), 0));
+            window.add_version(&late, &(), F64(1.0), (Version(8), 0), &mut Workspace::unlimited()).unwrap();
+            window.add_version(&early, &(), F64(1.0), (Version(9), 0), &mut Workspace::unlimited()).unwrap();
             window.finish()
         };
         for (order, starts) in [(RankOrder::Ascending, [1, 2]), (RankOrder::Descending, [1, 2]), (RankOrder::Spatial, [2, 1])] {
@@ -644,8 +703,8 @@ mod tests {
         for (order, next) in cases {
             let score = F64(1.0);
             let mut first = RankedWindow::new(order, cut, GENERATION, RANKING, None, &project, 1, footprint.clone()).unwrap();
-            first.add_version(&next, &(), score, (Version(2), 1));
-            first.add_version(&boundary, &(), score, (Version(3), 1));
+            first.add_version(&next, &(), score, (Version(2), 1), &mut Workspace::unlimited()).unwrap();
+            first.add_version(&boundary, &(), score, (Version(3), 1), &mut Workspace::unlimited()).unwrap();
             let first = first.finish();
             assert_eq!(first.rows[0].0.0, boundary);
             let cursor = first.resume.as_ref().unwrap();
@@ -653,8 +712,8 @@ mod tests {
             let mut replay = RankedWindow::replay(
                 order, cut, Some(cursor), &project, 1, footprint.clone(), crate::filter::ValidSelect::All,
             );
-            replay.add_version(&boundary, &(), score, (Version(9), 2));
-            replay.add_version(&next, &(), score, (Version(2), 1));
+            replay.add_version(&boundary, &(), score, (Version(9), 2), &mut Workspace::unlimited()).unwrap();
+            replay.add_version(&next, &(), score, (Version(2), 1), &mut Workspace::unlimited()).unwrap();
             let replay = replay.finish();
             assert_eq!(replay.rows, [((next, ()), score)]);
             assert!(replay.resume.is_none());

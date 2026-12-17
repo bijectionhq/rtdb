@@ -18,6 +18,8 @@
 -- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
 -- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.
 -- A group page orders complete groups by the declared terms and then by the full group key ascending, so every order is total.
+-- Group count, pairs folded and bytes held are separate bounds: one more group than declared is over bound, and state past the budget is ResourceExhausted.
+-- A group's key, accumulators, extrema and floating sums are charged before they are held, and a refused reduction answers nothing.
 -- Null follows every value in each term and key column, in both directions.
 -- Its position is the last emitted group key, and a key absent from the groups refuses rather than restarting.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
@@ -338,6 +340,8 @@ entity TypedRead {
     -- The page cursor keeps both so that resumption can continue within a row's surviving valid slices.
     -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
+    -- The same budget funds the groups a read folds and the copies a ranked or fused page keeps, so concurrent operator state adds up.
+    -- Only admitted inputs are charged, so a budget refusal never depends on a row the reader may not see.
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.

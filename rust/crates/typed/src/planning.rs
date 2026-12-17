@@ -53,6 +53,13 @@ pub const fn sorted_workspace(right: usize) -> usize {
     right.saturating_mul(size_of::<usize>())
 }
 
+/// The most bytes matching against this right length holds at once, whichever
+/// strategy runs: the sorted ordinals, or one direct scan's list, which at
+/// most triples its final size while it grows.
+pub const fn run_workspace(right: usize) -> usize {
+    sorted_workspace(right).saturating_mul(3).saturating_add(4 * size_of::<usize>())
+}
+
 /// Compare search costs over the exact admitted lengths. Emitting matches
 /// costs up to left * right for every strategy, independently of the search
 /// cost. Never reserve output from a uniform-key assumption. The checks for

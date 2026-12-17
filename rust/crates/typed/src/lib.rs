@@ -28,6 +28,7 @@ pub mod submit;
 pub mod summary_witness;
 pub mod interest;
 pub mod reservation;
+pub mod workspace;
 
 pub mod purge;
 pub mod changes;
