@@ -1247,7 +1247,7 @@ impl SectionSource for DurableSections<'_> {
         let time_floor = self.head.history_floor();
         if earliest.recorded_time.map_or(time_floor > Timestamp::MIN, |time| time < time_floor)
             || self.head.raised_floor().is_some_and(|floor| after.0 < floor.position)
-            || meta.restores().iter().any(|restore| restore.at > after.0 && restore.position < through)
+            || meta.restore_links().any(|link| link.marker.0 > after.0 && link.cap.0 < through)
             || meta.definition_changed_between(&key.table, after, self.cut.basis)
             || meta.definition_at_version(&key.table, after).is_none_or(|definition| definition.dropped || definition.generation != key.generation)
             || !head.snapshot().lineage_erasures().is_empty()

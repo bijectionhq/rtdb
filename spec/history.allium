@@ -606,6 +606,8 @@ rule RecordInPlaceRestore {
     -- An in-place restore marker is above the row fold, and its selected version is below the marker.
     -- The selected time may equal the row fold time.
     -- The cap and marker commit instant are independently signed, and the checkpoint retains both in the compact restore index after feed eviction.
+    -- Eviction from the kept restores bounds only what the fold keeps whole (the kept fork, its name and the restored root); every undone, coverage and change-feed judgment reads kept and evicted links alike, so a feed cursor inside an evicted restore's undone interval still refuses feed-restored and a cursor at its cap still gets its marker.
+    -- The fold keeps one compact link per restore for the life of the database id and trims none, so its restore index grows linearly with the number of in-place restores.
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.

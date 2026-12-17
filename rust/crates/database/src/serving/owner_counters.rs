@@ -96,12 +96,10 @@ fn coverage(
         tenure,
         cut,
         incarnation,
-        last_restore: home
-            .restores()
-            .iter()
-            .rev()
-            .find(|restore| restore.at <= through.0)
-            .map(|restore| restore.mark()),
+        last_restore: match home.restore_coverage(through.0) {
+            rtdb_fold_persisted::history::RestoreCoverage::Last(mark) => Some(mark),
+            rtdb_fold_persisted::history::RestoreCoverage::None => None,
+        },
         erasure_dependency,
         page: home.owner_counter_page(tenure, through, floor, due_through, after),
     }

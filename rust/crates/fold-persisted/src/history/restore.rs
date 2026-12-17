@@ -24,7 +24,8 @@ use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
-/// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
+/// The newest restores a fold keeps whole, with their kept fork and restored root; an older one survives as its compact
+/// [`RestoreLink`], which every undone, coverage and change-feed judgment reads alike.
 pub const MAX_RESTORES: usize = 64;
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
@@ -308,26 +309,28 @@ impl Lineage {
     /// The name the fork that keeps a kept restore's undone head is bound to.
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
 
-    /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch: the
-    /// consumer rebuilds from the restore's time, which the refusal carries.
+    /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch, kept or evicted
+    /// alike: the consumer rebuilds from the restore's time, which the refusal carries. Eviction bounds what the fold keeps of a
+    /// restore for its kept fork, never what a feed learns of it.
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
-        match self.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
-            Some(restore) => Err(Anomaly::from_code(crate::errors::FEED_RESTORED,
+        match self.undone_restore(after) {
+            Some(mark) => Err(Anomaly::from_code(crate::errors::FEED_RESTORED,
                 "The database was restored to a time before this position; rebuild from the restore's time")
-                .with_context("cap", restore.cap.0.into())
-                .with_context("position", restore.position.into())
-                .with_context("at", restore.at.into())),
+                .with_context("cap", mark.cap.0.into())
+                .with_context("position", mark.position.into())
+                .with_context("at", mark.at.into())),
             None => Ok(()),
         }
     }
 
     /// What a change feed resuming after `after` reads next, below `upper`: a cursor inside a restore's undone
     /// interval gets the newest such restore's marker, which outranks a cursor sitting at an older restore's position.
+    /// Kept and evicted restores are judged alike.
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
         use rtdb_typed::changes::{FeedWindow, feed_window};
 
-        match feed_window(after, upper, self.restores.iter().rev(), |restore| (restore.position, restore.at)) {
-            FeedWindow::Restored(restore) => FeedRestore::Marker(restore.mark()),
+        match feed_window(after, upper, self.restore_links().map(restore_mark), |mark| (mark.position, mark.at)) {
+            FeedWindow::Restored(mark) => FeedRestore::Marker(mark),
             FeedWindow::Through(through) => FeedRestore::Through(through),
         }
     }
@@ -345,14 +348,14 @@ impl Lineage {
         if let Some(mark) = restored && upper < mark.at {
             return Ok(FeedBound { restored, through: after, stop: None });
         }
-        let next = self.restores.iter()
-            .filter(|restore| match restored {
-                Some(mark) => restore.position >= mark.at,
-                None => restore.position > after,
+        let next = self.restore_links().map(restore_mark)
+            .filter(|mark| match restored {
+                Some(restored) => mark.position >= restored.at,
+                None => mark.position > after,
             })
-            .filter(|restore| restore.position < upper)
-            .min_by_key(|restore| restore.position);
-        Ok(FeedBound { restored, through: next.map_or(upper, |restore| restore.position), stop: next.map(Restore::mark) })
+            .filter(|mark| mark.position < upper)
+            .min_by_key(|mark| mark.position);
+        Ok(FeedBound { restored, through: next.map_or(upper, |mark| mark.position), stop: next })
     }
 }
 
@@ -584,6 +587,26 @@ mod tests {
         let (before, after) = (&folded[folded.len() - 2], &folded[folded.len() - 1]);
         assert_eq!(before.0, after.0, "the kept restores saturate, so their count names no restore");
         assert_ne!(before.1, after.1, "the newest marker still tells the two heads apart");
+        Ok(())
+    }
+
+    #[test]
+    fn a_feed_cursor_inside_an_evicted_restore_still_gets_its_marker() -> Result<()> {
+        let mut meta = DbHead::genesis([1; 16]);
+        for i in 0..=MAX_RESTORES as u64 {
+            let (position, at, cap) = (10 * i + 3, 10 * i + 10, Timestamp(1_000 * i as i64 + 300));
+            let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
+            meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+        }
+        assert_eq!(meta.lineage().restores()[0].position, 13, "the first restore left the kept restores");
+        let first = RestoreMark { position: 3, cap: Timestamp(300), at: 10 };
+        assert_eq!(meta.lineage().check_feed_resume(5).unwrap_err().code, crate::errors::FEED_RESTORED,
+            "a consumer that applied undone batches rebuilds however many restores followed");
+        assert_eq!(meta.lineage().feed_restore(3, u64::MAX), FeedRestore::Marker(first), "a cursor at the evicted cap gets its marker");
+        let bound = meta.lineage().feed_bound(3, u64::MAX)?;
+        assert_eq!((bound.restored, bound.stop.map(|mark| mark.position)), (Some(first), Some(13)));
+        assert_eq!(meta.lineage().feed_bound(1, 9)?.through, 3, "a page below the evicted cap stops at it");
         Ok(())
     }
 

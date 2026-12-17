@@ -62,9 +62,7 @@ impl<'a> FeedHistory<'a> {
     }
 
     pub fn restore_cap(&self, position: u64) -> Option<u64> {
-        self.0.fold().meta.restores().iter().rev()
-            .find(|restore| restore.position < position && position < restore.at)
-            .map(|restore| restore.position)
+        self.0.fold().meta.undone_restore(position).map(|mark| mark.position)
     }
 }
 
