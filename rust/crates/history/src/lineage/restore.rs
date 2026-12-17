@@ -3,6 +3,7 @@ use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Lsn, Version},
     error::{Anomaly, Result},
+    id::Iid,
 };
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,9 @@ pub struct Restored {
     pub kept: Option<KeptFork>,
     pub scope_change: Option<RestoreScopeChange>,
     pub previous_marker: Option<Version>,
+    /// The `rtdb$receipts` rows whose recording the restore undid, by iid, ascending and distinct: the durable evidence that
+    /// each such key was used before the marker. It names no key, namespace or body, only the lineage-keyed row identity.
+    pub undone_receipts: Vec<Iid>,
 }
 
 impl Schema for Restored {
@@ -88,6 +92,7 @@ impl Schema for Restored {
         }
         let scope_change = self.scope_change.as_ref().map(encode_scope).transpose()?;
         check_marker_time(self.cap, self.marker_commit_micros)?;
+        check_undone_receipts(&self.undone_receipts)?;
         Ok(proto::Restored {
             cap: Some(self.cap),
             marker_commit_micros: Some(self.marker_commit_micros),
@@ -100,6 +105,7 @@ impl Schema for Restored {
             }),
             scope_change,
             previous_marker: self.previous_marker.map(|marker| marker.0),
+            undone_receipts: self.undone_receipts.iter().map(|iid| iid.as_bytes().to_vec()).collect(),
         }.encode_to_vec())
     }
 
@@ -131,6 +137,10 @@ impl TryFrom<proto::Restored> for Restored {
             Ok::<_, Anomaly>(KeptFork { child, name })
         }).transpose()?;
         let scope_change = restored.scope_change.map(decode_scope).transpose()?;
+        let undone_receipts = restored.undone_receipts.into_iter().map(|bytes| {
+            <[u8; 16]>::try_from(bytes.as_slice()).map(Iid).map_err(|_| invalid("An undone receipt requires a 16-byte iid"))
+        }).collect::<Result<Vec<_>>>()?;
+        check_undone_receipts(&undone_receipts)?;
         Ok(Self {
             cap,
             marker_commit_micros,
@@ -140,8 +150,17 @@ impl TryFrom<proto::Restored> for Restored {
             kept,
             scope_change,
             previous_marker: restored.previous_marker.map(Version),
+            undone_receipts,
         })
     }
+}
+
+/// The undone receipts of one restore are canonical: ascending and distinct, so one set has one encoding.
+fn check_undone_receipts(undone: &[Iid]) -> Result<()> {
+    if !undone.is_sorted_by(|left, right| left < right) {
+        return Err(invalid("A restore's undone receipts must be ascending and distinct"));
+    }
+    Ok(())
 }
 
 impl RestoreScopeChange {
@@ -256,8 +275,11 @@ mod tests {
                 kept_database: Some([6; 16]),
             }),
             previous_marker: Some(Version(6)),
+            undone_receipts: vec![Iid([1; 16]), Iid([2; 16])],
         };
         assert_eq!(Restored::try_decode(&base.encode().unwrap()).unwrap(), base);
+        assert!(Restored { undone_receipts: vec![Iid([2; 16]), Iid([1; 16])], ..base.clone() }.encode().is_err());
+        assert!(Restored { undone_receipts: vec![Iid([1; 16]), Iid([1; 16])], ..base.clone() }.encode().is_err());
 
         let zero_prev = Restored { previous_marker: Some(Version(0)), ..base.clone() };
         assert!(zero_prev.encode().is_err());
@@ -275,7 +297,7 @@ mod tests {
 
         assert!(Restored::try_decode(&proto::Restored {
             cap: None, position: Some(3), at: Some(9), root: Some(vec![9; 32]),
-            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300),
+            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300), undone_receipts: Vec::new(),
         }.encode_to_vec()).is_err());
         let mut missing_commit = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
         missing_commit.marker_commit_micros = None;

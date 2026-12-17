@@ -620,6 +620,11 @@ impl DbHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
 
+    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did: its key was used before that restore's marker.
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<rtdb_history::lineage::RestoreMark> {
+        self.index.lineage.undone_receipt(iid)
+    }
+
     /// The latest restore marker at the cut, or birth for the first incarnation.
     pub fn incarnation_at(&self, position: u64) -> u64 {
         match self.restore_coverage(position) {

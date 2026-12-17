@@ -70,6 +70,22 @@ impl Retention {
         Ok(())
     }
 
+    /// Ends the claims an in-place restore to the batch at `position`, at system time `cap`, undid on `database`'s line: the
+    /// restore record is their durable end (`spec/history.allium` `RecordInPlaceRestore`, M30). A history pin taken from a
+    /// feed or cursor position ends when that position lies above the cap, and one at a time when the time lies after the
+    /// cap's; a scoped hold ends when its basis is a version of this line above the cap. A claim at or below the cap, and a
+    /// scoped hold on a projected basis of another line, stays. An ended name is free: its consumer, rebuilding from the cap,
+    /// enrolls it again as a new claim below its old cursor.
+    pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp) {
+        self.pins.retain(|_, pin| match pin.after {
+            Some(after) => after <= position,
+            None => pin.time <= cap,
+        });
+        self.scoped.retain(|_, held| {
+            held.hold.basis.database_id() != database || held.hold.basis.position() <= position
+        });
+    }
+
     pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
         if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
             return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A database's history window is at most 35 days"));

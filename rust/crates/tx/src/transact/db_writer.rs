@@ -364,6 +364,11 @@ impl<'a> Reads<'a> {
     }
 
     /// The encoded receipt under `(namespace, key)` at `anchor`, if one was ever recorded.
+    /// The iid `rtdb$receipts` keys `(anchor, namespace, key)` under in this head's lineage, as the prefetch reads it.
+    pub(crate) fn receipt_iid(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Iid {
+        self.lineage_keys.table(&receipts_table()).at(anchor, &anchored_receipt_id(anchor, namespace, key))
+    }
+
     pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptRow>> {
         self.held(ReadKey::Receipt { anchor, namespace, key: key.to_vec() })?;
         let Some(cells) = self.set.receipt(anchor, namespace.as_ref(), key)? else { return Ok(None); };

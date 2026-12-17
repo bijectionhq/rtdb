@@ -550,8 +550,25 @@ impl MemoryDatabase {
         }
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
+        self.undo_receipts(cap);
         self.publish(marker, state, Effects { changes, ..Effects::default() });
         Ok(self.cut())
+    }
+
+    /// The receipts a restore to `cap` undid keep their key occupied but no longer answer their outcome: the effect they
+    /// recorded reads as never written, so a retry is in doubt (`RetryUnverifiable` at the recorded position, MAY_HAVE_APPLIED)
+    /// and never decided afresh, as the durable fold's undone receipts answer (X-E1). A receipt at or below the cap survives.
+    fn undo_receipts(&mut self, cap: u64) {
+        use rtdb_typed::submit::Recorded;
+        for receipt in self.receipts.values_mut() {
+            let RetainedReceipt::Comparable { recorded: Recorded::Applied { head, .. } | Recorded::Refused { head, .. }, .. } = receipt else {
+                continue;
+            };
+            let position = head.cut.through;
+            if position.0 > cap {
+                *receipt = RetainedReceipt::Redacted { position };
+            }
+        }
     }
 
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.

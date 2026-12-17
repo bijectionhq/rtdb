@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "R103 restore rewinds the owner register to the data cap": "index\\.custody_edep\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
+        "R103 restore rewinds the owner register to the data cap": "custody_edep\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
       }
     },
     {

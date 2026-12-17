@@ -2,7 +2,7 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::basis::RestoreLink;
-use {rtdb_value::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
+use {rtdb_value::{coord::Version, id::Iid}, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
@@ -36,6 +36,10 @@ pub(crate) struct Lineage {
     pub(crate) evicted_restore: Vec<RestoreLink>,
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
+    /// Each `rtdb$receipts` row an in-place restore undid, by iid, with the marker of the restore that undid it: durable
+    /// evidence that its key was used before that marker, which a lookup missing the row on the surviving line answers
+    /// with (X-E1). Body-free: an iid names no key, namespace or outcome. Kept for the life of the id, as a receipt row is.
+    pub(crate) undone_receipts: Map<Iid, u64>,
 }
 
 impl Lineage {
@@ -43,8 +47,20 @@ impl Lineage {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
+            undone_receipts: Map::new(),
         }
     }
+
+    /// Records the receipts the restore whose marker is `marker` undid. A receipt an earlier restore undid keeps that
+    /// restore's marker: its row was already absent from the line the later restore undid.
+    pub(crate) fn record_undone_receipts(&mut self, marker: u64, undone: &[Iid]) {
+        for iid in undone {
+            if !self.undone_receipts.contains_key(iid) {
+                self.undone_receipts.insert(*iid, marker);
+            }
+        }
+    }
+
 
     pub(crate) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
 

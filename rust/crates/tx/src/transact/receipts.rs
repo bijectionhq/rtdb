@@ -146,9 +146,18 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
     find_receipt_at(reads, Place::Home, key, namespace)
 }
 
+/// The receipt of `key` on the surviving line. A key whose receipt an in-place restore undid has none there, yet answers
+/// [`super::receipt_restored`]: the lineage's undone receipt is evidence of its prior use, so no caller reads the miss as a
+/// fresh key (X-E1). This is every retained-receipt lookup's one read.
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
     validate_key(key)?;
-    reads.receipt_at(anchor, namespace, key)?.map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())).transpose()
+    let Some(row) = reads.receipt_at(anchor, namespace, key)? else {
+        return match reads.head().meta.undone_receipt(reads.receipt_iid(anchor, namespace, key)) {
+            Some(mark) => Err(super::receipt_restored(reads.head().cut().basis.database_id(), mark)),
+            None => Ok(None),
+        };
+    };
+    StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts()).map(Some)
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.

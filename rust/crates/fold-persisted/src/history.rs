@@ -491,6 +491,9 @@ impl IndexHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
 
+    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did ([`Lineage::undone_receipt`]).
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.undone_receipt(iid) }
+
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
 
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<restore::FeedBound> { self.lineage.feed_bound(after, upper) }
@@ -636,10 +639,10 @@ impl IndexHead {
         self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)
     }
 
-    /// Home's restore folded into the index registers as [`crate::history::DbHead::restored`] folds it: the lineage
-    /// records it and caps what it undid, and the definitions go back to those set by its cap.
+    /// Home's restore folded into the index registers through the one carry policy [`IndexHead::restore_in_place`] that
+    /// [`crate::history::DbHead::restored_undoing`] applies, over the head `previous` the entry folds over.
     fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
-        let Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = record;
+        let Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker, undone_receipts } = record;
         let restore = RestoreRecord {
             position: position.0,
             cap: Timestamp(cap),
@@ -658,17 +661,7 @@ impl IndexHead {
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
-        self.lineage.restore(restore)?;
-        self.definitions.restore(position.0, previous.basis);
-        self.global_generations.rewind(position);
-        self.owner_counters.rewind(position);
-        self.custody_edep.rewind(position);
-        self.text_epochs.rewind(position)?;
-        self.total_clearance = Default::default();
-        self.row_addresses.rewind(position);
-        self.staging = StagingRoot::EMPTY;
-        self.fence_floors.0.reset_confirmations();
-        Ok(())
+        self.restore_in_place(restore, previous.basis, &undone_receipts)
     }
 
     fn require_limits(&self) -> Result<()> {
@@ -1424,6 +1417,7 @@ mod tests {
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None,
             previous_marker: None,
+            undone_receipts: Vec::new(),
         };
         let restored = Entry::single(&restore).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
@@ -1639,7 +1633,7 @@ mod tests {
         let restored = Entry::single(&Restored {
             cap: 300, marker_commit_micros: 1_000, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
-            scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None, undone_receipts: Vec::new(),
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
         let installed = DbHead::genesis([1; 16])

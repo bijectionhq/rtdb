@@ -90,6 +90,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         kept: None,
         scope_change: None,
         previous_marker: None,
+        undone_receipts: Vec::new(),
     })?;
     let folded = head.fold(at(9, 900).basis, None, None, &entry, &base_inventory())?;
     let installed = head.restored(restore)?;

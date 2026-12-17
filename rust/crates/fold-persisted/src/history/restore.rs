@@ -1,7 +1,8 @@
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
-//! deadlines, notices, ancestors, holds and pins, custody revocations and transfers, and the Store floors.
+//! deadlines, notices, ancestors, fork pins, custody revocations and transfers, and the Store floors. It ends the history
+//! pins and scoped holds whose target it undid, and keeps every other.
 //! It rolls the definitions back to those set through the restore's version, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
 //! parent's, so the history after that time reads as never written; erases are never capped, so an erase between that
@@ -13,7 +14,7 @@ use rtdb_history::basis::RestoreLink;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -122,13 +123,15 @@ impl DbHead {
         self.restore_links().find_map(|link| link.marker_commit)
     }
 
-    /// This fold restored by `restore`, whose record lies above its head: the in-place succession of the line.
-    /// Each register folds the restore under the class `restore_classes` declares for it: the lineage records it and caps
-    /// what it undid ([`Lineage::restore`]), and the definitions go back to those set through its version
-    /// ([`Definitions::restore`]).
-    /// The revocations, custody transfers and condemned keys recorded after the restored cut stay in force.
-    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        restore_classes(self);
+    /// This fold restored by `restore`, whose record lies above its head: the in-place succession of the line, applied by
+    /// [`IndexHead::restore_in_place`], with no receipt recorded as undone ([`Self::restored_undoing`]).
+    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> { self.restored_undoing(restore, &[]) }
+
+    /// This fold restored by `restore`, whose `Restored` section names the `rtdb$receipts` rows it undid as `undone`.
+    /// The host registers are kept: the census declarations, whose recount at the cap the marker's census section installs,
+    /// and the reservation journal, in which a ticket at or below the marker is refused `ReservationRestored`.
+    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[Iid]) -> Result<Self> {
+        let Head { index: _, rest: HostRegisters(_, _) } = self;
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
         if at <= head.basis.position() || position >= at || cap > head.system_time
@@ -136,17 +139,7 @@ impl DbHead {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
         let mut next = self.clone();
-        let index = next.index_mut();
-        index.lineage.restore(restore)?;
-        index.definitions.restore(position, head.basis);
-        index.global_generations.rewind(rtdb_value::coord::Version(position));
-        index.owner_counters.rewind(rtdb_value::coord::Version(position));
-        index.custody_edep.rewind(rtdb_value::coord::Version(position));
-        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
-        index.total_clearance = Default::default();
-        index.row_addresses.rewind(rtdb_value::coord::Version(position));
-        index.staging = index.staging.without_pending();
-        index.fence_floors.0.reset_confirmations();
+        next.index_mut().restore_in_place(restore, head.basis, undone)?;
         Ok(next)
     }
 
@@ -169,49 +162,63 @@ impl DbHead {
 
 }
 
-/// The carry policy of an in-place restore, the succession of a line by itself: one class for every register of the head, as
-/// [`DbHead::fork_child_at_root_with_valid_time`] declares a fork birth's. The pattern names every register, so a register added
-/// to the head does not compile until both successions classify it; [`DbHead::restored`] applies the classes.
-/// - `rewind`: the register as it stood at the cap;
-/// - `keep`: the register as it stood before the marker, because it is forgetting state, monotone evidence, a claim register or
-///   configuration;
-/// - `clear`: emptied, because nothing at the cap can still own it.
-///
-/// Receipts are rows of `rtdb$receipts`, so they rewind with every row under the lineage's cap: a receipt recorded in the
-/// undone interval answers no retry. The claim registers are kept: a linked fork child keeps its fork pin and birth cut, and a
-/// history pin or scoped hold that targets the undone interval reads `CutUndone` or `feed-restored` at the marker while its
-/// floor stays until it is released or a keeper-witnessed bound lapses it (`spec/history.allium` `RecordInPlaceRestore`, M30).
-fn restore_classes(head: &DbHead) {
-    let Head {
-        index,
-        rest: HostRegisters(
-            _, // keep: the census declarations; the marker's census section installs the recount at the cap
-            _, // keep: the reservation journal; a ticket at or below the marker is refused `ReservationRestored`
-        ),
-    } = head;
-    let IndexHead {
-        cut: _, // keep: the head stays below the marker, which the catalog advances to (`HeadState::restored`)
-        witness: _, // keep: keeper-witnessed bounds on now are monotone
-        lineage: _, // keep, with the restore's link and a cap on every file admitted before its record
-        definitions: _, // rewind
-        retention: _, // keep: history pins, scoped holds, the window and the raised floor
-        admitted: _, // keep: schema admission is monotone
-        erasure: _, // keep: an erase between the cap and the marker stays applied
-        grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
-        total_clearance: _, // clear: rebuilt from the surviving Total sections
-        text_epochs: _, // rewind
-        row_addresses: _, // rewind: positions in the undone interval answer no feed
-        staging: _, // clear the pending publication; keep the release ledger
-        catalog: _, // keep: the catalog head folds its own records
-        generation_floors: _, // keep: purge frontiers are monotone
-        global_generations: _, // rewind
-        owner_counters: _, // rewind
-        custody_edep: _, // rewind
-        revocations: _, // keep: terminal Control facts
-        fence_floors: _, // keep entries and seals; clear confirmations
-        live: _, // keep: the marker's census section replaces it
-        limits: _, // keep: configuration
-    } = &**index;
+impl IndexHead {
+    /// The carry policy of an in-place restore, the succession of a line by itself, and its one application: every register of
+    /// the head is named with its class and the operation that class takes on it, as
+    /// [`DbHead::fork_child_at_root_with_valid_time`] declares a fork birth's, so a register added to the head does not compile
+    /// until both successions classify it, and no class can name an operation another path applies. [`DbHead::restored_undoing`]
+    /// and the index fold of a `Restored` section both restore through it. `changed` is the head the restore folds over.
+    /// - `rewind`: the register as it stood at the cap;
+    /// - `keep`: the register as it stood before the marker, because it is forgetting state, monotone evidence, a claim register or
+    ///   configuration;
+    /// - `end`: a claim register, kept except for the claims the restore record ends;
+    /// - `clear`: emptied, because nothing at the cap can still own it.
+    ///
+    /// Receipts are rows of `rtdb$receipts`, so they rewind with every row under the lineage's cap; the lineage keeps the iid of
+    /// each one the restore undid (`undone`), so a lookup missing it on the surviving line answers that its key was used before
+    /// the marker, never that it is fresh (X-E1). Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
+    /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
+    /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
+    pub(crate) fn restore_in_place(&mut self, restore: RestoreRecord, changed: Basis, undone: &[Iid]) -> Result<()> {
+        let (position, cap, at) = (restore.position, restore.cap, restore.at);
+        let database = changed.database_id();
+        let IndexHead {
+            cut: _, // keep: the head stays below the marker, which the catalog advances to (`HeadState::restored`)
+            witness: _, // keep: keeper-witnessed bounds on now are monotone
+            lineage, // keep, with the restore's link, a cap on every file admitted before its record and its undone receipts
+            definitions, // rewind
+            retention, // end: session and hold claims targeting the undone interval; keep the window and the raised floor
+            admitted: _, // keep: schema admission is monotone
+            erasure: _, // keep: an erase between the cap and the marker stays applied
+            grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
+            total_clearance, // clear: rebuilt from the surviving Total sections
+            text_epochs, // rewind
+            row_addresses, // rewind: positions in the undone interval answer no feed
+            staging, // clear the pending publication; keep the release ledger
+            catalog: _, // keep: the catalog head folds its own records
+            generation_floors: _, // keep: purge frontiers are monotone
+            global_generations, // rewind
+            owner_counters, // rewind
+            custody_edep, // rewind
+            revocations: _, // keep: terminal Control facts
+            fence_floors, // keep entries and seals; clear confirmations
+            live: _, // keep: the marker's census section replaces it
+            limits: _, // keep: configuration
+        } = self;
+        lineage.restore(restore)?;
+        definitions.restore(position, changed);
+        global_generations.rewind(rtdb_value::coord::Version(position));
+        owner_counters.rewind(rtdb_value::coord::Version(position));
+        custody_edep.rewind(rtdb_value::coord::Version(position));
+        text_epochs.rewind(rtdb_value::coord::Version(position))?;
+        *total_clearance = Default::default();
+        row_addresses.rewind(rtdb_value::coord::Version(position));
+        *staging = staging.without_pending();
+        fence_floors.0.reset_confirmations();
+        lineage.record_undone_receipts(at, undone);
+        retention.end_undone_claims(database, position, cap);
+        Ok(())
+    }
 }
 
 impl Definitions {
@@ -298,6 +305,13 @@ impl Lineage {
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
         self.restore_links().map(restore_mark)
             .find(|mark| mark.position < position && position < mark.at)
+    }
+
+    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did, kept or evicted alike: its key was used before
+    /// that restore's marker, and the use reads as never written on the surviving line.
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<RestoreMark> {
+        let marker = *self.undone_receipts.get(&iid)?;
+        self.restore_links().map(restore_mark).find(|mark| mark.at == marker)
     }
 
     /// The marker position of the newest in-place restore folded into this lineage, if any.
@@ -627,6 +641,69 @@ mod tests {
             assert_eq!(err.context.get("cap-position").and_then(|v| v.as_u64()), Some(2));
         }
         assert!(nested.check_not_undone(13).is_ok());
+        Ok(())
+    }
+
+    /// M30 (lane 07, unrun): the restore record ends each history pin whose target it undid, by position for a feed hold and
+    /// by time otherwise, keeps every pin at or below the cap, and frees an ended name, which enrolls again below its old cursor
+    /// where, without the restore, the same enrollment conflicts.
+    #[test]
+    fn a_restore_ends_the_pins_whose_target_it_undid_and_frees_their_names() -> Result<()> {
+        use crate::{history::control_section, sections::HistoryPin};
+
+        let hold = |meta: &DbHead, name: &str, time: i64, after: Option<u64>, version: u64| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
+        }), version);
+        let mut meta = at(9, 900);
+        for (name, time, after) in [
+            ("feed-above", 800, Some(8)), ("feed-at-cap", 300, Some(3)), ("feed-below", 200, Some(2)),
+            ("time-above", 500, None), ("time-at-cap", 300, None),
+        ] {
+            meta = hold(&meta, name, time, after, 9)?;
+        }
+        let restored = meta.restored(restore(300))?;
+        assert!(restored.pin("feed-above").is_none(), "a feed hold above the cap ends at the marker");
+        assert!(restored.pin("time-above").is_none(), "a time pin after the cap's time ends at the marker");
+        for kept in ["feed-at-cap", "feed-below", "time-at-cap"] {
+            assert_eq!(restored.pin(kept), meta.pin(kept), "{kept} targets surviving history");
+        }
+        assert_eq!(restored.oldest_pin(), Some(Timestamp(200)));
+        assert_eq!(hold(&meta, "feed-above", 200, Some(2), 9).unwrap_err().code.name, "rtdb/pin-conflict",
+            "a live hold of the name refuses another cursor");
+        let again = hold(&restored, "feed-above", 200, Some(2), 11)?;
+        assert_eq!(again.pin("feed-above").and_then(|pin| pin.after), Some(2), "the consumer re-enrolls from below its ended cursor");
+        Ok(())
+    }
+
+    /// M30 negative control (lane 07, unrun): a restore ends no fork claim. The kept fork's pin is added, and a fork pinned
+    /// above the cap before the restore keeps its pin.
+    #[test]
+    fn a_restore_ends_no_fork_claim() -> Result<()> {
+        let pinned = rtdb_history::lineage::ForkPinned::new(rtdb_value::coord::DatabaseId([5; 16]), rtdb_value::coord::Lsn(8), [5; 32]);
+        let forked = at(9, 900).fold_control(&rtdb_value::schema::Framed::encode(&pinned)?.into_untyped(), 9)?;
+        let restored = forked.restored(restore(300))?;
+        assert_eq!(restored.fork_pin(&[5; 16]), forked.fork_pin(&[5; 16]));
+        Ok(())
+    }
+
+    /// X-E1 (lane 07, unrun): the lineage keeps each receipt a restore undid under that restore's marker, a nested restore
+    /// does not rename it, a snapshot keeps it, and the classes are applied alike by the index fold of the `Restored` section.
+    #[test]
+    fn a_restore_keeps_its_undone_receipts_as_prior_use_evidence() -> Result<()> {
+        use rtdb_value::id::Iid;
+
+        let first = at(9, 900).restored_undoing(Restore {
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        }, &[Iid([7; 16])])?;
+        let mark = first.undone_receipt(Iid([7; 16])).expect("the undone receipt is evidence of its key's use");
+        assert_eq!((mark.position, mark.at), (4, 10));
+        assert_eq!(first.undone_receipt(Iid([8; 16])), None, "a key never undone is unknown, not used");
+        let nested = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?.restored_undoing(Restore {
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+        }, &[Iid([7; 16]), Iid([8; 16])])?;
+        assert_eq!(nested.undone_receipt(Iid([7; 16])).map(|mark| mark.at), Some(10), "the first restore that undid it keeps it");
+        assert_eq!(nested.undone_receipt(Iid([8; 16])).map(|mark| mark.at), Some(13));
+        assert_eq!(at(9, 900).restored(restore(300))?.undone_receipt(Iid([7; 16])), None, "a restore names only what it undid");
         Ok(())
     }
 }

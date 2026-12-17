@@ -289,6 +289,17 @@ pub fn reservation_restored(database: [u8; 16], marker: u64, cap: u64, cap_time:
     )
 }
 
+/// The answer for a retry key of `database` whose receipt the in-place restore `mark` undid: [`crate::errors::RECEIPT_RESTORED`],
+/// naming the marker and the cut as [`reservation_restored`] does, with the prior use unknown. It is evidence that the key was
+/// used, not that its effect survives, and grants no fresh decision under the key.
+pub fn receipt_restored(database: [u8; 16], mark: rtdb_history::lineage::RestoreMark) -> Anomaly {
+    let cap_time = (mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+    Anomaly::undone_by(
+        crate::errors::RECEIPT_RESTORED, "The key was used in history an in-place restore undid",
+        database, mark.at, mark.position, cap_time,
+    ).with_prior_use_unknown()
+}
+
 /// The refusal at the successor of a reservation ticket or deciding conflict of the database it succeeded (SHARD-v2 R60 §3):
 /// [`crate::errors::RESERVATION_SUCCEEDED`], naming the successor and the cut it was born at (as the marker and the cap of the
 /// successor's line) and the predecessor.

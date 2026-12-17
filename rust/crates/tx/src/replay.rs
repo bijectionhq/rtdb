@@ -1160,7 +1160,8 @@ impl Committed {
         let census = match (restore, edit, mask) {
             (None, None, None) if snapshot.is_none() => return Ok(None),
             (Some(restore), None, None) => {
-                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore;
+                // The census at the cap counts rows; the undone receipts the restore arm records change no row.
+                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker, undone_receipts: _ } = restore;
                 if marker_commit_micros <= head.cut().system_time.0 {
                     return Err(invalid("A restore marker must advance the ordered Home time"));
                 }
@@ -1464,7 +1465,7 @@ impl Committed {
                     }
                 }
                 <rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME => {
-                    let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                    let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker, undone_receipts } = section.decode()?;
                     if !self.rooted(frame_version) {
                         if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
                             return Err(invalid("A restore marker must advance the ordered Home time"));
@@ -1498,7 +1499,7 @@ impl Committed {
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
                         let predecessor = self.transactions.head().meta.staging_root();
-                        let restored = self.transactions.head().restored(restore)?;
+                        let restored = self.transactions.head().restored_undoing(restore, &undone_receipts)?;
                         let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
                         let restored = restored.with_meta(Arc::new(meta));
                         let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
@@ -2304,7 +2305,7 @@ mod stream_index_tests {
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
-                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
+                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None, undone_receipts: Vec::new(),
                 scope_change: Some(RestoreScopeChange {
                     database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
                     pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,

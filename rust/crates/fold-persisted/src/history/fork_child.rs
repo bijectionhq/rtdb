@@ -150,6 +150,7 @@ impl DbHead {
                 evicted_restore: _, // (2)
                 fork_pins: _, // (2)
                 kept_names: _, // (2)
+                undone_receipts: _, // (2): the child's receipts are its own; a ticket or key of the parent names no use of the child
             },
             definitions: Definitions {
                 tables: definitions, // (1)

@@ -120,11 +120,14 @@ impl Forks<'_> {
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
+            // X-E1: the receipts this restore undoes, which the lineage keeps as prior-use evidence past the marker.
+            let undone_receipts = point.head.undone_receipts_at_restore(&restore, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: kept.clone(), scope_change: None,
                 marker_commit_micros: time.0,
                 previous_marker,
+                undone_receipts,
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
             let mut sections = vec![
@@ -396,6 +399,9 @@ impl Forks<'_> {
                 let census = head.census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
+                let undone_receipts = head.undone_receipts_at_restore(
+                    &restore, &self.database.buffers, &self.database.options.memory,
+                ).await?;
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
                 let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let restored_section = rtdb_history::lineage::Restored {
@@ -403,6 +409,7 @@ impl Forks<'_> {
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
                     marker_commit_micros: time.0,
                     previous_marker,
+                    undone_receipts,
                 };
                 let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
                 let mut sections = vec![

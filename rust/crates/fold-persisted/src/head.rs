@@ -341,14 +341,18 @@ impl HeadState {
     /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
-    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
+    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> { self.restored_undoing(restore, &[]) }
+
+    /// [`HeadState::restored`] by a `Restored` section that names the `rtdb$receipts` rows the restore undid as `undone`
+    /// ([`crate::history::DbHead::restored_undoing`]).
+    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[rtdb_value::id::Iid]) -> Result<Self> {
         if self.live().row_count() != 0 {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
         let catalog = Arc::new(self.catalog().step(Version(restore.at), &CatalogEvent::Advance)
             .map_err(|CatalogRefusal(decision)| Anomaly::from_code(crate::errors::RESTORE_CATALOG,
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
-        let meta = Arc::new(self.meta.restored(restore)?);
+        let meta = Arc::new(self.meta.restored_undoing(restore, undone)?);
         let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog().retired_tables());
         for table in self.catalog().tables() {
             if self.catalog().retirement(table).is_some() { continue; }
@@ -529,6 +533,16 @@ impl HeadState {
         let before = self.meta.census_fold();
         census.restore_moments(before, at)?;
         Ok(census)
+    }
+
+    /// The `rtdb$receipts` rows `restore` undoes at this head, the head it restores ([`crate::persisted::undone_receipts`]): what
+    /// its `Restored` section names as the prior-use evidence the lineage keeps (X-E1).
+    pub async fn undone_receipts_at_restore(
+        &self, restore: &RestoreRecord, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Vec<rtdb_value::id::Iid>> {
+        let cap = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
+        crate::persisted::undone_receipts(self, buffers, memory, cap).await
     }
 
     pub async fn rebuild_census_register(

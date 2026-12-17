@@ -74,6 +74,9 @@ impl Forks<'_> {
         if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
+        // A cursor inside an in-place restore's undone interval, kept or evicted, holds history that reads as never written:
+        // it is refused `feed-restored` with the restore's cap, from which the consumer rebuilds and enrolls again (M30).
+        head.meta.check_feed_resume(after.0)?;
         let time = if after.0 == 0 { None } else {
             Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
         };

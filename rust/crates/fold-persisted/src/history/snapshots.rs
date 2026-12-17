@@ -191,6 +191,10 @@ impl Schema for Lineage {
                 child: Some(child.to_vec()),
                 name: Some(name.clone()),
             }).collect(),
+            undone_receipts: self.undone_receipts.iter().map(|(iid, marker)| proto::UndoneReceiptEntry {
+                iid: Some(iid.as_bytes().to_vec()),
+                marker: Some(*marker),
+            }).collect(),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
         for (index, cap) in self.caps.iter().enumerate() {
@@ -233,6 +237,13 @@ impl Schema for Lineage {
                 return Err(invalid("A lineage snapshot names a kept fork twice"));
             }
         }
+        let mut undone_receipts = Map::new();
+        for undone in snapshot.undone_receipts {
+            let iid = Iid(id16(undone.iid, "an undone receipt")?);
+            if undone_receipts.insert(iid, required(undone.marker, "an undone receipt's marker")?).is_some() {
+                return Err(invalid("A lineage snapshot names an undone receipt twice"));
+            }
+        }
         Ok(Self {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
@@ -256,6 +267,7 @@ impl Schema for Lineage {
                 marker_commit: mark.marker_commit_micros.map(Timestamp),
             })).collect::<Result<_>>()?,
             kept_names,
+            undone_receipts,
         })
     }
 }
@@ -1095,7 +1107,11 @@ mod tests {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(300 + 1_000)), at: 10, through: 9, root: [9; 32],
             kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
         })?;
+        lineage.record_undone_receipts(10, &[Iid([7; 16]), Iid([8; 16])]);
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
+        assert_eq!(decoded.undone_receipts, lineage.undone_receipts);
+        assert_eq!(decoded.undone_receipt(Iid([7; 16])).map(|mark| (mark.position, mark.at)), Some((3, 10)));
+        assert_eq!(decoded.undone_receipt(Iid([9; 16])), None);
         assert_eq!(decoded.id.0, lineage.id.0);
         assert_eq!(decoded.edge, lineage.edge);
         assert_eq!((decoded.depth, decoded.succeeds_loss), (lineage.depth, lineage.succeeds_loss));

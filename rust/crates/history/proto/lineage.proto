@@ -62,4 +62,6 @@ message Restored {
   optional RestoreScopeChange scope_change = 6;
   optional uint64 previous_marker = 7;
   optional sint64 marker_commit_micros = 8;
+  // The rtdb$receipts row identities (16-byte iids) the restore undid, ascending and distinct: its prior-use evidence.
+  repeated bytes undone_receipts = 9;
 }

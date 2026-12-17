@@ -978,7 +978,7 @@ mod tests {
         let batch = TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap();
         let restore = Framed::encode(&Restored {
             cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),
-            root: [1; 32], kept: None, scope_change: None, previous_marker: None,
+            root: [1; 32], kept: None, scope_change: None, previous_marker: None, undone_receipts: Vec::new(),
         }).unwrap().into_untyped();
         let sections = rtdb_history::Entry::new(batch.sections().iter().cloned().chain([restore]).collect()).unwrap();
         let mut entry = Entry {

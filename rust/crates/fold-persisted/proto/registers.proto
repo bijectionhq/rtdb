@@ -72,6 +72,12 @@ message KeptNameEntry {
   optional string name = 2;
 }
 
+// A rtdb$receipts row an in-place restore undid, by iid, with the marker of that restore.
+message UndoneReceiptEntry {
+  optional bytes iid = 1;
+  optional uint64 marker = 2;
+}
+
 message LineageSnapshot {
   optional bytes id = 1;
   optional ForkEdgeEntry edge = 2;
@@ -83,6 +89,8 @@ message LineageSnapshot {
   repeated RestoreEntry restores = 8;
   repeated RestoreMarkEntry evicted_restore = 9;
   repeated KeptNameEntry kept_names = 10;
+  // Tag 11 is the bitemporal cap valid-time extension decoded from the same bytes.
+  repeated UndoneReceiptEntry undone_receipts = 12;
 }
 
 message PublicationAddressEntry {
