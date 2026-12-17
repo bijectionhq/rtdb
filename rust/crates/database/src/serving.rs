@@ -253,6 +253,19 @@ impl<'a> From<&'a ReaderScope> for AdapterReadAuthority<'a> {
     fn from(scope: &'a ReaderScope) -> Self { Self { scope, mark_principal: None } }
 }
 
+/// A typed read at a committed cut: its answers, the view that fences their delivery, and the structural epochs of the
+/// head that answered it, which commits made since cannot retire.
+pub struct CommittedRead {
+    pub rows: crate::feeds::AdapterRows,
+    pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
+    pub epochs: rtdb_fold_persisted::history::StructuralEpochView,
+}
+
+impl CommittedRead {
+    /// The answers alone, for a caller that carries no epoch expectation.
+    fn into_answer(self) -> (crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>) { (self.rows, self.delivery) }
+}
+
 pub struct HostedDatabase {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
@@ -454,21 +467,6 @@ impl HostedDatabase {
 impl HostedDatabase {
     pub fn database_id(&self) -> [u8; 16] {
         self.database_id
-    }
-
-    /// Checks `expected` against the structural epochs in force at `version` of this attachment's applied history:
-    /// the head's own for its version, and those its bounded epoch history kept for an earlier one, refused
-    /// `CutRetired` once it no longer reaches back (spec/read.allium `ReadWithEpoch`).
-    pub async fn check_structural_epochs_at(
-        &self, version: rtdb_value::coord::Version, expected: &rtdb_fold_persisted::history::EpochExpectation,
-    ) -> std::result::Result<rtdb_fold_persisted::history::ObservedEpochs, rtdb_fold_persisted::history::EpochRefusal> {
-        use rtdb_fold_persisted::history::EpochRefusal;
-        let head = self.current_head().await.map_err(EpochRefusal::Refused)?;
-        if version > head.fold().applied_version() {
-            return Err(EpochRefusal::Refused(rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS,
-                "The database has no transaction at this basis")));
-        }
-        head.fold().meta.index().check_structural_epochs(Some(version), expected)
     }
 
     pub fn capability_scope(&self) -> Option<(&str, &[u8])> {
@@ -795,13 +793,13 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), false).await
+        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), false).await.map(CommittedRead::into_answer)
     }
 
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
     pub async fn adapter_read_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true).await
     }
@@ -836,7 +834,7 @@ impl HostedDatabase {
                 "Global generations require unrestricted database read authority"));
         }
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false).await
+        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false).await.map(CommittedRead::into_answer)
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
@@ -888,13 +886,13 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), false).await
+        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), false).await.map(CommittedRead::into_answer)
     }
 
     pub async fn adapter_read_at_least_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true).await
     }
 
@@ -904,14 +902,14 @@ impl HostedDatabase {
     pub async fn adapter_read_replica<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true).await
     }
 
     pub async fn adapter_read_replica_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true).await
     }
 
@@ -920,7 +918,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
@@ -998,7 +996,7 @@ impl HostedDatabase {
         at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<CommittedRead> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
         if strict_scan && (queries.len() != 1 || !globals.is_empty()) {
@@ -1006,7 +1004,7 @@ impl HostedDatabase {
         }
         let work = &work;
         self.serve(async {
-            let (rows, view) = cancellation.run_until_cancelled(async {
+            let ((rows, epochs), view) = cancellation.run_until_cancelled(async {
                 let admission = match at {
                     TypedCut::Head => {
                         self.handle.confirm_head_read().await?;
@@ -1092,10 +1090,10 @@ impl HostedDatabase {
                     if !globals.is_empty() {
                         rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
                     }
-                    Ok::<_, Anomaly>(rows)
+                    Ok::<_, Anomaly>((rows, meta.index().structural_epoch_view()))
                 }).await
             }).await.ok_or_else(interrupted)??;
-            Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))
+            Ok(CommittedRead { rows, delivery: view, epochs })
         }).await
     }
 

@@ -1656,12 +1656,14 @@ entity CertifiedOwnerPage {
 -- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
 -- Apart from the cut header, a `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).
--- A domain entry without an epoch observes the domain without checking it; the domain must still be declared at the cut.
+-- A domain entry without an epoch observes the domain without checking it, and a domain not declared at the cut observes no epoch.
 -- The read checks the expectation against the persisted structural epochs in force at the cut its first page answers at, never against a volatile counter, so a reopen, a failover or a follower answers the same epochs at the same cut.
--- A read at a historical cut checks against that cut's epochs, which the head's bounded epoch history keeps, not against the epochs at the head.
--- A cut older than that history keeps is refused CutRetired.
+-- A read at a historical cut checks against that cut's epochs, which the bounded epoch history of the head that answered it keeps, not against the epochs at the head.
+-- The epochs are taken from the head that answered the read, so no number of later commits retires the epochs of a head read.
+-- A cut older than that history keeps refuses an expectation that checks an epoch CutRetired.
+-- An expectation that only observes answers such a cut without epochs, since nothing it named can refuse its read.
 -- On a hit the first page carries the intrinsic epochs and the epoch of every domain entry, in order, in force at its cut.
--- A domain the cut does not declare, or one named in a shape it does not take, is refused Unsupported with effect NOT_APPLIED before any page is released.
+-- A checked domain the cut does not declare, or one named in a shape it does not take, is refused Unsupported with effect NOT_APPLIED before any page is released.
 -- On a mismatch the read is refused EpochMismatch with effect NOT_APPLIED before any page is released, carrying the expectation, the epochs observed at the cut and exactly the entries that differ, so the caller refreshes in one round trip.
 -- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once, and a speculative read carries none.
 -- Only an independent root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with ancestors is refused Unsupported.
@@ -1673,13 +1675,21 @@ entity ReadWithEpoch {
     epochs_at_cut_match: Boolean
     released_pages: Integer
     refused_epoch_mismatch: Boolean
+    -- The bounded history of the head that answered the read reaches back to answered_cut.
+    epochs_known_at_cut: Boolean
+    checks_an_epoch: Boolean
+    refused_cut_retired: Boolean
+
+    invariant OnlyACheckedEpochRetires {
+        refused_cut_retired implies (checks_an_epoch and not epochs_known_at_cut)
+    }
 
     invariant AMismatchReleasesNoPage {
         refused_epoch_mismatch implies released_pages == 0
     }
 
     invariant OnlyTheCutEpochsDecide {
-        refused_epoch_mismatch == not epochs_at_cut_match
+        refused_epoch_mismatch == (epochs_known_at_cut and not epochs_at_cut_match)
     }
 }
 

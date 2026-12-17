@@ -446,17 +446,20 @@ fn epoch_mismatch_status(head: proto::Cut) -> Status {
 }
 
 /// Checks a read's body epoch expectation against the persisted structural epochs in force at the cut its first page
-/// answers at, which a historical cut takes from the head's bounded epoch history; a hit carries the epochs of every
+/// answers at, as `epochs`, the head that answered it, knows them: commits made since cannot retire that cut. An older
+/// cut that head's bounded history no longer reaches refuses a checked expectation `CutRetired`, and answers one that
+/// only observes without epochs. A hit carries the epochs of every
 /// entry on the page (none for an observe-only entry of a domain the cut does not declare, and no erasure epoch on a
 /// database with ancestors), a checked entry of an undeclared domain refuses the read Unsupported, and a miss refuses
 /// it EpochMismatch, both before any page is released.
-async fn check_read_epochs(
-    attachment: &rtdb_database::serving::HostedDatabase, expected: &rtdb_tx::adapter::EpochExpectation,
+fn check_read_epochs(
+    epochs: Option<&rtdb_tx::adapter::StructuralEpochView>, expected: &rtdb_tx::adapter::EpochExpectation,
     first: &mut proto::ReadReply,
 ) -> Result<(), Status> {
     let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome else { return Ok(()) };
     let version = rtdb_value::coord::Version(page.cut.as_ref().map_or(0, |cut| cut.position));
-    let observed = match attachment.check_structural_epochs_at(version, expected).await {
+    let epochs = epochs.ok_or_else(|| internal_status("A committed read keeps its head's epochs", RefusalEffect::NotApplied))?;
+    let observed = match epochs.check_at(version, expected) {
         Ok(observed) => observed,
         Err(rtdb_tx::adapter::EpochRefusal::Refused(refusal)) => return Err(pre(refusal)),
         Err(rtdb_tx::adapter::EpochRefusal::Mismatch(mismatch)) => return Err(status_from_refusal(
@@ -464,7 +467,7 @@ async fn check_read_epochs(
             "The structural epochs at the read's cut differ from its expectation",
         )),
     };
-    page.epochs = Some(crate::protocol::epochs::epochs_to_wire(expected, &observed));
+    page.epochs = observed.map(|observed| crate::protocol::epochs::epochs_to_wire(expected, &observed));
     Ok(())
 }
 
@@ -1040,12 +1043,12 @@ impl DataService {
             bound,
             move |request| async move {
                 let read = reading.checked_read(request).await?;
-                let epoch = read.head_epoch;
+                let (epoch, epochs) = (read.head_epoch, read.epochs);
                 let view = read.delivery;
                 // Only a page that passed its final scope check publishes the view that fences its delivery.
                 let chunks = read.chunks.inspect(move |page| {
                     if page.is_ok() {
-                        *published_delivery.lock().unwrap() = Some((Arc::clone(&view), epoch));
+                        *published_delivery.lock().unwrap() = Some((Arc::clone(&view), epoch, epochs.clone()));
                     }
                 });
                 Ok(Box::pin(chunks) as ReadStream)
@@ -1054,10 +1057,13 @@ impl DataService {
         )?);
         let mut first = next(&admitted, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
+        let (first_view, epoch, epochs) = match delivery.lock().unwrap().take() {
+            Some((view, epoch, epochs)) => (Some(view), epoch, epochs),
+            None => (None, None, None),
+        };
         if let Some(expected) = &structural {
-            check_read_epochs(release.attachment(), expected, &mut first).await?;
+            check_read_epochs(epochs.as_ref(), expected, &mut first)?;
         }
-        let (first_view, epoch) = delivery.lock().unwrap().take().unzip();
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
@@ -1080,7 +1086,7 @@ impl DataService {
         };
         let mut metadata = MetadataMap::new();
         if let (Some(expected), Some(proto::read_reply::Outcome::Page(page))) = (expect_epochs, &first.outcome) {
-            let observed = epoch.flatten().filter(|epoch| page.cut.as_ref().is_some_and(|cut| {
+            let observed = epoch.filter(|epoch| page.cut.as_ref().is_some_and(|cut| {
                 cut.database_id.as_ref() == bound.0.as_slice() && cut.position == epoch.0
             }));
             if let ExpectedEpochs::At(position) = expected {
@@ -2817,7 +2823,32 @@ mod tests {
 
         // The refreshed expectation hits at the applied cut.
         let refreshed = first_page(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.unwrap()).await;
-        assert_eq!(refreshed.cut.unwrap().position, applied.cut.unwrap().position);
+        let answered = refreshed.cut.unwrap().position;
+        assert_eq!(answered, applied.cut.unwrap().position);
+
+        // A head read that 129 later advances overtake before its epochs are checked: the head that answered it still
+        // knows them, while a new read at that now historical cut finds them retired.
+        let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open)
+            .adapter_read_columnar(
+                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted,
+                &CancellationToken::new(), false,
+            ).await.unwrap();
+        assert_eq!(overtaken.rows.cut.basis.position(), answered);
+        for retry in 4..4 + 129u8 {
+            match submitted(&mut client, body(&submit(retry, vec![put(&[retry], "alice")]), expect(None, &[(alice, None)]))).await {
+                proto::submit_reply::Outcome::Applied(_) => {}
+                other => panic!("an observing expectation never refuses a submit, got {other:?}"),
+            }
+        }
+        let checked = crate::protocol::epochs::expectation(Some(&expect(None, &[(alice, Some(2))]))).unwrap().unwrap();
+        let kept = overtaken.epochs.check_at(rtdb_value::coord::Version(answered), &checked).unwrap().unwrap();
+        assert_eq!(kept.domains, vec![Some(2)]);
+        let retired = client.read(read(Some(answered), expect(None, &[(alice, Some(2))]))).await.err().unwrap();
+        let refusal = crate::protocol::status::decode_status_refusal(&retired).unwrap();
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::CutRetired(_))), "{refusal:?}");
+        let observing = first_page(client.read(read(Some(answered), expect(None, &[(alice, None)]))).await.unwrap()).await;
+        assert_eq!((observing.cut.unwrap().position, observing.epochs), (answered, None));
         drop(seat);
     }
 }

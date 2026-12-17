@@ -110,7 +110,8 @@ impl Effect {
 /// an erase reaches (legal holds and unit bindings), the whole of a table's domain when it defines or drops a
 /// table that declares one, and for each row it puts, deletes or erases in a table declaring a domain, that domain: the
 /// whole of a whole domain, and of a partitioned one the bucket of the row's key and of each partition column's value in
-/// the image a put writes. `domain_of` is the declaration of a table as the record's head holds it, dropped tables
+/// the image a put writes. A put whose image carries no readable `_id` names no row bucket, so it advances every epoch of
+/// the domain rather than none. `domain_of` is the declaration of a table as the record's head holds it, dropped tables
 /// included. No table name is classified: a table that declares no domain advances only the intrinsic epochs. The
 /// leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
 pub fn structural_change<'d>(
@@ -132,18 +133,22 @@ pub fn structural_change<'d>(
             mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
         let written = match effect {
-            Effect::EraseIid { table, id, .. } => Some((table, id.clone())),
-            effect => effect.row_key(),
+            Effect::Put { table, .. } => Some((table, effect.row_key().map(|(_, id)| id))),
+            Effect::EraseIid { table, id, .. } => Some((table, Some(id.clone()))),
+            effect => effect.row_key().map(|(table, id)| (table, Some(id))),
         };
         let Some((table, id)) = written else { continue };
         if gates_erasure(table) {
             mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
         let Some(domain) = domain_of(table) else { continue };
-        let advance = domain.row_advance(&key_bytes(&id), |column| match effect {
-            Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
-            _ => None,
-        });
+        let advance = match &id {
+            Some(id) => domain.row_advance(&key_bytes(id), |column| match effect {
+                Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
+                _ => None,
+            }),
+            None => DomainAdvance::all(domain.shape()),
+        };
         mask.add(&domain.name, advance);
     }
     mask
@@ -231,6 +236,20 @@ mod tests {
         for gate in [hold, binding] {
             assert_eq!(structural_change(&[], &[delete(&gate, b"h")], &domain_of), StructuralMask::ERASURE_ONLY,
                 "a legal hold or unit binding changes what an erase reaches");
+        }
+        // A put that names no readable row still changes its table: it invalidates the whole domain, never nothing.
+        let unnamed = |table: &TableRef, cells: &[(&str, Value)]| Effect::Put {
+            table: table.clone(), valid: Interval::ALL,
+            cells: cells.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(),
+        };
+        for cells in [&[("holder", Value::Utf8("alice".into()))][..], &[("_id", Value::Null), ("holder", Value::Utf8("alice".into()))][..]] {
+            assert_eq!(structural_change(&[], &[unnamed(&grants, cells)], &domain_of),
+                StructuralMask::domain(decl.name.clone(), DomainAdvance::EVERY_BUCKET));
+            assert_eq!(structural_change(&[], &[unnamed(&stops, cells)], &domain_of),
+                StructuralMask::domain(control.name.clone(), DomainAdvance::Whole));
+            assert_eq!(structural_change(&[], &[unnamed(&rtdb_typed::erase::binding::table().table_ref(), cells)], &domain_of),
+                StructuralMask::ERASURE_ONLY);
+            assert!(structural_change(&[], &[unnamed(&held, cells)], &domain_of).is_empty());
         }
         let defined = [(grants.clone(), BranchTable { domain: Some(decl.clone()), ..BranchTable::default() })];
         assert_eq!(structural_change(&defined, &[], &domain_of),

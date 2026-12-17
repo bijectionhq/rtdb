@@ -250,7 +250,7 @@ impl StructuralMask {
 }
 
 /// One entry of an expectation: the epoch of a whole domain (no bucket) or of one bucket of a partitioned domain.
-/// Without an epoch the entry observes the domain, which must still be declared, and checks nothing.
+/// Without an epoch the entry observes the domain and checks nothing: a domain not declared there observes no epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DomainExpectation {
     pub domain: DomainName,
@@ -259,7 +259,7 @@ pub struct DomainExpectation {
 }
 
 /// A caller's expectation of the structural epochs a read or a fresh write decision is judged under: each epoch it
-/// names must equal the epoch in force, and each domain it names must be declared there.
+/// names must equal the epoch in force, and each domain it names an epoch of must be declared there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpochExpectation {
     pub catalog: Option<u64>,
@@ -278,6 +278,11 @@ impl EpochExpectation {
     }
 
     pub fn domains(&self) -> &[DomainExpectation] { &self.domains }
+
+    /// Whether it checks an epoch. One that checks none only observes, and no epoch can refuse it.
+    pub fn checks(&self) -> bool {
+        self.catalog.is_some() || self.erasure.is_some() || self.domains.iter().any(|entry| entry.epoch.is_some())
+    }
 
     /// Refuses an erasure expectation, Unsupported, on a database whose erasure epoch is not complete: an ancestor's mask
     /// can change it without a local commit, so only an independent root answers one.

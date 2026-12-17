@@ -391,6 +391,8 @@ impl<D: Serves> Call<D> {
 /// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
 pub(crate) struct AdapterRead {
     pub(crate) head_epoch: Option<rtdb_database::epochs::ObservedEpochs>,
+    /// The structural epochs of the head that answered it; none for a speculative read, which carries no expectation.
+    pub(crate) epochs: Option<rtdb_tx::adapter::StructuralEpochView>,
     pub(crate) chunks: ReadStream,
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
 }
@@ -626,29 +628,32 @@ impl ReadCall {
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
-        let ((read, view), speculative) = match (&self.database, at) {
+        let (read, view, epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
                     &scope, &self.cancellation, request.work.clone(),
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
-                ((rows, view), Some(proto::SpeculativeReadHeader {
+                (rows, view, None, Some(proto::SpeculativeReadHeader {
                     generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
                 }))
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                (attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await
-                    .map_err(retained_refusal)?, None)
+                let read = attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await
+                    .map_err(retained_refusal)?;
+                (read.rows, read.delivery, Some(read.epochs), None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                (self.attachment().adapter_read_at_least_columnar(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
-                    .map_err(|error| read_cut_refusal(database, None, &error))?, None)
+                let read = self.attachment().adapter_read_at_least_columnar(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
+                    .map_err(|error| read_cut_refusal(database, None, &error))?;
+                (read.rows, read.delivery, Some(read.epochs), None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                (self.attachment().adapter_read_columnar(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
-                    .map_err(retained_refusal)?, None)
+                let read = self.attachment().adapter_read_columnar(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
+                    .map_err(retained_refusal)?;
+                (read.rows, read.delivery, Some(read.epochs), None)
             }
         };
         // Scoped exact reads can also carry a writer certificate. They
@@ -802,7 +807,7 @@ impl ReadCall {
             return Err(refusal_of(&error));
         }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page?)]));
-        Ok(AdapterRead { head_epoch, chunks, delivery: view })
+        Ok(AdapterRead { head_epoch, epochs, chunks, delivery: view })
     }
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
@@ -841,7 +846,7 @@ impl ReadCall {
                 chunk
             }
         });
-        Ok(AdapterRead { head_epoch: read.head_epoch, chunks: Box::pin(chunks), delivery: read.delivery })
+        Ok(AdapterRead { head_epoch: read.head_epoch, epochs: read.epochs, chunks: Box::pin(chunks), delivery: read.delivery })
     }
 
     /// The row changes after the feed's position of each table its interests read, read at the head under the

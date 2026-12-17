@@ -515,12 +515,12 @@ mod tests {
         let erasure = EpochExpectation::new(None, Some(0), Vec::new()).unwrap();
         let catalog = EpochExpectation::new(Some(0), None, Vec::new()).unwrap();
         let child = DbHead::genesis([2; 16]).with_ancestors([1; 16], 3, &head);
-        assert_eq!(head.index().check_structural_epochs(None, &erasure).unwrap().erasure, Some(head.index().structural_epochs().erasure));
-        let Err(crate::history::EpochRefusal::Refused(refusal)) = child.index().check_structural_epochs(None, &erasure) else {
+        assert_eq!(head.index().check_structural_epochs(&erasure).unwrap().erasure, Some(head.index().structural_epochs().erasure));
+        let Err(crate::history::EpochRefusal::Refused(refusal)) = child.index().check_structural_epochs(&erasure) else {
             panic!("an erasure expectation on a database with ancestors is refused")
         };
         assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
-        let observed = child.index().check_structural_epochs(None, &catalog).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        let observed = child.index().check_structural_epochs(&catalog).unwrap_or_else(|refusal| panic!("{refusal:?}"));
         assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure epoch");
         Ok(())
     }

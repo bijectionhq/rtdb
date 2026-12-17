@@ -60,7 +60,7 @@ pub use text_epochs::{
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use structural_epochs::{
     DomainAdvance, DomainEpoch, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs,
-    StructuralEpochHistory, StructuralEpochs, StructuralMask,
+    StructuralEpochHistory, StructuralEpochView, StructuralEpochs, StructuralMask,
 };
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
@@ -354,23 +354,21 @@ impl IndexHead {
     /// head's own version or a later control record's, and those its bounded history kept for an earlier one, refused
     /// `CutRetired` once the history no longer reaches back to it.
     pub fn structural_epochs_at(&self, version: Version) -> Result<StructuralEpochs> {
-        self.structural_epochs.at(version).ok_or_else(|| Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_RETIRED,
-            "The structural epoch history no longer reaches back to this cut"))
+        self.structural_epochs.require_at(version)
     }
 
-    /// Checks `expected` against the structural epochs in force at `version`, or at this head when `None`
-    /// ([`StructuralEpochs::check`]). Only an independent root has a complete local erasure epoch, since an ancestor's
-    /// mask can change it without a local commit: on a database with ancestors an expectation of erasure is refused
-    /// Unsupported, and a hit observes no erasure epoch.
-    pub fn check_structural_epochs(
-        &self, version: Option<Version>, expected: &EpochExpectation,
-    ) -> std::result::Result<ObservedEpochs, EpochRefusal> {
+    /// The epochs this head answers a read for, at its own cut and at the earlier ones its history reaches.
+    pub fn structural_epoch_view(&self) -> StructuralEpochView {
+        StructuralEpochView::new(self.structural_epochs.clone(), self.ancestors().is_empty())
+    }
+
+    /// Checks `expected` against the structural epochs at this head ([`StructuralEpochs::check`]). Only an independent
+    /// root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit: on a
+    /// database with ancestors an expectation of erasure is refused Unsupported, and a hit observes no erasure epoch.
+    pub fn check_structural_epochs(&self, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal> {
         let independent = self.ancestors().is_empty();
         expected.require_complete_erasure(independent)?;
-        match version {
-            None => self.structural_epochs.head().check(expected, independent),
-            Some(version) => self.structural_epochs_at(version).map_err(EpochRefusal::Refused)?.check(expected, independent),
-        }
+        self.structural_epochs.head().check(expected, independent)
     }
 
     /// Advances the structural epochs `mask` names, by a change committed at this head's version.

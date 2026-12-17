@@ -24,7 +24,7 @@ use std::{
 use prost::Message;
 use rtdb_value::{
     coord::Version,
-    error::Result,
+    error::{Anomaly, Result},
     schema::{Schema, SchemaId},
 };
 
@@ -57,6 +57,34 @@ struct EpochLine {
     head: StructuralEpochs,
 }
 
+/// The structural epochs one captured head answers for, at its own cut and at each earlier one its bounded history
+/// reaches. A read keeps the view of the head that answered it, so no commit after that capture can retire its cut.
+#[derive(Clone, Debug)]
+pub struct StructuralEpochView {
+    history: StructuralEpochHistory,
+    /// Whether the head is an independent root, whose erasure epoch is complete: an ancestor's mask can change a
+    /// descendant's without a local commit.
+    independent: bool,
+}
+
+impl StructuralEpochView {
+    pub(super) fn new(history: StructuralEpochHistory, independent: bool) -> Self { Self { history, independent } }
+
+    /// Checks `expected` against the epochs in force at `version`, a cut this head answered ([`StructuralEpochs::check`]).
+    /// Once the history no longer reaches back to the cut, an expectation that checks an epoch is refused `CutRetired`,
+    /// and one that only observes answers `None`: it observes no epoch, and nothing it named can refuse its read.
+    pub fn check_at(
+        &self, version: Version, expected: &EpochExpectation,
+    ) -> std::result::Result<Option<ObservedEpochs>, EpochRefusal> {
+        expected.require_complete_erasure(self.independent)?;
+        match self.history.require_at(version) {
+            Ok(epochs) => epochs.check(expected, self.independent).map(Some),
+            Err(_) if !expected.checks() => Ok(None),
+            Err(retired) => Err(EpochRefusal::Refused(retired)),
+        }
+    }
+}
+
 impl StructuralEpochHistory {
     /// A history that starts at `epochs`, which a fork child takes from its parent.
     pub(crate) fn inherited(epochs: StructuralEpochs) -> Self {
@@ -78,6 +106,12 @@ impl StructuralEpochHistory {
             epochs.advance(mask);
         }
         Some(epochs)
+    }
+
+    /// The epochs in force at `version`, refused `CutRetired` once the history no longer reaches back to it.
+    pub(super) fn require_at(&self, version: Version) -> Result<StructuralEpochs> {
+        self.at(version).ok_or_else(|| Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_RETIRED,
+            "The structural epoch history no longer reaches back to this cut"))
     }
 
     /// Advances every epoch `mask` names, by a change committed at `version`. A version advances each epoch at most
@@ -261,5 +295,37 @@ mod tests {
         assert_eq!(reopened, history);
         assert!(Framed::encode(&StructuralEpochHistory::default()).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_retired_cut_refuses_a_checked_epoch_and_answers_an_observing_one_without_epochs() {
+        let control = || name("control");
+        let expect = |epoch| EpochExpectation::new(None, None, vec![DomainExpectation { domain: control(), bucket: None, epoch }]).unwrap();
+        let advance = || StructuralMask::domain(control(), DomainAdvance::Whole);
+        let mut history = StructuralEpochHistory::default();
+        history.advance(Version(1), advance());
+        let answering = StructuralEpochView::new(history.clone(), true);
+
+        for later in 1..=STRUCTURAL_HISTORY as u64 + 1 {
+            history.advance(Version(1 + later), advance());
+            let head = StructuralEpochView::new(history.clone(), true);
+            let (checked, observed) = (head.check_at(Version(1), &expect(Some(1))), head.check_at(Version(1), &expect(None)).unwrap());
+            if later <= STRUCTURAL_HISTORY as u64 {
+                assert_eq!(checked.unwrap().unwrap().domains, vec![Some(1)], "{later} advances later");
+                assert_eq!(observed.unwrap().domains, vec![Some(1)], "{later} advances later");
+            } else {
+                let Err(EpochRefusal::Refused(refusal)) = checked else { panic!("a retired cut refuses a checked epoch") };
+                assert_eq!(refusal.code, crate::errors::STRUCTURAL_EPOCHS_RETIRED);
+                assert_eq!(observed, None, "an observing entry checks nothing, so nothing refuses it");
+            }
+            // The head that answered the read keeps its cut, however many commits follow.
+            assert_eq!(answering.check_at(Version(1), &expect(Some(1))).unwrap().unwrap().domains, vec![Some(1)]);
+            assert!(matches!(answering.check_at(Version(1), &expect(Some(0))), Err(EpochRefusal::Mismatch(_))));
+        }
+
+        let erasure = EpochExpectation::new(None, Some(0), Vec::new()).unwrap();
+        let descendant = StructuralEpochView::new(history, false);
+        let Err(EpochRefusal::Refused(refusal)) = descendant.check_at(Version(1), &erasure) else { panic!("an ancestor's mask moves erasure") };
+        assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
     }
 }

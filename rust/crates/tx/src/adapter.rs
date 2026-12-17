@@ -19,8 +19,8 @@ pub struct SubmitScope {
 
 /// The structural epoch values a typed submit's or read's expectation speaks (spec/writer.allium `StructuralEpochs`).
 pub use rtdb_fold_persisted::history::{
-    DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs, StructuralEpochs,
-    StructuralMask,
+    DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs, StructuralEpochView,
+    StructuralEpochs, StructuralMask,
 };
 pub use rtdb_value::domain::{DomainBucket, DomainName};
 

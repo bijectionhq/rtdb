@@ -950,6 +950,7 @@ entity CensusFencedAppend {
 -- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, and a record that writes a row of the database's own tables that change what an erase reaches: legal hold storage and the unit binding and lineage attachment tables.
 -- A record that puts, deletes or erases a row of a table declaring a whole domain advances that domain.
 -- In a partitioned domain it advances the bucket of the row's key and the bucket of each partition column's value in the image a put writes: 64-bit FNV-1a over a tagged encoding, modulo 64 (rtdb_value::domain::DomainBucket).
+-- A put whose image carries no readable row key names no bucket, so it advances every bucket of the domain, never none.
 -- A reader that depends on rows it read depends on their keys' buckets, and one that depends on the rows a value selects, including their absence, on that value's bucket; a collision only invalidates more.
 -- A record that writes only tables declaring no domain advances no domain.
 -- A record advances each epoch at most once, however many of its rows touch it.
@@ -965,7 +966,7 @@ entity CensusFencedAppend {
 -- The epochs count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
 -- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
 -- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
--- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which is refused CutRetired.
+-- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
 
 value StructuralEpochs {
     catalog: Integer
