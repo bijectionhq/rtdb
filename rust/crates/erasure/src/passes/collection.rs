@@ -1042,14 +1042,16 @@ impl Reclamation<'_> {
                         "The lost database holds staged custody of a foreign lineage",
                     ));
                 }
+                if retired == 0 {
+                    // F13-Q13: record the L_KEY lease window before retiring the first staged payload key so a crash
+                    // mid-retirement cannot hide the retired key from review_images on retry.
+                    self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
+                }
                 collection.retire_staged_payload(db, payload).await?;
                 retired += 1;
             }
             let Some(cursor) = next else { break };
             after = Some(cursor);
-        }
-        if retired > 0 {
-            self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
         }
         Ok(retired)
     }
@@ -1348,6 +1350,9 @@ impl Reclamation<'_> {
                     outcome.retired.insert(ring);
                 } else {
                     require_regional_collection(ring, KeyringCollection::RecordedRetirement, keys.settle(ring).await?)?;
+                    // F13-Q13: a prior pass may have retired this keyring and crashed before recording RetiredKeyLease;
+                    // mark it retired so callers still record the L_KEY lease window before deleting the retirement record.
+                    outcome.retired.insert(ring);
                 }
                 continue;
             };
@@ -1683,10 +1688,12 @@ impl Reclamation<'_> {
         }
         refuse_owner_references(store, db_id).await?;
         let had_staged_payloads = !collection.staged_payload_page(db_id, None).await?.0.is_empty();
-        collection.delete_root_register(db_id).await?;
         if had_staged_payloads {
+            // F13-Q13: record the L_KEY lease window before deleting the root register and its staged payloads
+            // so a crash after delete_root_register cannot skip RetiredKeyLease on retry.
             self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
         }
+        collection.delete_root_register(db_id).await?;
         // F13-9: once disposal is admitted (retention hold elapsed and tombstone written), a dropped or
         // unsealed-fork database is unreadable and its own log segments can be retired immediately without
         // waiting for live forks that still depend on its patches to reach Gone.
