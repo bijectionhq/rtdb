@@ -342,6 +342,7 @@ rule DestroyDisposedGenerationSeries {
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.
     -- An erase job's upload is deleted only if no database that erase reaches reads it, because the job patches files a fork wrote after its birth.
+    -- A disposed database keeps its patch files, erase ledger and link to its parent while a database its erases reached still reads one of those patches.
     -- For an expired archive or other orphan without a retirement record, the pass settles the puncture before deleting the object so a retry still has the stored seal.
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
     when: GenerationSeriesDestroyed(state, check)

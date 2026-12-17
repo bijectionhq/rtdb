@@ -2018,6 +2018,50 @@ async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_rea
     assert!(records.claims(DATABASE).await.unwrap().keys().all(|key| !only_child.contains(key)), "the fork's roots keep them now");
 }
 
+/// F13-8: a declared loss's successor patches a file that a fork taken before the loss wrote for itself. Dropping the
+/// successor must keep the patch and the link through which the fork follows it, until the fork has ended.
+#[tokio::test]
+async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "erased")).await.unwrap();
+    parent.transact(put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    cell.child_for(SIBLING, DATABASE, at, root).await;
+    drop(parent);
+    let mut fork = cell.writer(SIBLING, 1).await;
+    fork.transact(put(3, 1, "the fork's own version")).await.unwrap();
+    fork.transact(put(4, 3, "the fork's own row")).await.unwrap();
+    fork.retained_root(None).await.unwrap();
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    successor.transact(erase(5, 1)).await.unwrap();
+    successor.retained_root(None).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
+    drop(successor);
+    let prefix = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}", CHILD.simple())).unwrap();
+    let patches = || async { cell.store.list(Some(&prefix)).await.unwrap().len() };
+    assert!(patches().await > 0, "the successor's erase wrote patches");
+    let before = visible_docs(&cell.reader(SIBLING).await).await;
+
+    Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    for _ in 0..4 {
+        cell.advance_by(60_000_000);
+        let progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&cell.logs.observer(CHILD)).await.unwrap();
+        assert!(matches!(progress, rtdb_erasure::DisposalProgress::Remaining { .. }), "the fork still reads the successor's patches");
+    }
+    assert!(patches().await > 0);
+    assert!(rtdb_lineage::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap(), "the fork follows the patches through this link");
+    cell.past_lease();
+    assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, before);
+}
+
 /// N13-13: a closed head bounds a member's frames only against a time witnessed before the head was read, so a witness that
 /// may not be past the erase leaves the frames owed.
 #[tokio::test]

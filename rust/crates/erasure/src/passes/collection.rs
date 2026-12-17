@@ -1656,10 +1656,20 @@ impl Reclamation<'_> {
         let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
         let mut listed = inventory.objects_and_claims;
         // A descendant can read the erase ledger and progress through the lineage's live fork edges.
-        let ledger_kept = self.has_lineage_holds(db_id).await?;
+        let mut ledger_kept = self.has_lineage_holds(db_id).await?;
         if !ledger_kept {
-            listed.extend(inventory.progress);
-            listed.extend(inventory.ledger);
+            // A declared loss's successor patches the files of forks taken before the loss, which are no children of its
+            // own. Such a fork follows its patches only while it stays linked to the lost database, and a kept patch
+            // keeps it linked: the disposal is complete, and the link removed, only once this inventory is empty.
+            for patch in inventory.ledger {
+                family.refresh(db_id).await?;
+                if family.erase_reader(db_id, &patch).await?.is_some() {
+                    ledger_kept = true;
+                } else {
+                    listed.push(patch);
+                }
+            }
+            if !ledger_kept { listed.extend(inventory.progress); }
         }
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept);

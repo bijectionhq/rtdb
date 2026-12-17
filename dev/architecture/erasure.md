@@ -133,6 +133,9 @@ An upload a stopped ancestor's job left behind holds the fork's evidence until t
 An attempt that fails before any keyring swap can have landed retires its own keyrings, deletes its uploads and releases their claims, so an ordinary retry leaves nothing behind.
 A crash, or a swap whose outcome is unknown, can still leave a patch.
 Claims can also outlive a swap that landed, so before collection deletes an upload of a finished erase it asks every database that erase reaches, not only those that share it through a birth catalog.
+The sweep of a disposed database asks the same before it deletes a patch file.
+A declared loss's successor has no child edge to the forks taken before the loss, yet they read its patches, and they follow them only while the successor stays linked to the lost database.
+A patch that is still read keeps the disposal incomplete, so the successor stays linked until the last such fork has replaced the patched files or ended.
 If the fork's own stopped job holds the ancestor's erase as well, neither settles without an operator.
 A patch of the erase's own stopped job was never audited itself; it counts as clean because the job writes it without the erased rows.
 The upload of a stopped job counts as clean for its own erase and earlier ones only if no audit of the erase in question ever failed.
