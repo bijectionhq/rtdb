@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::AdapterRow;
+use crate::optimizer::Choice;
 use crate::query::Answer;
 
 /// The access path selected by the typed reader at the admitted cut.
@@ -45,8 +46,9 @@ pub struct JoinWork {
 /// Logical work for one query. Counters describe only inputs admitted by the same cut and masks as its answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryWork {
-    /// Operator only. Selected scalar window before residuals, staging and deduplication.
-    pub ordered_candidate_estimate: Option<u64>,
+    /// Operator only, unrestricted readers only. The scalar seek choice and its window before residuals, staging and
+    /// deduplication.
+    pub choice: Option<Choice>,
     pub join: Option<JoinWork>,
     pub executor: Executor,
     pub access: AccessPath,
@@ -162,7 +164,7 @@ impl ReadReport {
         let Some(recorded) = &self.0.work else { return Vec::new(); };
         let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
         for report in &mut work {
-            report.ordered_candidate_estimate = None;
+            report.choice = None;
             report.rows_returned = 0;
         }
         work
@@ -172,7 +174,7 @@ impl ReadReport {
 impl QueryWork {
     pub(super) fn empty() -> Self {
         Self {
-            ordered_candidate_estimate: None,
+            choice: None,
             join: None,
             executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
@@ -200,7 +202,7 @@ impl QueryWork {
     pub(super) fn fused(mut components: impl Iterator<Item = Self>) -> Self {
         let mut work = components.next().expect("fusion has a first ranking");
         work.access = AccessPath::Fuse;
-        work.ordered_candidate_estimate = None;
+        work.choice = None;
         for component in components {
             if work.secondary_index.is_none() { work.secondary_index = component.index; }
             work.index_entries = work.index_entries.saturating_add(component.index_entries);
@@ -217,7 +219,7 @@ impl QueryWork {
     pub(super) fn path(&mut self, access: AccessPath, index: Option<&str>) {
         // A whole-table sibling can subsume the selected seek.
         if access != AccessPath::OrderedIndexSeek {
-            self.ordered_candidate_estimate = None;
+            self.choice = None;
         }
         self.access = access;
         self.index = index.map(str::to_owned);
@@ -262,24 +264,25 @@ impl QueryWork {
 #[cfg(test)]
 mod tests {
     use super::{JoinWork, QueryWork};
+    use crate::optimizer::Choice;
 
     #[test]
     fn shared_scan_supersedes_an_estimated_empty_seek() {
         let mut work = QueryWork::empty();
-        work.ordered_candidate_estimate = Some(0);
+        work.choice = Some(Choice::complete_zero(2));
         work.path(super::AccessPath::OrderedIndexSeek, Some("selected"));
-        assert_eq!(work.ordered_candidate_estimate, Some(0));
+        assert_eq!(work.choice, Some(Choice::complete_zero(2)));
         work.path(super::AccessPath::WholeTable, None);
-        assert_eq!(work.ordered_candidate_estimate, None);
+        assert_eq!(work.choice, None);
     }
 
     #[test]
     fn component_estimate_is_not_a_composite_estimate() {
         let mut component = QueryWork::empty();
-        assert_eq!(component.ordered_candidate_estimate, None);
-        component.ordered_candidate_estimate = Some(0);
+        assert_eq!(component.choice, None);
+        component.choice = Some(Choice::complete_zero(2));
         let work = QueryWork::fused([component, QueryWork::empty()].into_iter());
-        assert_eq!(work.ordered_candidate_estimate, None);
+        assert_eq!(work.choice, None);
     }
 
     #[test]

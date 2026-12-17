@@ -234,6 +234,9 @@ entity TypedRead {
     -- A key settles at an erase or when the versions already read cover every valid instant.
     -- A shared scalar whole-table read suppresses competing ordered probes regardless of batch order.
     -- Only a selected unrestricted scalar comparison may report an operator estimate of committed candidates.
+    -- Costing alternatives after the static seek draws on a speculative range and byte allowance capped before allocation.
+    -- A losing, replaced or refused candidate releases its admission before the winner executes.
+    -- Exhausting the allowance or the read's admission while costing keeps the incumbent and never refuses or changes the answer.
     -- This precedes residuals, deduplication and staged edits and gives no authorization or absence evidence.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
@@ -697,8 +700,9 @@ entity SealedSnapshotRead {
 -- A completed unrestricted profiled typed evaluation may emit one partial operator observation across the batch.
 -- It counts only transfers through its own pool view, including work shared by queries.
 -- Lookahead nominations do not imply transfers and count custody entries are a subset of index entries.
--- Operator diagnostics may compare a selected unrestricted scalar window estimate with admitted logical work by query ordinal.
--- This estimate precedes residuals, staging and deduplication and is absent on unknown, refused or combined plans.
+-- Operator diagnostics may compare a selected unrestricted scalar choice with admitted logical work by query ordinal.
+-- The choice names an exact committed window estimate or why it is withheld, why the candidate won, candidates costed and uncosted, and bytes discarded by speculation.
+-- It precedes residuals, staging and deduplication and is absent on scoped, refused or combined plans.
 -- A shared full scan replacing an ordered seek clears the superseded estimate.
 -- Neither the estimate nor losing alternatives enter the adapter protocol.
 -- JoinWork partitions the admitted rows examined across the left read and completed right probes.

@@ -3071,6 +3071,7 @@ fn least_budget(db: &MemoryDatabase, query: &Query, scope: &ReaderScope) -> usiz
 #[test]
 fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_typed::optimizer::{Estimate, Reason};
     use rtdb_value::labels::LabelScope;
 
     let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
@@ -3109,9 +3110,9 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         let read = complete(db.read(&queries, None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
         read.result.answers.iter().map(|answer| answer.answer.clone()).zip(read.result.work.iter().map(|work| {
             if matches!(scope, ReaderScope::Unrestricted) {
-                assert_eq!(work.ordered_candidate_estimate, Some(2));
+                assert_eq!(work.choice.map(|choice| (choice.estimate, choice.reason)), Some((Estimate::Exact(2), Reason::LeastCost)));
             } else {
-                assert_eq!(work.ordered_candidate_estimate, None);
+                assert_eq!(work.choice, None);
             }
             (work.index.clone(), work.rows_examined)
         })).collect::<Vec<_>>()
@@ -3139,14 +3140,15 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert_eq!(report.result.answers[0].answer, Answer::Count(2));
     assert_eq!(report.result.work[0].index.as_deref(), Some("by_b"));
-    assert_eq!(report.result.work[0].ordered_candidate_estimate, Some(40));
+    let chosen = report.result.work[0].choice.expect("an unrestricted costed seek records its choice");
+    assert_eq!((chosen.estimate, chosen.reason, chosen.costed, chosen.uncosted), (Estimate::Exact(40), Reason::LeastCost, 2, 0));
 
     let mut whole = both("cold", "common");
     whole.predicate.places.clear();
     let report = complete(db.read(&[scattered, whole], None, &ReaderScope::Unrestricted,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert!(report.result.answers.iter().all(|answer| answer.answer == Answer::Count(2)));
-    assert!(report.result.work.iter().all(|work| work.index.is_none() && work.ordered_candidate_estimate.is_none()));
+    assert!(report.result.work.iter().all(|work| work.index.is_none() && work.choice.is_none()));
 
     let mut empty = both("absent", "common");
     let Some(Filter::And(terms)) = &mut empty.predicate.filter else { unreachable!() };
@@ -3161,13 +3163,25 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     }], Vec::new()).unwrap();
     let report = complete(db.read(std::slice::from_ref(&staged), None, &ReaderScope::Unrestricted,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
-    assert_eq!(report.result.work[0].ordered_candidate_estimate, Some(0));
+    assert_eq!(report.result.work[0].choice.map(|choice| (choice.estimate, choice.reason)), Some((Estimate::Exact(0), Reason::CompleteZero)));
     assert_eq!(choice(&db, staged, None), (Answer::Count(1), "by_a".into()));
 
     let before = db.cut().basis.position();
     apply(&mut db, 2, (1..=38).map(|id| row(id, "cold", "rare")).collect());
     assert_eq!(choice(&db, both("hot", "rare"), None), (Answer::Count(2), "by_a".into()));
     assert_eq!(choice(&db, both("hot", "rare"), Some(before)), (Answer::Count(2), "by_b".into()));
+
+    // Costing never refuses or changes the answer: at the least admission, a refused alternative is released and the
+    // incumbent executes. Both answers equal the unconstrained one.
+    let tight = both("cold", "common");
+    let least = least_budget(&db, &tight, &ReaderScope::Unrestricted);
+    for budget in [least, 1 << 22] {
+        let report = complete(db.read(std::slice::from_ref(&tight), None, &ReaderScope::Unrestricted, budget,
+            Timestamp(3), Some(&clock))).unwrap();
+        assert_eq!(report.result.answers[0].answer, Answer::Count(2));
+        let chosen = report.result.work[0].choice.expect("an unrestricted costed seek records its choice");
+        assert_eq!(chosen.costed + chosen.uncosted, 2);
+    }
 
     // A scoped reader's counts could include rows it cannot see, so it keeps the static choice.
     let mut governed = MemoryDatabase::create([1; 16], [9; 32]);

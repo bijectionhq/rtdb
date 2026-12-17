@@ -88,7 +88,10 @@ impl SignedRanks<'_> {
 struct Budget<'a>(&'a mut Admission);
 
 impl read::Admission for Budget<'_> {
-    fn charge(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
+    fn admit(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
+    fn charged(&self) -> u64 { read::Admission::charged(&*self.0) }
+    fn release(&mut self, bytes: u64) { read::Admission::release(&mut *self.0, bytes) }
+    fn ceiling(&mut self) -> &mut Option<u64> { read::Admission::ceiling(&mut *self.0) }
 }
 
 impl<'a> RankedPageSource for SignedRanks<'a> {

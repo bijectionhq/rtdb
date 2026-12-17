@@ -149,9 +149,15 @@ Otherwise each positive seek costs one unit per range start plus one per live en
 Equal costs prefer fewer entries then static preference.
 For example, 40 entries in one range beat two entries spread across 42 requested ranges.
 This heuristic can increase row fetches.
-Range slots and retained boundary capacities consume read admission even for losing alternatives.
+The static seek opens under ordinary read admission, as a plan without alternatives would.
+Each alternative opens under a speculative allowance (`rtdb_typed::optimizer::Speculation`) of `SPECULATIVE_RANGES` range slots and `SPECULATIVE_BYTES` cumulative bytes, capped on the read's admission before allocation.
+A losing candidate, the replaced incumbent and a refused alternative release their range buffers and held sections before the winner executes, while their IO stays spent.
+A refusal by the cap or by the read's own admission ends costing and keeps the incumbent, so speculation never refuses a read the static seek answers or changes its answer.
+Peak admission while costing is still the incumbent plus one alternative.
+Hosted section repair reserves from the read's scoped memory budget directly rather than through charged bytes, so there the cap covers range buffers only, a refused repair still ends costing, and discarded bytes undercount.
 An unknown first estimate keeps static selection and an unknown challenger cannot win.
-Only the winning unrestricted comparison supplies an operator estimate before staging, residuals or deduplication.
+Only the winning unrestricted comparison supplies an operator `Choice`: an exact estimate or the reason it is withheld, why it won, candidates costed and uncosted, and bytes discarded.
+The estimate precedes staging, residuals and deduplication.
 It can stop at zero or discard a losing subtotal after merging all signs of a range.
 An empty committed window still leaves staged additions to evaluate.
 Section opens consume ordinary read admission, and one enclosing window can include unrelated prefixes.

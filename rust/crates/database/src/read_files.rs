@@ -38,7 +38,10 @@ impl ReadBudget {
 }
 
 impl rtdb_typed::read::Admission for ReadBudget {
-    fn charge(&mut self, bytes: u64) -> Result<()> { ReadBudget::charge(self, bytes) }
+    fn admit(&mut self, bytes: u64) -> Result<()> { ReadBudget::charge(self, bytes) }
+    fn charged(&self) -> u64 { rtdb_typed::read::Admission::charged(&self.0) }
+    fn release(&mut self, bytes: u64) { rtdb_typed::read::Admission::release(&mut self.0, bytes) }
+    fn ceiling(&mut self) -> &mut Option<u64> { rtdb_typed::read::Admission::ceiling(&mut self.0) }
 }
 
 /// The file capability of one captured placement.

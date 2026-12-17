@@ -107,7 +107,7 @@ impl UnpublishedBudget {
             .map_err(WritePressure::into_anomaly)?;
         let reservation = self.reserve(batch)?;
         drop(live);
-        Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0 })
+        Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0, ceiling: None })
     }
 
     fn reserve(&self, bytes: u64) -> Result<MemoryReservation> {
@@ -136,6 +136,8 @@ pub struct Admission {
     scope: Scope,
     reservation: MemoryReservation,
     charged: u64,
+    /// A typed read's temporary cap on `charged` while it costs an alternative.
+    ceiling: Option<u64>,
 }
 
 /// What an admission's reservation is charged against.
@@ -152,7 +154,7 @@ impl Admission {
     pub fn read(scope: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = Arc::try_unwrap(scope.reserve(0)?)
             .map_err(|_| Anomaly::from_code(crate::errors::ADMISSION, "A fresh reservation is shared"))?;
-        Ok(Self { scope: Scope::Read, reservation, charged: 0 })
+        Ok(Self { scope: Scope::Read, reservation, charged: 0, ceiling: None })
     }
 
     pub fn reserved(&self) -> u64 { self.reservation.bytes() as u64 }
@@ -162,9 +164,13 @@ impl Admission {
     pub fn reservation_mut(&mut self) -> &mut MemoryReservation { &mut self.reservation }
 
     /// Charges `bytes` of prefetched reads, refusing with nothing charged when the budget is full: a batch's admission
-    /// refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does.
+    /// refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does. A typed read's speculative ceiling
+    /// refuses past it the same way, whichever path charges.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
         let charged = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
+        if self.ceiling.is_some_and(|ceiling| charged > ceiling) {
+            return Err(rtdb_typed::optimizer::over_allowance());
+        }
         if charged > self.reserved() {
             match &self.scope {
                 Scope::Unpublished(budget) => budget.grow(&mut self.reservation, charged)?,
@@ -221,7 +227,10 @@ impl Admission {
 }
 
 impl rtdb_typed::read::Admission for Admission {
-    fn charge(&mut self, bytes: u64) -> Result<()> { Admission::charge(self, bytes) }
+    fn admit(&mut self, bytes: u64) -> Result<()> { Admission::charge(self, bytes) }
+    fn charged(&self) -> u64 { self.charged }
+    fn release(&mut self, bytes: u64) { Admission::release(self, bytes) }
+    fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
 }
 
 #[cfg(test)]

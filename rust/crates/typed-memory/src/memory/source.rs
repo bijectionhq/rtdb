@@ -37,24 +37,44 @@ impl<'a> MemorySections<'a> {
 
 pub struct Budget {
     limit: Arc<MemoryBudget>,
-    reservations: Vec<Arc<MemoryReservation>>,
+    held: Option<MemoryReservation>,
+    ceiling: Option<u64>,
 }
 
 impl Budget {
     pub fn new(limit: usize) -> Self {
-        Self { limit: MemoryBudget::new(limit), reservations: Vec::new() }
+        Self { limit: MemoryBudget::new(limit), held: None, ceiling: None }
     }
 }
 
+fn exhausted() -> Anomaly {
+    let kind = Kind::Busy(BusyKind::ResourceExhausted);
+    Anomaly::from_code(kind.code(), "The typed read exceeds its memory budget")
+}
+
 impl Admission for Budget {
-    fn charge(&mut self, bytes: u64) -> Result<()> {
-        let bytes = usize::try_from(bytes).map_err(|_| {
-            let kind = Kind::Busy(BusyKind::ResourceExhausted);
-            Anomaly::from_code(kind.code(), "The typed read exceeds its memory budget")
-        })?;
-        self.reservations.push(self.limit.reserve(bytes)?);
-        Ok(())
+    fn admit(&mut self, bytes: u64) -> Result<()> {
+        let total = self.charged().checked_add(bytes).and_then(|total| usize::try_from(total).ok()).ok_or_else(exhausted)?;
+        match &mut self.held {
+            Some(held) => held.grow_to(total),
+            None => {
+                let fresh = Arc::try_unwrap(self.limit.reserve(total)?).map_err(|_| exhausted())?;
+                self.held = Some(fresh);
+                Ok(())
+            }
+        }
     }
+
+    fn charged(&self) -> u64 { self.held.as_ref().map_or(0, |held| held.bytes() as u64) }
+
+    fn release(&mut self, bytes: u64) {
+        if let Some(held) = &mut self.held {
+            let keep = held.bytes().saturating_sub(usize::try_from(bytes).unwrap_or(usize::MAX));
+            held.shrink_to(keep).expect("a reservation shrinks to fewer bytes than it holds");
+        }
+    }
+
+    fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
 }
 
 pub struct HeldSections {
