@@ -164,6 +164,14 @@ impl ForkRoot {
         }
     }
 
+    /// The genesis catalog binds a capped fork to its recorded parent time.
+    /// The birth root retains the requested as-of time for reading the parent.
+    pub fn genesis_cap_time(&self) -> Option<Timestamp> {
+        let cap = self.as_of()?;
+        let recorded = self.cut.exact().map_or(cap, |cut| cut.time);
+        (recorded != Timestamp::MIN).then_some(recorded)
+    }
+
     /// The valid-time upper bound for a bitemporal fork, if set.
     pub fn valid_time(&self) -> Option<Timestamp> {
         self.cut.exact().and_then(|cut| cut.valid_time)
@@ -1391,6 +1399,22 @@ mod tests {
         }
         for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
+        }
+    }
+
+    #[test]
+    fn a_genesis_cap_uses_only_the_recorded_time_even_after_loss() {
+        let asked = Timestamp(6);
+        for (time, signed) in [(Timestamp::MIN, None), (Timestamp(0), Some(Timestamp(0))), (Timestamp(5), Some(Timestamp(5)))] {
+            let mut fork = ForkRoot {
+                parent: Uuid::from_u128(2), at: 7, root: [1; 32],
+                cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
+                depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, custody_edep: None,
+            };
+            assert_eq!(fork.genesis_cap_time(), signed);
+            fork.cut = fork.loss_cut(Uuid::from_u128(9));
+            assert_eq!(fork.genesis_cap_time(), signed);
+            assert_eq!(fork.as_of(), Some(asked));
         }
     }
 

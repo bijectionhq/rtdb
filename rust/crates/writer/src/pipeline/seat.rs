@@ -596,7 +596,7 @@ impl WriterCore {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 let catalog = rtdb_history::lineage::ForkCatalog {
-                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
+                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.genesis_cap_time().map(|cap| cap.0),
                 };
                 Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
             }

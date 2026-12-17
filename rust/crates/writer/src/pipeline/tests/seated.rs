@@ -1752,6 +1752,36 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
 }
 
 #[tokio::test]
+async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_requested_cap() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let asked = Timestamp(first.system_time.0 + 5);
+    log.set_time(asked.0 + 10);
+    cell.at(asked.0 + 10);
+    let next = writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+    assert!(next.system_time > asked);
+    let basis = writer.forks().fork_root(CHILD, ForkFrom::AsOf(asked)).await.unwrap();
+    assert_eq!(basis.point.cap, Some(asked));
+    assert_eq!(basis.exact(), Some((first.basis.version(), first.system_time)));
+    let image = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
+    handle.sibling(CHILD).adopt_fork(image.root, image.basis).await.unwrap();
+    let child = wake_db(&cell, &handle, CHILD).await;
+    assert_eq!(super::visible_docs(&child).await, 1);
+    assert_eq!(child.head().meta.inherited_cap(first.basis.version()).unwrap().system_time, asked);
+    assert_eq!(child.state().forked.unwrap().1.cap, Some(first.system_time));
+    let child_log = handle.sibling(CHILD);
+    let head = child_log.head().await.unwrap();
+    let replayed = cell.storage.reader_state_at_head(child_log, head, cell.store.as_ref(), None).await.unwrap();
+    assert_eq!(super::visible_docs(&replayed).await, 1);
+    assert_eq!(replayed.head().meta.inherited_cap(first.basis.version()).unwrap().system_time, asked);
+    assert_eq!(replayed.state().forked.unwrap().1.cap, Some(first.system_time));
+}
+
+#[tokio::test]
 async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or_below_the_cut() {
     let cell = Cell::new();
     let log = Mem::new();

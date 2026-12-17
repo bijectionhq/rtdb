@@ -842,7 +842,7 @@ impl Committed {
                     .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
                 if !matches!(&cold, rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
-                    if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.as_of() == pin.cap)
+                    if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.genesis_cap_time() == pin.cap)
                 {
                     return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
                 }
