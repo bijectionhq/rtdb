@@ -367,14 +367,20 @@ impl Section {
         Self::sorted(self.entries.iter().filter(|entry| keep(entry)).cloned().collect())
     }
 
-    /// The stored form of this section, which [`Section::decode`] reads back: a format tag, then each entry in order.
+    /// The stored form of this section, which [`Section::decode`] reads back: a format tag, the entry count, each entry
+    /// in order, then the restart directory.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = SECTION_FORMAT.to_vec();
         out.extend_from_slice(&(self.entries.len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
-        let mut block = PayloadBlock::default();
-        for entry in &self.entries {
-            let shared = shared_prefix(previous, &entry.key);
+        let mut block = BlockWriter::default();
+        let mut restarts = RestartPlan::default();
+        let mut directory = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let continuing = block.frame.continuing(&entry.key);
+            let restart = restarts.restarts(index, continuing);
+            if restart { directory.push((index as u64, out.len() as u64)); }
+            let shared = if restart { 0 } else { shared_prefix(previous, &entry.key) };
             let sign = match entry.sign { Sign::Minus => 0, Sign::Plus => 1 };
             out.push((shared as u8) << 1 | sign);
             let suffix = &entry.key[shared..];
@@ -384,17 +390,23 @@ impl Section {
             entry.version.encode(&mut out);
             out.extend_from_slice(&entry.at.to_be_bytes());
             out.extend_from_slice(&entry.time.to_be_bytes());
-            block.write(&entry.key, &entry.payload, &mut out);
+            block.write(continuing, &entry.payload, &mut out);
             out.extend_from_slice(&entry.summary.rows.to_be_bytes());
             out.extend_from_slice(&entry.summary.length.to_be_bytes());
             out.extend_from_slice(&(entry.summary.sums.len() as u32).to_be_bytes());
             for sum in &entry.summary.sums { out.extend_from_slice(&sum.to_be_bytes()); }
         }
+        for (index, offset) in &directory {
+            out.extend_from_slice(&index.to_be_bytes());
+            out.extend_from_slice(&offset.to_be_bytes());
+        }
+        out.extend_from_slice(&(directory.len() as u64).to_be_bytes());
         out
     }
 
     /// Reads a stored section back, refusing `rtdb.index/corrupt-section` for bytes [`Section::encode`] did not write:
-    /// another format tag, a truncated or trailing entry, or entries out of order.
+    /// another format tag, a truncated or trailing entry, entries out of order or a restart directory that disagrees
+    /// with the entries.
     pub fn decode(bytes: &[u8]) -> Result<Section> {
         Self::decode_charging(bytes, |_| Ok(()))
     }
@@ -404,28 +416,55 @@ impl Section {
         Self::decode_range(bytes, None, charge)
     }
 
-    /// Validate the complete sealed stream, but only expand payloads and summaries for selected keys.
-    /// Callers that can change keys (fork clipping) must select after applying that transformation.
+    /// Without a range, validate the complete sealed stream and its restart directory.
+    /// With a range, seek to the last restart whose key lies strictly below the range start, decode forward and stop
+    /// at the first key at or past the range end: only the directory and the visited entries are validated, and only
+    /// selected payloads and summaries are expanded.
+    /// Callers that can change keys (fork clipping) must decode without a range and select after that transformation.
     pub fn decode_range(bytes: &[u8], range: Option<&KeyRange>, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
         let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
         let count = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
+        let restarts = Restarts::read(bytes, count)?;
+        let mut slot = match range {
+            Some((lo, _)) => restarts.seek(bytes, lo)?,
+            None => 0,
+        };
+        let mut next_restart = restarts.record(slot);
+        let (first, mut offset) = next_restart.unwrap_or((count, ENTRIES_START));
+        let mut rest = &bytes[offset..restarts.end];
         let mut entries: Vec<SignedEntry> = Vec::new();
-        let mut block = PayloadBlock::default();
+        let mut block = BlockReader::default();
         let mut skipped: Option<Vec<u8>> = None;
         let mut last = None;
-        for _ in 0..count {
+        let mut plan = RestartPlan::default();
+        for index in first..count {
             let [header] = take_entry::<1>(&mut rest)?;
             let sign = if header & 1 == 0 { Sign::Minus } else { Sign::Plus };
             let shared = usize::from(header >> 1);
+            let restart = next_restart.is_some_and(|(at, _)| at == index);
+            if restart {
+                let (_, expected) = next_restart.expect("A restart was matched");
+                if offset != expected || shared != 0 { return Err(corrupt("An index restart does not start its entry")); }
+            }
             let previous = skipped.as_deref().or_else(|| entries.last().map(|entry| entry.key.as_slice())).unwrap_or_default();
             let prefix = previous.get(..shared).filter(|_| shared <= MAX_PREFIX)
                 .ok_or_else(|| corrupt("An index key prefix exceeds its predecessor or limit"))?;
             let suffix = take_bytes(&mut rest)?;
-            if shared < MAX_PREFIX && suffix.first().is_some_and(|byte| previous.get(shared) == Some(byte)) {
+            if !restart && shared < MAX_PREFIX && suffix.first().is_some_and(|byte| previous.get(shared) == Some(byte)) {
                 return Err(corrupt("An index key prefix is not maximal"));
             }
             if shared != 0 { charge(shared as u64)?; }
             let key = [prefix, suffix].concat();
+            if range.is_some_and(|(_, hi)| !hi.is_empty() && key.as_slice() >= hi.as_slice()) { return Ok(Self::sorted(entries)); }
+            let continuing = block.frame.continuing(&key);
+            if range.is_none() && plan.restarts(usize::try_from(index).unwrap_or(usize::MAX), continuing) != restart {
+                return Err(corrupt("An index section's restart directory disagrees with its blocks"));
+            }
+            if restart {
+                if continuing { return Err(corrupt("An index restart falls inside a payload block")); }
+                slot += 1;
+                next_restart = restarts.record(slot);
+            }
             let version = VersionId::decode(&take_entry::<{ VersionId::ENCODED }>(&mut rest)?);
             let at = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let time = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
@@ -434,7 +473,7 @@ impl Section {
             }
             last = Some((version, at, sign));
             let selected = range.is_none_or(|bounds| within(bounds, &key));
-            let payload = block.read(&key, &mut rest, selected, &mut charge)?;
+            let payload = block.read(continuing, &mut rest, selected, &mut charge)?;
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?) as usize;
@@ -442,13 +481,15 @@ impl Section {
             if !selected {
                 skipped = Some(key);
                 rest = &rest[width * 16..];
+                offset = restarts.end - rest.len();
                 continue;
             }
             let sums = (0..width).map(|_| take_entry::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
             skipped = None;
+            offset = restarts.end - rest.len();
             entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
         }
-        if !rest.is_empty() { return Err(corrupt("An index section has bytes past its last entry")); }
+        if !rest.is_empty() || next_restart.is_some() { return Err(corrupt("An index section has bytes past its last entry")); }
         Ok(Self::sorted(entries))
     }
 
@@ -580,7 +621,7 @@ impl SummaryBlock {
 }
 
 /// The tag every stored section starts with.
-const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x04";
+const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x05";
 
 // The sign byte leaves seven bits. Keep expansion below the 85 fixed bytes per entry
 // even for arbitrarily long, identical keys. No prefix crosses a sealed section.
@@ -590,17 +631,109 @@ fn shared_prefix(previous: &[u8], key: &[u8]) -> usize {
     previous.iter().zip(key).take(MAX_PREFIX).take_while(|(a, b)| a == b).count()
 }
 
-// A block borrows one literal from this sealed section. Every other slot can be
-// decoded directly from it, even when the anchor falls outside the query.
-// A place boundary or 32 entries starts a new block. Unframed keys stand alone.
+/// Where the entries start: after the format tag and the entry count.
+const ENTRIES_START: usize = SECTION_FORMAT.len() + size_of::<u64>();
+
+/// A restart opens at the first payload block boundary at least this many entries after the previous restart.
+const RESTART_INTERVAL: usize = 32;
+
+/// The tag bit of a payload delta against the preceding slot of its block rather than the block's literal anchor.
+const PREVIOUS: u8 = 0x80;
+
+/// Which entries are restarts: the first, then the first payload block boundary at least [`RESTART_INTERVAL`]
+/// entries after the previous restart. A restart stores its whole key and a literal payload, so decoding can begin
+/// there with no predecessor.
 #[derive(Default)]
-struct PayloadBlock<'a> {
+struct RestartPlan {
+    last: Option<usize>,
+}
+
+impl RestartPlan {
+    fn restarts(&mut self, index: usize, continuing: bool) -> bool {
+        let restart = match self.last {
+            None => true,
+            Some(last) => !continuing && index - last >= RESTART_INTERVAL,
+        };
+        if restart { self.last = Some(index); }
+        restart
+    }
+}
+
+/// The restart directory a section ends with: one `(entry index, byte offset)` pair per restart, then their count.
+/// The directory holds no keys: a restart's entry stores its whole key, which a seek reads in place.
+struct Restarts<'a> {
+    table: &'a [u8],
+    /// Where the entries end and the directory begins.
+    end: usize,
+}
+
+impl<'a> Restarts<'a> {
+    const RECORD: usize = 2 * size_of::<u64>();
+
+    /// Read and check the directory: the first restart is the first entry, and indexes and offsets increase
+    /// strictly inside the entries.
+    fn read(bytes: &'a [u8], count: u64) -> Result<Self> {
+        let trailer = bytes.len().checked_sub(size_of::<u64>()).filter(|at| *at >= ENTRIES_START)
+            .ok_or_else(|| corrupt("An index section ends before its restart directory"))?;
+        let restarts = u64::from_be_bytes(bytes[trailer..].try_into().expect("Eight trailer bytes"));
+        let end = usize::try_from(restarts).ok().and_then(|restarts| restarts.checked_mul(Self::RECORD))
+            .and_then(|table| trailer.checked_sub(table)).filter(|end| *end >= ENTRIES_START)
+            .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
+        let directory = Self { table: &bytes[end..trailer], end };
+        if (count == 0) != (restarts == 0) || directory.record(0).is_some_and(|first| first != (0, ENTRIES_START)) {
+            return Err(corrupt("An index section's first restart is not its first entry"));
+        }
+        let mut previous: Option<(u64, usize)> = None;
+        for slot in 0..directory.len() {
+            let (index, offset) = directory.record(slot).expect("A slot inside the directory");
+            if index >= count || offset >= end || previous.is_some_and(|(i, o)| index <= i || offset <= o) {
+                return Err(corrupt("An index section's restart directory is out of order"));
+            }
+            previous = Some((index, offset));
+        }
+        Ok(directory)
+    }
+
+    fn len(&self) -> usize { self.table.len() / Self::RECORD }
+
+    /// The entry index and byte offset of the restart in `slot`, if the directory has one.
+    fn record(&self, slot: usize) -> Option<(u64, usize)> {
+        let record = self.table.get(slot.checked_mul(Self::RECORD)?..)?.get(..Self::RECORD)?;
+        let index = u64::from_be_bytes(record[..8].try_into().expect("Eight index bytes"));
+        let offset = u64::from_be_bytes(record[8..].try_into().expect("Eight offset bytes"));
+        Some((index, usize::try_from(offset).unwrap_or(usize::MAX)))
+    }
+
+    /// The whole key a restart's entry stores.
+    fn key(&self, bytes: &'a [u8], slot: usize) -> Result<&'a [u8]> {
+        let (_, offset) = self.record(slot).ok_or_else(|| corrupt("An index restart is missing"))?;
+        let mut rest = &bytes[offset..self.end];
+        let [header] = take_entry::<1>(&mut rest)?;
+        if header >> 1 != 0 { return Err(corrupt("An index restart does not start its entry")); }
+        take_bytes(&mut rest)
+    }
+
+    /// The last restart whose key lies strictly below `lo`, or the first. Every entry before it has a key at or
+    /// below its key, so none of them can lie in a range starting at `lo`.
+    fn seek(&self, bytes: &'a [u8], lo: &[u8]) -> Result<usize> {
+        let (mut below, mut above) = (0, self.len());
+        while above - below > 1 {
+            let middle = below + (above - below) / 2;
+            if self.key(bytes, middle)? < lo { below = middle; } else { above = middle; }
+        }
+        Ok(below)
+    }
+}
+
+/// The payload block an entry belongs to. A block opens at a place boundary or after 32 entries of one place.
+/// Unframed keys stand alone. A block never crosses a restart or a sealed section.
+#[derive(Default)]
+struct BlockFrame {
     place: Vec<u8>,
-    anchor: &'a [u8],
     remaining: u8,
 }
 
-impl<'a> PayloadBlock<'a> {
+impl BlockFrame {
     fn continuing(&mut self, key: &[u8]) -> bool {
         if self.remaining != 0 && key.starts_with(&self.place) {
             self.remaining -= 1;
@@ -613,41 +746,103 @@ impl<'a> PayloadBlock<'a> {
         }
         false
     }
+}
 
-    fn write(&mut self, key: &[u8], payload: &'a [u8], out: &mut Vec<u8>) {
-        if !self.continuing(key) {
-            self.anchor = payload;
-        } else if payload.len() == self.anchor.len() && (1..=64).contains(&payload.len()) {
-            let mut mask = 0_u64;
-            for (i, (value, base)) in payload.iter().zip(self.anchor).enumerate() {
-                if value != base { mask |= 1 << i; }
-            }
-            let bytes = payload.len().div_ceil(8);
-            if bytes + (mask.count_ones() as usize) < payload.len() {
-                out.push(bytes as u8);
-                out.extend_from_slice(&mask.to_le_bytes()[..bytes]);
-                for (i, byte) in payload.iter().enumerate() {
-                    if mask & (1 << i) != 0 { out.push(*byte); }
-                }
-                return;
-            }
-        }
-        out.push(0);
-        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-        out.extend_from_slice(payload);
+/// The bytes of `payload` that differ from `base`, as a bit per byte, and the stored size of that delta, when both
+/// have one width of at most 64 bytes and the delta is shorter than a literal.
+fn change_mask(payload: &[u8], base: &[u8]) -> Option<(u64, usize)> {
+    if payload.len() != base.len() || !(1..=64).contains(&payload.len()) { return None; }
+    let mut mask = 0_u64;
+    for (i, (value, base)) in payload.iter().zip(base).enumerate() {
+        if value != base { mask |= 1 << i; }
     }
+    let size = payload.len().div_ceil(8) + mask.count_ones() as usize;
+    (size < payload.len()).then_some((mask, size))
+}
 
-    fn read(&mut self, key: &[u8], rest: &mut &'a [u8], selected: bool, charge: &mut impl FnMut(u64) -> Result<()>) -> Result<Vec<u8>> {
-        let continuing = self.continuing(key);
-        let [bytes] = take_entry::<1>(rest)?;
-        if bytes == 0 {
+/// Writes each payload of a block as the shortest of a literal, a delta against the block's literal anchor and a
+/// delta against the preceding slot. Ties prefer the anchor, then the preceding slot.
+#[derive(Default)]
+struct BlockWriter<'a> {
+    frame: BlockFrame,
+    anchor: &'a [u8],
+    previous: &'a [u8],
+}
+
+impl<'a> BlockWriter<'a> {
+    fn write(&mut self, continuing: bool, payload: &'a [u8], out: &mut Vec<u8>) {
+        let delta = if continuing {
+            match (change_mask(payload, self.anchor), change_mask(payload, self.previous)) {
+                (Some(anchor), Some(previous)) if previous.1 < anchor.1 => Some((PREVIOUS, previous.0)),
+                (Some(anchor), _) => Some((0, anchor.0)),
+                (None, Some(previous)) => Some((PREVIOUS, previous.0)),
+                (None, None) => None,
+            }
+        } else {
+            self.anchor = payload;
+            None
+        };
+        self.previous = payload;
+        let Some((base, mut mask)) = delta else {
+            out.push(0);
+            out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            out.extend_from_slice(payload);
+            return;
+        };
+        let bytes = payload.len().div_ceil(8);
+        out.push(base | bytes as u8);
+        out.extend_from_slice(&mask.to_le_bytes()[..bytes]);
+        while mask != 0 {
+            out.push(payload[mask.trailing_zeros() as usize]);
+            mask &= mask - 1;
+        }
+    }
+}
+
+/// The preceding slot of a block as the reader holds it: a literal borrowed from the section or a reconstructed
+/// delta of at most 64 bytes.
+#[derive(Clone, Copy)]
+enum Slot<'a> {
+    Literal(&'a [u8]),
+    Rebuilt([u8; 64], usize),
+}
+
+impl Default for Slot<'_> {
+    fn default() -> Self { Self::Literal(&[]) }
+}
+
+impl Slot<'_> {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Literal(bytes) => bytes,
+            Self::Rebuilt(bytes, width) => &bytes[..*width],
+        }
+    }
+}
+
+/// Reads the payloads [`BlockWriter`] wrote. Every slot is reconstructed into fixed scratch, since the next slot
+/// may refer to it, but only a selected slot is copied out and charged.
+#[derive(Default)]
+struct BlockReader<'a> {
+    frame: BlockFrame,
+    anchor: &'a [u8],
+    previous: Slot<'a>,
+}
+
+impl<'a> BlockReader<'a> {
+    fn read(&mut self, continuing: bool, rest: &mut &'a [u8], selected: bool, charge: &mut impl FnMut(u64) -> Result<()>) -> Result<Vec<u8>> {
+        let [tag] = take_entry::<1>(rest)?;
+        if tag == 0 {
             let literal = take_bytes(rest)?;
             if !continuing { self.anchor = literal; }
+            self.previous = Slot::Literal(literal);
             return Ok(if selected { literal.to_vec() } else { Vec::new() });
         }
-        let bytes = usize::from(bytes);
-        let width = self.anchor.len();
-        if !continuing || width > 64 || bytes != width.div_ceil(8) {
+        if !continuing { return Err(corrupt("Invalid section payload reference")); }
+        let base = if tag & PREVIOUS == 0 { self.anchor } else { self.previous.bytes() };
+        let bytes = usize::from(tag & !PREVIOUS);
+        let width = base.len();
+        if width > 64 || bytes != width.div_ceil(8) {
             return Err(corrupt("Invalid section payload reference"));
         }
         let mut bits = [0; 8];
@@ -660,14 +855,16 @@ impl<'a> PayloadBlock<'a> {
         }
         let (values, tail) = tail.split_at_checked(changes).ok_or_else(|| corrupt("Truncated payload delta"))?;
         *rest = tail;
-        if !selected { return Ok(Vec::new()); }
-        charge((width - changes) as u64)?;
-        let mut payload = self.anchor.to_vec();
+        let mut rebuilt = [0; 64];
+        rebuilt[..width].copy_from_slice(base);
         for value in values {
-            payload[mask.trailing_zeros() as usize] = *value;
+            rebuilt[mask.trailing_zeros() as usize] = *value;
             mask &= mask - 1;
         }
-        Ok(payload)
+        self.previous = Slot::Rebuilt(rebuilt, width);
+        if !selected { return Ok(Vec::new()); }
+        charge((width - changes) as u64)?;
+        Ok(rebuilt[..width].to_vec())
     }
 }
 
@@ -1326,11 +1523,12 @@ mod tests {
         let mut charged = 0_u64;
         let restored = Section::decode_charging(&bytes, |n| { charged += n; Ok(()) }).unwrap();
         assert_eq!(charged, 3 * MAX_PREFIX as u64);
-        let header = SECTION_FORMAT.len() + size_of::<u64>();
+        let header = ENTRIES_START;
+        let directory = Restarts::RECORD + size_of::<u64>();
         let separate: usize = section.entries().iter().map(|entry| {
-            Section::new(vec![entry.clone()]).encode().len() - header
+            Section::new(vec![entry.clone()]).encode().len() - header - directory
         }).sum();
-        assert_eq!(bytes.len() + charged as usize, header + separate);
+        assert_eq!(bytes.len() + charged as usize, header + separate + directory);
         assert_eq!(restored, section);
         assert_eq!(restored.encode(), bytes);
         let sections = [restored];
@@ -1384,19 +1582,167 @@ mod tests {
 
     #[test]
     fn a_delta_requires_a_local_literal_and_a_mask_inside_its_width() {
-        let key = [1, 0, 1];
         let base = [1; 9];
-        let mut block = PayloadBlock::default();
+        let mut block = BlockWriter::default();
         let mut encoded = Vec::new();
-        block.write(&key, &base, &mut encoded);
+        block.write(false, &base, &mut encoded);
         let first = encoded.len();
-        block.write(&key, &base, &mut encoded);
+        block.write(true, &base, &mut encoded);
         assert_eq!(&encoded[first..], &[2, 0, 0]);
-        let mut reader = PayloadBlock::default();
+        let mut reader = BlockReader::default();
         let mut rest = encoded.as_slice();
-        reader.read(&key, &mut rest, false, &mut |_| Ok(())).unwrap();
-        assert!(reader.read(&key, &mut &[2, 0, 2][..], false, &mut |_| Ok(())).is_err());
-        assert!(reader.read(&[2, 0, 1], &mut rest, true, &mut |_| Ok(())).is_err());
+        reader.read(false, &mut rest, false, &mut |_| Ok(())).unwrap();
+        assert!(reader.read(true, &mut &[2, 0, 2][..], false, &mut |_| Ok(())).is_err());
+        assert!(reader.read(false, &mut rest, true, &mut |_| Ok(())).is_err());
+        assert!(BlockReader::default().read(false, &mut &[PREVIOUS | 2, 0, 0][..], false, &mut |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn a_slot_takes_the_shorter_of_its_anchor_and_predecessor_deltas_and_never_exceeds_the_anchor_choice() {
+        let anchor = [0_u8; 16];
+        let mut drifted = anchor;
+        drifted[..6].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+        let mut next = drifted;
+        next[15] = 9;
+        let mut block = BlockWriter::default();
+        let mut encoded = Vec::new();
+        block.write(false, &anchor, &mut encoded);
+        let second = encoded.len();
+        block.write(true, &drifted, &mut encoded);
+        assert_eq!(encoded[second], 2, "the slot after the anchor ties and keeps the anchor");
+        let third = encoded.len();
+        block.write(true, &next, &mut encoded);
+        assert_eq!(&encoded[third..], &[PREVIOUS | 2, 0, 0x80, 9]);
+        let anchored = change_mask(&next, &anchor).unwrap().1;
+        assert!(encoded.len() - third < 1 + anchored);
+
+        let mut reader = BlockReader::default();
+        let mut rest = encoded.as_slice();
+        let mut charged = Vec::new();
+        let mut charge = |n: u64| -> Result<()> { charged.push(n); Ok(()) };
+        reader.read(false, &mut rest, false, &mut charge).unwrap();
+        assert!(reader.read(true, &mut rest, false, &mut charge).unwrap().is_empty());
+        assert_eq!(reader.read(true, &mut rest, true, &mut charge).unwrap(), next);
+        assert!(rest.is_empty());
+        assert_eq!(charged, [15], "only the selected slot is charged, though its unselected predecessor is rebuilt");
+    }
+
+    #[test]
+    fn a_seeked_window_equals_the_full_decode_window_for_every_bound() {
+        let sample = |place: u8, slot: u8, value: u8| {
+            let key = [place, 0, 1, slot];
+            let mut item = entry(&key, slot, 1, Sign::Plus, i128::from(slot));
+            item.version.iid[0] = place;
+            item.payload = vec![place; 16];
+            item.payload[15] = value;
+            item.payload[(slot % 8) as usize] = slot;
+            item
+        };
+        let mut entries: Vec<_> = (0..70).map(|slot| sample(1, slot, slot / 3)).collect();
+        // A correction at slot 40 retracts and replaces one sample inside the second block.
+        let mut retracted = sample(1, 40, 13);
+        retracted.sign = Sign::Minus;
+        retracted.at = 2;
+        let mut corrected = sample(1, 40, 99);
+        corrected.version.version = 1;
+        corrected.at = 2;
+        entries.extend([retracted, corrected]);
+        entries.extend((0..5).map(|slot| sample(2, slot, 0)));
+        // Unframed keys repeat one key across restarts.
+        entries.extend((0..70).map(|version| {
+            let mut item = entry(b"zz", 3, u64::from(version) + 1, Sign::Plus, 0);
+            item.version.version = u64::from(version);
+            item
+        }));
+        let section = Section::new(entries);
+        let bytes = section.encode();
+        assert!(Restarts::read(&bytes, section.entries().len() as u64).unwrap().len() >= 4);
+        let full = Section::decode(&bytes).unwrap();
+        assert_eq!(full, section);
+        let mut bounds: Vec<Vec<u8>> = section.entries().iter().map(|entry| entry.key.clone()).collect();
+        bounds.extend([Vec::new(), vec![0], vec![1, 0, 1, 40, 0], vec![2], b"zz".to_vec(), b"zz\0".to_vec(), vec![0xff]]);
+        bounds.dedup();
+        for lo in &bounds {
+            for hi in bounds.iter().filter(|hi| hi.is_empty() || *hi > lo) {
+                let range = (lo.to_vec(), hi.to_vec());
+                let mut seeked = 0_u64;
+                let mut whole = 0_u64;
+                let window = Section::decode_range(&bytes, Some(&range), |n| { seeked += n; Ok(()) }).unwrap();
+                let selected: Vec<_> = Section::decode_range(&bytes, None, |n| { whole += n; Ok(()) }).unwrap()
+                    .in_range(&range).to_vec();
+                assert_eq!(window.entries(), selected.as_slice(), "{range:?}");
+                assert!(seeked <= whole);
+            }
+        }
+    }
+
+    #[test]
+    fn a_seek_validates_the_directory_and_visited_entries_but_full_decode_validates_everything() {
+        let sample = |slot: u8| {
+            let mut item = entry(&[1, 0, 1, slot], slot, 1, Sign::Plus, 0);
+            item.payload = vec![7; 8];
+            item
+        };
+        let section = Section::new((0..80).map(sample).collect());
+        let bytes = section.encode();
+        let restarts = Restarts::read(&bytes, 80).unwrap();
+        assert_eq!((0..restarts.len()).map(|slot| restarts.record(slot).unwrap().0).collect::<Vec<_>>(), [0, 32, 64]);
+        let early = (sample(0).key, sample(2).key);
+        assert_eq!(Section::decode_range(&bytes, Some(&early), |_| Ok(())).unwrap(), section.within(&early));
+
+        // Damage the last entry's sum width: a window that stops earlier never visits it.
+        let mut damaged = bytes.clone();
+        let tail = restarts.end - size_of::<i128>() - size_of::<u32>();
+        damaged[tail..tail + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(Section::decode(&damaged).is_err());
+        assert_eq!(Section::decode_range(&damaged, Some(&early), |_| Ok(())).unwrap(), section.within(&early));
+        let late = (sample(70).key, Vec::new());
+        assert!(Section::decode_range(&damaged, Some(&late), |_| Ok(())).is_err());
+
+        let record = |slot: usize| restarts.end + slot * Restarts::RECORD;
+        let mut swapped = bytes.clone();
+        let (one, two) = (record(1), record(2));
+        let first: Vec<u8> = swapped[one..two].to_vec();
+        swapped.copy_within(two..two + Restarts::RECORD, one);
+        swapped[two..two + Restarts::RECORD].copy_from_slice(&first);
+        assert!(Section::decode_range(&swapped, Some(&late), |_| Ok(())).is_err());
+        // Point the second restart at the entry after its block literal, whose key shares a prefix.
+        let restart_entry = Section::new(vec![sample(32)]).encode().len() - ENTRIES_START - Restarts::RECORD - size_of::<u64>();
+        let following = restarts.record(1).unwrap().1 + restart_entry;
+        let mut displaced = bytes.clone();
+        displaced[record(1) + 8..record(1) + 16].copy_from_slice(&(following as u64).to_be_bytes());
+        assert!(Section::decode(&displaced).is_err());
+        let middle = (sample(40).key, sample(42).key);
+        assert!(Section::decode_range(&displaced, Some(&middle), |_| Ok(())).is_err());
+        let mut dropped = bytes[..restarts.end].to_vec();
+        dropped.extend_from_slice(&bytes[record(0)..record(1)]);
+        dropped.extend_from_slice(&bytes[record(2)..record(3)]);
+        dropped.extend_from_slice(&2_u64.to_be_bytes());
+        assert!(Section::decode(&dropped).is_err(), "a missing restart disagrees with the block boundaries");
+        let mut overlong = bytes.clone();
+        let count = overlong.len() - size_of::<u64>();
+        overlong[count..].copy_from_slice(&u64::MAX.to_be_bytes());
+        assert!(Section::decode(&overlong).is_err());
+        assert!(Section::decode(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn an_erased_anchor_or_predecessor_rewrites_survivors_from_their_own_literal() {
+        let sample = |slot: u8| {
+            let mut item = entry(&[1, 0, 1, slot], slot, 1, Sign::Plus, 0);
+            item.payload = vec![0; 24];
+            item.payload[..usize::from(slot.min(20))].fill(slot);
+            item.payload[23] = slot;
+            item
+        };
+        let section = Section::new((0..40).map(sample).collect());
+        for erased in [0_u8, 5, 31, 32] {
+            let survivors = section.retaining(|entry| entry.version != sample(erased).version);
+            let bytes = survivors.encode();
+            assert_eq!(Section::decode(&bytes).unwrap(), survivors);
+            let range = (sample(erased.saturating_add(1)).key, sample(erased.saturating_add(3)).key);
+            assert_eq!(Section::decode_range(&bytes, Some(&range), |_| Ok(())).unwrap(), survivors.within(&range));
+        }
     }
 
     #[test]

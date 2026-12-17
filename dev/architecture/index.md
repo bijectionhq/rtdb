@@ -4,9 +4,9 @@ Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` ·
 
 ## Persisted signed keys
 
-The rtdbix v4 section codec stores the common prefix length in the high seven bits of the sign byte, followed by a length-prefixed key suffix.
+The rtdbix v5 section codec stores the common prefix length in the high seven bits of the sign byte, followed by a length-prefixed key suffix.
 For example, adjacent keys `machine/20` and `machine/21` store the second key as nine shared bytes and the suffix `1`.
-The first key starts from empty and the shared length stops at 80 bytes, below the fixed entry overhead.
+Each restart key starts from empty and the shared length stops at 80 bytes, below the fixed entry overhead.
 The reader rejects impossible or nonmaximal prefixes and admits the omitted bytes before expanding the key.
 A typed order ending in an Int64 discriminator and Timestamp retains up to six other Int64 or Float64 columns in name order as lossless residual fields.
 The projection identity binds their names and backfills, so changing the selection requires matching coverage.
@@ -17,13 +17,23 @@ Payload blocks restart at each place and after 32 entries.
 For example, the first temperature payload at a machine's place stores a literal.
 If the next nine-byte temperature differs only at byte eight, its payload record stores a two-byte change mask and that byte after the mask-size tag.
 The decoder copies unchanged bytes directly from the block literal, even for a reverse read whose lower bound excludes the literal.
+A later slot may instead store its changed bytes against the preceding slot, when that is strictly shorter than the anchor delta.
+For example, a temperature drifting by one low byte per sample stays a one-byte delta against its predecessor even after it has diverged from the literal in several bytes.
 A width change, payload above 64 bytes or ineffective delta uses a literal.
 Each sign still names its own version and cut.
-The reader authenticates the whole section and scans key framing but expands only selected payloads and summaries.
+
+Restarts make range decoding seekable.
+The first entry and the first payload block boundary at least 32 entries after the previous restart store a complete key and a literal payload.
+The section ends with a fixed-width directory of each restart's entry index and byte offset, then the restart count.
+For example, 80 samples of one machine restart at entries 0, 32 and 64, so a window over entries 70 to 79 decodes from entry 64 and never frames entries 0 to 63.
+A ranged decode binary-searches the restart keys in place, decodes forward and stops at the first key at or past the range end.
+It checks directory order and bounds and every visited entry; the unit store's sealed object digest covers bytes it does not visit.
+An unranged decode, used by fork clipping, merge, erasure audit and patch, validates every entry and the exact restart placement.
+The reader still holds the whole sealed object: seeking bounds decode work, not object IO.
 Inherited runs apply fork clipping before range selection because clipping can change key order.
 Flush, merge and erasure replacement each start an independent section.
 The live head and repaired entries use complete keys.
-Reset stores with earlier section encodings for this cut.
+Reset stores with earlier section encodings for this cut: there is no v4 decoder.
 
 ## Retained place occupancy
 
