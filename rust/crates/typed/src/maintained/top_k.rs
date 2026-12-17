@@ -325,7 +325,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             }
         }
 
-        if !complete && entries.len() < limit {
+        if !complete && entries.len() <= limit {
             return Err(RefillReason::LookaheadExhausted);
         }
 
@@ -361,9 +361,11 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.cutoff.as_ref().map(|bound| (&bound.score, &bound.key))
     }
 
-    /// True iff the source holds at least one matching row beyond the top-`limit` page.
+    /// True iff the source holds at least one certified resident row beyond the top-`limit` page.
+    /// When `!complete`, maintaining `entries.len() > limit` guarantees `truncated()` cannot
+    /// become false silently if unseen rows beyond `cutoff` are deleted.
     pub fn truncated(&self) -> bool {
-        !self.complete || self.entries.len() > self.limit
+        self.entries.len() > self.limit
     }
 
     /// Current certified top-`k` rows in deterministic rank order. Empty if poisoned.
@@ -485,7 +487,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             return TopKStep::NeedsRefill(RefillReason::MemoryBound);
         }
 
-        if !self.complete && self.entries.len() < self.limit {
+        if !self.complete && self.entries.len() <= self.limit {
             let reason = if dropped_below_cutoff {
                 RefillReason::ScoreDropBelowCutoff
             } else {
@@ -547,30 +549,31 @@ mod tests {
 
     #[test]
     fn ties_at_k_and_lookahead_promote_deterministically_and_exhaustion_refills() {
-        // Items k=2 and k+1=3 tie at distance 10.0; tiebreaker key orders "b" < "c" < "d".
+        // Items k=2 and k+1=3 tie at distance 10.0; tiebreaker key orders "b" < "c" < "d" < "e".
         let seed = vec![
             item("a", 5.0, "doc-a"),
             item("b", 10.0, "doc-b"),
             item("c", 10.0, "doc-c"),
             item("d", 10.0, "doc-d"),
+            item("e", 10.0, "doc-e"),
         ];
-        // limit=2, lookahead=1 -> buffers ["a", "b", "c"], cutoff=("d", 10.0), !complete.
-        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        // limit=2, lookahead=2 -> buffers ["a", "b", "c", "d"], cutoff=("e", 10.0), !complete.
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 2, 1 << 20, seed, true, None, flat_bytes).unwrap();
         assert!(!top.is_complete());
         assert!(top.truncated());
-        assert_eq!(top.cutoff(), Some((&F64(10.0), &"d".to_owned())));
+        assert_eq!(top.cutoff(), Some((&F64(10.0), &"e".to_owned())));
         assert_eq!(top.snapshot(), vec![item("a", 5.0, "doc-a"), item("b", 10.0, "doc-b")]);
 
-        // Unseen entrant strictly worse than cutoff ("e" at 10.0 > "d" at 10.0, or "z" at 25.0) stays quiet.
+        // Unseen entrant strictly worse than cutoff ("f" at 10.0 > "e" at 10.0, or "z" at 25.0) stays quiet.
         assert_eq!(
             top.apply_batch([
-                TopKChange::Upsert { key: "e".into(), score: F64(10.0), row: "doc-e".into() },
+                TopKChange::Upsert { key: "f".into(), score: F64(10.0), row: "doc-f".into() },
                 TopKChange::Upsert { key: "z".into(), score: F64(25.0), row: "doc-z".into() },
             ], flat_bytes),
             TopKStep::Quiet,
         );
 
-        // Deleting rank 2 ("b") promotes tied lookahead item "c" cleanly; never returns short k-1 list.
+        // Deleting rank 2 ("b") promotes tied lookahead item "c" cleanly while "d" still certifies truncated=true.
         let step = top.apply_batch([TopKChange::Delete { key: "b".into() }], flat_bytes);
         assert_eq!(
             step,
@@ -584,18 +587,46 @@ mod tests {
             }
         );
 
-        // One more deletion exhausts the lookahead buffer while unseen "d" exists -> NeedsRefill, never k-1!
+        // One more deletion leaves no resident lookahead beyond limit while !complete -> NeedsRefill!
         assert_eq!(
             top.apply_batch([TopKChange::Delete { key: "c".into() }], flat_bytes),
             TopKStep::NeedsRefill(RefillReason::LookaheadExhausted),
         );
         assert!(top.is_poisoned());
         assert!(top.snapshot().is_empty());
+        assert!(!top.truncated());
         assert_eq!(top.retained_bytes(), 0);
         // Subsequent steps remain poisoned.
         assert_eq!(
             top.apply_batch([TopKChange::Upsert { key: "x".into(), score: F64(1.0), row: "x".into() }], flat_bytes),
             TopKStep::NeedsRefill(RefillReason::Poisoned),
+        );
+    }
+
+    #[test]
+    fn f13_q12_deleting_lookahead_and_unseen_row_requests_refill_instead_of_false_quiet() {
+        let seed = vec![
+            item("a", 1.0, "a"),
+            item("b", 2.0, "b"),
+            item("c", 3.0, "c"),
+            item("d", 4.0, "d"),
+        ];
+        // limit=2, lookahead=0 cannot certify truncated on an incomplete buffer.
+        assert!(matches!(
+            MaintainedTopK::seed(TopKOrder::Ascending, 2, 0, 1 << 20, seed.clone(), true, None, flat_bytes),
+            Err(RefillReason::LookaheadExhausted),
+        ));
+        // limit=2, lookahead=1 -> buffers ["a", "b", "c"], cutoff=("d", 4.0), !complete.
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        assert!(top.truncated());
+        // Deleting both "c" and unseen "d" leaves entries=["a", "b"] (len == limit) with !complete:
+        // must request refill rather than returning false Quiet with stale truncated=true.
+        assert_eq!(
+            top.apply_batch([
+                TopKChange::Delete { key: "c".into() },
+                TopKChange::Delete { key: "d".into() },
+            ], flat_bytes),
+            TopKStep::NeedsRefill(RefillReason::LookaheadExhausted),
         );
     }
 
@@ -606,11 +637,12 @@ mod tests {
             item("b", 20.0, "b"),
             item("c", 30.0, "c"),
             item("d", 40.0, "d"),
+            item("e", 50.0, "e"),
         ];
-        // limit=2, lookahead=1 -> buffers ["a"(10), "b"(20), "c"(30)], cutoff=("d", 40).
-        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        // limit=2, lookahead=2 -> buffers ["a"(10), "b"(20), "c"(30), "d"(40)], cutoff=("e", 50).
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 2, 1 << 20, seed, true, None, flat_bytes).unwrap();
 
-        // Previously unseen entrant rises to 15.0 -> enters rank 2, pushes "b"(20) to lookahead, evicts "c"(30) tightening cutoff to ("c", 30).
+        // Previously unseen entrant rises to 15.0 -> enters rank 2, pushes "b"(20) to lookahead, evicts "d"(40) tightening cutoff to ("d", 40).
         let step = top.apply_batch(
             [TopKChange::Upsert { key: "u".into(), score: F64(15.0), row: "u".into() }],
             flat_bytes,
@@ -626,11 +658,11 @@ mod tests {
                 truncated: true,
             }
         );
-        assert_eq!(top.cutoff(), Some((&F64(30.0), &"c".to_owned())));
+        assert_eq!(top.cutoff(), Some((&F64(40.0), &"d".to_owned())));
 
-        // Score drop of rank 1 ("a") below cutoff (35.0 >= 30.0): lookahead "b"(20) fills rank 2 cleanly!
+        // Score drop of rank 1 ("a") below cutoff (45.0 >= 40.0): lookahead "b"(20) fills rank 2 while "c"(30) still certifies truncated=true.
         let drop_promoted = top.apply_batch(
-            [TopKChange::Upsert { key: "a".into(), score: F64(35.0), row: "a".into() }],
+            [TopKChange::Upsert { key: "a".into(), score: F64(45.0), row: "a".into() }],
             flat_bytes,
         );
         assert_eq!(
@@ -645,7 +677,7 @@ mod tests {
             }
         );
 
-        // Next score drop of "u" below cutoff leaves only 1 certified item < cutoff -> ScoreDropBelowCutoff!
+        // Next score drop of "u" below cutoff leaves no resident lookahead beyond limit -> ScoreDropBelowCutoff!
         assert_eq!(
             top.apply_batch(
                 [TopKChange::Upsert { key: "u".into(), score: F64(50.0), row: "u".into() }],
