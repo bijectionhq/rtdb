@@ -511,8 +511,10 @@ impl DueSet {
     }
 
     /// Pure report application rule for the per-database report record (T11a-P):
-    /// - Higher position replaces stored set; keys absent from the replacement end `Superseded`.
-    /// - Equal `Cover` positions merge via [`DueSet::join`] so neither racer's hedge is lost.
+    /// - A higher `Sealed` position replaces the stored set; keys absent from the replacement end `Superseded`.
+    /// - An equal or higher `Cover` joins the stored set via [`DueSet::join`] and keeps the stored position. A cover hedges
+    ///   a seal that may never land: ranked at that seal, it would make every later report of the tenure that stayed
+    ///   stale. The report of the seal that does land replaces it.
     /// - Equal `Sealed` positions are idempotent (same author, equal set).
     /// - Lower positions are ignored.
     pub fn apply_report(
@@ -530,22 +532,19 @@ impl DueSet {
         };
         match incoming_pos.cmp(&current_pos) {
             std::cmp::Ordering::Less => ReportApplied::Ignored,
-            std::cmp::Ordering::Equal => {
-                if incoming_pos.is_cover() {
-                    let merged = current_set.join(&normalized);
-                    if merged == *current_set {
-                        ReportApplied::Ignored
-                    } else {
-                        ReportApplied::Updated {
-                            position: incoming_pos,
-                            set: merged,
-                            superseded: Vec::new(),
-                        }
-                    }
-                } else {
+            _ if incoming_pos.is_cover() => {
+                let merged = current_set.join(&normalized);
+                if merged == *current_set {
                     ReportApplied::Ignored
+                } else {
+                    ReportApplied::Updated {
+                        position: current_pos,
+                        set: merged,
+                        superseded: Vec::new(),
+                    }
                 }
             }
+            std::cmp::Ordering::Equal => ReportApplied::Ignored,
             std::cmp::Ordering::Greater => {
                 let next_keys = normalized.by_key();
                 let superseded = current_set
@@ -864,6 +863,34 @@ mod tests {
             DueSet::apply_report(Some((ReportPosition::sealed(3, Lsn(10)), &exact)), cover_pos, a),
             ReportApplied::Ignored
         );
+    }
+
+    /// A park's cover names the seal it hopes for. Refused before its fence, the park leaves the writer in its tenure,
+    /// whose next report must still land; the park that does seal replaces both.
+    #[test]
+    fn a_refused_parks_cover_never_outranks_the_tenure_that_stays() {
+        let expiry = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10 }]);
+        let app = DueSet::from_iter([DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] })]);
+        let tenure = ReportPosition::sealed(4, Lsn(10));
+
+        let ReportApplied::Updated { position, set, superseded } =
+            DueSet::apply_report(Some((tenure, &app)), ReportPosition::cover(9), expiry.clone())
+        else { panic!("the cover is hedged") };
+        assert_eq!((position, &set), (tenure, &app.join(&expiry)));
+        assert!(superseded.is_empty());
+        assert_eq!(DueSet::apply_report(Some((position, &set)), ReportPosition::cover(9), expiry.clone()), ReportApplied::Ignored);
+
+        assert_eq!(
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(4, Lsn(11)), app.clone()),
+            ReportApplied::Updated { position: ReportPosition::sealed(4, Lsn(11)), set: app.clone(), superseded: vec![DueKey::RowExpiry] },
+            "the writer that stayed reports on",
+        );
+        assert_eq!(
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(9, Lsn(10)), expiry.clone()),
+            ReportApplied::Updated { position: ReportPosition::sealed(9, Lsn(10)), set: expiry, superseded: vec![DueKey::App] },
+            "a park that seals replaces its own cover",
+        );
+        assert_eq!(DueSet::apply_report(Some((tenure, &app)), ReportPosition::cover(4), DueSet::empty()), ReportApplied::Ignored);
     }
 
     #[test]

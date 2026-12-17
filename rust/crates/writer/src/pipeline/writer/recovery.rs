@@ -410,7 +410,7 @@ impl Writes<'_> {
                 SeatRecoveryStep::CheckUnfenced => {
                     let seat = seat.as_ref().expect("CheckUnfenced requires a seat");
                     self.database.require_locally_clear()?;
-                    let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await;
+                    let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await == Ok(true);
                     let fence_seen = !unfenced && seat.stand().fence_seen();
                     step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
                 }

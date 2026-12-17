@@ -1120,6 +1120,7 @@ impl SeatLifecycle<'_> {
     /// A fenced reseal never rolls in place: it answers [`Roll::Fenced`], and the writer seals onward by teardown.
     /// A fence that lands after the check makes the roll lose the head CAS to the fencer's seal, over the same fence
     /// certificate: that answers [`Roll::Fenced`] or [`Roll::Lost`], and is never retried in place.
+    /// A check no quorum answered is no fence: it fails and leaves the writer as it was.
     /// Any other refusal decided before any fence leaves the writer on its old segment and fails; after any other, the
     /// seat holds no capability and appends nothing more ([`Roll::Lost`]).
     ///
@@ -1143,8 +1144,12 @@ impl SeatLifecycle<'_> {
         let rolled = if seat.stand().unknown_seen() {
             seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
         } else {
-            if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
-                return Ok(Roll::Fenced);
+            match seat.writer.unfenced(seat.log.segments.as_ref()).await {
+                Ok(true) => {}
+                // No quorum answered, so the writer stays and its next tick asks again: tearing it down would end no
+                // fence, and its reseal needs the same quorum.
+                Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
+                Ok(false) | Err(_) => return Ok(Roll::Fenced),
             }
             let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
             match seat.writer.roll(segment.id, published.map(|published| published.into_checkpoint())).await {

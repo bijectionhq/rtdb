@@ -988,10 +988,14 @@ class LogShellTests(ShellCase):
         )
 
     def test_roll_initial_admission_checks_the_fence_signal(self):
-        guard = "if !seat.writer.unfenced(seat.log.segments.as_ref()).await {"
+        guard = "Ok(false) | Err(_) => return Ok(Roll::Fenced),"
         self.check_rejected_replacements(
             "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
-            guard, ("if false {",),
+            guard, ("Ok(false) | Err(_) => {}",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
+            "=> return Err(rtdb_log::log_error(refusal)),", ("=> return Ok(Roll::Fenced),",),
         )
 
     def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):

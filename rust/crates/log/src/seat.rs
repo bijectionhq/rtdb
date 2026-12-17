@@ -596,17 +596,18 @@ impl Seat {
     }
 
     /// Whether the seat may roll in place: no call on its segment revealed loss of authority, and the
-    /// keepers answer the segment unfenced. A seat for which this is false seals onward by teardown, never in place.
-    pub async fn unfenced(&self, reads: &dyn SegmentReads) -> bool {
+    /// keepers answer the segment unfenced. A seat answered `false` seals onward by teardown, never in place.
+    /// A read that settled neither is its refusal, which is evidence of no fence and permits no roll.
+    pub async fn unfenced(&self, reads: &dyn SegmentReads) -> ReadResult<bool> {
         let stand = self.stand();
-        if stand.fence_seen() { return false; }
+        if stand.fence_seen() { return Ok(false); }
         match reads.query(&stand.segment).await {
-            Ok(query) if !query.fenced => !stand.fence_seen(),
+            Ok(query) if !query.fenced => Ok(!stand.fence_seen()),
             Ok(_) | Err(Refusal::Fenced) => {
                 stand.mark_fenced();
-                false
+                Ok(false)
             }
-            Err(_) => false,
+            Err(refusal) => Err(refusal),
         }
     }
 
@@ -1576,7 +1577,7 @@ mod tests {
             writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(Q));
             Maintenance::fence(&log, &segment).await.unwrap();
-            assert!(!writer.unfenced(&log).await);
+            assert_eq!(writer.unfenced(&log).await, Ok(false));
             assert!(!writer.has_head_lease(Q));
         });
     }
@@ -1828,7 +1829,7 @@ mod tests {
         let refused = writer.append(segment.genesis.base, records, AppendKind::Other).await;
         assert!(matches!(&refused, Err(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. }))), "{refused:?}");
         assert!(writer.needs_reseal(), "the capability is compromised");
-        assert!(!writer.unfenced(&log).await, "it seals onward by teardown");
+        assert_eq!(writer.unfenced(&log).await, Ok(false), "it seals onward by teardown");
     }
 
     #[tokio::test]
@@ -2034,7 +2035,7 @@ mod tests {
             let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append on the old segment").end;
             monotonic.sleep(Duration::from_millis(610)).await;
             assert!(writer.needs_reseal(), "within the roll lead of its lifetime");
-            assert!(writer.unfenced(&log).await, "a segment due by its lifetime is unfenced, so it rolls in place");
+            assert_eq!(writer.unfenced(&log).await, Ok(true), "a segment due by its lifetime is unfenced, so it rolls in place");
 
             let in_flight = Lsn(first.0 + 1);
             let (appended, rolled) = tokio::join!(writer.append(in_flight, record(), AppendKind::Other), writer.roll(old.id, None));
@@ -2080,7 +2081,7 @@ mod tests {
         let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append on the old segment").end;
         world.lock().unwrap().lose_member(old.id);
         assert!(writer.needs_reseal(), "a degraded segment must roll");
-        assert!(writer.unfenced(&log).await, "a lost member fences nothing: the writer is still the writer");
+        assert_eq!(writer.unfenced(&log).await, Ok(true), "a lost member fences nothing: the writer is still the writer");
 
         assert_eq!(writer.roll(old.id, None).await, Ok(first));
         let stand = writer.stand();
@@ -2096,9 +2097,27 @@ mod tests {
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
         Maintenance::fence(&log, &old).await.expect("a fence of the seat's segment");
-        assert!(!writer.unfenced(&log).await, "the keepers answer the segment fenced");
+        assert_eq!(writer.unfenced(&log).await, Ok(false), "the keepers answer the segment fenced");
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
-        assert!(!writer.unfenced(&log).await, "an append answered `Fenced` marks the segment too");
+        assert_eq!(writer.unfenced(&log).await, Ok(false), "an append answered `Fenced` marks the segment too");
+    }
+
+    /// A read no quorum answered is neither a fence nor a permit to roll: the seat stays unmarked, and the next read decides.
+    #[tokio::test]
+    async fn an_unanswered_fence_read_marks_no_fence() {
+        let (faults, writer) = faulted_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        faults.inject(logkeeper_testkit::LogCall::Query, WriteError::Definite(Refusal::Unreachable));
+        assert_eq!(writer.unfenced(&*faults).await, Err(Refusal::Unreachable));
+        assert!(!writer.stand().fence_seen());
+        assert!(!writer.needs_reseal(), "an unanswered read forces no roll");
+
+        assert_eq!(writer.unfenced(&*faults).await, Ok(true), "the next read is answered");
+        Maintenance::fence(&*faults, &writer.segment()).await.expect("a fence of the seat's segment");
+        assert_eq!(writer.unfenced(&*faults).await, Ok(false));
+        faults.inject(logkeeper_testkit::LogCall::Query, WriteError::Definite(Refusal::Unreachable));
+        assert_eq!(writer.unfenced(&*faults).await, Ok(false), "a fence once seen needs no second read");
+        assert_eq!(faults.pending(logkeeper_testkit::LogCall::Query), 1);
     }
 
     #[tokio::test]
@@ -2111,14 +2130,14 @@ mod tests {
         let writer = Seat::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), std::time::Instant::now);
         let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append before the check").end;
 
-        assert!(writer.unfenced(&log).await, "the check passes");
+        assert_eq!(writer.unfenced(&log).await, Ok(true), "the check passes");
         let after_check = Lsn(first.0 + 1);
         assert_eq!(writer.append(after_check, record(), AppendKind::Other).await.map(|appended| appended.end), Ok(after_check),
             "an append after the check");
         assert!(matches!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))),
             "the fencer's CAS won");
 
-        assert!(!writer.unfenced(&log).await, "a lost CAS marks the seat fenced, so it never rolls in place again");
+        assert_eq!(writer.unfenced(&log).await, Ok(false), "a lost CAS marks the seat fenced, so it never rolls in place again");
         assert_eq!(writer.stand().segment.id, old.id, "nothing was installed for the seat");
         let Some(Head::Hot { segment, genesis, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value)
         else { panic!("the fencer's head is awake") };
@@ -2132,7 +2151,7 @@ mod tests {
         let (_world, log, writer) = hot_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
-        assert!(writer.unfenced(&log).await, "the check passes");
+        assert_eq!(writer.unfenced(&log).await, Ok(true), "the check passes");
         Maintenance::fence(&log, &old).await.expect("a fence after the check");
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)),
             "a call drained after the check is answered `Fenced`");

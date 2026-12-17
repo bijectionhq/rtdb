@@ -3006,7 +3006,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - note: Phase 5 lane 03 (authority and tenure). Source only; nothing was compiled, tested, proved or checked.
 - files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`), `rust/crates/writer/src/pipeline/{erasure.rs (due_report), seat.rs (open_writer_with_grant)}`, `rust/crates/cell/src/lifecycle/acts/{wake.rs (report_seat), suspension.rs (report_resume)}`.
 - obligation: for a tenure of epoch `e`, the open's report, the seat report, the resume report and every later report of its writer are `Sealed` at `head_version = e`, so they order by log position alone. The former resume report stood at `e + 1`, so `apply_report` answered `Ignored` for every report the resumed writer made until a later seal of the head: an erase committed in that tenure armed no due through its report. Every report of a later tenure, and of the park that ends this one, has a greater `head_version`.
-- not covered: a `Cover` reported at `version + 1` for a park that then does not seal still outranks the tenure's later exact reports. The cover joins toward firing, but a new obligation of the same tenure is not in it.
+- covers: a `Cover` reported for a park that then does not seal outranked the tenure's later exact reports until Phase 6. It now joins the stored set and keeps the stored position (`P6-04-cover-keeps-its-rank`). The effect was a stale record only: invitations are armed before the record and the record's one reader is its own update, so no due was missed by it.
 - maps-to: `spec/control-plane.allium` `ReportArmsInvitationsBeforeRecord`.
 - negative control (to register, not run): report `completed.completion_version` in `report_resume`: fails `resume_reopens_the_keeper_seat_after_losing_its_installation_reply`.
 - regression source (authored, not run): `cell::lifecycle::acts::tests::resume_reopens_the_keeper_seat_after_losing_its_installation_reply` (`exact:v23`).
@@ -3339,4 +3339,28 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - not covered: a cancelled private restore may give a later tenure the version, and so the epoch, of the writer it ran (13 Q6-1). By source reading that writer never enters `Residency` or `LocalCatalog`, so (1) excludes it. The proof must take this as a hypothesis or show it from `restore_private`.
 - regression sources (authored, not run): `database` `attached::tests::{a_claim_held_across_a_takeover_does_not_join_the_tenures, a_placement_is_continued_exactly_within_its_own_tenure}`; `host` `cell::a_session_reads_on_across_a_fenced_self_seal`, with the existing handoff, failover, restore and pool-move refusals beside it.
 - maps-to: `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`; `P4-11-tenure-binding` (3b, 3c).
+- Verify: none yet.
+
+## P6-04-cover-keeps-its-rank A refused park leaves no report its writer cannot supersede
+
+- status: todo
+- note: Phase 6 lane 04. Source only; nothing was compiled, tested, proved or checked.
+- files: `rust/crates/writer/src/due.rs` (`DueSet::apply_report`, `ReportPosition`).
+- obligation: let the stored record be `(p, S)`. (1) An exact report at `q` applies iff `q > p`. (2) A cover at `q >= p` yields `(p, S join C)`; one at `q < p` changes nothing. (3) So after any sequence of covers, an exact report applies iff it would have applied without them. (4) Every due of `C` is in the record or joined toward firing with an earlier instant, until an exact report above `p` replaces it.
+- separating histories: tenure 7 stands at `Sealed(7, 40)`. A park covers at version 9 and is refused, then the writer reports `Sealed(7, 41)`: it applies. Control: the park seals at 9 and reports `Sealed(9, 41)`, then a delayed `Sealed(7, 42)`: it is ignored.
+- negative controls: store the cover at its own position (the first history fails (3)); let a lower cover join (a cover of an ended tenure returns into its successor's record, against (2)).
+- regression source (authored, not run): `writer` `due::tests::a_refused_parks_cover_never_outranks_the_tenure_that_stays`.
+- maps-to: `spec/control-plane.allium` `ReportArmsInvitationsBeforeRecord`; `P5-03-due-rank`.
+- Verify: none yet.
+
+## P6-04-unanswered-fence-read An unanswered fence read changes neither the tenure nor the capability
+
+- status: todo
+- note: Phase 6 lane 04. Source only; nothing was compiled, tested, proved or checked.
+- files: `rust/crates/log/src/seat.rs` (`Seat::unfenced`), `rust/crates/writer/src/pipeline/seat.rs` (`SeatLifecycle::roll`), `rust/crates/writer/src/pipeline/writer/recovery.rs`.
+- obligation: (1) `unfenced` answers `true` only if a quorum answered unfenced and no fence was seen by then, and `false` only if a fence was seen. (2) `Unreachable` or `Busy` changes no state: the seat, its epoch, its segment and its fence mark are as before. (3) No safety conclusion uses (1): an append of a fenced segment fails at its quorum whatever the read said.
+- progress: while the quorum stays silent the writer neither rolls nor reseals. Both need that quorum.
+- negative controls: map a refusal to `false` (the writer is torn down with nothing proved); map it to `true` (a roll in place starts with the fence unknown).
+- regression sources (authored, not run): `log` `seat::...::an_unanswered_fence_read_marks_no_fence`; `writer` `pipeline::tests::seated::a_roll_whose_fence_check_is_unanswered_keeps_the_writer`.
+- maps-to: `spec/log.allium` `UnansweredFenceReadKeepsTheWriter`.
 - Verify: none yet.

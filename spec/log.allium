@@ -523,6 +523,17 @@ rule HeldSeatAnswersOnlyForItsTenure {
         released == (not accepted)
 }
 
+rule UnansweredFenceReadKeepsTheWriter {
+    -- Before a roll in place the writer asks a quorum whether its segment is fenced (log/src/seat.rs Seat::unfenced, writer/src/pipeline/seat.rs SeatLifecycle::roll).
+    -- A read no quorum answered proves neither a fence nor its absence: the roll fails, the writer keeps its seat and epoch, and its next tick asks again.
+    -- Any other refusal withdraws the writer, which then reseals with the capability it holds.
+    -- Safety does not rest on the read: a fence that landed unseen refuses the writer's next append at its quorum.
+    when: FenceReadAnswered(seat, answer, rolled, withdrawn)
+    ensures:
+        answer == unanswered implies (not rolled and not withdrawn)
+        answer == fenced implies (not rolled and withdrawn)
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     -- Hosted Handoff orders the decoded optional predecessor on its named database and only replies with the next epoch of the authenticated predecessor.

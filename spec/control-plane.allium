@@ -2397,7 +2397,9 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
 }
 
 rule ReportArmsInvitationsBeforeRecord {
-    -- A pre-seal cover names the proposed successor head version.
+    -- A pre-seal cover names the proposed successor head version, which its seal may never reach.
+    -- A cover over a stored record therefore joins its set toward firing and keeps the record's own position, so it outranks no exact report of the tenure that stays when the seal is refused.
+    -- A cover below the stored position is ignored, and a cover with no stored record is stored at its own position, below every exact report at that version.
     -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
     -- The exact report of a seat or a completed Resume names the writer epoch it seated, the version of the seal that began the tenure, and not the later version of a standing written over that head.
     -- A writer-derived exact report names the same epoch across every roll and orders within it by the physical position the writer has applied on its own log.

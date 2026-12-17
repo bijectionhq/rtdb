@@ -1613,6 +1613,34 @@ async fn a_fenced_writer_never_rolls_in_place() {
     assert_eq!(segment(&handle).await.id, fenced.id, "the head is unchanged");
 }
 
+/// A roll whose fence check no quorum answered fails and leaves the writer seated, and its next roll goes ahead.
+#[tokio::test]
+async fn a_roll_whose_fence_check_is_unanswered_keeps_the_writer() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_, cold) = born(&cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let (keys, verifier) = log.roles();
+    let handle = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the roll")).await.unwrap();
+    let degraded = segment(&handle).await;
+    let epoch = writer.authority().unwrap();
+    log.lose_member(degraded.id);
+
+    faults.inject(LogCall::Query, WriteError::Definite(Refusal::Unreachable));
+    assert!(writer.seat_lifecycle().roll().await.is_err(), "an unanswered check is no fence");
+    assert_eq!(faults.pending(LogCall::Query), 0);
+    assert_eq!(segment(&handle).await.id, degraded.id);
+    assert_eq!(writer.authority().unwrap(), epoch, "the writer keeps its tenure");
+    writer.apply_transaction(&put(2, 2, "between the rolls")).await.unwrap();
+
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    assert_ne!(segment(&handle).await.id, degraded.id);
+    assert_eq!(writer.authority().unwrap(), epoch);
+    assert_eq!(super::visible_docs(&writer).await, 2);
+}
+
 #[tokio::test]
 async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_the_store_and_forgets_it() {
     let cell = Cell::new();
