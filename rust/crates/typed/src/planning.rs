@@ -37,16 +37,20 @@ pub struct JoinMatches<'a, K> {
     left: &'a [Option<K>],
     right: &'a [Option<K>],
     masks: Option<Vec<u64>>,
+    strategy: JoinStrategy,
+    workspace_bytes: usize,
 }
 
 impl<'a, K: Ord> JoinMatches<'a, K> {
     pub fn new(left: &'a [Option<K>], right: &'a [Option<K>], scratch_bytes: usize) -> Self {
         let strategy = join_strategy(left.len(), right.len(), scratch_bytes);
         let (build, probe) = match strategy {
-            JoinStrategy::Nested => return Self { left, right, masks: None },
+            JoinStrategy::Nested => return Self { left, right, masks: None, strategy, workspace_bytes: 0 },
             JoinStrategy::IndexLeft => (left, right),
             JoinStrategy::IndexRight => (right, left),
         };
+        // The ordinals and masks allocated here, never the pair output.
+        let workspace_bytes = build.len() * size_of::<usize>() + left.len() * size_of::<u64>();
         let mut order: Vec<_> = (0..build.len()).collect();
         order.sort_unstable_by_key(|&slot| &build[slot]);
         let mut masks = vec![0u64; left.len()];
@@ -59,8 +63,14 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
                 masks[l] |= 1u64 << r;
             }
         }
-        Self { left, right, masks: Some(masks) }
+        Self { left, right, masks: Some(masks), strategy, workspace_bytes }
     }
+
+    /// The build direction this request actually used.
+    pub fn strategy(&self) -> JoinStrategy { self.strategy }
+
+    /// Index workspace allocated for this request. Zero for a direct probe.
+    pub fn workspace_bytes(&self) -> usize { self.workspace_bytes }
 
     pub fn matches(&self, left_ordinal: usize) -> impl Iterator<Item = usize> + '_ {
         let key = self.left.get(left_ordinal).and_then(Option::as_ref);
@@ -96,6 +106,10 @@ mod tests {
             };
             let direct = pairs(0);
             let indexed = pairs(JOIN_SCRATCH_BYTES);
+            let plan = JoinMatches::new(&keys[..left], &keys[..right], JOIN_SCRATCH_BYTES);
+            assert_ne!(plan.strategy(), JoinStrategy::Nested);
+            assert!(plan.workspace_bytes() <= JOIN_SCRATCH_BYTES);
+            assert_eq!(JoinMatches::new(&keys[..left], &keys[..right], 0).workspace_bytes(), 0);
             assert_eq!(direct.len(), (left - 2) * (right - 2) + 1);
             assert_eq!(direct.last(), Some(&(left - 1, right - 1)));
             assert_eq!(direct[..7], indexed[..7]);

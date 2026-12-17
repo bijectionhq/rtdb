@@ -1,7 +1,7 @@
 //! Passive equality join over two ordered vectors from admitted reads.
 //! The caller retains both reads (including misses), binds their cut and
 //! order to the continuation and projects only the selected row ordinals.
-use crate::{errors::INVALID_PREDICATE, planning::JoinMatches};
+use crate::{errors::INVALID_PREDICATE, planning::{JoinMatches, JoinStrategy}};
 use rtdb_value::error::{Anomaly, Result};
 
 pub const SIDE_LIMIT: usize = 64;
@@ -25,6 +25,21 @@ pub struct Page {
     pub pairs: Vec<Pair>,
     /// Number of emitted pairs in this left window, independent of plan.
     pub resume: Option<usize>,
+    pub receipt: Receipt,
+}
+
+/// What this request did, for diagnostics only. Every field is a function of
+/// the two admitted vectors, the offset and the workspace. No estimate, no
+/// row outside either input and no part of the logical position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    pub strategy: JoinStrategy,
+    /// Index workspace actually allocated. Excludes the pair output.
+    pub workspace_bytes: usize,
+    /// Pairs visited, including a replayed prefix and the pair that stopped the page.
+    pub enumerated: usize,
+    /// Pairs recomputed before the offset and not emitted again.
+    pub replayed: usize,
 }
 
 /// Only the physical probes lose duplicates. Null and absent fields have
@@ -49,6 +64,9 @@ pub fn page(
     let index = JoinMatches::new(left, right, scratch_bytes);
     let mut pairs = Vec::with_capacity(limit);
     let mut seen = 0;
+    let receipt = |seen: usize| Receipt {
+        strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated: seen, replayed: seen.min(skip),
+    };
     for ordinal in 0..left.len() {
         let mut matches = index.matches(ordinal).peekable();
         let found = matches.peek().is_some();
@@ -62,7 +80,7 @@ pub fn page(
             .chain(emit_left_only.then_some(None))
         {
             if pairs.len() == limit {
-                return Ok(Page { pairs, resume: Some(seen) });
+                return Ok(Page { pairs, resume: Some(seen), receipt: receipt(seen + 1) });
             }
             if seen >= skip {
                 pairs.push(Pair { left: ordinal, right });
@@ -73,12 +91,13 @@ pub fn page(
     if skip != 0 && pairs.is_empty() {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Stale equality join offset"));
     }
-    Ok(Page { pairs, resume: None })
+    Ok(Page { pairs, resume: None, receipt: receipt(seen) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Mode, Pair, page, probes};
+    use crate::planning::JoinStrategy;
 
     #[test]
     fn duplicate_product_preserves_left_and_right_order() {
@@ -106,6 +125,11 @@ mod tests {
         let next = page(Mode::Inner, &keys, &keys, first.resume.unwrap(), 2, 65536).unwrap();
         assert_eq!(next.pairs, [Pair { left: 0, right: Some(63) }, Pair { left: 1, right: Some(0) }]);
         assert_eq!(next.resume, Some(65));
+        assert_eq!(first.receipt.strategy, JoinStrategy::Nested);
+        assert_eq!((first.receipt.enumerated, first.receipt.replayed, first.receipt.workspace_bytes), (64, 0, 0));
+        assert_eq!(next.receipt.strategy, JoinStrategy::IndexRight);
+        assert_eq!((next.receipt.enumerated, next.receipt.replayed), (66, 63));
+        assert!(next.receipt.workspace_bytes > 0);
     }
 
     #[test]
