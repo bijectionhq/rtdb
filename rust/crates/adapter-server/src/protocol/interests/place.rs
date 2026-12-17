@@ -27,7 +27,7 @@ impl Shape {
                 // Bound extra postings per registration, including the place fanout.
                 // Larger lists still use the remaining conjuncts or the residual bucket.
                 Filter::In { column: Column::Id, values }
-                    if destinations <= 1 && (1..=4).contains(&values.len()) =>
+                    if !values.is_empty() && values.len() <= 4 / destinations.max(1) =>
                 {
                     if let Some(ids) = term.pinned_ids() {
                         return Self::Ids(ids.into_iter().map(Arc::from).collect());

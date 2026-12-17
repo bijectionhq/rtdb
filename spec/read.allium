@@ -923,6 +923,7 @@ entity TypedChangeFeed {
     -- The hosted and embedded feeds apply the same interest projection to these images.
     -- The place index probes row id, equality prefixes and ordered keyset intervals using both before and put images.
     -- A small conjunctive id membership can post each distinct id before any matching row exists.
+    -- The four-entry membership budget counts input ids times place and family destinations, counting every-place once.
     -- Retirement removes every posting, and unindexed membership still participates in residual selection.
     -- Each candidate still runs the full selection under its own authority; a put leaving the selection with an admitted before image is delivered as a delete.
     -- A keys-only interest skips a delete when its row id alone disproves the selection, even without a readable predecessor.

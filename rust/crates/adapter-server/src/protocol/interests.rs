@@ -628,15 +628,30 @@ mod tests {
         let mut multiple = selection("items", &[b"home", b"work"], &[]);
         multiple.filter = Some(Filter::In { column: Column::Id, values: vec![Value::Id(vec![1]), Value::Id(vec![2])] });
         index.register(4, multiple, 0, None).unwrap();
-        assert_eq!(candidates(&index, 4), [3, 4]);
+        assert_eq!(candidates(&index, 4), [3]);
+        assert_eq!(candidates(&index, 1), [3, 4]);
+        let work = Arc::new(Row {
+            id: vec![2], place: b"work".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+            expires: None, columns: BTreeMap::new(),
+        });
+        assert_eq!(index.reading(&table("items"), b"work", Some((&work.id, &[], &work)))
+            .map(|(id, ..)| id).collect::<Vec<_>>(), [4]);
+
+        let mut oversized = selection("items", &[b"home", b"work"], &[]);
+        oversized.filter = Some(Filter::In {
+            column: Column::Id, values: (1..=3).map(|id| Value::Id(vec![id])).collect(),
+        });
+        index.register(5, oversized, 0, None).unwrap();
+        assert_eq!(candidates(&index, 4), [3, 5]);
         let outside = Row {
             id: vec![4], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         };
-        for id in [3, 4] {
+        for id in [3, 4, 5] {
             assert!(!index.get(id).unwrap().matches(&outside));
         }
         assert!(index.unregister(4));
+        assert!(index.unregister(5));
         assert!(reading(&index, "items", b"work").is_empty());
     }
 
