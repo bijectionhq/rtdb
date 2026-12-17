@@ -956,6 +956,27 @@ fn stage_requires_a_future_lease_with_an_owner_at_most_sixty_four_bytes() {
 }
 
 #[test]
+fn preparing_the_active_definition_withdraws_only_the_named_owners_stages() {
+    let mut view = defined();
+    let ours = staged_owner(&["owner"]);
+    let mut other = ours.clone();
+    other.index.name = "another".into();
+    other.owner = b"second".to_vec();
+    view.definitions.get_mut(&table()).unwrap().staged = vec![ours, other.clone()];
+    let cancel = submit(vec![stage_op(def(), b"first", 220), put(b"a", "ada")]);
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &cancel) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [
+        Write::Define { def: active, lineage: Lineage::Evolves { staged, .. }, .. }, Write::Put { .. }
+    ] if active == &def() && staged.as_slice() == std::slice::from_ref(&other)));
+
+    other.index.name = "by_owner".into();
+    view.definitions.get_mut(&table()).unwrap().staged = vec![other.clone()];
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &cancel) else { panic!("writes") };
+    assert!(matches!(writes.first(), Some(Write::Define { lineage: Lineage::Evolves { staged, .. }, .. })
+        if staged.as_slice() == std::slice::from_ref(&other)));
+}
+
+#[test]
 fn an_identical_define_clears_omitted_stages() {
     let mut view = defined();
     view.definitions.get_mut(&table()).unwrap().staged = vec![staged_owner(&["owner"])];

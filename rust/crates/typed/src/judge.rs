@@ -731,6 +731,11 @@ fn stage(
     committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, mutation: usize,
 ) -> Result<Write, Refusal> {
     let mut staged = committed.staged.clone();
+    // Preparing exactly the active definition withdraws this owner's work.
+    // Define would also terminate unrelated preparations on this table.
+    if target == &committed.def {
+        staged.retain(|held| held.owner != lease.owner);
+    }
     let mut names = BTreeSet::new();
     for (index, _) in crate::index_projection::unmaintained(target, &committed.def) {
         if !names.insert(&index.name) { continue; }

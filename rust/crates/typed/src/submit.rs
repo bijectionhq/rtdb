@@ -406,6 +406,7 @@ pub enum Mutation {
     /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
+    /// Prepare new projections or withdraw only this owner's stages by supplying the active definition.
     PrepareIndex { def: TableDef, lease: StageLease },
     ExpireIndexStage(crate::model::IndexStageExpiry),
     DropTable { table: TableName, permit: [u8; 32] },

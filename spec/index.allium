@@ -534,6 +534,9 @@ rule PurgeIndexSurfaces {
         not retired_router implies not lines.any(l => l.surface = "index_routers")
 }
 
+-- Preparing the exact active definition with a valid lease withdraws all stages of that owner on the table.
+-- Other owners keep their stages, including a replacement that reused a withdrawn name.
+-- Callers bind the observed definition with a catalog guard and use a distinct owner per attempt.
 rule StageIndex {
     -- Stage projects indexes from the target definition that the committed table does not maintain.
     -- It computes projected added columns against the committed definition.
