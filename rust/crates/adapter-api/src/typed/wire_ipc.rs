@@ -128,6 +128,7 @@ fn infer_common_type(values: &[&Value]) -> Option<ColumnType> {
             dims: u16::try_from(vector.len()).ok()?,
         },
         Value::Point { .. } => ColumnType::Point,
+        Value::Geometry(_) => ColumnType::Geometry,
         Value::List(_) => {
             let mut items = Vec::new();
             for value in values {

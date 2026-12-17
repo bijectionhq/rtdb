@@ -122,9 +122,11 @@ fn values(cells: &[Option<&Value>], credit: &Credit) -> Result<FundedColumn> {
             for cell in typed!(Value::Utf8(value) => value.as_str()) { array.append_option(cell?)?; }
             array.finish()
         }
-        Some(Value::Binary(_) | Value::Id(_)) => {
+        Some(Value::Binary(_) | Value::Id(_) | Value::Geometry(_)) => {
             let mut array = FundedBinaryBuilder::with_capacity(credit, cells.len(), 0)?;
-            for cell in typed!(Value::Binary(value) | Value::Id(value) => value.as_slice()) { array.append_option(cell?)?; }
+            for cell in typed!(Value::Binary(value) | Value::Id(value) | Value::Geometry(value) => value.as_slice()) {
+                array.append_option(cell?)?;
+            }
             array.finish()
         }
         Some(Value::Timestamp(_)) => {

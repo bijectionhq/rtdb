@@ -2273,6 +2273,109 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
 }
 
 #[test]
+fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_updates_and_deletes() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_shape".into(),
+        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let ring = |w: f64, s: f64, e: f64, n: f64| vec![[w, s], [e, s], [e, n], [w, n], [w, s]];
+    let shape = |id: u8, geometry: &Geometry| {
+        let Mutation::Put { table, mut row } = put(id, "shape", b"unit/subject") else { unreachable!() };
+        row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb())));
+        Mutation::Put { table, row }
+    };
+    // A polygon with a hole, a line across the antimeridian, a point and an empty geometry.
+    let holed = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0)]]), wgs84.clone());
+    let seam = Geometry::new(Kind::LineString, Coords::Points(vec![[170.0, 1.0], [-170.0, 1.0]]), wgs84.clone());
+    let point = Geometry::new(Kind::Point, Coords::Point([10.0, 10.0]), wgs84.clone());
+    let empty = Geometry::new(Kind::Polygon, Coords::Empty, wgs84.clone());
+    apply(&mut db, 2, vec![shape(1, &holed), shape(2, &seam), shape(3, &point), shape(4, &empty)]);
+
+    let scope = ReaderScope::Unrestricted;
+    let region = |geometry: &Geometry, distance_m: Option<f64>, limit: usize| Query {
+        shape: Shape::Spatial {
+            index: "by_shape".into(),
+            area: SpatialArea::Intersects { wkb: geometry.wkb(), distance_m: distance_m.map(F64) },
+            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit, after: None,
+        },
+        ..text()
+    };
+    let ids = |db: &MemoryDatabase, query: Query| {
+        let at = db.cut().basis.position();
+        let read = complete(db.read(&[query], Some(at), &scope, 1 << 20, Timestamp(9), None)).unwrap();
+        let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
+        (page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), page.resume.clone())
+    };
+    let world = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(-179.0, -60.0, 179.0, 60.0)]]), wgs84.clone());
+    let (mut every, _) = ids(&db, region(&world, None, 10));
+    every.sort_unstable();
+    // Each shape is read once, however many of its cells the region meets; the empty geometry meets nothing.
+    assert_eq!(every, vec![1, 2, 3]);
+    // The hole is outside the polygon, so a region inside it meets only the point.
+    let inside_hole = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(8.0, 8.0, 12.0, 12.0)]]), wgs84.clone());
+    assert_eq!(ids(&db, region(&inside_hole, None, 10)).0, vec![3]);
+    // The line crosses the antimeridian: a box on its far side meets it.
+    let east = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(-179.5, 0.0, -179.0, 2.0)]]), wgs84.clone());
+    assert_eq!(ids(&db, region(&east, None, 10)).0, vec![2]);
+    // A region within a distance of the polygon's edge meets it from outside.
+    let beside = Geometry::new(Kind::Point, Coords::Point([20.5, 10.0]), wgs84.clone());
+    assert!(ids(&db, region(&beside, Some(10_000.0), 10)).0.is_empty());
+    assert_eq!(ids(&db, region(&beside, Some(60_000.0), 10)).0, vec![1]);
+
+    // A page of one resumes after its shape and never repeats it.
+    let (first, resume) = ids(&db, region(&world, None, 1));
+    let mut next = region(&world, None, 10);
+    let Shape::Spatial { after, .. } = &mut next.shape else { unreachable!() };
+    *after = resume;
+    let (rest, _) = ids(&db, next);
+    assert_eq!(first.len() + rest.len(), 3);
+    assert!(!rest.contains(&first[0]));
+
+    // Distance reads rank shapes by their nearest part.
+    let near = |lon, lat, radius_m| Query {
+        shape: Shape::Spatial {
+            index: "by_shape".into(),
+            area: SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m: F64(radius_m) },
+            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 10, after: None,
+        },
+        ..text()
+    };
+    assert_eq!(ids(&db, near(10.0, 10.0, 600_000.0)).0, vec![3, 1]);
+
+    // Moving the polygon away and deleting the line retracts every cell posting of their old versions.
+    let moved = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(100.0, 70.0, 110.0, 75.0)]]), wgs84);
+    apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2] }]);
+    assert_eq!(ids(&db, region(&world, None, 10)).0, vec![3]);
+    assert!(ids(&db, region(&east, None, 10)).0.is_empty());
+
+    // A box relates no shape exactly, so it is refused over a geometry column; a non-canonical geometry is refused.
+    let mut boxed = region(&world, None, 10);
+    let Shape::Spatial { area, .. } = &mut boxed.shape else { unreachable!() };
+    *area = SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(1.0), north: F64(1.0) };
+    let at = db.cut().basis.position();
+    assert!(complete(db.read(&[boxed], Some(at), &scope, 1 << 20, Timestamp(9), None)).is_err());
+    let mut bad = point_wkb_with_negative_zero();
+    bad.push(0);
+    assert!(!rtdb_typed::model::canonical_geometry(&bad));
+    assert!(!rtdb_typed::model::canonical_geometry(&point_wkb_with_negative_zero()));
+}
+
+fn point_wkb_with_negative_zero() -> Vec<u8> {
+    let mut wkb = vec![1, 1, 0, 0, 0];
+    wkb.extend_from_slice(&(-0.0f64).to_le_bytes());
+    wkb.extend_from_slice(&3.0f64.to_le_bytes());
+    wkb
+}
+
+#[test]
 fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

@@ -921,7 +921,7 @@ fn encode_typed_audit_value(encoder: &mut rtdb_history::audit::CanonicalRowEncod
         TV::Float64(v) => encoder.write_f64(v.0),
         TV::Decimal { scale, unscaled } => encoder.write_decimal(*scale, *unscaled),
         TV::Utf8(v) => encoder.write_utf8(v),
-        TV::Binary(v) | TV::Id(v) => encoder.write_binary(v),
+        TV::Binary(v) | TV::Id(v) | TV::Geometry(v) => encoder.write_binary(v),
         TV::Timestamp(v) => encoder.write_timestamp(*v),
         TV::Vector(values) => {
             encoder.begin_list(values.len());
@@ -1351,6 +1351,11 @@ fn append_typed_value_to_array(ty: &rtdb_typed::model::ColumnType, values: &[&rt
             TV::Null => Ok(None),
             _ => Err(mismatch()),
         }).collect::<Result<StringArray>>()?),
+        ColumnType::Geometry => Arc::new(values.iter().map(|v| match v {
+            TV::Geometry(b) => Ok(Some(b.as_slice())),
+            TV::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<BinaryArray>>()?),
         ColumnType::Binary | ColumnType::Id => Arc::new(values.iter().map(|v| match v {
             TV::Binary(b) | TV::Id(b) => Ok(Some(b.as_slice())),
             TV::Null => Ok(None),
@@ -1489,6 +1494,7 @@ fn cell_to_typed_value(ty: &rtdb_typed::model::ColumnType, cell: rtdb_columnar::
         ColumnType::Utf8 => TV::Utf8(cell.utf8().ok_or_else(mismatch)?.to_owned()),
         ColumnType::Binary => TV::Binary(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Id => TV::Id(cell.binary().ok_or_else(mismatch)?.to_vec()),
+        ColumnType::Geometry => TV::Geometry(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Timestamp => TV::Timestamp(columnar_timestamp_micros(cell).ok_or_else(mismatch)?),
         ColumnType::Vector { .. } if matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) => {
             TV::Vector(
@@ -1707,12 +1713,12 @@ fn build_column_from_slices(
             }
             Ok(Arc::new(builder.finish()) as ArrayRef)
         }
-        ColumnType::Binary | ColumnType::Id => {
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => {
             let mut builder = arrow_array::builder::BinaryBuilder::with_capacity(slices.len(), slices.len() * 16);
             for s in slices {
                 if has_backfill && defined.predates(&column.name, written_pos(s)) {
                     match column.backfill.as_ref() {
-                        Some(TV::Binary(bytes) | TV::Id(bytes)) => builder.append_value(bytes),
+                        Some(TV::Binary(bytes) | TV::Id(bytes) | TV::Geometry(bytes)) => builder.append_value(bytes),
                         None | Some(TV::Null) => builder.append_null(),
                         _ => return Err(mismatch()),
                     }

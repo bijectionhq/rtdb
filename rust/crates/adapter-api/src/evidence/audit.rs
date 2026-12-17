@@ -260,7 +260,7 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
         Value::Float64(v) => encoder.write_f64(v.0),
         Value::Decimal { scale, unscaled } => encoder.write_decimal(*scale, *unscaled),
         Value::Utf8(v) => encoder.write_utf8(v),
-        Value::Binary(v) | Value::Id(v) => encoder.write_binary(v),
+        Value::Binary(v) | Value::Id(v) | Value::Geometry(v) => encoder.write_binary(v),
         Value::Timestamp(v) => encoder.write_timestamp(*v),
         Value::Vector(values) => {
             encoder.begin_list(values.len());

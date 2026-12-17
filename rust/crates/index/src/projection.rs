@@ -85,6 +85,7 @@ pub trait RowImage {
     fn spatial(&self, column: &str) -> SpatialImage<'_> {
         match self.field(column) {
             FieldValue::Point { lon, lat } => SpatialImage::Point { lon, lat },
+            FieldValue::Geometry(wkb) => SpatialImage::Shape(wkb),
             _ => SpatialImage::Null,
         }
     }

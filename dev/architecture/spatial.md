@@ -22,9 +22,17 @@ The shared predicate prepares the region and admits candidate keys within its co
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
 Signed sections use the shared file repair and erasure path.
 
-## Typed point seeks
+## Typed spatial seeks
 
-A typed spatial declaration indexes one `Point` column; each posting key holds the place, the declared partition tuple, the point's leaf cell and the row id, and its payload carries the point.
+A typed spatial declaration indexes one `Point` or `Geometry` column; each posting key holds the place, the declared partition tuple, a leaf cell and the row id.
+A point's posting is keyed by its leaf and its payload carries the point.
+
+A `Geometry` column stores one WGS84 XY geometry of any kind as canonical WKB (`Value::Geometry`, `ColumnType::Geometry`).
+`model::canonical_geometry` admits a value only if it decodes under the large admission tier and re-encodes to the same bytes, so rings, holes and coordinates are checked by the shared admission kernel and nothing is repaired.
+A point geometry posts as a point and an empty geometry posts nothing.
+Any other shape posts one entry per cell of `shape_cover`, the bounded cover of the cells meeting it (at most 32), keyed by the cell's first leaf; every payload carries the shape mark and the whole cover (`Posted::Shape`).
+A cover past the work bound posts the six faces.
+Update, delete and erase need nothing more: the projection derives every posting from the version, and the signed section retracts all of them with it.
 `rtdb-geometry` decides both the cover and the exact predicate, so a typed read and a SQL `spatial_match` give one answer for one region.
 
 | Area | Holds | Hit score | Order |
@@ -46,6 +54,13 @@ A page therefore starts at its continuation's cell, tests a geometry only for en
 The cursor carries the cell.
 A spatial page holds up to 4,096 hits; text, vector and fused pages hold 128.
 
+Over a geometry column each leaf range also seeks the first leaf of every larger cell that reaches into it from before it (`LeafRange::ancestor_firsts`), and the section fetch starts at the first leaf of the envelope's face.
+Such a cell stands at the range's first leaf.
+A shape stands in a region's order at the first leaf where its cover meets the read's leaves before any continuation clips them (`LeafRange::first_meeting`); its other postings are dropped (`SpatialProbe::meets_here`), so it is read once per read and once across pages, without state.
+A distance read scores each shape version once across rings.
+The fetched row decides a shape (`SpatialProbe::row_score`): a region intersects it or lies within its distance, and a distance read scores it by the geodesic distance to its nearest part.
+A box read over a geometry column is refused: no exact predicate relates a longitude and latitude box to a shape, so such a read uses `Intersects` with a polygon.
+
 A distance read seeks rings: the first from the larger of 1 km and its continuation distance, each next four times wider and bounded by the radius, each seeking only leaves no earlier ring sought.
 It stops when the page holds its lookahead hit within the current ring, since every point outside ranks after it, or when the ring reaches the radius.
 
@@ -56,9 +71,11 @@ Replay follows this same order including filtered rows.
 A distance page deduplicates versions across rings and refuses beyond 65,536 candidates rather than returning an uncertified prefix.
 Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges, including empty ranges.
+Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
 ## Remaining adapter requirements
 
 A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `Knn` or `Intersects` with XY WKB and an optional distance) and fixes every declared partition field by equality or membership.
-A typed spatial index holds points only; lines, polygons and multipolygons are typed query regions, and stored shapes stay on the SQL cover encoding.
+A typed spatial index holds points and stored geometries. A box over a geometry column is refused.
+Postings a region drops before reading their rows spend no candidate; the section budget bounds them.
 A partitioned SQL spatial declaration still scans each owned place and filters covers after the partition values, because SQL predicate equality does not constrain its partition prefix.

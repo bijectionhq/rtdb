@@ -107,6 +107,7 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
         ColumnType::Utf8 => Value::Utf8(cell.utf8().ok_or_else(mismatch)?.to_owned()),
         ColumnType::Binary => Value::Binary(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Id => Value::Id(cell.binary().ok_or_else(mismatch)?.to_vec()),
+        ColumnType::Geometry => Value::Geometry(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Timestamp => Value::Timestamp(timestamp_micros(cell).ok_or_else(mismatch)?),
         ColumnType::Vector { .. } if matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) => {
             Value::Vector(cell.sequence().ok_or_else(mismatch)?.map(|element| {

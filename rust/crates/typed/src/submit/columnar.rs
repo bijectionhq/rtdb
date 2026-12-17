@@ -511,6 +511,12 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
         ColumnType::Binary | ColumnType::Id => {
             array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
         }
+        ColumnType::Geometry => {
+            let wkb = array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
+            if (0..wkb.len()).any(|i| !wkb.is_null(i) && !crate::model::canonical_geometry(wkb.value(i))) {
+                return Err(mismatch);
+            }
+        }
         ColumnType::Timestamp => {
             array
                 .as_any()
@@ -597,6 +603,12 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
         }
         ColumnType::Binary | ColumnType::Id => {
             array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
+        }
+        ColumnType::Geometry => {
+            let wkb = array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
+            if !wkb.is_null(index) && !crate::model::canonical_geometry(wkb.value(index)) {
+                return Err(mismatch);
+            }
         }
         ColumnType::Timestamp => {
             array
@@ -704,7 +716,7 @@ pub fn arrow_value_charged_bytes(ty: &ColumnType, array: &dyn Array, index: usiz
             .as_any()
             .downcast_ref::<StringArray>()
             .map_or(0, |a| a.value(index).len()),
-        ColumnType::Binary | ColumnType::Id => array
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => array
             .as_any()
             .downcast_ref::<BinaryArray>()
             .map_or(0, |a| a.value(index).len()),
@@ -768,6 +780,13 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
         }
         ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
         ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
+        ColumnType::Geometry => {
+            let value = Value::Geometry(downcast!(BinaryArray).value(index).to_vec());
+            if !ty.admits(&value) {
+                return Err(mismatch);
+            }
+            value
+        }
         ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
         ColumnType::Vector { dims } => {
@@ -834,6 +853,7 @@ pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str>
         .ok_or("a decimal column requires 1 to 38 digits and scale at most precision")?,
         (DataType::Utf8, _) => ColumnType::Utf8,
         (DataType::Binary, Some("id")) => ColumnType::Id,
+        (DataType::Binary, Some("geometry")) => ColumnType::Geometry,
         (DataType::Binary, _) => ColumnType::Binary,
         (DataType::Timestamp(TimeUnit::Microsecond, _), _) => ColumnType::Timestamp,
         (DataType::FixedSizeList(item, dims), _) if *item.data_type() == DataType::Float32 => {

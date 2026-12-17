@@ -1681,7 +1681,7 @@ async fn spatial_answer<S: SectionSource>(
                     while entries.peek().is_some() {
                         let mut candidates = BTreeSet::new();
                         for entry in entries.by_ref().take(128) {
-                            let (_, id, place) = probe.leaf_order(entry)?;
+                            let (_, id, place) = probe.leaf_order(entry, 0)?;
                             let key = rtdb_value::place::row_key(&place, &id);
                             if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
                         }
@@ -1738,13 +1738,17 @@ async fn region_entries<'section, S: SectionSource>(
         sought.extend(ranges);
         let mut heads = BinaryHeap::new();
         for (range, entries) in entries.iter_mut().enumerate() {
-            if let Some(entry) = entries.next() { heads.push(LeafHead { order: probe.leaf_order(entry)?, range, entry }); }
+            if let Some(entry) = entries.next() { heads.push(LeafHead { order: probe.leaf_order(entry, leaves.first)?, range, entry }); }
         }
         while !heads.is_empty() {
             let mut batch = Vec::with_capacity(BATCH);
             while batch.len() < BATCH {
                 let Some(LeafHead { order, range, entry }) = heads.pop() else { break };
-                if let Some(next) = entries[range].next() { heads.push(LeafHead { order: probe.leaf_order(next)?, range, entry: next }); }
+                if let Some(next) = entries[range].next() {
+                    heads.push(LeafHead { order: probe.leaf_order(next, leaves.first)?, range, entry: next });
+                }
+                // Another cell of a shape met earlier, or a point a cell seek passes, is not read again.
+                if !probe.meets_here(entry, &order)? { continue; }
                 let key = rtdb_value::place::row_key(&order.2, &order.1);
                 if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
             }

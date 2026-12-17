@@ -70,7 +70,7 @@ pub fn stored(value: &Value) -> Result<Stored> {
             unscaled.to_be_bytes().to_vec(), i32::from(MAX_DECIMAL_PRECISION), i32::from(*scale), 128,
         )?),
         Value::Utf8(value) => Stored::Utf8(value.clone()),
-        Value::Binary(value) | Value::Id(value) => Stored::Binary(value.clone()),
+        Value::Binary(value) | Value::Id(value) | Value::Geometry(value) => Stored::Binary(value.clone()),
         Value::Timestamp(value) => timestamp(*value),
         Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
         Value::Point { lon, lat } => Stored::Struct(StructFields::from([(LONGITUDE.to_owned(), Stored::F64(lon.0)), (LATITUDE.to_owned(), Stored::F64(lat.0))])),
@@ -100,6 +100,7 @@ pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
         (ColumnType::Utf8, Stored::Utf8(value)) => Value::Utf8(value.clone()),
         (ColumnType::Binary, Stored::Binary(value)) => Value::Binary(value.clone()),
         (ColumnType::Id, Stored::Binary(value)) => Value::Id(value.clone()),
+        (ColumnType::Geometry, Stored::Binary(value)) => Value::Geometry(value.clone()),
         (ColumnType::Timestamp, cell) => Value::Timestamp(micros(cell).ok_or_else(mismatch)?),
         (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => Value::Vector(values.iter()
             .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),

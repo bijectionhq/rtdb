@@ -29,6 +29,8 @@ pub enum FieldValue<'a> {
     Vector(Cow<'a, [f32]>),
     /// A WGS84 point, longitude then latitude in degrees.
     Point { lon: f64, lat: f64 },
+    /// A WGS84 XY geometry as its canonical WKB.
+    Geometry(&'a [u8]),
     /// A list or struct: no index keys it.
     Composite,
 }
@@ -117,7 +119,9 @@ fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_key: impl FnOnc
         FieldValue::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
         FieldValue::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
         FieldValue::Id(bytes) => { out.push(8); ordered_bytes(bytes, out); }
-        FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Composite => return false,
+        FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Geometry(_) | FieldValue::Composite => {
+            return false
+        }
     }
     true
 }

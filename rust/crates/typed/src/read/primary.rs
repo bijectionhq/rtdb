@@ -65,7 +65,7 @@ pub fn arrow_data_type(ty: &ColumnType) -> DataType {
         ColumnType::Float64 => DataType::Float64,
         ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
         ColumnType::Utf8 => DataType::Utf8,
-        ColumnType::Binary | ColumnType::Id => DataType::Binary,
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => DataType::Binary,
         ColumnType::Timestamp => arrow_timestamp_type(),
         ColumnType::Vector { dims } => DataType::FixedSizeList(
             Arc::new(Field::new("item", DataType::Float32, false)),
@@ -86,12 +86,13 @@ fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
     )
 }
 
-/// The Arrow `Field` (including `rtdb.typed` metadata for `Id` and `Point`) for one declared column.
+/// The Arrow `Field` (including `rtdb.typed` metadata for `Id`, `Point` and `Geometry`) for one declared column.
 pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     let field = Field::new(name, arrow_data_type(ty), nullable);
     match ty {
         ColumnType::Id => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "id".to_owned())].into()),
         ColumnType::Point => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "point".to_owned())].into()),
+        ColumnType::Geometry => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "geometry".to_owned())].into()),
         _ => field,
     }
 }

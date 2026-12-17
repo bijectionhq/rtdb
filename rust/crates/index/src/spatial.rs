@@ -1,11 +1,12 @@
-//! Cover keys for spatial row images in signed sections, and the leaf ranges a typed point read seeks.
+//! Cover keys for spatial row images in signed sections, and the leaf ranges a typed spatial read seeks.
 
 use rtdb_geometry::{
-    Coords, GeometryRefusal, GeometryWork, boxes_meet,
+    Coords, Geometry, GeometryRefusal, GeometrySpace, GeometryWork, LARGE, boxes_meet,
     cells::{self, Cell, CellId, CellRelation, CellTarget},
-    predicates::{BoxRegion, prepared::{Near, PreparedGeometry}},
-    spatial_index::{MAX_QUERY_CELLS, empty_key, point_key, shape_keys},
+    predicates::{BoxRegion, prepared::{Near, Preparation, PreparedGeometry}},
+    spatial_index::{MAX_QUERY_CELLS, MAX_SHAPE_CELLS, empty_key, point_key, shape_keys},
     spatial_read::{Location, WORK_BYTES, WORK_STEPS, geometry_error, invalid},
+    wkb::decode_with_work,
 };
 use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
@@ -23,6 +24,8 @@ pub fn covering_key(key: i64) -> [u8; 9] {
 pub enum SpatialImage<'a> {
     Null,
     Point { lon: f64, lat: f64 },
+    /// A typed geometry column's canonical WGS84 XY WKB.
+    Shape(&'a [u8]),
     Tagged(&'a [u8]),
     Residual,
 }
@@ -38,6 +41,18 @@ impl SpatialImage<'_> {
                 payload[..8].copy_from_slice(&lon.to_be_bytes());
                 payload[8..].copy_from_slice(&lat.to_be_bytes());
                 post(&leaf.raw().to_be_bytes(), &payload);
+            }
+            Self::Shape(wkb) => {
+                // A point geometry posts as a point column does. An empty geometry meets nothing and posts nothing.
+                let geometry = stored_shape(wkb);
+                match geometry.as_ref().map(|geometry| &geometry.coords) {
+                    Some(Coords::Point([lon, lat])) => return Self::Point { lon: *lon, lat: *lat }.project(post),
+                    Some(_) if geometry.as_ref().is_some_and(Geometry::is_empty) => return,
+                    _ => {}
+                }
+                let cover = geometry.as_ref().map_or_else(|| CellId::faces().to_vec(), shape_cover);
+                let payload = shape_payload(&cover);
+                for cell in cover { post(&cell.range().0.to_be_bytes(), &payload); }
             }
             Self::Tagged(bytes) => {
                 let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
@@ -79,6 +94,61 @@ fn posting_keys(location: &Location, work: &mut GeometryWork) -> Result<PostingK
     }
 }
 
+/// The geometry a typed geometry column stores, or none where its bytes are not admitted WGS84 XY WKB.
+pub fn stored_shape(wkb: &[u8]) -> Option<Geometry> {
+    decode_with_work(wkb, &GeometrySpace::wgs84_xy(), &LARGE, &mut GeometryWork::with_limits(WORK_STEPS, WORK_BYTES)).ok()
+}
+
+/// The cells a stored shape posts under, in leaf order: its bounded cover of the cells meeting it, or the six faces
+/// where that cover exceeds the spatial work bound. Either holds every leaf the shape meets.
+pub fn shape_cover(geometry: &Geometry) -> Vec<CellId> {
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let cover = PreparedGeometry::new(geometry.clone(), Preparation::Topology, &mut work)
+        .and_then(|prepared| cells::cover(&Near { geometry: &prepared, reach_m: 0.0 }, MAX_SHAPE_CELLS, &mut work));
+    let mut cover = match cover {
+        Ok(cover) if !cover.is_empty() => cover,
+        _ => CellId::faces().to_vec(),
+    };
+    cover.sort_unstable_by_key(|cell| cell.range().0);
+    cover
+}
+
+/// Leads a shape posting's payload, where a point posting holds its longitude: no finite longitude has these bits.
+pub const SHAPE_MARK: [u8; 8] = [0xFF; 8];
+
+/// A shape posting's payload: the mark, then the raw id of every cell of the shape's cover. Every posting of a shape
+/// carries its whole cover, so a read keeps exactly one of them without state.
+pub fn shape_payload(cover: &[CellId]) -> Vec<u8> {
+    let mut payload = Vec::with_capacity((cover.len() + 1) * 8);
+    payload.extend_from_slice(&SHAPE_MARK);
+    for cell in cover { payload.extend_from_slice(&cell.raw().to_be_bytes()); }
+    payload
+}
+
+/// What a typed spatial posting holds, its expiry removed.
+pub enum Posted {
+    Point([f64; 2]),
+    /// The leaf ranges of the shape's cover, in leaf order.
+    Shape(Vec<LeafRange>),
+}
+
+impl Posted {
+    pub fn decode(payload: &[u8]) -> Option<Self> {
+        let (chunks, []) = payload.as_chunks::<8>() else { return None };
+        match chunks {
+            [lon, lat] if *lon != SHAPE_MARK => Some(Self::Point([f64::from_be_bytes(*lon), f64::from_be_bytes(*lat)])),
+            [mark, cells @ ..] if *mark == SHAPE_MARK && !cells.is_empty() => cells.iter()
+                .map(|raw| CellId::from_raw(u64::from_be_bytes(*raw)).map(|cell| {
+                    let (first, last) = cell.range();
+                    LeafRange { first, last }
+                }))
+                .collect::<Option<Vec<_>>>()
+                .map(Self::Shape),
+            _ => None,
+        }
+    }
+}
+
 /// Padding in degrees of every cell box a box region is tested against, beyond the cell's own margins.
 /// It closes the seam, so a box reaching either side of 180 degrees meets the leaves of both.
 const PIECE_PAD_DEGREES: f64 = 1e-7;
@@ -114,6 +184,34 @@ impl LeafRange {
             }
         }
         merged
+    }
+
+    /// The first leaf where any of `cover` meets sorted disjoint `leaves`: where a read meets a shape in leaf order.
+    pub fn first_meeting(cover: &[Self], leaves: &[Self]) -> Option<u64> {
+        cover.iter().filter_map(|cell| {
+            let at = leaves.partition_point(|range| range.last < cell.first);
+            leaves.get(at).filter(|range| range.first <= cell.last).map(|range| range.first.max(cell.first))
+        }).min()
+    }
+
+    /// This range from the first leaf of its first leaf's face: every cell reaching into it starts there or later.
+    pub fn from_face(self) -> Self {
+        let first = CellId::from_raw(self.first).map_or(self.first, |leaf| leaf.parent(0).range().0);
+        Self { first, last: self.last }
+    }
+
+    /// The first leaves of the cells that hold this range's first leaf and start before it, ascending. A shape
+    /// posting is keyed by its cell's first leaf, so a read seeks these keys alone to find the larger cells that
+    /// reach into the range from before it.
+    pub fn ancestor_firsts(self) -> Vec<u64> {
+        let Some(leaf) = CellId::from_raw(self.first) else { return Vec::new() };
+        let mut firsts: Vec<u64> = (0..leaf.level())
+            .map(|level| leaf.parent(level).range().0)
+            .filter(|first| *first < self.first)
+            .collect();
+        firsts.sort_unstable();
+        firsts.dedup();
+        firsts
     }
 
     /// The parts of sorted disjoint `ranges` outside sorted disjoint `scanned`.
@@ -264,6 +362,53 @@ mod tests {
         assert!(holds(&origin(1_000.0), [-179.999, 0.0]));
         assert!(!holds(&origin(1_000.0), [-178.0, 0.0]));
         assert_eq!(origin(2.0e7), vec![LeafRange::every()]);
+    }
+
+    #[test]
+    fn a_shape_posts_every_cell_of_its_cover_with_the_whole_cover_and_a_point_geometry_posts_as_a_point() {
+        let polygon = Geometry::new(Kind::Polygon,
+            Coords::Polygons(vec![vec![vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0], [0.0, 0.0]]]]), GeometrySpace::wgs84_xy());
+        let mut posted = Vec::new();
+        SpatialImage::Shape(&polygon.wkb()).project(|key, payload| posted.push((key.to_vec(), payload.to_vec())));
+        let cover = shape_cover(&polygon);
+        assert!(!cover.is_empty() && cover.len() <= MAX_SHAPE_CELLS);
+        assert_eq!(posted.len(), cover.len());
+        for ((key, payload), cell) in posted.iter().zip(&cover) {
+            assert_eq!(key.as_slice(), cell.range().0.to_be_bytes().as_slice());
+            let Some(Posted::Shape(ranges)) = Posted::decode(payload) else { panic!("a shape payload") };
+            assert_eq!(ranges.len(), cover.len());
+        }
+        // Every leaf the polygon meets lies under its cover, its far corner included.
+        let leaf = cells::leaf_of([29.9, 29.9]).raw();
+        assert!(cover.iter().any(|cell| { let (first, last) = cell.range(); first <= leaf && leaf <= last }));
+
+        let point = Geometry::new(Kind::Point, Coords::Point([2.35, 48.85]), GeometrySpace::wgs84_xy());
+        let mut posted = Vec::new();
+        SpatialImage::Shape(&point.wkb()).project(|key, payload| posted.push((key.to_vec(), payload.to_vec())));
+        assert_eq!(posted.len(), 1);
+        assert!(matches!(Posted::decode(&posted[0].1), Some(Posted::Point([lon, lat])) if lon == 2.35 && lat == 48.85));
+        let empty = Geometry::new(Kind::LineString, Coords::Empty, GeometrySpace::wgs84_xy());
+        let mut posted = 0;
+        SpatialImage::Shape(&empty.wkb()).project(|_, _| posted += 1);
+        assert_eq!(posted, 0);
+    }
+
+    #[test]
+    fn a_read_meets_a_shape_first_where_its_cover_meets_the_leaves_and_seeks_the_cells_reaching_in() {
+        let range = |first, last| LeafRange { first, last };
+        let leaves = [range(10, 20), range(40, 50)];
+        assert_eq!(LeafRange::first_meeting(&[range(15, 45)], &leaves), Some(15));
+        assert_eq!(LeafRange::first_meeting(&[range(0, 12)], &leaves), Some(10));
+        assert_eq!(LeafRange::first_meeting(&[range(30, 60), range(21, 25)], &leaves), Some(40));
+        assert_eq!(LeafRange::first_meeting(&[range(21, 39)], &leaves), None);
+
+        let leaf = cells::leaf_of([2.35, 48.85]);
+        let firsts = LeafRange { first: leaf.raw(), last: leaf.raw() }.ancestor_firsts();
+        assert!(firsts.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(firsts.iter().all(|first| *first < leaf.raw()));
+        let face = leaf.parent(0).range().0;
+        assert!(firsts.contains(&face) || face == leaf.raw());
+        assert_eq!(LeafRange { first: leaf.raw(), last: leaf.raw() }.from_face().first, face);
     }
 
     #[test]

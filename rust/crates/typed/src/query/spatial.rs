@@ -15,8 +15,11 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, point_leaves}};
-use crate::{index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes}, model::{F64, IndexKind, Row, TableDef, Value}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, point_leaves, shape_cover, stored_shape}};
+use crate::{
+    index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
+    model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
+};
 
 use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}};
 
@@ -41,9 +44,11 @@ pub enum SpatialArea {
     Knn { lon: F64, lat: F64 },
 }
 
-/// A spatial read's bounded partition seeks and exact residual, shared by stored and staged points.
+/// A spatial read's bounded partition seeks and exact residual, shared by stored and staged rows.
 /// It seeks the leaf cells covering its area after each fixed partition tuple. A distance area seeks growing rings
 /// until its page is settled or its radius is reached. A region seeks its leaves in order from its continuation.
+/// Over a geometry column it also seeks, for each leaf range, the larger cells a stored shape posts that reach into
+/// the range from before it; the row's geometry decides each shape.
 pub struct SpatialProbe<'a> {
     query: &'a Query,
     column: &'a str,
@@ -58,6 +63,11 @@ pub struct SpatialProbe<'a> {
     envelope: Option<LeafRange>,
     /// The current ring's radius in metres, for a distance area.
     reach: Option<f64>,
+    /// Whether the column stores geometries, whose shapes post their cover cells.
+    shapes: bool,
+    /// A region's leaves before its continuation clips them: a shape stands in leaf order where its cover first meets
+    /// these, so it is read once across pages.
+    full: Vec<LeafRange>,
 }
 
 /// Where one index entry stands in a region's leaf order: its cell, row id and place.
@@ -71,9 +81,15 @@ impl<'a> SpatialProbe<'a> {
         let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
         let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
             .ok_or("A spatial read must fix every partition field within the prefix bound")?;
+        let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
+        let area = area.prepare()?;
+        if shapes && matches!(area, Area::Box(_)) {
+            // No exact predicate relates a longitude and latitude box to a shape.
+            return Err("A box read selects stored points: read a geometry column with Intersects".into());
+        }
         Ok(Self {
-            query, column, area: area.prepare()?, prefixes, partitions: projection.partitions, inspected: 0,
-            leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None,
+            query, column, area, prefixes, partitions: projection.partitions, inspected: 0,
+            leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })
     }
 
@@ -85,28 +101,40 @@ impl<'a> SpatialProbe<'a> {
         let Shape::Spatial { after, .. } = &self.query.shape else { unreachable!() };
         self.reach = self.area.first_reach(after.as_ref().map(|after| after.position.score.0));
         let mut every = self.area.leaves(None);
-        if self.area.is_region() && let Some(after) = after {
-            every = clip(every, Some(LeafRange { first: after.position.cell, last: u64::MAX }));
+        if self.area.is_region() {
+            self.full = every.clone();
+            if let Some(after) = after { every = clip(every, Some(LeafRange { first: after.position.cell, last: u64::MAX })); }
         }
         self.envelope = every.first().zip(every.last()).map(|(first, last)| LeafRange { first: first.first, last: last.last });
         self.leaves = if self.reach.is_some() { clip(self.area.leaves(self.reach), self.envelope) } else { every };
     }
 
-    /// The current ring's posting ranges at `place`.
+    /// The current ring's posting ranges at `place`, and over a geometry column the cells reaching into each range.
     pub fn ranges<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         self.prefixes.iter().flat_map(move |prefix| {
             let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
-            self.leaves.iter().map(move |leaves| leaves.keys(&prefix))
+            self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).map(move |leaves| leaves.keys(&prefix)).collect::<Vec<_>>()
         })
+    }
+
+    /// The first leaf of every larger cell that reaches into `leaves` from before it, over a geometry column. A shape
+    /// posting is keyed by its cell's first leaf, so seeking these keys finds the cells a range scan misses.
+    fn reaching(&self, leaves: LeafRange) -> Vec<LeafRange> {
+        let mut sought = vec![leaves];
+        if self.shapes { sought.extend(leaves.ancestor_firsts().into_iter().map(|first| LeafRange { first, last: first })); }
+        sought
     }
 
     /// A region's leaf ranges in leaf order. A region seeks them all at once from its continuation's cell.
     pub fn region_leaves(&self) -> Vec<LeafRange> { self.leaves.clone() }
 
-    /// The posting ranges of one leaf range at `place`, one per partition tuple.
+    /// The posting ranges of one leaf range at `place`, one per partition tuple, and over a geometry column the cells
+    /// reaching into it from before it, which stand at its first leaf.
     pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
-        self.prefixes.iter().map(move |prefix| {
-            let mut range = leaves.keys(&ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values"));
+        let reaching: Vec<_> = self.reaching(leaves).into_iter().skip(1).collect();
+        self.prefixes.iter().flat_map(move |prefix| {
+            let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
+            let mut range = leaves.keys(&prefix);
             // Seek directly into even a single crowded leaf. Keep the same identity
             // for a hit cursor because another valid slice may follow it.
             if let Shape::Spatial { after: Some(after), .. } = &self.query.shape
@@ -118,25 +146,43 @@ impl<'a> SpatialProbe<'a> {
                     range.0 = successor(&range.0);
                 }
             }
-            range
+            std::iter::once(range).chain(reaching.iter().map(|leaves| leaves.keys(&prefix)).collect::<Vec<_>>())
         })
     }
 
-    /// An entry's place in a region's leaf order.
-    pub fn leaf_order(&self, entry: &SignedEntry) -> ReadResult<LeafOrder> {
+    /// An entry's place in a region's leaf order while the read seeks the leaf range starting at `floor`: a cell
+    /// reaching into the range from before it stands at the range's first leaf.
+    pub fn leaf_order(&self, entry: &SignedEntry, floor: u64) -> ReadResult<LeafOrder> {
+        let (place, leaf, id) = split(entry, self.partitions.len())?;
+        Ok((leaf.max(floor), id, place))
+    }
+
+    /// Whether a region read meets the row of the entry at `order` there, by the entry alone: a point at its own leaf,
+    /// a shape at the first leaf where its cover meets the read's leaves, at or after the continuation. Every other
+    /// entry is another posting of a row the read meets elsewhere, so its row is not read.
+    pub fn meets_here(&self, entry: &SignedEntry, order: &LeafOrder) -> ReadResult<bool> {
         let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-        let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
-        for _ in 0..self.partitions.len() { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
-        let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
-        let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
-        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
-        Ok((u64::from_be_bytes(*leaf), id, place))
+        let (_, leaf, _) = split(entry, self.partitions.len())?;
+        let body = entry.payload.len().checked_sub(8).map(|length| &entry.payload[..length]).ok_or_else(corrupt)?;
+        let at = match Posted::decode(body).ok_or_else(corrupt)? {
+            Posted::Point(_) => Some(leaf),
+            Posted::Shape(cover) => {
+                let own = cover.iter().find(|cell| cell.first == leaf).ok_or_else(corrupt)?;
+                let meets = LeafRange::first_meeting(std::slice::from_ref(own), &self.full);
+                meets.filter(|meets| LeafRange::first_meeting(&cover, &self.full) == Some(*meets))
+            }
+        };
+        Ok(at == Some(order.0) && self.resumes(order))
     }
 
     pub fn resumes_here(&self, cell: u64, row: &Row) -> bool {
+        self.resumes(&(cell, row.id.clone(), row.place.clone()))
+    }
+
+    fn resumes(&self, (cell, id, place): &LeafOrder) -> bool {
         let Shape::Spatial { after: Some(after), .. } = &self.query.shape else { return true };
         let at = &after.position;
-        let order = (cell, &row.id, &row.place).cmp(&(at.cell, &at.id, &at.place));
+        let order = (*cell, id, place).cmp(&(at.cell, &at.id, &at.place));
         order.is_gt() || (order.is_eq() && at.version != Version(u64::MAX))
     }
 
@@ -159,21 +205,37 @@ impl<'a> SpatialProbe<'a> {
     /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its
     /// point lies in the leaves the read covers. Replay walks these entries in leaf order as the read did.
     pub fn sought_cell(&self, row: &Row) -> Option<u64> {
-        let Some(Value::Point { lon, lat }) = row.columns.get(self.column) else { return None };
-        if !point(lon.0, lat.0) { return None; }
+        let cell = match row.columns.get(self.column)? {
+            Value::Point { lon, lat } => point_leaf([lon.0, lat.0])?,
+            Value::Geometry(wkb) => self.shape_cell(&stored_shape(wkb)?)?,
+            _ => return None,
+        };
         let tuple = self.partitions.iter()
             .map(|field| row.columns.get(field).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>();
         let key = ordered_tuple_key(&row.place, &tuple)?;
         if !self.prefixes.iter().any(|prefix| ordered_tuple_key(&row.place, prefix).is_some_and(|sought| sought == key)) {
             return None;
         }
-        let leaf = cells::leaf_of([lon.0, lat.0]).raw();
-        self.leaves.iter().any(|leaves| (leaves.first..=leaves.last).contains(&leaf)).then_some(leaf)
+        self.leaves.iter().any(|leaves| (leaves.first..=leaves.last).contains(&cell)).then_some(cell)
     }
 
-    /// The posting ranges every ring can seek at `place`, one per partition tuple.
+    /// Where a region read meets a stored geometry in leaf order: a point's leaf, or the first leaf where a shape's
+    /// cover meets the read's leaves. None for an empty geometry, or one the read cannot meet.
+    fn shape_cell(&self, geometry: &Geometry) -> Option<u64> {
+        if geometry.is_empty() { return None; }
+        if let Coords::Point(position) = geometry.coords { return point_leaf(position); }
+        let cover: Vec<LeafRange> = shape_cover(geometry).iter().map(|cell| {
+            let (first, last) = cell.range();
+            LeafRange { first, last }
+        }).collect();
+        LeafRange::first_meeting(&cover, &self.full)
+    }
+
+    /// The posting ranges every ring can seek at `place`, one per partition tuple. Over a geometry column it starts
+    /// at the first leaf of its first leaf's face, where the largest cell reaching into it starts.
     pub fn span<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
-        self.envelope.into_iter().flat_map(move |envelope| self.prefixes.iter().map(move |prefix| {
+        let envelope = self.envelope.map(|envelope| if self.shapes { envelope.from_face() } else { envelope });
+        envelope.into_iter().flat_map(move |envelope| self.prefixes.iter().map(move |prefix| {
             envelope.keys(&ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values"))
         }))
     }
@@ -208,13 +270,41 @@ impl<'a> SpatialProbe<'a> {
         Ok(())
     }
 
+    /// The exact rank of a row: its point's, or its stored geometry's, which a region places at its first meeting leaf.
     pub fn row_score(&self, row: &Row) -> ReadResult<Option<Rank>> {
         if !self.query.predicate.matches(row) { return Ok(None); }
-        let Some(Value::Point { lon, lat }) = row.columns.get(self.column) else { return Ok(None) };
-        let position = [lon.0, lat.0];
-        let score = self.area.score(position, None, &mut GeometryWork::default()).map_err(geometry_limit)?;
-        Ok(score.map(|score| self.area.rank(score, || cells::leaf_of(position).raw())))
+        let geometry = match row.columns.get(self.column) {
+            Some(Value::Point { lon, lat }) => ground_point([lon.0, lat.0]),
+            Some(Value::Geometry(wkb)) => {
+                let Some(geometry) = stored_shape(wkb) else { return Ok(None) };
+                geometry
+            }
+            _ => return Ok(None),
+        };
+        if let Coords::Point(position) = geometry.coords {
+            let score = self.area.score(position, None, &mut GeometryWork::default()).map_err(geometry_limit)?;
+            return Ok(score.map(|score| self.area.rank(score, || cells::leaf_of(position).raw())));
+        }
+        let cell = if self.area.is_region() {
+            let Some(cell) = self.shape_cell(&geometry) else { return Ok(None) };
+            cell
+        } else {
+            0
+        };
+        let score = self.area.shape_score(geometry, &mut GeometryWork::default()).map_err(geometry_limit)?;
+        Ok(score.map(|score| Rank { score, cell }))
     }
+}
+
+/// An entry's place, leaf cell and row id, after `partitions` ordered partition fields.
+fn split(entry: &SignedEntry, partitions: usize) -> ReadResult<(Vec<u8>, u64, Vec<u8>)> {
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+    let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+    for _ in 0..partitions { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
+    let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
+    let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
+    if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+    Ok((place, u64::from_be_bytes(*leaf), id))
 }
 
 /// A read whose exact predicates exceed the geometry work bound is refused as a limit, as one over its candidate bound is.
@@ -322,6 +412,33 @@ impl Area {
         };
         Ok(held.then_some(F64(0.0)))
     }
+
+    /// The score of a stored geometry: zero where a region meets it or lies within its distance of it, its geodesic
+    /// distance from a distance area's origin, which is zero where the origin lies in it. A point scores as a stored
+    /// point does; an empty geometry meets nothing.
+    pub(super) fn shape_score(&self, geometry: Geometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
+        if geometry.is_empty() { return Ok(None); }
+        if let Coords::Point(position) = geometry.coords { return self.score(position, None, work); }
+        work.scoped(|work| {
+            let shape = PreparedGeometry::new(geometry, Preparation::Topology, work)?;
+            Ok(match self {
+                // A box read over shapes is refused when the probe is made.
+                Self::Empty | Self::Box(_) => None,
+                Self::Distance { origin, radius_m, .. } => {
+                    let distance = origin.distance(&shape, work)?;
+                    (distance <= *radius_m).then_some(F64(distance))
+                }
+                Self::Region { region, distance_m: None } => region.intersects(&shape, work)?.then_some(F64(0.0)),
+                Self::Region { region, distance_m: Some(distance_m) } =>
+                    (region.distance(&shape, work)? <= *distance_m).then_some(F64(0.0)),
+            })
+        })
+    }
+}
+
+/// The leaf of a stored point, or none outside WGS84's range.
+fn point_leaf(position: [f64; 2]) -> Option<u64> {
+    point(position[0], position[1]).then(|| cells::leaf_of(position).raw())
 }
 
 fn point(lon: f64, lat: f64) -> bool {
@@ -414,6 +531,38 @@ mod tests {
         // Half a meridian, the farthest two points can be.
         let pole = SpatialArea::Knn { lon: F64(0.0), lat: F64(90.0) }.prepare().unwrap();
         assert!((score(&pole, 0.0, -90.0).unwrap() - MAX_POINT_DISTANCE_METRES).abs() < 1e-3);
+    }
+
+    fn shape(area: &Area, kind: GeometryKind, coords: Coords) -> Option<f64> {
+        let geometry = Geometry::new(kind, coords, GeometrySpace::wgs84_xy());
+        area.shape_score(geometry, &mut GeometryWork::default()).unwrap().map(|score| score.0)
+    }
+
+    #[test]
+    fn a_stored_shape_meets_a_region_through_its_edges_and_not_inside_its_holes() {
+        let area = region(&[SHELL, HOLE], None).prepare().unwrap();
+        let line = |points: &[[f64; 2]]| Coords::Points(points.to_vec());
+        // A line crossing the shell meets it; one wholly inside the hole does not.
+        assert_eq!(shape(&area, GeometryKind::LineString, line(&[[-1.0, 12.0], [0.5, 12.0]])), Some(0.0));
+        assert_eq!(shape(&area, GeometryKind::LineString, line(&[[1.5, 12.0], [2.5, 12.0]])), None);
+        // A polygon that holds the whole region meets it, though none of its vertices lies in it.
+        let around = vec![vec![[-10.0, 0.0], [10.0, 0.0], [10.0, 20.0], [-10.0, 20.0], [-10.0, 0.0]]];
+        assert_eq!(shape(&area, GeometryKind::Polygon, Coords::Polygons(vec![around])), Some(0.0));
+        assert_eq!(shape(&area, GeometryKind::LineString, Coords::Empty), None);
+        let near = region(&[SHELL], Some(60_000.0)).prepare().unwrap();
+        assert_eq!(shape(&near, GeometryKind::LineString, line(&[[4.5, 0.0], [4.5, 20.0]])), Some(0.0));
+        assert_eq!(shape(&near, GeometryKind::LineString, line(&[[5.0, 0.0], [5.0, 20.0]])), None);
+    }
+
+    #[test]
+    fn a_distance_read_scores_a_shape_by_its_nearest_part_across_the_antimeridian() {
+        let near = SpatialArea::Near { lon: F64(179.5), lat: F64(0.0), radius_m: F64(500_000.0) }.prepare().unwrap();
+        let seam = Coords::Points(vec![[-179.0, -1.0], [-179.0, 1.0]]);
+        let distance = shape(&near, GeometryKind::LineString, seam).unwrap();
+        // One and a half degrees of the WGS84 equator.
+        assert!((distance - 166_979.24).abs() < 1.0, "{distance}");
+        let around = vec![vec![[179.0, -1.0], [-179.0, -1.0], [-179.0, 1.0], [179.0, 1.0], [179.0, -1.0]]];
+        assert_eq!(shape(&near, GeometryKind::Polygon, Coords::Polygons(vec![around])), Some(0.0));
     }
 
     #[test]

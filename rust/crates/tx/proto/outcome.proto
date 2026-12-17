@@ -800,6 +800,7 @@ message TypedValue {
     List list = 11;
     Struct struct = 12;
     Decimal decimal = 13;
+    bytes geometry = 14;
   }
 }
 
@@ -830,6 +831,7 @@ message TypedColumnType {
     TypedColumnType list = 10;
     Fields struct = 11;
     Decimal decimal = 12;
+    Empty geometry = 13;
   }
 }
 

@@ -488,6 +488,7 @@ fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
             dims: u16::try_from(vector.len()).map_err(|_| invalid("a put vector is too wide"))?,
         },
         Value::Point { .. } => ColumnType::Point,
+        Value::Geometry(_) => ColumnType::Geometry,
         Value::List(_) => {
             let items = values.iter().flat_map(|value| match value {
                 Value::List(items) => items.as_slice(),

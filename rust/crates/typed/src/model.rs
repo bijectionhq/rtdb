@@ -174,6 +174,8 @@ pub enum Value {
     List(Vec<Value>),
     Struct(BTreeMap<String, Value>),
     Decimal { scale: u8, unscaled: i128 },
+    /// A WGS84 XY geometry of any kind as its canonical WKB ([`canonical_geometry`]).
+    Geometry(Vec<u8>),
 }
 
 impl Value {
@@ -200,6 +202,7 @@ impl Value {
             Self::Vector(components) => FieldValue::Vector(components.iter().map(|component| component.0).collect()),
             Self::List(_) | Self::Struct(_) => FieldValue::Composite,
             Self::Point { lon, lat } => FieldValue::Point { lon: lon.0, lat: lat.0 },
+            Self::Geometry(wkb) => FieldValue::Geometry(wkb),
         }
     }
 
@@ -214,6 +217,7 @@ impl Value {
             Self::Binary(bytes) | Self::Id(bytes) => bytes.len(),
             Self::Vector(items) => items.len().saturating_mul(4),
             Self::Point { .. } => 16,
+            Self::Geometry(wkb) => wkb.len(),
             Self::Decimal { .. } => 17,
             Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.charged_bytes())),
             Self::Struct(fields) => fields.iter()
@@ -237,6 +241,18 @@ pub enum ColumnType {
     List(Box<ColumnType>),
     Struct(Vec<FieldType>),
     Decimal { precision: u8, scale: u8 },
+    /// One WGS84 XY geometry of any kind: points, lines, polygons with holes, their collections or empty.
+    Geometry,
+}
+
+/// The longest stored geometry, in WKB bytes.
+pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
+
+/// Whether `wkb` is an admitted WGS84 XY geometry written canonically, as `rtdb_geometry::Geometry::wkb` writes it:
+/// valid rings and holes, finite coordinates in range, `-0` written as `0`. Nothing is repaired.
+pub fn canonical_geometry(wkb: &[u8]) -> bool {
+    wkb.len() <= MAX_GEOMETRY_BYTES
+        && rtdb_index::spatial::stored_shape(wkb).is_some_and(|geometry| geometry.wkb() == wkb)
 }
 
 /// One field of a struct column.
@@ -269,6 +285,7 @@ impl ColumnType {
             | (Self::Timestamp, Value::Timestamp(_))
             | (Self::Id, Value::Id(_))
             | (Self::Point, Value::Point { .. }) => true,
+            (Self::Geometry, Value::Geometry(wkb)) => canonical_geometry(wkb),
             (Self::Decimal { .. }, Value::Decimal { scale, unscaled }) => self.admits_decimal(*unscaled, *scale),
             (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims),
             (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.admits(value)),
@@ -668,7 +685,7 @@ impl TableDef {
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered))
                     && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0)
                     && model.as_ref().is_none_or(|model| !model.is_empty()),
-                IndexKind::Spatial { column, partition_fields } => fits(column, &|ty| *ty == ColumnType::Point)
+                IndexKind::Spatial { column, partition_fields } => fits(column, &|ty| matches!(ty, ColumnType::Point | ColumnType::Geometry))
                     && partition_fields.iter().collect::<BTreeSet<_>>().len() == partition_fields.len()
                     && partition_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
             };

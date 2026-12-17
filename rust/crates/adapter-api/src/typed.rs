@@ -210,6 +210,7 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
         Wire::Id(value) => Value::Id(value.to_vec()),
         Wire::Vector(vector) => Value::Vector(vector.values.iter().map(|item| F32(*item)).collect()),
         Wire::Point(point) => Value::Point { lon: F64(point.lon), lat: F64(point.lat) },
+        Wire::Geometry(wkb) => Value::Geometry(wkb.to_vec()),
         Wire::List(list) => Value::List(list.values.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?),
         Wire::Struct(fields) => Value::Struct(
             fields.fields.iter().map(|field| Ok((field.name.clone(), value(field.value.as_ref())?))).collect::<Result<_, Status>>()?,
@@ -249,6 +250,7 @@ pub fn value_to_wire(value: &Value) -> proto::TypedValue {
         Value::Id(value) => Wire::Id(Bytes::copy_from_slice(value)),
         Value::Vector(vector) => Wire::Vector(wire::Vector { values: vector.iter().map(|F32(item)| *item).collect() }),
         Value::Point { lon: F64(lon), lat: F64(lat) } => Wire::Point(wire::Point { lon: *lon, lat: *lat }),
+        Value::Geometry(wkb) => Wire::Geometry(Bytes::copy_from_slice(wkb)),
         Value::List(values) => Wire::List(wire::Values { values: values.iter().map(value_to_wire).collect() }),
         Value::Struct(fields) => Wire::Struct(wire::Fields {
             fields: fields.iter().map(|(name, value)| wire::Field { name: name.clone(), value: Some(value_to_wire(value)) }).collect(),
@@ -271,6 +273,7 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
         Type::Id(_) => ColumnType::Id,
         Type::Vector(vector) => ColumnType::Vector { dims: u16::try_from(vector.dims).map_err(|_| invalid("a vector is too wide"))? },
         Type::Point(_) => ColumnType::Point,
+        Type::Geometry(_) => ColumnType::Geometry,
         Type::List(element) => ColumnType::List(Box::new(column_type(Some(element))?)),
         Type::Struct(fields) => ColumnType::Struct(fields.fields.iter().map(|field| Ok(FieldType {
             name: field.name.clone(),
@@ -448,6 +451,7 @@ fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
         ColumnType::Id => Type::Id(proto::Empty {}),
         ColumnType::Vector { dims } => Type::Vector(Vector { dims: u32::from(*dims) }),
         ColumnType::Point => Type::Point(proto::Empty {}),
+        ColumnType::Geometry => Type::Geometry(proto::Empty {}),
         ColumnType::List(element) => Type::List(Box::new(column_type_to_wire(element))),
         ColumnType::Struct(fields) => Type::Struct(Fields {
             fields: fields.iter().map(|field| proto::FieldType {

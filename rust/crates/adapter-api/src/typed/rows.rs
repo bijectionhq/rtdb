@@ -47,6 +47,7 @@ pub(super) fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     match ty {
         ColumnType::Id => field.with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into()),
         ColumnType::Point => field.with_metadata([(TYPED_KEY.to_owned(), "point".to_owned())].into()),
+        ColumnType::Geometry => field.with_metadata([(TYPED_KEY.to_owned(), "geometry".to_owned())].into()),
         _ => field,
     }
 }
@@ -58,7 +59,7 @@ pub(super) fn data_type(ty: &ColumnType) -> DataType {
         ColumnType::Float64 => DataType::Float64,
         ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
         ColumnType::Utf8 => DataType::Utf8,
-        ColumnType::Binary | ColumnType::Id => DataType::Binary,
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => DataType::Binary,
         ColumnType::Timestamp => timestamp_type(),
         ColumnType::Vector { dims } => {
             DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, false)), i32::from(*dims))
@@ -129,6 +130,11 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             Value::Null => Ok(None),
             _ => Err(mismatch()),
         }).collect::<Result<StringArray, _>>()?),
+        ColumnType::Geometry => Arc::new(values.iter().map(|value| match value {
+            Value::Geometry(wkb) => Ok(Some(wkb.as_slice())),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<BinaryArray, _>>()?),
         ColumnType::Binary | ColumnType::Id => Arc::new(values.iter().map(|value| match value {
             Value::Binary(value) | Value::Id(value) => Ok(Some(value.as_slice())),
             Value::Null => Ok(None),
@@ -313,6 +319,7 @@ pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
         ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
         ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
+        ColumnType::Geometry => Value::Geometry(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
         ColumnType::Vector { dims } => {
             let list = downcast!(FixedSizeListArray);
@@ -537,6 +544,7 @@ pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
         ).ok_or_else(|| invalid("a decimal column requires 1 to 38 digits and scale at most precision"))?,
         (DataType::Utf8, _) => ColumnType::Utf8,
         (DataType::Binary, Some("id")) => ColumnType::Id,
+        (DataType::Binary, Some("geometry")) => ColumnType::Geometry,
         (DataType::Binary, _) => ColumnType::Binary,
         (DataType::Timestamp(TimeUnit::Microsecond, _), _) => ColumnType::Timestamp,
         (DataType::FixedSizeList(item, dims), _) if *item.data_type() == DataType::Float32 => {

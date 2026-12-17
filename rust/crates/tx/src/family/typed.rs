@@ -58,6 +58,7 @@ pub(crate) fn value(value: &Value) -> proto::TypedValue {
         Value::Id(value) => Kind::Id(value.clone()),
         Value::Vector(components) => Kind::Vector(Vector { components: components.iter().map(|F32(component)| component.to_bits()).collect() }),
         Value::Point { lon: F64(lon), lat: F64(lat) } => Kind::Point(Point { lon: Some(lon.to_bits()), lat: Some(lat.to_bits()) }),
+        Value::Geometry(wkb) => Kind::Geometry(wkb.clone()),
         Value::List(values) => Kind::List(List { values: values.iter().map(self::value).collect() }),
         Value::Struct(fields) => Kind::Struct(Struct {
             fields: fields.iter().map(|(name, value)| Field { name: Some(name.clone()), value: Some(self::value(value)) }).collect(),
@@ -86,6 +87,7 @@ pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
             lon: F64(f64::from_bits(required(point.lon, "a point's longitude")?)),
             lat: F64(f64::from_bits(required(point.lat, "a point's latitude")?)),
         },
+        Kind::Geometry(wkb) => Value::Geometry(wkb),
         Kind::List(list) => Value::List(list.values.into_iter().map(|item| value_of(Some(item))).collect::<Result<_>>()?),
         Kind::Struct(fields) => {
             let mut decoded = BTreeMap::new();
@@ -125,6 +127,7 @@ fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
         ColumnType::Id => Kind::Id(proto::Empty {}),
         ColumnType::Vector { dims } => Kind::VectorDims(u32::from(*dims)),
         ColumnType::Point => Kind::Point(proto::Empty {}),
+        ColumnType::Geometry => Kind::Geometry(proto::Empty {}),
         ColumnType::List(item) => Kind::List(column_type(item).into()),
         ColumnType::Struct(fields) => Kind::Struct(Fields {
             fields: fields.iter().map(|field| proto::TypedFieldType {
@@ -149,6 +152,7 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
         Kind::Id(_) => ColumnType::Id,
         Kind::VectorDims(dims) => ColumnType::Vector { dims: narrow(dims, "vector width")? },
         Kind::Point(_) => ColumnType::Point,
+        Kind::Geometry(_) => ColumnType::Geometry,
         Kind::List(item) => ColumnType::List(Box::new(column_type_of(Some(unboxed::<proto::TypedColumnType>(item)))?)),
         Kind::Struct(fields) => ColumnType::Struct(fields.fields.into_iter().map(|field| Ok(FieldType {
             name: required(field.name, "a struct field type's name")?,

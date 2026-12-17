@@ -85,6 +85,8 @@ message TypedValue {
     Values list = 11;
     Fields struct = 12;
     Decimal decimal = 13;
+    // A WGS84 XY geometry as its canonical ISO WKB.
+    bytes geometry = 14;
   }
 }
 
@@ -110,6 +112,8 @@ message ColumnType {
     ColumnType list = 10;
     Fields struct = 11;
     Decimal decimal = 12;
+    // One WGS84 XY geometry of any kind.
+    Empty geometry = 13;
   }
 }
 
