@@ -81,6 +81,12 @@ impl ExactSum {
         self.negative_infinity += other.negative_infinity;
     }
 
+    /// Whether no NaN or infinity was retracted more often than it was added.
+    /// [`Self::value`] answers only for such a multiset.
+    pub fn is_multiset(&self) -> bool {
+        self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0
+    }
+
     /// The canonical double for the current multiset.
     pub fn value(&self) -> f64 {
         if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { return f64::NAN; }
@@ -227,10 +233,11 @@ impl LinearSum {
     /// The net count of non-null contributors.
     pub fn contributors(&self) -> i128 { self.contributors }
 
-    /// Whether the integer and the floating contributor counts are both
-    /// non-negative, as every admitted multiset's are.
+    /// Whether the integer, floating, NaN and infinity contributor counts
+    /// are all non-negative, as every admitted multiset's are. A state that
+    /// takes signed changes refuses the change that breaks this.
     pub fn is_multiset(&self) -> bool {
-        self.floats >= 0 && self.contributors >= self.floats
+        self.floats >= 0 && self.contributors >= self.floats && self.fraction.as_ref().is_none_or(|fraction| fraction.is_multiset())
     }
 
     pub fn total(&self) -> Total {
@@ -368,5 +375,19 @@ mod tests {
         whole.add_float(-1e16, -1);
         assert_eq!(whole.total(), Total::Integer(7));
         assert_eq!(whole.average(), Some(7.0 / 3.0));
+    }
+
+    #[test]
+    fn a_special_retracted_beyond_its_insertions_is_not_a_multiset() {
+        use super::LinearSum;
+        let mut sum = LinearSum::default();
+        sum.add_float(1.0, 2);
+        assert!(sum.is_multiset());
+        // The floating count stays positive, so only the NaN count can tell.
+        sum.add_float(f64::NAN, -1);
+        assert!(!sum.is_multiset());
+        sum.add_float(f64::NAN, 1);
+        sum.add_float(f64::NEG_INFINITY, -1);
+        assert!(!sum.is_multiset());
     }
 }

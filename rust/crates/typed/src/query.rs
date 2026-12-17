@@ -522,6 +522,25 @@ impl Query {
     }
 }
 
+/// The live multiplicity of one admitted prefix: positive and, with every
+/// other live count of the read, totalling below 2^63. A fresh fold reads
+/// a snapshot, so it never sees a retraction or a net-zero group; signed
+/// changes belong to [`crate::maintained::Groups`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveRows(i64);
+
+impl LiveRows {
+    pub const ONE: Self = Self(1);
+
+    pub fn new(rows: i64) -> Option<Self> {
+        (rows > 0).then_some(Self(rows))
+    }
+
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
 /// Group measurements can fold either covered index values or resolved row values.
 pub struct AggregateFold<'a> {
     keys: &'a [String],
@@ -543,21 +562,18 @@ impl<'a> AggregateFold<'a> {
     }
 
     pub fn push(&mut self, row: &Row) {
-        self.push_repeated(&row.columns, 1);
+        self.push_repeated(&row.columns, LiveRows::ONE);
     }
 
     /// Folds the live count of one admitted prefix whose aggregate inputs are constant.
-    /// A count and a sum also accept a negative count as an exact retraction;
-    /// an extremum ignores multiplicity, so signed extrema belong to
-    /// [`crate::maintained::Groups`].
-    pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: i64) {
+    pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: LiveRows) {
         let key = self.keys.iter().map(|column| fields.get(column).cloned().unwrap_or(Value::Null)).collect();
         let empty = &self.empty;
         let group = self.groups.entry(key).or_insert_with(|| empty.clone());
         Self::push_measures(self.measures, group, fields, count);
     }
 
-    fn push_measures(measures: &[Measure], group: &mut [MeasureFold], fields: &BTreeMap<String, Value>, count: i64) {
+    fn push_measures(measures: &[Measure], group: &mut [MeasureFold], fields: &BTreeMap<String, Value>, count: LiveRows) {
         for (measure, fold) in measures.iter().zip(group) {
             let value = match measure {
                 Measure::Count => None,
@@ -570,7 +586,7 @@ impl<'a> AggregateFold<'a> {
     /// One group lookup per consecutive key run, folding each live count with
     /// the same measure state as [`Self::push_repeated`], so batch boundaries
     /// and fragments cannot change an answer or its refusal.
-    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, i64)]) {
+    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)]) {
         let mut start = 0;
         while start < rows.len() {
             let first = rows[start].0;
@@ -628,8 +644,10 @@ impl MeasureFold {
     /// Live counts total below 2^63, so a count cannot overflow and the sum
     /// state is exact (Phase 1J `RelationalMaintenance.int64_sum_exact`). If
     /// that bound were ever broken the fold stays total instead of aborting:
-    /// an overflowed count finishes null, never a plausible integer.
-    fn push(&mut self, value: Option<&Value>, count: i64) {
+    /// an overflowed count finishes null, never a plausible integer. A
+    /// positive count makes an extremum independent of multiplicity.
+    fn push(&mut self, value: Option<&Value>, count: LiveRows) {
+        let count = count.get();
         match (self, value) {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::Sum(sum), Some(Value::Int64(value))) => sum.add_integer(*value, count),
@@ -687,7 +705,8 @@ mod tests {
         let d = fields(Value::Null, Value::Int64(-1));
         let mut scalar = AggregateFold::new(group_by, measures);
         let mut merger = AggregateMerger::new(&shape).unwrap();
-        for page in [vec![(&a, 1), (&b, 2), (&c, 3), (&c, 4)], vec![(&d, 2)]] {
+        let w = |rows| LiveRows::new(rows).unwrap();
+        for page in [vec![(&a, w(1)), (&b, w(2)), (&c, w(3)), (&c, w(4))], vec![(&d, w(2))]] {
             let mut section = AggregateFold::new(group_by, measures);
             section.push_section(&page);
             for (fields, weight) in page { scalar.push_repeated(fields, weight); }
@@ -697,18 +716,22 @@ mod tests {
     }
 
     #[test]
-    fn float_sums_are_exact_for_any_row_order_and_signed_weight() {
+    fn float_sums_are_exact_for_any_row_order_and_match_the_maintained_sum() {
         use crate::maintained::{Cell, Groups, Reduction};
 
         let (keys, measures) = (vec![], vec![Measure::Sum("x".into())]);
         let fields = |x: f64| BTreeMap::from([("x".to_string(), Value::Float64(F64(x)))]);
+        // The fresh fold reads the live rows; the maintained state also sees
+        // an inserted and retracted pair that nets to nothing.
         let inputs = [(1e16, 1), (1.0, 1), (-1e16, 1), (0.1, 3), (2.5, 2), (2.5, -2)];
         let mut seen = Vec::new();
         for rotation in 0..inputs.len() {
             let mut fold = AggregateFold::new(&keys, &measures);
             let mut maintained = Groups::<(), ()>::new(vec![Reduction::Sum]);
             let rotated = inputs.iter().cycle().skip(rotation).take(inputs.len());
-            for &(x, weight) in rotated.clone() { fold.push_repeated(&fields(x), weight); }
+            for &(x, weight) in rotated.clone().filter(|i| i.0 != 2.5) {
+                fold.push_repeated(&fields(x), LiveRows::new(weight).unwrap());
+            }
             // Maintained multiplicities stay legal: insertions before retractions.
             for &(x, weight) in rotated.clone().filter(|i| i.1 > 0).chain(rotated.filter(|i| i.1 < 0)) {
                 maintained.change((), &[Cell::Float(F64(x))], weight).unwrap();
@@ -721,11 +744,8 @@ mod tests {
         }
         seen.dedup();
         assert_eq!(seen.len(), 1);
-        // A retracted contributor set is null, not zero.
-        let mut fold = AggregateFold::new(&keys, &measures);
-        fold.push_repeated(&fields(0.0), 1);
-        fold.push_repeated(&fields(0.0), -1);
-        assert_eq!(fold.finish()[0].measures, vec![Value::Null]);
+        // A sum over no contributor is null, not zero.
+        assert_eq!(AggregateFold::new(&keys, &measures).finish()[0].measures, vec![Value::Null]);
     }
 
     #[test]
@@ -733,16 +753,14 @@ mod tests {
         let (keys, measures) = (vec![], vec![Measure::Sum("n".into())]);
         let n = |n| BTreeMap::from([("n".to_string(), Value::Int64(n))]);
         let mut fold = AggregateFold::new(&keys, &measures);
-        fold.push_repeated(&n(5), 1);
-        fold.push_repeated(&n(-5), 1);
+        fold.push_repeated(&n(5), LiveRows::ONE);
+        fold.push_repeated(&n(-5), LiveRows::ONE);
         assert_eq!(fold.finish()[0].measures, vec![Value::Int64(0)]);
-        let mut fold = AggregateFold::new(&keys, &measures);
-        fold.push_repeated(&n(5), 1);
-        fold.push_repeated(&n(5), -1);
-        assert_eq!(fold.finish()[0].measures, vec![Value::Null]);
+        assert_eq!(AggregateFold::new(&keys, &measures).finish()[0].measures, vec![Value::Null]);
         // A section batch keeps signed intermediates exact and narrows once.
         let mut section = AggregateFold::new(&keys, &measures);
-        section.push_section(&[(&n(i64::MAX), 2), (&n(i64::MIN), 2)]);
+        let two = LiveRows::new(2).unwrap();
+        section.push_section(&[(&n(i64::MAX), two), (&n(i64::MIN), two)]);
         assert_eq!(section.finish()[0].measures, vec![Value::Int64(-2)]);
     }
 

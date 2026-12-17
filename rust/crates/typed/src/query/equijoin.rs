@@ -2,7 +2,7 @@
 //! The caller retains both reads (including misses), binds their cut and
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller. Nothing here admits a row.
-use super::{AggregateFold, Group, Measure};
+use super::{AggregateFold, Group, LiveRows, Measure};
 use crate::{
     errors::INVALID_PREDICATE,
     model::Value,
@@ -227,7 +227,7 @@ pub fn fold(
             }
             fields.insert(format!("m{at}"), observed);
         }
-        aggregate.push_repeated(&fields, 1);
+        aggregate.push_repeated(&fields, LiveRows::ONE);
     }
     let receipt = Receipt { strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated, replayed: 0 };
     Ok((aggregate.finish(), receipt))

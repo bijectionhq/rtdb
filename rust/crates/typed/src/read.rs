@@ -44,7 +44,7 @@ use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, Summary
 use crate::recorded_answer::AnswerErasure;
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
 mod analytics;
 mod empty_range;
@@ -1758,6 +1758,7 @@ fn aggregate_page(
                         if let Some(work) = &mut work { work.examined(added, true); }
                         if rows > 0 && groups.is_some() {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
+                            let live = LiveRows::new(rows).ok_or_else(invalid_count)?;
                             if let Some(input) = group_inputs.get_mut(&prefix.fields) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
                             } else {
@@ -1768,7 +1769,7 @@ fn aggregate_page(
                                 charge(bytes.saturating_mul(2) as u64)?;
                                 group_inputs.insert(prefix.fields.clone(), rows);
                             }
-                            selected_rows.push((&prefix.fields, rows));
+                            selected_rows.push((&prefix.fields, live));
                         }
                     }
                     if let Some(groups) = &mut groups {

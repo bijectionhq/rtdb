@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     filter::Filter,
     model::Value,
-    query::{AggregateFold, Measure},
+    query::{AggregateFold, LiveRows, Measure},
     seek::AggregateFields,
 };
 
@@ -134,7 +134,9 @@ impl SummaryMatch for SummaryWitness {
                 }
                 let answer = |inputs: &GroupInputs| {
                     let mut aggregate = AggregateFold::new(keys, measures);
-                    for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
+                    for (fields, rows) in inputs {
+                        if let Some(rows) = LiveRows::new(*rows) { aggregate.push_repeated(fields, rows); }
+                    }
                     aggregate.finish()
                 };
                 let before = answer(inputs);
