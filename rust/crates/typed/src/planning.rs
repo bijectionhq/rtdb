@@ -140,6 +140,66 @@ pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
     }
 }
 
+/// How a [`JoinAccess::Batch`] right side reads the next probe of a left
+/// window that no batched right window has settled. Either access returns the probe's run in right
+/// index order, so the choice changes reads, never pairs, their order, a
+/// resume position or the probes the read set covers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProbeAccess {
+    /// One batched window over this probe and every later one. It settles
+    /// each probe strictly below its last key.
+    Batch,
+    /// This probe's run alone, as resumable pages.
+    Run,
+}
+
+/// What the caller observed about an unsettled probe, all from admitted
+/// reads of this request. No statistic is consulted, so an absent or stale
+/// estimate cannot steer the choice and a scoped reader learns nothing that
+/// its own reads did not return. Nothing here enters a position or seal: a
+/// resumed request starts again from `ProbeInputs::fresh`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProbeInputs {
+    /// Distinct present probes from this one to the end of the left window.
+    pub unsettled: usize,
+    /// Pairs this request may still emit.
+    pub room: usize,
+    /// Consecutive batched windows of this request that settled no probe,
+    /// because the run at their first probe alone filled the window.
+    pub misses: u32,
+    /// Runs read since the last batched window.
+    pub runs: usize,
+}
+
+impl ProbeInputs {
+    pub fn fresh(unsettled: usize, room: usize) -> Self { Self { unsettled, room, misses: 0, runs: 0 } }
+
+    /// Records a batched window. It settled at least one probe, or it
+    /// proved its first probe hot.
+    pub fn batched(&mut self, settled_any: bool) {
+        self.misses = if settled_any { 0 } else { self.misses.saturating_add(1) };
+        self.runs = 0;
+    }
+
+    /// Records a settled run.
+    pub fn ran(&mut self) { self.runs = self.runs.saturating_add(1); }
+}
+
+/// Replans after every settled run, so one hot key does not turn every
+/// later probe of the window into its own read. A batch either settles its
+/// first probe or proves it hot, and a hot first probe is then read as a
+/// run. After `m` consecutive batches that proved hot keys, the next batch
+/// waits for `2^m - 1` runs, so a window of only hot keys wastes at most
+/// `log2(probes) + 1` batches beyond its runs, while a single hot key costs
+/// one batch, its run and one batch for everything after it. A single probe
+/// or a single pair of room reads the run, whose page is no wider than the
+/// room.
+pub fn probe_access(inputs: ProbeInputs) -> ProbeAccess {
+    let ProbeInputs { unsettled, room, misses, runs } = inputs;
+    let backoff = 1usize.checked_shl(misses).map_or(usize::MAX, |runs| runs - 1);
+    if unsettled < 2 || room < 2 || runs < backoff { ProbeAccess::Run } else { ProbeAccess::Batch }
+}
+
 /// The right ordinals equal to one left key, ascending.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Run<'a> {
@@ -249,9 +309,74 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 #[cfg(test)]
 mod tests {
     use super::{
-        JOIN_SCRATCH_BYTES, JoinAccess, JoinAccessInputs, JoinInputs, JoinMatches, JoinStrategy, join_access, join_strategy,
-        sorted_workspace,
+        JOIN_SCRATCH_BYTES, JoinAccess, JoinAccessInputs, JoinInputs, JoinMatches, JoinStrategy, ProbeAccess,
+        ProbeInputs, join_access, join_strategy, probe_access, sorted_workspace,
     };
+
+    #[test]
+    fn a_hot_probe_reads_its_run_and_later_probes_batch_again() {
+        let mut inputs = ProbeInputs::fresh(1024, 1024);
+        assert_eq!(probe_access(inputs), ProbeAccess::Batch);
+        // The straddling probe of a truncated window rebatches from itself.
+        inputs.batched(true);
+        inputs.unsettled = 1023;
+        assert_eq!(probe_access(inputs), ProbeAccess::Batch);
+        // That batch settled nothing: a hot key reads its run.
+        inputs.batched(false);
+        assert_eq!(probe_access(inputs), ProbeAccess::Run);
+        // After the hot run settles, the next probe batches again.
+        inputs.ran();
+        inputs.unsettled = 1022;
+        assert_eq!(probe_access(inputs), ProbeAccess::Batch);
+        // A second hot key in a row waits for three runs.
+        inputs.batched(false);
+        for _ in 0..3 {
+            assert_eq!(probe_access(inputs), ProbeAccess::Run);
+            inputs.ran();
+        }
+        assert_eq!(probe_access(inputs), ProbeAccess::Batch);
+        assert_eq!(probe_access(ProbeInputs::fresh(1, 1024)), ProbeAccess::Run);
+        assert_eq!(probe_access(ProbeInputs::fresh(5, 1)), ProbeAccess::Run);
+        assert_eq!(probe_access(ProbeInputs { misses: u32::MAX, ..ProbeInputs::fresh(5, 5) }), ProbeAccess::Run);
+    }
+
+    /// Paired histories: a hot key first or last in the window, and a window
+    /// of hot keys, cost bounded reads and never one read per later probe.
+    #[test]
+    fn reads_stay_near_the_runs_for_any_skew() {
+        const WINDOW: usize = 1024;
+        let pages = |run: usize| run.div_ceil(WINDOW).max(1);
+        // Reads for one request over committed fanouts in probe order.
+        let reads = |fanout: &[usize]| {
+            let (mut at, mut reads) = (0, 0);
+            let mut inputs = ProbeInputs::fresh(fanout.len(), WINDOW);
+            while at < fanout.len() {
+                inputs.unsettled = fanout.len() - at;
+                match probe_access(inputs) {
+                    ProbeAccess::Batch => {
+                        reads += 1;
+                        // A window settles each probe whose run ends before its last row.
+                        let (mut rows, start) = (0, at);
+                        while at < fanout.len() && rows + fanout[at] < WINDOW { rows += fanout[at]; at += 1; }
+                        inputs.batched(at > start);
+                    },
+                    ProbeAccess::Run => { reads += pages(fanout[at]); at += 1; inputs.ran() },
+                }
+            }
+            reads
+        };
+        let mut first = vec![1; 1000];
+        first[0] = 1025;
+        assert_eq!(reads(&first), 4);
+        let mut last = vec![1; 1000];
+        last[999] = 1025;
+        assert_eq!(reads(&last), 3);
+        let mut hot = vec![3000; 100];
+        hot.extend([1; 10]);
+        let runs: usize = hot.iter().map(|&run| pages(run)).sum();
+        assert!(reads(&hot) <= runs + (usize::BITS - hot.len().leading_zeros()) as usize);
+        assert_eq!(reads(&[1; 1000]), 1);
+    }
 
     fn pairs(left: &[Option<&str>], right: &[Option<&str>], bytes: usize) -> (JoinStrategy, Vec<(usize, usize)>) {
         let plan = JoinMatches::new(left, right, bytes);

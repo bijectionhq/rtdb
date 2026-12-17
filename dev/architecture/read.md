@@ -989,9 +989,16 @@ Configured local callers use their trusted connection and the same cut evidence.
 
 ### Bounded equality planning
 
-For two already admitted key vectors, compare the product of their lengths with sorting the smaller input and locating both ends of each equal run by binary search.
-With 16 left slots and 64 right slots the estimate is 720 comparisons against 1024 pairs, so build left when the ordinal and mask workspace fits.
-Reverse those lengths to build right.
-Two left slots favour direct comparison.
-These are planning units only.
+`rtdb_typed::planning::join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
+These are planning units only, and emission costs up to left times right pairs for every strategy.
+No strategy enters a cursor, so every resumed window chooses again from its own inputs.
+
+`rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
+A batched window settles each probe strictly below its last key, so a hot key truncates it.
+The next unsettled probe starts a new batched window, unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
+After `m` consecutive batches that each settled nothing, the next batch waits for `2^m - 1` runs.
+One hot key therefore costs one batch, its run and one batch for the rest of the window, instead of one read per later probe, and a window of only hot keys adds at most `log2(probes) + 1` batches beyond its runs.
+The choice uses only this request's admitted reads.
+It consults no statistic, so an absent or stale estimate cannot steer it and a scoped reader learns nothing its reads did not return.
+Every access returns a probe's run in right index order, so pairs, their order, positions, refusals and the probes the read set covers are unchanged.
 All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.

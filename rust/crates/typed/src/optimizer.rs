@@ -5,6 +5,7 @@
 //! There are no persisted statistics: every estimate is a signed summary at the held cut, so none can be stale.
 //! Staged overlays are never counted and still reach residual evaluation.
 //! Only an unrestricted reader's choice is recorded, so counts over rows a scoped reader cannot see never leave the operator.
+//! Equality join access ([`crate::planning::probe_access`]) adapts to truncation its own reads observe and takes no estimate.
 //!
 //! Work has three independent bounds.
 //! Costing alternatives draws on [`Speculation`], whose bytes are capped on the read's admission before allocation and
