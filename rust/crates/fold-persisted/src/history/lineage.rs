@@ -22,7 +22,9 @@ pub(crate) struct Lineage {
     pub(crate) depth: u32,
     /// The database this one succeeds as its declared loss: it serves only once that database's checked `End` names it
     /// as its lost successor. A successor of a fork child that never flushed reads the child's fork parent's root, and
-    /// its birth lists the child ahead of that parent ([`DbHead::inheriting_losses`](crate::history::DbHead)).
+    /// its birth lists the child ahead of that parent ([`DbHead::inheriting_losses`](crate::history::DbHead)). One of a
+    /// regional replacement that never flushed reads its imported catalog and lists the replacement itself
+    /// ([`DbHead::sharing_imported`](crate::history::DbHead)).
     pub(crate) succeeds_loss: Option<[u8; 16]>,
     /// The databases whose line this one inherits, nearest first: its fork ancestors and the lost databases between.
     pub(crate) ancestors: Vec<Ancestor>,

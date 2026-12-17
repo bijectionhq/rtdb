@@ -424,6 +424,14 @@ impl DbHead {
         self
     }
 
+    /// This birth on the imported catalog of a regional replacement with `lost`, the databases it succeeds down to that
+    /// replacement, nearest first. None of them flushed, so each held the certified image through `at` and wrote its own
+    /// line above it. The catalog names none of them, and the source's line lies in another Cell.
+    pub fn sharing_imported(mut self, lost: &[[u8; 16]], at: Version) -> Self {
+        self.index_mut().lineage.ancestors = lost.iter().map(|&database_id| Ancestor { database_id, forked_at: at.0 }).collect();
+        self
+    }
+
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &DbHead) -> Self {
         let index = self.index_mut();

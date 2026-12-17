@@ -595,3 +595,79 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         assert_eq!(born.decode().unwrap().owed(), imported.owed, "the successor is born owing what the lost database owed");
     }
 }
+
+/// P6-07 (unrun). A replacement acknowledges an erase and is lost before it flushes, and so is its successor. The erase
+/// hides the row from each successor before anything is rewritten, and from a fork of the last one. Control: the same
+/// chain without the erase serves the row, and either way the row nobody erased stays.
+#[tokio::test]
+async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_its_fork() {
+    use rtdb_fold_persisted::{durable_roots::{put_birth_root, put_unflushed_loss_successor}, persisted::history::ForkFrom};
+    use rtdb_format::event::StoredOperation;
+
+    async fn visible(database: &WriterCore) -> usize {
+        rows_at(database, docs(), database.head().cut()).await.iter()
+            .filter(|(_, versions)| matches!(versions.first(), Some((_, StoredOperation::Put(_))))).count()
+    }
+    let ancestry = |database: &WriterCore| database.head().meta.ancestors().iter()
+        .map(|ancestor| (Uuid::from_bytes(ancestor.database_id), ancestor.forked_at)).collect::<Vec<_>>();
+    let [first, second, fork] = [0x4001, 0x4002, 0x4003].map(Uuid::from_u128);
+
+    for erased in [true, false] {
+        let (_source_cell, image, _) = source().await;
+        let cell = partner().await;
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
+        let at = imported.birth_version().0;
+        cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        let mut lost = cell.writer(REPLACEMENT, 1).await;
+        if erased {
+            let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
+            lost.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(4, 1, "") }).await.unwrap();
+        }
+        drop(lost);
+
+        let mut chain = vec![(REPLACEMENT, at)];
+        for successor in [first, second] {
+            let predecessor = chain[0].0;
+            let witnessed = cell.logs.keeper_time(predecessor).witness().await.unwrap();
+            let (born, _) = put_unflushed_loss_successor(cell.store.as_ref(), predecessor, successor, witnessed, None).await.unwrap();
+            cell.logs.bear(successor, &born).await.unwrap();
+            let mut writer = cell.writer(successor, 1).await;
+            writer.erasure_work().refresh_ledgers_now().await.unwrap();
+            assert_eq!(ancestry(&writer), chain, "each lost database shares the line through the certified cut");
+            assert_eq!(visible(&writer).await, if erased { 1 } else { 2 }, "{successor} erased: {erased}");
+            chain.insert(0, (successor, at));
+        }
+
+        let mut writer = cell.writer(second, 1).await;
+        writer.apply_transaction(&put(5, 3, "own")).await.unwrap();
+        let picked = writer.forks().fork_root(fork, ForkFrom::Head).await.unwrap();
+        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), fork, &birth, None).await.unwrap();
+        cell.logs.observer(fork).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+        let mut forked = cell.writer(fork, 1).await;
+        forked.erasure_work().refresh_ledgers_now().await.unwrap();
+        assert_eq!(ancestry(&forked)[1..], chain[1..], "the fork reads the imported files through the same losses");
+        assert_eq!(visible(&forked).await, if erased { 2 } else { 3 });
+    }
+}
+
+/// P6-07 (unrun). A replacement restores to the certified cut it was born at, and a later writer replays that marker. The
+/// receipt of a parked restore to the same floor is judged in `rtdb_tx::restore_proof`.
+#[tokio::test]
+async fn a_replacement_restores_to_its_certified_cut_and_replays_it() {
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    let born = rows_at(&replacement, docs(), replacement.head().cut()).await;
+    let cut = replacement.head().cut().system_time;
+    let own = replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    cell.reach(own.system_time.0 + 1_000);
+    replacement.forks().restore_to(cut).await.unwrap();
+    assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, born);
+    drop(replacement);
+    let reopened = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, born);
+}

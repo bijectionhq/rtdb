@@ -439,9 +439,9 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None),
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             // Erasure reaches every object the image was projected into through the imported catalog; an in-Cell
-            // successor reads its lost predecessor's, so that predecessor is its first ancestor.
+            // successor reads that of the replacement it continues, which joins its ancestors.
             Some(ColdRoot::Imported(imported)) => (
-                imported.catalog_root(), Lsn(0), imported.lost.filter(|lost| *lost == imported.owner),
+                imported.catalog_root(), Lsn(0), (imported.owner != database).then_some(imported.owner),
             ),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };

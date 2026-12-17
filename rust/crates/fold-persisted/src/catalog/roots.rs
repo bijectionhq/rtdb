@@ -347,7 +347,9 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
 /// A regional replacement's head, opened from its `Imported` birth root: the catalog the certified image was projected
 /// into at the certified cut, checked against the root's publication.
 /// It names the root's owner at the cut's version, with no fork edge and no fork depth, succeeding the source's
-/// declared loss; an in-Cell successor of an owner that never flushed re-identifies it as its own, succeeding the owner.
+/// declared loss. An in-Cell successor of a replacement that never flushed, directly or through further successors that
+/// never flushed either, re-identifies it as its own and records each of those losses as an ancestor at the cut, so that
+/// an erase any of them acknowledged covers the versions inherited here.
 /// The aligned stream continues it at position one with the version after the cut's.
 pub async fn open_imported_birth(
     database: Uuid, imported: &crate::durable_roots::ImportedRoot, catalogs: &Catalogs,
@@ -376,9 +378,14 @@ pub async fn open_imported_birth(
         return Err(refused(&"the imported catalog does not match the cut it was certified at"));
     }
     if imported.owner != database {
-        let lost = imported.lost.filter(|lost| *lost == imported.owner)
-            .ok_or_else(|| refused(&"an imported catalog belongs to another database"))?;
-        meta = meta.imported_birth(*database.as_bytes(), *lost.as_bytes())?;
+        let lost = imported.lost.ok_or_else(|| refused(&"an imported catalog belongs to another database"))?;
+        let mut losses = rtdb_lineage::lineage::unflushed_losses(catalogs.store.as_ref(), database, imported.owner).await?;
+        losses.push(imported.owner);
+        if losses.first() != Some(&lost) {
+            return Err(refused(&"the lineage records another loss than the imported root names"));
+        }
+        let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
+        meta = meta.imported_birth(*database.as_bytes(), *lost.as_bytes())?.sharing_imported(&losses, version);
         catalog = catalog.reincarnate(database_id(database), version);
     }
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: publish.t_through }), TrieConfig::default());

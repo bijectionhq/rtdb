@@ -4,12 +4,15 @@ use rtdb_history::lineage::restore::RestoreCutProof;
 use rtdb_log::{sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, version: Version) -> bool {
+/// Whether the surviving cut of a restore to the birth floor is the cut this database was born at: the one its folded
+/// ancestry records or, with no ancestor, the version `line_start` its own log continues. That is zero for a database
+/// that inherits nothing and the certified cut for a regional replacement.
+pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, version: Version, line_start: Version) -> bool {
     match proof {
         RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
             && meta.inherited_birth_version() == Some(version),
         RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
-            && version == meta.inherited_birth_version().unwrap_or_default(),
+            && version == meta.inherited_birth_version().unwrap_or(line_start),
         _ => true,
     }
 }
@@ -67,11 +70,16 @@ fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
         .with_ancestors(parent, 47, &DbHead::genesis(parent));
     let proof = RestoreCutProof::ForkBirth(Vec::new());
 
-    assert!(matches_folded_basis(&meta, &proof, Version(47)));
-    assert!(!matches_folded_basis(&meta, &proof, Version(7)));
-    assert!(!matches_folded_basis(&meta, &proof, Version(46)));
+    assert!(matches_folded_basis(&meta, &proof, Version(47), Version(40)));
+    assert!(!matches_folded_basis(&meta, &proof, Version(7), Version(40)));
+    assert!(!matches_folded_basis(&meta, &proof, Version(46), Version(40)));
     let successor = meta.succeeding_loss(parent);
-    assert!(!matches_folded_basis(&successor, &proof, Version(47)));
-    assert!(matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(47)));
-    assert!(!matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(7)));
+    assert!(!matches_folded_basis(&successor, &proof, Version(47), Version(40)));
+    assert!(matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(47), Version(40)));
+    assert!(!matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(7), Version(40)));
+    assert!(!matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(40), Version(40)), "an ancestor's cut decides");
+
+    let replacement = DbHead::genesis([3; 16]).succeeding_loss(parent);
+    assert!(matches_folded_basis(&replacement, &RestoreCutProof::DeclaredLoss, Version(9), Version(9)), "its certified cut");
+    assert!(!matches_folded_basis(&replacement, &RestoreCutProof::DeclaredLoss, Version(0), Version(9)));
 }
