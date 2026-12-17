@@ -430,6 +430,8 @@ pub struct DecodedRead {
     pub query_count: usize,
     pub query_digest: [u8; 32],
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
+    /// The structural epochs the read requires at the cut it answers at.
+    pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
 }
 
 impl DecodedRead {
@@ -506,6 +508,8 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             "an exact adapter seal is asked for with the cut evidence")?;
         let seal = if strict_scan || at.exact().is_some() || request.require_audit_proof { Some(proto::SealKind::Exact) }
             else { request.require_cut_evidence.then_some(requested_seal) };
+        let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
+        require(epochs.is_none() || at != ReadAt::Speculative, "an epoch expectation requires a committed read")?;
         Ok(Self {
             name: request.database.clone(),
             database,
@@ -519,6 +523,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
             queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
+            epochs,
         })
     }
 }

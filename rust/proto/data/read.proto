@@ -477,6 +477,9 @@ message ReadRequest {
   // Opt-in keyless audit proofs for every returned row. Implies EXACT cut evidence
   // and forbids speculative reads and staged overlays. Omitted on normal reads (zero overhead).
   bool require_audit_proof = 16;
+  // When present, the read requires these structural epochs at the cut it answers at, which a historical cut checks
+  // against its own epochs; a mismatch is refused EpochMismatch, and a hit returns them in ReadPage.epochs.
+  EpochExpectation expect_epochs = 17;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.

@@ -1641,6 +1641,31 @@ entity CertifiedOwnerPage {
 -- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
 -- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
+-- Apart from the cut header, a `Read` may carry `expect_epochs` in its body, naming any of the catalog, program, erasure and control epochs and any of the 64 grant buckets (spec/writer.allium `StructuralEpochs`).
+-- The read checks the expectation against the persisted structural epochs in force at the cut its first page answers at, never against a volatile counter, so a reopen, a failover or a follower answers the same epochs at the same cut.
+-- A read at a historical cut checks against that cut's epochs, which the head's bounded epoch history keeps, not against the epochs at the head.
+-- A cut older than that history keeps is refused CutRetired.
+-- On a hit the first page carries the epochs in force at its cut.
+-- On a mismatch the read is refused EpochMismatch with effect NOT_APPLIED before any page is released, carrying the expectation, the epochs observed at the cut and exactly the fields that differ, so the caller refreshes in one round trip.
+-- An expectation must name at least one epoch and each grant bucket below 64 at most once, and a speculative read carries none.
+-- Only an independent root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with ancestors is refused Unsupported.
+-- A relayed read carries its expectation in the request body, and the node that answers it checks it.
+
+entity ReadWithEpoch {
+    -- One committed read that carried an epoch expectation.
+    answered_cut: history/Version
+    epochs_at_cut_match: Boolean
+    released_pages: Integer
+    refused_epoch_mismatch: Boolean
+
+    invariant AMismatchReleasesNoPage {
+        refused_epoch_mismatch implies released_pages == 0
+    }
+
+    invariant OnlyTheCutEpochsDecide {
+        refused_epoch_mismatch == not epochs_at_cut_match
+    }
+}
 
 -- A passive maintained read consumes consolidated signed images from one admitted baseline.
 -- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.

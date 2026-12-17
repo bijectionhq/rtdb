@@ -3921,7 +3921,6 @@ dependencies = [
 name = "rtdb-database"
 version = "0.1.0"
 dependencies = [
- "arc-swap",
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",

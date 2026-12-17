@@ -503,6 +503,14 @@ mod tests {
         let after = *restored.index().structural_epochs();
         assert_eq!((after.catalog, after.program, after.control, after.grant(alice)), (2, 1, 2, 2));
         assert_eq!(restored.index().structural_epochs_at(Version(3))?, epochs);
+
+        use crate::history::EpochExpectation;
+        let erasure = EpochExpectation::new(None, None, Some(0), None, []).unwrap();
+        let catalog = EpochExpectation::new(Some(0), None, None, None, []).unwrap();
+        let child = DbHead::genesis([2; 16]).with_ancestors([1; 16], 3, &head);
+        assert!(head.index().admit_epoch_expectation(&erasure).is_ok());
+        assert_eq!(child.index().admit_epoch_expectation(&erasure).unwrap_err().code, crate::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        assert!(child.index().admit_epoch_expectation(&catalog).is_ok());
         Ok(())
     }
 

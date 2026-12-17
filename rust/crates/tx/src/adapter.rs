@@ -17,17 +17,22 @@ pub struct SubmitScope {
     pub pool: Option<String>,
 }
 
+/// The structural epoch values a typed submit's or read's expectation speaks (spec/writer.allium `StructuralEpochs`).
+pub use rtdb_fold_persisted::history::{EpochExpectation, EpochMismatch, GrantBucket, StructuralEpochs, StructuralMask};
+
 /// What a fresh decision of a typed submit requires of the head it is decided over. A retained receipt answers an
 /// exact retry before any premise is checked, so a retry recovers its receipt after a premise lapsed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FreshPremises {
+pub struct FreshPremises<'a> {
     /// The live speculative generation the decision must be made in.
     pub generation: Option<rtdb_value::coord::SpeculativeGeneration>,
+    /// The structural epochs the head the decision is made over must carry (spec/writer.allium `StructuralEpochs`).
+    pub epochs: Option<&'a EpochExpectation>,
 }
 
-impl FreshPremises {
+impl FreshPremises<'_> {
     /// No premise: every fresh decision is admitted.
-    pub const NONE: Self = Self { generation: None };
+    pub const NONE: Self = Self { generation: None, epochs: None };
 }
 
 /// Fresh admission, basis and progress of one typed adapter submit.
@@ -41,11 +46,13 @@ pub struct AdapterSubmitOptions {
     /// The authenticated stable actor that owns the submission's named fence lineage; never a request field.
     pub fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
+    /// The structural epochs a fresh decision requires; an exact retry replays its retained receipt first.
+    pub epochs: Option<EpochExpectation>,
 }
 
 impl AdapterSubmitOptions {
     /// The premises a fresh decision of this submit requires.
-    pub fn premises(&self) -> FreshPremises { FreshPremises { generation: self.basis_generation } }
+    pub fn premises(&self) -> FreshPremises<'_> { FreshPremises { generation: self.basis_generation, epochs: self.epochs.as_ref() } }
 }
 
 const _: () = assert!(

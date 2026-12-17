@@ -595,6 +595,19 @@ rule SpeculativeBasis {
         writer.receipts unchanged
 }
 
+rule StructuralEpochsBasis {
+    -- A typed submit's fresh premises are its speculative basis generation and its structural epoch expectation.
+    -- The writer checks both only after the retained receipt comparison, where SpeculativeBasis checks the generation.
+    -- The epochs are those of the speculative head the next decision is made over: the last staged decision's while writes are in flight, else the durable head's.
+    -- A mismatch returns EpochMismatch with effect NOT_APPLIED, carrying the observed epochs and the changed fields, takes no position and records no receipt.
+    when: StructuralEpochsDifferAtDecision(writer, retry_key)
+    requires: writer.active
+        and not writer.receipts.contains(retry_key)
+    ensures:
+        writer.head_version unchanged
+        writer.receipts unchanged
+}
+
 rule DeferBeforeWindowOpens {
     -- If witnessed_lo < not_before for an unseen retry key, return NotYet without taking a log position or recording a receipt.
     when: WriteWindowPending(writer, retry_key, not_before_micros)

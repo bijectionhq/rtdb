@@ -425,6 +425,42 @@ message TableRows {
   bytes arrow_ipc = 2;
 }
 
+// The monotonic structural epochs of a database's committed head at one cut.
+// Each counts the committed changes to one family of structural state; they persist with the head, so they never restart on a reopen, a failover or a follower.
+message StructuralEpochs {
+  // Table definitions, drops, placement classes and sys.catalog* rows.
+  uint64 catalog = 1;
+  // sys.program* rows.
+  uint64 program = 2;
+  // Erases, lineage masks and sys.erasure* rows.
+  uint64 erasure = 3;
+  // sys.stops, sys.limits and sys.host_entries rows.
+  uint64 control = 4;
+  // Exactly 64 buckets: bucket i counts writes to sys.grants* rows whose place hashes to i (64-bit FNV-1a, modulo 64).
+  repeated uint64 grant_buckets = 5;
+}
+
+// The structural epochs a read or a fresh write decision requires: each present field must equal the epoch in force.
+// It must name at least one epoch, and each grant bucket at most once.
+message EpochExpectation {
+  message Grant {
+    // Below 64.
+    uint32 bucket = 1;
+    uint64 epoch = 2;
+  }
+  optional uint64 catalog = 1;
+  optional uint64 program = 2;
+  optional uint64 erasure = 3;
+  optional uint64 control = 4;
+  repeated Grant grants = 5;
+}
+
+// A set of structural epochs: bit 0 catalog, bit 1 program, bit 2 erasure and bit 3 control, and grant bit i for bucket i.
+message EpochMask {
+  uint32 fields = 1;
+  fixed64 grant_buckets = 2;
+}
+
 // An opaque incarnation and its generation counter. Both fields must be passed back unchanged.
 message SpeculativeGeneration {
   bytes incarnation = 1;

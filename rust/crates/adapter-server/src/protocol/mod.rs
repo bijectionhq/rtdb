@@ -8,6 +8,7 @@ pub mod proto {
 pub mod change_feed;
 pub mod database;
 pub mod decode;
+pub mod epochs;
 pub mod fences;
 pub mod fields;
 pub mod errors;

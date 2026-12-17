@@ -317,6 +317,12 @@ message Refusal {
   // holds or is moving. This is not an authorization refusal: the caller may
   // choose another name. Nothing was applied.
   message NameTaken { string name = 1; }
+  message EpochMismatch {
+    EpochExpectation expected = 1;
+    StructuralEpochs observed = 2;
+    // The fields of expected that differ from observed.
+    EpochMask changed = 3;
+  }
   // seal_terminal, erase, resume: the database's head is not the expected cut.
   // Nothing was applied.
   message HeadMoved {
@@ -664,6 +670,10 @@ message Refusal {
     Empty configuration_drift = 157;
     // NOT_APPLIED: prepare the scoped verdict again from the current holder evidence.
     Empty scoped_evidence_moved = 158;
+    // NOT_APPLIED: the request's expect_epochs differs from the structural epochs in force at the read's cut or at the
+    // fresh write decision. A retry of an applied submit replays its receipt before any expectation is checked.
+    // Refresh what the changed epochs cover, then retry with the observed epochs.
+    EpochMismatch epoch_mismatch = 159;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

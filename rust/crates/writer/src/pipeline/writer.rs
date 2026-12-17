@@ -149,7 +149,7 @@ pub enum Origin {
 }
 
 impl Origin {
-    fn premises(&self) -> rtdb_tx::adapter::FreshPremises {
+    fn premises(&self) -> rtdb_tx::adapter::FreshPremises<'_> {
         match self {
             Self::Typed { options, .. } => options.premises(),
             Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => rtdb_tx::adapter::FreshPremises::NONE,
@@ -741,6 +741,7 @@ impl WriterHandle {
                 serving_scope: options.serving_scope.clone(),
                 require_dedicated_turn: options.require_dedicated_turn,
                 basis_generation: options.basis_generation,
+                epochs: options.epochs.clone(),
                 decided: Some(decided),
                 ..Default::default()
             };

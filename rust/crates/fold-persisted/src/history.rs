@@ -354,6 +354,18 @@ impl IndexHead {
             "The structural epoch history no longer reaches back to this cut"))
     }
 
+    /// Admits `expected` against this head: only an independent root has a complete local erasure epoch, since an
+    /// ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with
+    /// ancestors is refused Unsupported.
+    pub fn admit_epoch_expectation(&self, expected: &EpochExpectation) -> Result<()> {
+        if expected.erasure.is_some() && !self.ancestors().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_ANCESTRY,
+                "An erasure epoch expectation requires an independent root")
+                .with_context("feature", serde_json::Value::String("structural-epochs.ancestor-erasure".into())));
+        }
+        Ok(())
+    }
+
     /// Advances the structural epochs `mask` names, by a change committed at this head's version.
     pub(crate) fn advance_structural_epochs(&mut self, mask: StructuralMask) {
         self.structural_epochs.advance(self.cut.basis.version(), mask);

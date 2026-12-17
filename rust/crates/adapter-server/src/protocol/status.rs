@@ -181,6 +181,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::GrantRootRotationStale(_)
         | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_)
+        | Reason::EpochMismatch(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -299,6 +300,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::PoolNotEmpty(_)
         | Reason::PoolClosed(_)
         | Reason::GrantRootRotationStale(_)
+        | Reason::EpochMismatch(_)
         | Reason::OutsideWindow(_) => Code::FailedPrecondition,
     }
 }

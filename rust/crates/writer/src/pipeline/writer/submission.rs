@@ -1803,7 +1803,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
-        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis) })
+        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis), ..rtdb_tx::adapter::FreshPremises::NONE })
             .await.unwrap().receipt;
         let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();

@@ -350,6 +350,9 @@ message SubmitRequest {
   // Required exactly when a branch carries a fence write; every fence write acts in that lineage of the
   // authenticated actor (see SwapFenceLineageReply.namespace).
   optional string fence_lineage = 34;
+  // When present, a fresh decision requires these structural epochs at the head it is decided over; a mismatch is
+  // refused EpochMismatch and takes no position. An exact retry of an applied submit replays its receipt first.
+  EpochExpectation expect_epochs = 35;
 }
 
 message PublicationTarget {

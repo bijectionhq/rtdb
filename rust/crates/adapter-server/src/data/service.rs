@@ -445,6 +445,26 @@ fn epoch_mismatch_status(head: proto::Cut) -> Status {
     )
 }
 
+/// Checks a read's body epoch expectation against the persisted structural epochs in force at the cut its first page
+/// answers at, which a historical cut takes from the head's bounded epoch history; a hit carries those epochs on the
+/// page, and a miss refuses the read EpochMismatch before any page is released.
+async fn check_read_epochs(
+    attachment: &rtdb_database::serving::HostedDatabase, expected: &rtdb_tx::adapter::EpochExpectation,
+    first: &mut proto::ReadReply,
+) -> Result<(), Status> {
+    let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome else { return Ok(()) };
+    let version = rtdb_value::coord::Version(page.cut.as_ref().map_or(0, |cut| cut.position));
+    let epochs = attachment.structural_epochs_at(version, expected).await.map_err(pre)?;
+    if let Err(mismatch) = epochs.check(expected) {
+        return Err(status_from_refusal(
+            proto::Refusal::new(crate::protocol::epochs::mismatch_reason(expected, &mismatch), RefusalEffect::NotApplied),
+            "The structural epochs at the read's cut differ from its expectation",
+        ));
+    }
+    page.epochs = Some(crate::protocol::epochs::epochs_to_wire(&epochs));
+    Ok(())
+}
+
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
@@ -949,6 +969,7 @@ impl DataService {
         }
         let mut request = DecodedRead::try_from(&body)?;
         request.work = report.clone();
+        let structural = request.epochs.take();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
         // Only observation may follow the authenticated writer certificate.
@@ -1028,8 +1049,11 @@ impl DataService {
             },
             request,
         )?);
-        let first = next(&admitted, &mut replies, RefusalEffect::NotApplied).await?
+        let mut first = next(&admitted, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
+        if let Some(expected) = &structural {
+            check_read_epochs(release.attachment(), expected, &mut first).await?;
+        }
         let (first_view, epoch) = delivery.lock().unwrap().take().unzip();
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
@@ -2516,6 +2540,262 @@ mod tests {
         let reply = response.into_inner().message().await.unwrap().unwrap();
         let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected page") };
         assert_eq!(fresh, ObservedEpochs(page.cut.unwrap().position).to_header_value());
+        drop(seat);
+    }
+
+    #[tokio::test]
+    async fn read_and_submit_with_epoch_check_persisted_cut_epochs_and_replay_a_retry_before_a_mismatch() {
+        use std::{
+            collections::BTreeMap,
+            convert::Infallible,
+            future::Future,
+            net::SocketAddr,
+            pin::Pin,
+            task::{Context, Poll},
+        };
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
+        use rtdb_cell::seat::Seat;
+        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_database::{
+            attached::{AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog},
+            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
+        };
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_typed::{
+            model::{TableDef, TableName},
+            submit::{Mutation, PutRow, Submit},
+        };
+        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use tokio_util::sync::CancellationToken;
+        use tonic::body::Body;
+        use tower::Service;
+        use uuid::Uuid;
+        use crate::cell::test_support::hosted_cell::HostedCell;
+
+        struct OneAttachment {
+            name: String,
+            generation: Arc<AttachmentGeneration>,
+            placed: HostedDatabase,
+            cancellation: CancellationToken,
+        }
+        impl LocalAttachment for OneAttachment {
+            fn name(&self) -> &str { &self.name }
+            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+            fn cancel(&self) { self.cancellation.cancel(); }
+        }
+        impl ServingAttachment for OneAttachment {
+            fn placed(&self) -> &HostedDatabase { &self.placed }
+        }
+
+        #[derive(Clone)]
+        struct LocalGrpcChannel {
+            router: GrpcPathRouter,
+        }
+        impl Service<http::Request<Body>> for LocalGrpcChannel {
+            type Response = http::Response<Body>;
+            type Error = Infallible;
+            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+            }
+
+            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
+                let mut origin = RequestOrigin::default();
+                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
+                req.extensions_mut().insert(origin);
+                req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+                self.router.call(req)
+            }
+        }
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+        let registers = DueStore::in_memory();
+        let db_id = DatabaseId([42u8; 16]);
+        let db_uuid = Uuid::from_bytes(db_id.0);
+        cell.create(db_uuid).await;
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        }));
+        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
+        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+
+        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
+        let generation = catalog.attachment_generation_for(
+            "orders",
+            AttachmentAt { database: db_uuid, version: 1, segment: 1 },
+        );
+        catalog
+            .insert_open(Arc::new(OneAttachment {
+                name: "orders".into(),
+                generation,
+                placed,
+                cancellation: CancellationToken::new(),
+            }))
+            .unwrap();
+
+        let service = DataService::new(
+            catalog,
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+            DataRoutes::Catalog,
+            None,
+        );
+        let authenticator = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: [(
+                    "rtdb".to_owned(),
+                    [("orders".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into(),
+                )]
+                .into(),
+            },
+            Arc::clone(&cell.memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let admission = AdmissionLayer::new(
+            authenticator,
+            None,
+            &cell.memory,
+            rtdb_effects::system::wall(),
+            CancellationToken::new(),
+            16,
+        );
+        let mut router = GrpcPathRouter::default();
+        router.register_admitted(admission.admit(service));
+        let mut client = DataClient::new(LocalGrpcChannel { router });
+
+        let bucket = |key: &[u8]| rtdb_tx::adapter::GrantBucket::of_key(key).index();
+        let key_a = b"principal:alice";
+        let bucket_a = bucket(key_a);
+        let key_b = (0u32..500)
+            .map(|n| format!("principal:bob-{n}").into_bytes())
+            .find(|key| bucket(key) != bucket_a)
+            .unwrap();
+        let bucket_b = bucket(&key_b);
+        let expect = |catalog: Option<u64>, grants: &[(usize, u64)]| proto::EpochExpectation {
+            catalog,
+            grants: grants.iter().map(|&(bucket, epoch)| proto::epoch_expectation::Grant { bucket: bucket as u32, epoch }).collect(),
+            ..Default::default()
+        };
+        let read = |at: Option<u64>, expect_epochs: proto::EpochExpectation| Request::new(proto::ReadRequest {
+            database: "orders".into(),
+            database_id: Some(to_wire(db_id)),
+            selector: at.map(proto::read_request::Selector::At),
+            expect_epochs: Some(expect_epochs),
+            ..Default::default()
+        });
+        let mismatch_of = |refusal: proto::Refusal| {
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+            match refusal.reason {
+                Some(proto::refusal::Reason::EpochMismatch(mismatch)) => mismatch,
+                other => panic!("expected an epoch mismatch, got {other:?}"),
+            }
+        };
+        let refused = |status: Status| {
+            assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+            mismatch_of(crate::protocol::status::decode_status_refusal(&status).unwrap())
+        };
+        async fn first_page(response: Response<tonic::Streaming<proto::ReadReply>>) -> proto::ReadPage {
+            let mut stream = response.into_inner();
+            let first = stream.message().await.unwrap().unwrap();
+            while stream.message().await.unwrap().is_some() {}
+            match first.outcome {
+                Some(proto::read_reply::Outcome::Page(page)) => page,
+                other => panic!("expected a page, got {other:?}"),
+            }
+        }
+        async fn submitted(client: &mut DataClient<LocalGrpcChannel>, body: SubmitRequest) -> proto::submit_reply::Outcome {
+            let replies = client.submit(Request::new(futures::stream::once(std::future::ready(body)))).await.unwrap();
+            let mut replies = replies.into_inner();
+            let mut last = None;
+            while let Some(reply) = replies.message().await.unwrap() {
+                if !matches!(reply.outcome, Some(proto::submit_reply::Outcome::Decided(_))) {
+                    last = reply.outcome;
+                }
+            }
+            last.expect("a final submit outcome")
+        }
+
+        // A guessed expectation learns the persisted epochs in one round trip, naming exactly the field that differed.
+        let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
+        assert_eq!(learned.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 0 }));
+        let base = learned.observed.unwrap();
+        assert_eq!(base.grant_buckets.len(), 64);
+        let current = expect(Some(base.catalog), &[(bucket_a, base.grant_buckets[bucket_a])]);
+        let page = first_page(client.read(read(None, current.clone())).await.unwrap()).await;
+        assert_eq!(page.epochs.as_ref(), Some(&base));
+        let before = page.cut.unwrap().position;
+
+        // A submit under a matching expectation applies, advancing catalog (Define) and alice's grant bucket (Put).
+        let grants_table = TableName::new("sys", "grants").unwrap();
+        let grant = |retry: u8, place: &[u8]| Submit {
+            fence_lineage: None,
+            database_id: LogId::of(db_id).bytes(),
+            retry_key: vec![retry; 16],
+            guards: vec![],
+            ops: vec![
+                Mutation::Define(TableDef {
+                    table: grants_table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+                }),
+                Mutation::Put {
+                    table: grants_table.clone(),
+                    row: PutRow {
+                        id: b"g1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None,
+                        expires: None, columns: BTreeMap::new(), bound_debits: Default::default(),
+                    },
+                },
+            ],
+            alternative: None,
+            within: None,
+        };
+        let body = |submit: &Submit, expect_epochs: proto::EpochExpectation| SubmitRequest {
+            expect_epochs: Some(expect_epochs),
+            ..rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
+        };
+        let applied = match submitted(&mut client, body(&grant(1, key_a), current.clone())).await {
+            proto::submit_reply::Outcome::Applied(applied) => applied,
+            other => panic!("the matching submit applies, got {other:?}"),
+        };
+
+        // A stale read is refused with the observed epochs and exactly the catalog and alice's bucket as changed.
+        let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
+        assert_eq!(stale.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 1 << bucket_a }));
+        assert_eq!(stale.expected.as_ref(), Some(&current));
+        let after = stale.observed.unwrap();
+        assert_eq!((after.catalog, after.grant_buckets[bucket_a]), (base.catalog + 1, base.grant_buckets[bucket_a] + 1));
+        assert_eq!(after.grant_buckets[bucket_b], base.grant_buckets[bucket_b]);
+
+        // A read at the earlier cut checks that cut's epochs, not the head's.
+        let historical = first_page(client.read(read(Some(before), current.clone())).await.unwrap()).await;
+        assert_eq!(historical.epochs.as_ref(), Some(&base));
+        let ahead = refused(client.read(read(Some(before), expect(Some(after.catalog), &[]))).await.err().unwrap());
+        assert_eq!(ahead.observed.unwrap().catalog, base.catalog);
+
+        // An exact retry of the applied submit replays its receipt although its expectation is now stale.
+        match submitted(&mut client, body(&grant(1, key_a), current.clone())).await {
+            proto::submit_reply::Outcome::Applied(replayed) => assert_eq!(replayed.cut, applied.cut),
+            other => panic!("the retry replays its receipt, got {other:?}"),
+        }
+        // A fresh submit under the stale expectation is refused, takes no position, and reports the changed fields.
+        let fresh = match submitted(&mut client, body(&grant(2, key_a), current.clone())).await {
+            proto::submit_reply::Outcome::Refusal(refusal) => mismatch_of(refusal),
+            other => panic!("a stale fresh submit is refused, got {other:?}"),
+        };
+        assert_eq!(fresh.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 1 << bucket_a }));
+        assert_eq!(fresh.observed.as_ref(), Some(&after));
+
+        // Bob's bucket is isolated from alice's grant, and the refreshed expectation hits.
+        let bob = first_page(client.read(read(None, expect(Some(after.catalog), &[(bucket_b, base.grant_buckets[bucket_b])]))).await.unwrap()).await;
+        assert_eq!(bob.epochs.as_ref(), Some(&after));
+        let refreshed = first_page(client.read(read(None, expect(Some(after.catalog), &[(bucket_a, after.grant_buckets[bucket_a])]))).await.unwrap()).await;
+        assert_eq!(refreshed.cut.unwrap().position, applied.cut.unwrap().position);
         drop(seat);
     }
 }

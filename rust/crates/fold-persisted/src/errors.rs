@@ -115,6 +115,8 @@ pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFo
 pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
 /// A fresh decision or read whose structural epoch expectation differs from the epochs in force; nothing was applied.
 pub const STRUCTURAL_EPOCHS_MOVED: Code = Code::new("rtdb.epochs/moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// An erasure epoch expectation on a database with ancestors, whose masks can change it without a local commit.
+pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A read at a cut older than the structural epoch history keeps.
 pub const STRUCTURAL_EPOCHS_RETIRED: Code = Code::new("rtdb.epochs/retired", Kind::NotFound(NotFoundKind::CutRetired));
 pub const SHARD_PLACES: Code = Code::new("rtdb.catalog/shard-places", Kind::Incorrect(IncorrectKind::Invalid));
