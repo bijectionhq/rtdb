@@ -218,7 +218,7 @@ entity ClockInterval {
     }
 
     invariant BoundedSkew {
-        -- Wall clocks of a host and a keeper, used by liveness only. A keeper refuses a segment genesis issued too far ahead of its wall clock, or so long ago that it has expired (Logkeeper keeper/src/core/retention.rs step).
+        -- Wall clocks of a host and a keeper, used by liveness only. A keeper refuses a segment genesis issued too far ahead of its wall clock, or so long ago that it has expired (Logkeeper keeper/src/core/retention.rs durable_step).
         -- Dropped: a host one hour ahead is refused by every keeper, so it wakes no database, although every safety premise holds.
         reading_skew <= skew_bound
     }
