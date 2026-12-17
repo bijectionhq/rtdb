@@ -389,6 +389,7 @@ impl<D: Serves> Call<D> {
 
 /// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
 pub(crate) struct AdapterRead {
+    pub(crate) head_epoch: Option<rtdb_database::epochs::ObservedEpochs>,
     pub(crate) chunks: ReadStream,
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
 }
@@ -649,6 +650,7 @@ impl ReadCall {
                     .map_err(retained_refusal)?, None)
             }
         };
+        let head_epoch = read.head_epoch;
         let mut read = read;
         let page = async {
             let cut = read_cut(database, &read);
@@ -797,7 +799,7 @@ impl ReadCall {
             return Err(refusal_of(&error));
         }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page?)]));
-        Ok(AdapterRead { chunks, delivery: view })
+        Ok(AdapterRead { head_epoch, chunks, delivery: view })
     }
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
@@ -836,7 +838,7 @@ impl ReadCall {
                 chunk
             }
         });
-        Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
+        Ok(AdapterRead { head_epoch: read.head_epoch, chunks: Box::pin(chunks), delivery: read.delivery })
     }
 
     /// The row changes after the feed's position of each table its interests read, read at the head under the

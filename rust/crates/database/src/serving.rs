@@ -454,11 +454,6 @@ impl HostedDatabase {
         self.database_id
     }
 
-    /// Lock-free atomic metadata epoch tracker for single-step epoch-predicated RPCs.
-    pub fn epochs(&self) -> &crate::epochs::EpochTracker {
-        self.handle.epochs()
-    }
-
     pub fn capability_scope(&self) -> Option<(&str, &[u8])> {
         self.capability_scope.as_ref().map(|(pool, key)| (pool.as_str(), key.as_slice()))
     }
@@ -1052,6 +1047,10 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
+                    let meta = &head.fold().meta;
+                    if matches!(at, TypedCut::Head) && meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
+                        rows.head_epoch = Some(crate::epochs::ObservedEpochs(rows.cut.basis.position()));
+                    }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?
@@ -1675,26 +1674,10 @@ impl HostedDatabase {
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let primary_epochs = crate::epochs::EpochBumpPlan::from_mutations(&submit.ops);
-        let alt_epochs = submit
-            .alternative
-            .as_ref()
-            .map(|alt| crate::epochs::EpochBumpPlan::from_mutations(&alt.on_false));
-        let (receipt, exact) = self.serve(async {
+        self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader))
                 .await.ok_or_else(interrupted)?
-        }).await?;
-        if let Some(rtdb_typed::submit::Evidence::Applied { branch, .. }) = &receipt.adapter {
-            match branch {
-                rtdb_typed::submit::Branch::Primary => primary_epochs.apply(self.handle.epochs()),
-                rtdb_typed::submit::Branch::Alternative => {
-                    if let Some(plan) = &alt_epochs {
-                        plan.apply(self.handle.epochs());
-                    }
-                }
-            }
-        }
-        Ok((receipt, exact))
+        }).await
     }
 
     pub async fn redeem_adapter_conflict(
@@ -1731,18 +1714,11 @@ impl HostedDatabase {
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let terminal_erases = terminal.is_some_and(rtdb_tx::publication::Part::carries_erasure);
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
-        let (receipt, exact) = self.serve(async {
+        self.serve(async {
             cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader))
                 .await.ok_or_else(interrupted)?
-        }).await?;
-        if let Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) = &receipt.adapter
-            && (!erasures.is_empty() || terminal_erases)
-        {
-            self.handle.epochs().bump_erasure();
-        }
-        Ok((receipt, exact))
+        }).await
     }
 
     pub async fn adapter_abandon(

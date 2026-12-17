@@ -1520,8 +1520,8 @@ entity CertifiedOwnerPage {
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
 -- Grouped answers, fused ranked hits, staged query overlays, and count contributor pages stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
--- A gb observation requests one current grant bucket without constraining its value or mixing grant expectations.
--- Incoming `Read` and `Submit` RPCs carrying `x-rtdb-expect-epochs` validate expected catalog, program, erasure, and 64-sharded FNV-1a grant bucket epochs atomically against the database's lock-free epoch tracker.
--- Each metadata mutation plan publishes all affected counters together.
--- An expectation check and its observed response use one immutable snapshot, including all requested grant buckets.
--- On an epoch hit, the RPC executes normally and returns `x-rtdb-observed-epochs` in response metadata; on a mismatch, it refuses immediately with `FAILED_PRECONDITION` carrying the current `x-rtdb-observed-epochs` in response metadata so callers refresh in one round trip.
+-- A writer Head Read with x-rtdb-expect-epochs: cut observes the committed position of the delivered page.
+-- Only an independent root has a complete local epoch. Ancestor masks and loss successors preclude this evidence.
+-- A cut=N predicate requires that observation and compares before releasing any page.
+-- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
+-- Submit rejects epoch headers before ordering. An attachment preflight cannot guard a transaction.

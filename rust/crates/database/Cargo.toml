@@ -8,7 +8,6 @@ publish.workspace = true
 description = "RTDB serving handles, followed replicas and local database placements"
 
 [dependencies]
-arc-swap.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
