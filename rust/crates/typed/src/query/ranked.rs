@@ -11,7 +11,7 @@ use super::Projection;
 use crate::{filter::Predicate, model::{F64, MAX_ANSWER_ROWS, Row, TableName}};
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
-const MAX_RANKED_HITS: usize = 128;
+pub(super) const MAX_RANKED_HITS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RankedPosition {
@@ -247,6 +247,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             footprint, best: BinaryHeap::new(),
         }
     }
+
+    pub(super) fn page_size(&self) -> usize { self.limit }
 
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
     pub fn may_include(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
@@ -503,6 +505,25 @@ mod tests {
             ).unwrap();
             for row in &rows { window.add(row, &(), F64(0.0)); }
             assert_eq!(window.finish().rows.len(), kept);
+        }
+    }
+
+    #[test]
+    fn a_full_component_needs_a_visible_lookahead_to_report_truncation() {
+        let project = Projection::All;
+        for count in [128, 129] {
+            let footprint = ReadFootprint {
+                table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+                derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            };
+            let mut window = RankedWindow::new(
+                RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project,
+                crate::query::MAX_FUSE_WINDOW, footprint,
+            ).unwrap();
+            for n in 0..count { window.add(&row("p", &format!("{n:04}"), 0), &(), F64(1.0)); }
+            let page = window.finish();
+            assert_eq!(page.rows.len(), 128);
+            assert_eq!(page.resume.is_some(), count == 129);
         }
     }
 

@@ -402,6 +402,7 @@ rule CalibrateLearnedVectorsAtActivation {
 rule RankLearnedVectorsAtCut {
     -- A learned read selects each place's active generation at its pinned cut.
     -- It opens cells in conservative order and uses the committed activation calibration to set its minimum list budget.
+    -- Calibration and certification use the same effective page size and resolved recall target.
     -- Only a large approximate ranking at the single activation cut may refuse VectorUncalibrated, while it remains the reader's applied head.
     -- A retained cut after the reader advances, or a later cut awaiting publication, can serve from learned cells under the independent distance certificate and work bound.
     -- Covered filters run on entries before point reads and examined counts only passing vectors that receive an exact score.

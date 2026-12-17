@@ -2055,14 +2055,8 @@ async fn vector_ann_answer<S: RankedPageSource>(
     additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
-    let Shape::Vector { index, vector, near, limit, .. } = &query.shape else { unreachable!() };
+    let Shape::Vector { vector, .. } = &query.shape else { unreachable!() };
     let previous_entries = work.as_ref().map(|work| work.index_entries);
-    let Some(IndexKind::Vector { recall, .. }) = defined.def.index(index).map(|def| &def.kind) else { unreachable!() };
-    let target = match near {
-        Some(Nearness::Approximate { recall }) => recall.0,
-        _ => recall.map_or(0.95, |recall| recall.0),
-    };
-    let limit = if *limit == 0 { 128 } else { (*limit as usize).min(128) };
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
     for router in &routers { generation.update(router.key.identity); }
@@ -2092,7 +2086,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let places = BTreeSet::from([id.scope.place.clone()]);
         let sections = captured.sections(&router.key, &range, &places, &routers, budget).await?;
         let calibrated = match &router.calibration {
-            Some(calibration) => calibration.cells(limit, target, router.model.leaves()),
+            Some(calibration) => ranking.calibrated_cells(calibration, router.model.leaves()),
             None => {
                 // Once the reader advances past activation, an older retained cut can
                 // still establish recall without reaching into later model versions.

@@ -10,7 +10,7 @@ use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;
 /// The depth of every component's ranking, whatever the fused limit or page.
-pub const MAX_FUSE_WINDOW: u32 = 128;
+pub const MAX_FUSE_WINDOW: u32 = super::ranked::MAX_RANKED_HITS as u32;
 const RANK_OFFSET: f64 = 60.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +59,7 @@ pub type ComponentRanks = Vec<Option<u32>>;
 /// A row absent from every contributing window has no score.
 pub fn fusion_score(slots: impl IntoIterator<Item = (F64, Option<u32>)>) -> Option<F64> {
     let mut terms: Vec<_> = slots.into_iter().filter_map(|(weight, rank)| {
+        if weight.0 == 0.0 { return None; }
         rank.map(|rank| weight.0 / (RANK_OFFSET + f64::from(rank)))
     }).collect();
     if terms.is_empty() { return None; }
@@ -294,6 +295,19 @@ mod tests {
         }
         assert_eq!(fusion_score([a, absent]), fusion_score([absent, (F64(62.0), Some(2))]));
         assert_eq!(fusion_score([absent, (F64(0.0), None)]), None);
+        assert_eq!(fusion_score([absent, (F64(0.0), Some(1))]), None);
+    }
+
+    #[test]
+    fn two_half_ulp_contributions_survive_even_when_the_largest_term_arrives_first() {
+        let half = f64::EPSILON / 2.0;
+        let a = (F64(61.0), Some(1));
+        let b = (F64(62.0 * half), Some(2));
+        let c = (F64(63.0 * half), Some(3));
+        assert_eq!((1.0 + half + half).to_bits(), 0x3ff0_0000_0000_0000);
+        for slots in [[a, b, c], [c, a, b], [b, c, a]] {
+            assert_eq!(fusion_score(slots).unwrap().0.to_bits(), 0x3ff0_0000_0000_0001);
+        }
     }
 
     #[test]

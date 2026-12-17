@@ -8,7 +8,7 @@ use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
-use rtdb_index::router::{FirstPageRecall, cosine_distance};
+use rtdb_index::router::{FirstPageRecall, RouterCalibration, cosine_distance};
 
 impl Nearness {
     pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
@@ -151,6 +151,13 @@ impl<R: Clone> VectorRanking<'_, R> {
         if self.mode.requires_exact() { return self; }
         self.budget = VectorBudget::Calibrated(FirstPageRecall::new(self.window.required_hits(recall.0)));
         self
+    }
+
+    pub(crate) fn calibrated_cells(&self, calibration: &RouterCalibration, leaves: usize) -> usize {
+        match self.mode {
+            Nearness::Approximate { recall } => calibration.cells(self.window.page_size(), recall.0, leaves),
+            Nearness::Exact => leaves,
+        }
     }
 
     /// Certifies the fixed candidate ranking independently of a page cursor.
