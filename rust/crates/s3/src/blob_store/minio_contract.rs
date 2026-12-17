@@ -8,8 +8,12 @@ use aws_sdk_s3::{
         LifecycleRuleFilter, ObjectLockEnabled,
     },
 };
+use bytes::Bytes;
 use logkeeper_net::S3Objects;
-use rtdb_blob::{IoRegion, NamespaceId, contract, error::Error};
+use rtdb_blob::{
+    BlobRetirement, BlobStore, CreateOutcome, EraseOutcome, IoRegion, NamespaceId, ObjectKey,
+    ReadContext, ReplaceOutcome, VersionEntry, VersionInventory, contract, error::Error,
+};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::TcpNetwork;
 use rtdb_outbound::{
@@ -241,6 +245,81 @@ async fn versioned_minio_store() -> S3BlobStore {
 async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
     let store = versioned_minio_store().await;
     contract::exercise(&store, "blob-contract").await;
+}
+
+async fn seed_version_history(store: &S3BlobStore) -> Vec<VersionEntry> {
+    let prefix = ObjectKey::new("dir").unwrap();
+    let key = ObjectKey::new("dir/item").unwrap();
+    let sibling = ObjectKey::new("dir/item-neighbor").unwrap();
+    let CreateOutcome::Created(tag) = store.create(&key, Bytes::from_static(b"old")).await.unwrap() else {
+        panic!("expected a new key");
+    };
+    assert!(matches!(
+        store.replace(&key, &tag, Bytes::from_static(b"updated")).await.unwrap(),
+        ReplaceOutcome::Replaced(_)
+    ));
+    let marker = store.client.delete_object().bucket(&store.bucket).key(key.as_str()).send().await.unwrap();
+    let body = Bytes::from_static(b"keep");
+    assert!(matches!(store.create(&sibling, body).await.unwrap(), CreateOutcome::Created(_)));
+
+    let page = store.list_versions(Some(&prefix), None, 10).await.unwrap();
+    assert!(page.next.is_none());
+    let mut entries = page.entries;
+    entries.sort_by_key(|entry| (entry.key != key, !entry.is_delete_marker, entry.size));
+    assert_eq!(entries.len(), 4);
+    let observed: Vec<_> = entries.iter()
+        .map(|entry| (&entry.key, entry.size, entry.is_latest, entry.is_delete_marker))
+        .collect();
+    assert_eq!(observed, [
+        (&key, 0, true, true),
+        (&key, 3, false, false),
+        (&key, 7, false, false),
+        (&sibling, 4, true, false),
+    ]);
+    assert_eq!(entries[0].version.version, marker.version_id().unwrap());
+    assert_ne!(entries[1].version, entries[2].version);
+    entries
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn version_pagination_over_minio() {
+    let store = versioned_minio_store().await;
+    let expected = seed_version_history(&store).await;
+    let prefix = ObjectKey::new("dir").unwrap();
+    let mut entries = Vec::new();
+    let mut next = None;
+    for _ in 0..5 {
+        let page = store.list_versions(Some(&prefix), next.as_ref(), 1).await.unwrap();
+        assert!(page.entries.len() <= 1);
+        entries.extend(page.entries);
+        next = page.next;
+        if next.is_none() {
+            break;
+        }
+    }
+    assert!(next.is_none());
+    assert_eq!(entries.len(), expected.len());
+    for version in expected {
+        assert!(entries.contains(&version));
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn exact_version_erasure_over_minio() {
+    let store = versioned_minio_store().await;
+    let entries = seed_version_history(&store).await;
+    let key = ObjectKey::new("dir/item").unwrap();
+    let prefix = ObjectKey::new("dir").unwrap();
+    let sibling = ObjectKey::new("dir/item-neighbor").unwrap();
+    let body = Bytes::from_static(b"keep");
+    assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+    assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+    let remaining = store.list_versions(Some(&prefix), None, 10).await.unwrap();
+    assert!(remaining.next.is_none());
+    assert_eq!(remaining.entries, entries[3..]);
+    assert_eq!(store.read(&sibling, None, &ReadContext::foreground()).await.unwrap(), body);
 }
 
 #[tokio::test]

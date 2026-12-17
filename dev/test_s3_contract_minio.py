@@ -10,6 +10,8 @@ import unittest
 RUNNER = Path(__file__).with_name("s3-contract-minio.sh").resolve()
 BLOB = "blob_store_contract_over_minio"
 OPERATIONS = "blob_store_operations_over_minio_without_the_lifecycle_probe"
+VERSIONS = "version_pagination_over_minio"
+ERASURE = "exact_version_erasure_over_minio"
 REGISTER = "register_contract_over_minio"
 
 
@@ -47,16 +49,18 @@ class MinioRunner(unittest.TestCase):
     def test_exact_results_pass(self):
         result = self.run_contract("success")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in (BLOB, OPERATIONS, REGISTER):
+        for name in (BLOB, OPERATIONS, VERSIONS, ERASURE, REGISTER):
             self.assertIn("PASS " + name, result.stdout.splitlines())
 
-    def test_failure_or_empty_selection_still_runs_register_contract(self):
+    def test_failure_or_empty_selection_still_runs_remaining_contracts(self):
         for mode in ("missing", "wrong", "failed"):
             with self.subTest(mode=mode):
                 result = self.run_contract(mode)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("FAIL " + OPERATIONS, result.stderr.splitlines())
                 self.assertNotIn("PASS " + OPERATIONS, result.stdout.splitlines())
+                self.assertIn("PASS " + VERSIONS, result.stdout.splitlines())
+                self.assertIn("PASS " + ERASURE, result.stdout.splitlines())
                 self.assertIn("PASS " + REGISTER, result.stdout.splitlines())
                 if mode == "failed":
                     self.assertIn("provider failure", result.stdout)

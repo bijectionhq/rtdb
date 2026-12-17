@@ -106,5 +106,7 @@ run_test() {
 status=0
 run_test rtdb-blob-contract blob_store_contract_over_minio || status=1
 run_test rtdb-blob-contract-operations blob_store_operations_over_minio_without_the_lifecycle_probe || status=1
+run_test rtdb-version-contract version_pagination_over_minio || status=1
+run_test rtdb-erasure-contract exact_version_erasure_over_minio || status=1
 run_test rtdb-register-contract register_contract_over_minio || status=1
 exit "$status"
