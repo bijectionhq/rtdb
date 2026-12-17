@@ -244,11 +244,33 @@ impl<'a> SpatialProbe<'a> {
         let (Some(reach), Area::Distance { radius_m, .. }) = (self.reach, &self.area) else { return false };
         let radius_m = *radius_m;
         self.sought = LeafRange::union(self.sought.iter().chain(&self.leaves).copied().collect());
-        if reach >= radius_m.min(MAX_POINT_DISTANCE_METRES) || window.lookahead_score().is_some_and(|score| score <= reach) { return false; }
+        if reach >= radius_m.min(MAX_POINT_DISTANCE_METRES) || window.lookahead().is_some_and(|rank| rank.score.0 <= reach) { return false; }
         let next = (reach * RING_GROWTH).min(radius_m);
         self.reach = Some(next);
         self.leaves = clip(LeafRange::uncovered(&self.area.leaves(Some(next)), &self.sought), self.envelope);
         true
+    }
+
+    /// Keeps of the leaves a finished read sought only those that can still change its page. False where that is all of
+    /// them. A page with a lookahead depends on no row ranked past it: while the lookahead stands, such a row can neither
+    /// enter the page nor decide whether it resumes, and a change of the lookahead itself lies within the kept leaves. A
+    /// region page that ended at `cut` depends on no leaf after it. Any other page is short, so every sought leaf can fill it.
+    pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, cut: Option<&RankedPosition>) -> bool {
+        let Some(bound) = cut.map(|cut| Rank { score: cut.score, cell: cut.cell }).or_else(|| window.lookahead()) else { return false };
+        self.leaves = if self.area.is_region() {
+            clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last: bound.cell }))
+        } else {
+            // The rings hold every row as near as the lookahead, so a cover of its distance is cut back to them.
+            let near = self.area.leaves(Some(bound.score.0));
+            self.sought.iter().flat_map(|ring| clip(near.clone(), Some(*ring))).collect()
+        };
+        true
+    }
+
+    /// The posting ranges of the leaves the read is left with at `place`, sought as the read sought them.
+    pub(crate) fn settled_ranges(&self, place: &[u8]) -> Vec<KeyRange> {
+        if !self.area.is_region() { return self.ranges(place).collect(); }
+        self.leaves.iter().flat_map(|leaves| self.leaf_ranges(place, *leaves).collect::<Vec<_>>()).collect()
     }
 
     pub fn entries<'read, 'section>(

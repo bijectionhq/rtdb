@@ -369,7 +369,8 @@ entity TypedRead {
     -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
     -- A staged edit replaces the committed timeline at its selected key for this query alone.
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
-    -- Text, vector and fused pages contain at most 128 rows, spatial pages at most 4,096, and every ranked page carries the whole-place footprint of the query even when empty.
+    -- Text, vector and fused pages contain at most 128 rows, spatial pages at most 4,096.
+    -- Text, vector and fused pages carry the whole-place footprint of the query even when empty.
     -- When the rank position names a committed hit, its row coordinate is the originating version followed by the ordinal within that version.
     -- A text read using published statistics records its posting ranges and the admitted (label, epoch) vector for each selected place and serving generation.
     -- A non-temporal text read selects physical slices at the pinned cut's system instant, including when it falls back to exact section statistics.
@@ -491,7 +492,9 @@ entity TypedRead {
     -- Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, then ascending ID, place, originating version, ordinal and valid start.
     -- A spatial region, a box or a geometry with an optional distance, scores every hit zero and orders by ascending leaf cell, then ID, place, originating version, ordinal and valid start.
     -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
-    -- A typed distance read widens its leaf cover in rings until its page is settled, and its footprint is every range it sought.
+    -- A typed distance read widens its leaf cover in rings until its page is settled.
+    -- A spatial page with a lookahead depends on the sought leaves that can hold a row ranked no later than the lookahead, and a region page that spends its bound on the leaves through its cut.
+    -- Every other spatial page depends on every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.
     -- A spatial region page that spends its candidate bound ends with a continuation after its last admitted candidate, and may hold fewer hits than its limit.
     -- The exact spatial predicate runs after matching the visible row version and residual filter at the same cut.

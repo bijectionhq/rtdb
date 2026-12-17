@@ -2037,6 +2037,15 @@ async fn spatial_answer<S: SectionSource>(
             }
         }
     }
+    if probe.settle(&window, cut.as_ref()) {
+        let held = |range: &KeyRange| (range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64;
+        let mut settled = Vec::new();
+        for range in places.iter().flat_map(|place| probe.settled_ranges(place)) {
+            budget.charge(held(&range))?;
+            settled.push(range);
+        }
+        budget.release(std::mem::replace(&mut sought, settled).iter().map(held).sum());
+    }
     sought.sort_unstable();
     let mut page = window.finish_cut(cut);
     page.footprint = range_footprint(&query.predicate, key, sought);

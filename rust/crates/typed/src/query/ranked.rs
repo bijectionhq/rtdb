@@ -329,9 +329,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         None
     }
 
-    /// The current lookahead distance, usable to prune candidates with strictly worse lower bounds.
-    pub(super) fn lookahead_score(&self) -> Option<f64> {
-        (self.best.len() > self.limit).then(|| self.best.peek().expect("a full page has a lookahead").position.score.0)
+    /// The rank of the lookahead: a candidate with a strictly worse one can change neither the page nor whether it resumes.
+    pub(super) fn lookahead(&self) -> Option<Rank> {
+        (self.best.len() > self.limit).then(|| self.best.peek().expect("a full page has a lookahead").position.rank())
     }
 
     pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {

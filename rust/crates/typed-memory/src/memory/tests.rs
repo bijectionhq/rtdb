@@ -2237,6 +2237,75 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
 }
 
 #[test]
+fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_past_it() {
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let point = |id: u8, lon: f64| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+        Mutation::Put { table, row }
+    };
+    let delete = |id: u8| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default() };
+    let scope = ReaderScope::Unrestricted;
+    // The page holds 1 and 2, and 3 is its lookahead. Row 4 stands in the same search ring, well past the lookahead.
+    let woken = |area: SpatialArea, limit: u32, change: Mutation| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_point".into(),
+            kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![point(1, 1.0), point(2, 2.0), point(3, 3.0), point(4, 9.0)]);
+        let query = Query {
+            shape: Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit, after: None },
+            ..text()
+        };
+        let page = |db: &MemoryDatabase| {
+            let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(9), None)).unwrap();
+            let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
+            let rows = page.rows.iter().map(|((row, _), score)| (row.clone(), *score)).collect::<Vec<_>>();
+            (rows, page.resume.as_ref().map(|resume| resume.position.id.clone()), read.witnesses[0].clone().unwrap())
+        };
+        let (rows, resume, sealed) = page(&db);
+        let interest = db.register_witness(&sealed, &scope).unwrap();
+        apply(&mut db, 3, vec![change]);
+        let woken = db.witness_changes(&interest, &scope, Timestamp(9)).unwrap().is_some();
+        let (after, next, _) = page(&db);
+        // Silence is a claim about the page, whatever the change was.
+        assert!(woken || (rows, resume) == (after, next));
+        woken
+    };
+    let knn = || SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
+    let near = || SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(5_000_000.0) };
+    for area in [knn, near] {
+        for (change, expected) in [
+            (point(1, 1.5), true),
+            (delete(2), true),
+            (delete(3), true),
+            (point(5, 0.5), true),
+            (point(4, 0.5), true),
+            // An equal distance is decided by the row id, so it is always judged again.
+            (point(5, 3.0), true),
+            (point(5, 9.1), false),
+            (point(4, 9.1), false),
+            (delete(4), false),
+        ] {
+            assert_eq!(woken(area(), 2, change.clone()), expected, "{change:?}");
+        }
+        // A short page has no lookahead, so every row of the area can fill it.
+        assert!(woken(area(), 10, point(5, 9.1)));
+    }
+    // A region ranks by leaf cell, which no distance bounds: check only that silence is never wrong.
+    for limit in 1..=5 {
+        for change in [point(1, 1.5), point(5, 0.5), point(5, 3.5), point(4, 0.5), delete(1), delete(2), delete(3), delete(4)] {
+            woken(SpatialArea::Within { west: F64(0.0), south: F64(-1.0), east: F64(40.0), north: F64(1.0) }, limit, change);
+        }
+    }
+}
+
+#[test]
 fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_deletes_and_continuations() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, predicates::point_distance};
     use rtdb_typed::{model::F64, query::SpatialArea};

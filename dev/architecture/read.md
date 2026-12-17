@@ -213,7 +213,8 @@ The requested label admits the entire range or makes the group empty.
 If the group lacks the stored label, the reader admits each named version under the same visibility rule as a row read.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
 The page returns each queried table's definition at the cut.
-A text, vector or fused page contains at most 128 hits and a spatial page at most 4,096, and each carries the query's whole-place footprint even when empty.
+A text, vector or fused page contains at most 128 hits and a spatial page at most 4,096.
+Text, vector and fused pages carry the query's whole-place footprint even when empty, and a spatial page the [ranges that can still change it](spatial.md#typed-spatial-seeks).
 A spatial region page that spends its candidate bound ends early with a continuation after the last position it inspected.
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
 For epoch-scored text, the ranker scores admitted postings using the published corpus held by the pinned section source.

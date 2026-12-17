@@ -73,7 +73,12 @@ Seek by cell and escaped ID within each place, retaining later slices for a hit 
 Replay follows this same order including filtered rows.
 A distance page deduplicates versions across rings and refuses beyond 65,536 candidates rather than returning an uncertified prefix.
 Each admitted row has its own geometry allowance.
-The footprint covers the sought ranges, including empty ranges.
+The footprint covers the sought ranges that can still change the page, including empty ranges (`SpatialProbe::settle`).
+With a lookahead these are a distance read's leaves within the lookahead's distance, or a region's leaves through the lookahead's cell, because no row ranked past a standing lookahead can enter the page or end its continuation.
+A change of the lookahead itself lies in the kept leaves and rechecks the read.
+A region page cut at its candidate bound keeps the leaves through the cut, and a short page keeps every sought range.
+The cover is made of cells, so a row a little past the lookahead can still recheck.
+Vector pages have no such bound: a flat posting carries a one-bit code and no distance, and the reported examined count includes every ranked candidate.
 Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
 A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
