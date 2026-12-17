@@ -2810,8 +2810,10 @@ mod tests {
             use rtdb_value::labels::ReaderScope;
 
             let registers = DueStore::in_memory();
-            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch, _) = writer(&cell, &registers).await;
+            let clock = Arc::new(std::sync::atomic::AtomicI64::new(10));
+            let now = Arc::clone(&clock);
+            let cell = HostedCell::new(Arc::new(move || Timestamp(now.load(std::sync::atomic::Ordering::Relaxed))));
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
 
             // Write two committed rows into `app.rows`.
@@ -2931,6 +2933,20 @@ mod tests {
                 rows.arrow_ipc = bytes.into();
             }
             assert!(verify_audited_read_page(&tampered_ipc, TENANT.0, None).is_err());
+
+            assert_eq!(verified.live_rows, 2);
+            clock.store(61_000_000, std::sync::atomic::Ordering::Relaxed);
+            assert!(seat.maintenance().flush().await.unwrap().is_some());
+            let mut flushed_chunks = reading(&writer, epoch)
+                .await
+                .checked_read(DecodedRead::try_from(&audit_req).unwrap())
+                .await
+                .unwrap()
+                .chunks;
+            let flushed_page = flushed_chunks.next().await.unwrap().unwrap();
+            let flushed = verify_audited_read_page(&flushed_page, TENANT.0, None).unwrap();
+            assert_eq!(flushed.verified_rows, 2);
+            assert!(flushed.cut_version > verified.cut_version);
         }
     }
 }
