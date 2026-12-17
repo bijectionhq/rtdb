@@ -647,17 +647,57 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
     }
 }
 
-async fn open_session(
+async fn try_open_session(
     handle: &HostHandle,
+    db_name: &str,
     catalog: &str,
-) -> rtdb_session::session::Session {
+    effects: &rtdb_effects::Effects,
+) -> std::result::Result<
+    (rtdb_session::session::Session, Option<rtdb_host::handle::Attachment>),
+    Anomaly,
+> {
     let server = handle.server().expect("node server");
     let principal = server
         .authenticator()
         .verify_password(rtdb_auth::ROOT_USERNAME, "secret")
         .await
         .unwrap();
-    server.node().session(catalog, principal).unwrap()
+    let mut last_err = match server.node().session(catalog, Arc::clone(&principal)) {
+        Ok(session) => return Ok((session, None)),
+        Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => err,
+        Err(err) => return Err(err),
+    };
+
+    // Under chaos + parallel CPU contention, a self-seal reopen or transient seat withdrawal can
+    // briefly remove `catalog` from the node's local catalog, which SessionPlacement maps to
+    // `rtdb.auth/database-not-granted`. Wait briefly for an in-flight reopen to settle without
+    // burning excessive virtual time against keeper `MAX_WITNESS_STEP` (600s).
+    for delay_ms in [15u64, 30, 60, 120] {
+        effects
+            .monotonic()
+            .sleep(Duration::from_millis(delay_ms))
+            .await;
+        match server.node().session(catalog, Arc::clone(&principal)) {
+            Ok(session) => return Ok((session, None)),
+            Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => last_err = err,
+            Err(err) => return Err(err),
+        }
+    }
+
+    // If the seat was withdrawn/parked rather than reopening, re-attach at most once per attempt
+    // and hold the returned `Attachment` alive for the duration of the session operation.
+    if let Ok(attachment) = Box::pin(handle.attach(db_name)).await {
+        let attached_catalog = attachment.catalog().to_owned();
+        match server
+            .node()
+            .session(&attached_catalog, Arc::clone(&principal))
+        {
+            Ok(session) => return Ok((session, Some(attachment))),
+            Err(err) => last_err = err,
+        }
+    }
+
+    Err(last_err)
 }
 
 async fn execute_keyed_write(
@@ -677,8 +717,24 @@ async fn execute_keyed_write(
         ..Default::default()
     };
     let mut last_err = None;
-    for attempt in 0..8 {
-        let mut session = open_session(handle, catalog).await;
+    let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
+    for attempt in 0..12u64 {
+        let active_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
+        let (mut session, newly_attached) =
+            match try_open_session(handle, "simdb", active_catalog, effects).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    last_err = Some(err);
+                    effects
+                        .monotonic()
+                        .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
+                        .await;
+                    continue;
+                }
+            };
+        if let Some(att) = newly_attached {
+            held_attachment = Some(att);
+        }
         session.state_mut().begin_with(settings.clone()).unwrap();
         let stage = session
             .state_mut()
@@ -686,16 +742,28 @@ async fn execute_keyed_write(
             .await;
         if let Err(err) = stage {
             let _ = session.state_mut().rollback_tx();
+            let needs_reattach = matches!(err.kind, Kind::Route(_))
+                || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
             effects
                 .monotonic()
-                .sleep(Duration::from_millis(25 * (attempt + 1)))
+                .sleep(Duration::from_millis(25 * (attempt + 1).min(8)))
                 .await;
+            if needs_reattach {
+                if let Ok(att) = Box::pin(handle.attach("simdb")).await {
+                    held_attachment = Some(att);
+                }
+            }
             continue;
         }
         match session.state_mut().commit_tx(None).await {
             Ok(rtdb_session::session::CommitResult::Executed(result)) => {
                 if let Some(err) = result.error() {
+                    if matches!(err.kind, Kind::Route(_)) {
+                        if let Ok(att) = Box::pin(handle.attach("simdb")).await {
+                            held_attachment = Some(att);
+                        }
+                    }
                     last_err = Some(err.clone());
                 } else {
                     let tx_key = result.tx_key();
@@ -704,13 +772,25 @@ async fn execute_keyed_write(
             }
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
             Err(err) => {
+                if matches!(err.kind, Kind::Route(_))
+                    || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED
+                {
+                    if let Ok(att) = Box::pin(handle.attach("simdb")).await {
+                        held_attachment = Some(att);
+                    }
+                }
                 last_err = Some(err);
             }
         }
         effects
             .monotonic()
-            .sleep(Duration::from_millis(30 * (attempt + 1)))
+            .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
             .await;
+        if attempt >= 3 {
+            // Allow real-monotonic keeper silence guards (`quiet_ms = 1000ms`) during a self-seal
+            // to elapse without exhausting retries in milliseconds of real time.
+            std::thread::sleep(Duration::from_millis(75));
+        }
     }
     Err(last_err.expect("write failed without error"))
 }
@@ -723,8 +803,26 @@ async fn linearizable_read_docs(
     min_known_time: Timestamp,
     effects: &rtdb_effects::Effects,
 ) -> ObservedRead {
-    for attempt in 0..10 {
-        let mut session = open_session(handle, catalog).await;
+    let mut last_err: Option<String> = None;
+    let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
+    for attempt in 0..20u64 {
+        let current_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
+        let (mut session, newly_attached) =
+            match try_open_session(handle, "simdb", current_catalog, effects).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    last_err = Some(format!("open_session: {err:?}"));
+                    effects
+                        .monotonic()
+                        .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
+                        .await;
+                    continue;
+                }
+            };
+        if let Some(att) = newly_attached {
+            held_attachment = Some(att);
+        }
+        let active_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         match session
             .query_sql("SELECT _id, val FROM docs ORDER BY _id", vec![])
             .await
@@ -733,15 +831,19 @@ async fn linearizable_read_docs(
                 let cut = cursor
                     .context()
                     .catalog
-                    .database(catalog)
+                    .database(active_catalog)
                     .unwrap()
                     .partitions()[0]
                     .cut();
                 let mut rows = BTreeMap::new();
                 let mut read_ok = true;
+                let mut needs_reattach = false;
                 while let Some(batch) = match cursor.next_batch().await {
                     Ok(batch) => batch,
-                    Err(_) => {
+                    Err(err) => {
+                        needs_reattach = matches!(err.kind, Kind::Route(_))
+                            || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
+                        last_err = Some(format!("next_batch: {err:?}"));
                         read_ok = false;
                         None
                     }
@@ -771,6 +873,11 @@ async fn linearizable_read_docs(
                         rows,
                     };
                 }
+                if needs_reattach {
+                    if let Ok(att) = Box::pin(handle.attach("simdb")).await {
+                        held_attachment = Some(att);
+                    }
+                }
             }
             Err(err) => {
                 // Before the first write creates `docs`, table-not-found is expected only if min_known_version == 0.
@@ -784,14 +891,27 @@ async fn linearizable_read_docs(
                         rows: BTreeMap::new(),
                     };
                 }
+                let needs_reattach = matches!(err.kind, Kind::Route(_))
+                    || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
+                last_err = Some(format!("query_sql: {err:?}"));
+                if needs_reattach {
+                    if let Ok(att) = Box::pin(handle.attach("simdb")).await {
+                        held_attachment = Some(att);
+                    }
+                }
             }
         }
         effects
             .monotonic()
-            .sleep(Duration::from_millis(30 * (attempt + 1)))
+            .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
             .await;
+        if attempt >= 3 {
+            // Allow real-monotonic keeper silence guards (`quiet_ms = 1000ms`) during a self-seal
+            // to elapse without exhausting retries in milliseconds of real time.
+            std::thread::sleep(Duration::from_millis(75));
+        }
     }
-    panic!("linearizable read '{reader}' could not complete after retries");
+    panic!("linearizable read '{reader}' could not complete after retries (last_err={last_err:?})");
 }
 
 async fn attach_with_retry(
@@ -805,7 +925,11 @@ async fn attach_with_retry(
         match handle.attach(name).await {
             Ok(attachment) => return attachment,
             Err(_) => {
-                effects.monotonic().sleep(Duration::from_millis(500)).await;
+                effects.monotonic().sleep(Duration::from_millis(200)).await;
+                // Advance a small slice of real monotonic time alongside virtual retry backoff so
+                // logkeeper-keeper's real-time `quiet_ms` silence guard settles without spinning
+                // virtual time past `MAX_WITNESS_STEP` (600s).
+                std::thread::sleep(Duration::from_millis(50));
             }
         }
     }
@@ -897,6 +1021,24 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     let cache_f1 = tempfile::tempdir().unwrap();
 
     let (writes, reads, final_rows) = cell.block_on(async {
+        // Bound virtual-time auto-advance rate under `start_paused(true)` so OS preemption of
+        // `spawn_blocking` keeper WAL steps under heavy parallel CPU load cannot race virtual
+        // time past `idle_park` or keeper `MAX_WITNESS_STEP` (600s).
+        let pacer_cancel = tokio_util::sync::CancellationToken::new();
+        let pacer_token = pacer_cancel.clone();
+        let pacer_clock = Arc::clone(effects.monotonic());
+        let pacer = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = pacer_token.cancelled() => break,
+                    _ = pacer_clock.sleep(Duration::from_millis(500)) => {
+                        std::thread::sleep(Duration::from_millis(3));
+                    }
+                }
+            }
+        });
+
         let members = cell.keepers().members();
         assert_eq!(members.len(), 6, "expected 6-keeper 3-zone cluster");
 
@@ -1100,10 +1242,12 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         assert_eq!(node1_life.stopped().await, HostExit::Killed);
         node1_task.await.unwrap().unwrap();
 
-        // Advance virtual time past member_ttl (6s) + 2q (2s) so node-2 observes node-1's membership expired,
-        // and let logkeeper-keeper's real-monotonic silence guard (`quiet_ms = 1000ms`) elapse before fencing.
+        // First let logkeeper-keeper's real-monotonic silence guard (`quiet_ms = 1000ms`) elapse
+        // while virtual time is paused (node-1 is already dead), THEN advance virtual time past
+        // member_ttl (6s) + 2q (2s) so node-2 observes node-1 expired with keepers already silent
+        // and never spins virtual retries past `MAX_WITNESS_STEP` (600s).
+        std::thread::sleep(Duration::from_millis(1_150));
         effects.monotonic().sleep(Duration::from_secs(10)).await;
-        std::thread::sleep(Duration::from_millis(1_100));
 
         // Heal the WallAhead keeper back into nominal tolerance on restart so takeover + post-takeover run cleanly.
         assert!(cell.keepers().stop(wall_ahead_keeper));
@@ -1251,6 +1395,8 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         let final_rows = final_read.rows;
 
         // Clean shutdown of remaining processes.
+        pacer_cancel.cancel();
+        let _ = pacer.await;
         drop(att2);
         node2.shutdown();
         follower1.shutdown();
@@ -1294,7 +1440,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let workers = std::thread::available_parallelism()
         .map_or(4, std::num::NonZeroUsize::get)
         .min(seeds.len().max(1))
-        .min(8);
+        .min(4);
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
