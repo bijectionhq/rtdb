@@ -662,6 +662,8 @@ pub struct OrderedPage {
     columns: Vec<String>,
     pub reverse: bool,
     window: OrderedWindow,
+    // Only columns omitted from ORDER BY disappear from the merge key.
+    omitted: usize,
     cursor: Option<OrderedCursor>,
 }
 
@@ -714,12 +716,17 @@ impl OrderedPage {
 
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = OrderedRun<'a>> + 'a {
         self.window.prefixes.iter().filter_map(move |values| {
-            let (prefix, prefix_end) = ordered_prefix(place, values)?;
+            let mut prefix = ordered_tuple_key(place, &values[..self.omitted])?;
+            let suffix_start = prefix.len();
+            for value in &values[self.omitted..] {
+                if !ordered_field(&value.field(), &mut prefix) { return None; }
+            }
+            let prefix_end = successor(&prefix);
             let (start, end) = &self.window.next;
             let mut lo = [prefix.as_slice(), start].concat();
             let mut hi = if end.is_empty() { prefix_end } else { [prefix.as_slice(), end].concat() };
             if let Some(after) = &self.cursor {
-                let cursor = [prefix.as_slice(), &after.suffix].concat();
+                let cursor = [&prefix[..suffix_start], &after.suffix].concat();
                 let includes_tie = after.place.as_deref().is_some_and(|cursor_place| {
                     place > cursor_place || (after.within_row && place == cursor_place)
                 });
@@ -729,7 +736,7 @@ impl OrderedPage {
                     lo = lo.max(if includes_tie { cursor } else { successor(&cursor) });
                 }
             }
-            (lo < hi).then_some(OrderedRun { range: (lo, hi), suffix_start: prefix.len(), place })
+            (lo < hi).then_some(OrderedRun { range: (lo, hi), suffix_start, place })
         })
     }
 }
@@ -771,14 +778,10 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         if !columns[leading..].iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
             continue;
         }
-        let sets = columns[..leading].iter().map(|column| filter.and_then(|filter| pinned(filter, column))).collect::<Option<Vec<_>>>();
-        let Some(sets) = sets else { continue };
-        if sets.iter().fold(1usize, |product, values| product.saturating_mul(values.len().max(1))) > MAX_ORDERED_PREFIXES {
-            continue;
-        }
-        let next = columns.get(leading).and_then(|column| filter.map(|filter| next_range(filter, column))).unwrap_or_default();
+        let (sets, next) = ordered_constraints(columns, filter);
+        if sets.len() < leading { continue; }
         let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
-        return Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, cursor });
+        return Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, omitted: leading, cursor });
     }
     None
 }
@@ -1276,6 +1279,46 @@ mod tests {
                         ordered_bytes(&[id], &mut key);
                         let admitted = if descending { (rank, id) < (3, b'm') } else { (rank, id) > (3, b'm') };
                         assert_eq!(ranges.iter().any(|run| within(&run.range, &key)), name != b'c' && rank >= 2 && admitted);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn membership_seeks_keep_requested_prefixes_in_the_merge_key_and_resume() {
+        let part = |name| Value::Binary(vec![name]);
+        let field = Column::Field("part".into());
+        let rank = Column::Field("rank".into());
+        let predicate = every_place(Some(Filter::And(vec![
+            Filter::In { column: field.clone(), values: vec![part(3), part(1), part(2), part(1), Value::Null] },
+            Filter::Compare { column: rank.clone(), op: Compare::Lt, value: Value::Int64(5) },
+        ])));
+        let place = b"home";
+        let key = |name, number, id| {
+            let mut bytes = ordered_tuple_key(place, &[part(name), Value::Int64(number)]).unwrap();
+            ordered_bytes(&[id], &mut bytes);
+            bytes
+        };
+        let suffix = &key(2, 3, 7)[ordered_place(place).len()..];
+        for descending in [false, true] {
+            let order = [field.clone(), rank.clone(), Column::Id].map(|column| OrderKey { column, descending });
+            let mut plan = ordered_page(&parts_table(), &predicate, &order, None).unwrap();
+            let runs = plan.ranges(place).collect::<Vec<_>>();
+            assert_eq!(runs.len(), 3);
+            assert!(runs.iter().all(|run| run.suffix_start == ordered_place(place).len()));
+            let observed = runs.iter().filter_map(|run| run.through(suffix, place, descending)).collect::<Vec<_>>();
+            plan.after_candidate(suffix.to_vec(), place.to_vec());
+            let remaining = plan.ranges(place).collect::<Vec<_>>();
+            assert_eq!(remaining.len(), 2);
+            for name in 0..=4 {
+                for number in 2..=5 {
+                    for id in 6..=8 {
+                        let bytes = key(name, number, id);
+                        let selected = (1..=3).contains(&name) && number < 5;
+                        let later = if descending { (name, number, id) < (2, 3, 7) } else { (name, number, id) > (2, 3, 7) };
+                        assert_eq!(observed.iter().any(|range| within(range, &bytes)), selected && !later);
+                        assert_eq!(remaining.iter().any(|run| within(&run.range, &bytes)), selected && later);
                     }
                 }
             }
