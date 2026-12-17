@@ -572,25 +572,34 @@ struct GcsChildResponse {
     missing_names: bool,
 }
 
-fn gcs_child_name(raw: &serde_json::value::RawValue) -> Option<String> {
-    struct ObjectName;
-    impl<'de> serde::de::Visitor<'de> for ObjectName {
-        type Value = String;
+/// Serde also accepts positional arrays for derived structs. GCS records have named fields.
+struct JsonObject<T>(T);
 
-        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            out.write_str("a listed object with one name")
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(field: D) -> std::result::Result<Self, D::Error> {
+        struct Fields<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Fields<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("a GCS JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> std::result::Result<Self::Value, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
+            }
         }
 
-        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> std::result::Result<String, A::Error> {
-            #[derive(Deserialize)]
-            struct NamedObject { name: String }
-
-            NamedObject::deserialize(serde::de::value::MapAccessDeserializer::new(map))
-                .map(|object| object.name)
-        }
+        field.deserialize_map(Fields(std::marker::PhantomData))
     }
-    let mut field = serde_json::Deserializer::from_str(raw.get());
-    serde::Deserializer::deserialize_map(&mut field, ObjectName).ok()
+}
+
+fn gcs_child_name(raw: &serde_json::value::RawValue) -> Option<String> {
+    #[derive(Deserialize)]
+    struct NamedObject { name: String }
+
+    serde_json::from_str::<JsonObject<NamedObject>>(raw.get()).ok().map(|JsonObject(object)| object.name)
 }
 
 impl<'de> Deserialize<'de> for GcsChildResponse {
