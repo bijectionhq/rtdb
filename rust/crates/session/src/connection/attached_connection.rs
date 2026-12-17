@@ -258,13 +258,14 @@ impl Node {
         let visibility = principal.decision_visibility(database);
         let admitted = crate::admission::write_provenance(principal, database, admission)?;
         let database = self.writable_database(database, placement)?;
+        let namespace = crate::admission::receipt_namespace(principal, &database, principal.labels_on(database.name()))?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let now = self.now();
         let submitting = Submitting::new(SubmissionKey::for_commit(commit.key, now, commit.statement_timeout), now, commit.statement_timeout);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
-        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, submitting, clocks, || self.now(), cancellation).await?;
+        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, namespace, submitting, clocks, || self.now(), cancellation).await?;
         tracing::debug!(target: "rtdb::session::commit",
             admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
             submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);

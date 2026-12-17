@@ -1073,3 +1073,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(session): keep a commit in doubt until a recorded decision answers its key (lane rtdb-kernel2 02, M17).
   Written and unrun: `cargo test --locked -p rtdb-session --lib txn::tests`, `cargo test --locked -p rtdb-session --lib connection::write_retry::tests`, `cargo test --locked -p rtdb-pgwire --lib error::tests`.
   Qualification a green suite does not show: that RTDB transport can deliver an earlier send after a later reply (the premise the fix guards against); Flight SQL keeps the reason's gRPC code and carries `MAY_HAVE_APPLIED` only in `rtdb-error-bin`.
+- fix(session): scope SQL retry keys by the principal's receipt namespace (lane rtdb-kernel2 02, 13 X-A5).
+  Written and unrun: `cargo test --locked -p rtdb-session --lib txn::tests::a_wire_key_is_stable_per_principal_namespace_nonce_and_kind`, `cargo test --locked -p rtdb-session --lib connection::write_retry::tests`, then `cargo check --locked -p rtdb-session --tests`.
+  Qualification a green suite does not show: a label-scoped principal whose database has no authenticated birth key is now refused KeyMissing at SQL commit, as Native admission already refuses it.

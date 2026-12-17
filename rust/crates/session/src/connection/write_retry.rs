@@ -65,16 +65,16 @@ pub trait ResolveAttempt: Send {
     async fn resolve(&mut self) -> Result<ClaimedWrite>;
 }
 
-/// Has `writer` decide the write under `submitting`'s one key, scoped to `user`, and answers its outcome: a key the
+/// Has `writer` decide the write under `submitting`'s one key, scoped to the principal's receipt `namespace`, and answers its outcome: a key the
 /// writer decided for another body is answered as that decision's abort. A call that ends without a decision under the
 /// key after any send of unknown fate reports the key's outcome unknown, keeping the reason it ended with.
 #[allow(clippy::too_many_arguments)]
 pub async fn complete_write(
-    writer: &dyn Writer, submitting: &mut Submitting, user: Option<&str>, fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
+    writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     first: FirstAttempt, fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
-    let decided = decide(writer, submitting, user, fingerprint, admitted, first, fresh, clocks, memory, cancellation).await;
+    let decided = decide(writer, submitting, namespace, fingerprint, admitted, first, fresh, clocks, memory, cancellation).await;
     let (key, decided) = decided.map_err(|error| submitting.settle(error))?;
     match decided {
         Decided::TakenKey(anchor) => {
@@ -107,19 +107,19 @@ enum Decided {
     TakenKey(Place),
 }
 
-/// Has `writer` decide the write under its single logical key (`submitting.key().wire_key(user)`), with the key's
+/// Has `writer` decide the write under its single logical key (`submitting.key().wire_key(namespace)`), with the key's
 /// `not_after` on every request, re-resolving unread claim conflicts under the same key and resubmitting non-deciding
 /// replies through [`submit`] (Pass N §3.1, N-2, N-6: one key per logical transaction, no attempt keys). Every request
 /// carries the provenance of the Permit that `admitted` the write, which the writer commits with its events.
 /// An unrecorded claim conflict decides nothing under the key: it leaves an earlier send of unknown fate in doubt.
 #[allow(clippy::too_many_arguments)]
 async fn decide(
-    writer: &dyn Writer, submitting: &mut Submitting, user: Option<&str>, fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
+    writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     mut first: FirstAttempt,
     fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
-    let key = submitting.key().wire_key(user);
+    let key = submitting.key().wire_key(namespace);
     let mut anchor = match &first {
         FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
         FirstAttempt::None => Place::Home,
@@ -246,6 +246,8 @@ mod tests {
     use rtdb_value::{error::Code, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
+    const ALICE: [u8; 32] = [0xA1; 32];
+
     fn client_key() -> SubmissionKey {
         SubmissionKey::Client(ClientKey::new(b"order-7".to_vec(), Timestamp::MAX).unwrap())
     }
@@ -369,19 +371,19 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         let memory = MemoryBudget::new(1 << 20);
-        let (_, first) = decide(&writer, &mut submitting(client_key()), Some("alice"), [9; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
+        let (_, first) = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
             .await.unwrap();
         assert!(matches!(first, Decided::Receipt(_)));
         assert_eq!(writer.0.lock().unwrap().anchors, vec![Place::Home], "before any resolution the write's anchor is unknown");
 
-        let other = complete_write(&writer, &mut submitting(client_key()), Some("alice"), [8; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
+        let other = complete_write(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
             .await.unwrap();
         assert!(matches!(other, TransactionResult::Aborted { .. }));
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
 
         let before = writer.0.lock().unwrap().anchors.len();
         let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
-        complete_write(&writer, &mut submitting(client_key()), Some("alice"), [9; 32], None, read, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new()).await.unwrap();
+        complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, read, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
 
@@ -403,7 +405,7 @@ mod tests {
 
     async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(Vec<u8>, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
-        decide(writer, &mut submitting, Some("alice"), [9; 32], None, FirstAttempt::None, resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+        decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     #[tokio::test]
@@ -439,7 +441,7 @@ mod tests {
 
         let mut resolutions = Resolutions::default();
         let (key, Decided::Receipt(answer)) = run(&writer, &mut resolutions).await.unwrap() else { panic!("the retry is answered a receipt") };
-        let wire = client_key().wire_key(Some("alice"));
+        let wire = client_key().wire_key(&ALICE);
         assert_eq!(key, wire, "one key per logical transaction is kept across conflicts and retries");
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(answer.basis, writer.0.lock().unwrap().decided[&wire].1.basis);
@@ -463,7 +465,7 @@ mod tests {
         let mut resolutions = Resolutions::default();
         let (decided, ()) = tokio::join!(run(&writer, &mut resolutions), recover);
         let (key, Decided::Receipt(answer)) = decided.unwrap() else { panic!("the write is answered a receipt") };
-        assert_eq!(key, client_key().wire_key(Some("alice")));
+        assert_eq!(key, client_key().wire_key(&ALICE));
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
     }
@@ -476,7 +478,7 @@ mod tests {
         let mut resolutions = Resolutions::default();
         let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
         let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
-        let refused = decide(&writer, &mut minted, Some("alice"), [9; 32], None, read, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+        let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
@@ -488,13 +490,13 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         run(&writer, &mut Resolutions::default()).await.unwrap();
-        let other = decide(&writer, &mut submitting(client_key()), Some("alice"), [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
+        let other = decide(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
         assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
     }
 
     async fn commit(writer: &FakeWriter, first: FirstAttempt, timeout: Option<Duration>) -> Result<TransactionResult> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
-        complete_write(writer, &mut submitting, Some("alice"), [9; 32], None, first, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+        complete_write(writer, &mut submitting, &ALICE, [9; 32], None, first, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     fn overloaded() -> Anomaly {

@@ -191,16 +191,16 @@ impl SubmissionKey {
         matches!(self, Self::Client(_))
     }
 
-    /// The bytes the writer's ledger keys this submission by, scoped to the submitting principal's `user` and to the
-    /// key's kind, so a client nonce never names a minted key.
-    pub fn wire_key(&self, user: Option<&str>) -> Vec<u8> {
+    /// The bytes the writer's ledger keys this submission by, scoped to the submitting principal's receipt `namespace`
+    /// (`crate::admission::receipt_namespace`: its credential's stable identity, never a display name that a principal
+    /// without an account would share) and to the key's kind, so a client nonce never names a minted key.
+    pub fn wire_key(&self, namespace: &[u8; 32]) -> Vec<u8> {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.session/retry-key/v2\0");
+        hash.update(b"rtdb.session/retry-key/v3\0");
         hash.update([match self { Self::Client(_) => 0u8, Self::Session { .. } => 1u8 }]);
-        for part in [user.unwrap_or_default().as_bytes(), self.nonce_bytes()] {
-            hash.update((part.len() as u64).to_be_bytes());
-            hash.update(part);
-        }
+        hash.update(namespace);
+        hash.update((self.nonce_bytes().len() as u64).to_be_bytes());
+        hash.update(self.nonce_bytes());
         hash.finalize().to_vec()
     }
 }
@@ -536,15 +536,17 @@ mod tests {
     }
 
     #[test]
-    fn a_wire_key_is_stable_per_principal_nonce_and_kind() {
+    fn a_wire_key_is_stable_per_principal_namespace_nonce_and_kind() {
+        const ALICE: [u8; 32] = [0xA1; 32];
+        const BOB: [u8; 32] = [0xB0; 32];
         let key = |nonce: &[u8]| SubmissionKey::Client(ClientKey::new(nonce.to_vec(), Timestamp(9)).unwrap());
-        assert_eq!(key(b"order-7").wire_key(Some("alice")), key(b"order-7").wire_key(Some("alice")));
-        assert_ne!(key(b"order-7").wire_key(Some("alice")), key(b"order-7").wire_key(Some("bob")));
-        assert_ne!(key(b"order-7").wire_key(Some("alice")), key(b"order-8").wire_key(Some("alice")));
+        assert_eq!(key(b"order-7").wire_key(&ALICE), key(b"order-7").wire_key(&ALICE));
+        assert_ne!(key(b"order-7").wire_key(&ALICE), key(b"order-7").wire_key(&BOB), "two key-only principals never share a nonce space");
+        assert_ne!(key(b"order-7").wire_key(&ALICE), key(b"order-8").wire_key(&ALICE));
         let nonce = [7u8; 16];
         let session = SubmissionKey::Session { nonce, not_after: Timestamp(9) };
-        assert_ne!(session.wire_key(Some("alice")), key(&nonce).wire_key(Some("alice")));
-        assert_eq!(session.wire_key(None).len(), 32);
+        assert_ne!(session.wire_key(&ALICE), key(&nonce).wire_key(&ALICE));
+        assert_eq!(session.wire_key(&BOB).len(), 32);
     }
 
     #[test]

@@ -612,6 +612,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
+-- A session commit's key is scoped to the receipt namespace its principal holds on the attached database, derived as Native Transact derives it: a credential's stable identity (configured account, or capability trust root and subject key, with its covered birth), never a display name, so two principals without an account never share a key space.
+-- Open: a SQL client key is decided at the birth the attached name holds when each commit call runs; unlike Native Transact, the session binds no key to its original birth, so a retry after the name is rebound is decided afresh at the new birth.
 -- Native Transact sends the supplied retry cutoff with its client key, with either an explicit execution window or its default.
 -- The writer applies the same retry horizon to fresh admission and the decided receipt's retention.
 -- A retained Native retry compares its canonical operation using the original receipt's horizon.
