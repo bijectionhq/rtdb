@@ -507,6 +507,18 @@ impl DatabaseOpener {
         Ok(database)
     }
 
+    /// Derives and publishes the writerless boundary root of the awake `head`, whose hot segment lost its quorum
+    /// (Logkeeper SPEC §4 WB1–WB4): the checkpoint through the end of the segment a quorum sealed below it, built from
+    /// that segment's live keepers alone and published under `epoch`, the writer epoch `head` was observed at. A
+    /// declared loss then rests on it. Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] and
+    /// [`crate::errors::LOSS_BOUNDARY_PENDING`] with no root object written.
+    pub async fn writerless_boundary(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>, epoch: u64,
+    ) -> Result<logkeeper_contract::Checkpoint> {
+        let reader = self.recorded_reader_state_at_head(log.clone(), head.clone()).await?;
+        reader.writerless_boundary(&log, &head, epoch).await
+    }
+
     /// Opens a read-only database at a checked terminal `Head::End` with a retained root, refreshing all lineage
     /// erase and custody revocation masks before returning.
     pub async fn sealed_reader_at_head(

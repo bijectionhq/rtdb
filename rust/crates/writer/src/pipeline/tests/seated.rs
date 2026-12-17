@@ -3381,6 +3381,50 @@ async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retir
     assert_eq!(super::visible_docs(&second).await, 2);
 }
 
+/// Writerless recovery (Logkeeper SPEC §4 WB1–WB4). S1 holds a flushed row and an unflushed one; S2 is installed at S1's
+/// fenced end and its writer dies before it appends a record or publishes a root. The boundary root at S1's end comes
+/// from sealed evidence alone, holds both rows, and is the durable point a declared loss of S2 continues and a
+/// successor is born from.
+#[tokio::test]
+async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer_of_the_hot_segment() {
+    use rtdb_fold_persisted::durable_roots::{durable_point, newest_checkpoint};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let parked = cell.storage.writerless_boundary(handle.clone(), cold.clone(), cold.version.0).await.unwrap_err();
+    assert_eq!(parked.code, crate::errors::LOSS_BOUNDARY_AMBIGUOUS, "a head that is not awake has no boundary to recover");
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    first.apply_transaction(&put(2, 2, "unflushed on S1")).await.unwrap();
+    let version = handle.observe_head().await.unwrap().head.version;
+    drop(first);
+    let (_, dead) = seal_hot(&handle, version).await;
+    drop(dead);
+
+    let observed = handle.observe_head().await.unwrap();
+    let hot = segment(&handle).await;
+    let end = hot.genesis.predecessor_end();
+    let (below, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert!(!below.covers(hot.genesis.base), "no writer published a root at the sealed end");
+
+    let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    assert_eq!(recovered.through, end);
+    assert!(matches!(recovered.evidence, CheckpointEvidence::Sealed { .. }), "it rests on the sealed segment's fence");
+    assert_eq!(newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().as_ref(), Some(&recovered));
+    let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert!(point.covers(hot.genesis.base), "a declared loss discards only the hot segment's records");
+    let after = handle.observe_head().await.unwrap();
+    assert_eq!(after.head, observed.head, "recovery moves no head and appends to no segment");
+
+    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), after.head).await.unwrap();
+    assert_eq!(super::visible_docs(&reader).await, 2, "the recovered root folds to every sealed record");
+    let mut lost = cell.storage.reader_state(DATABASE).await.unwrap();
+    lost.forks().fork_lost(&handle, &recovered, CHILD, Timestamp(10), None).await
+        .expect("the recovered root is registered, so a loss successor inherits it");
+}
+
 #[tokio::test]
 async fn a_reseal_claim_freezes_its_predecessors_unflushed_rows_and_the_flush_loop_retires_it() {
     let cell = Cell::new();

@@ -568,7 +568,8 @@ rule RecordDeclaredLoss {
     -- Logical start versions are signed by genesis after the exact physical basis is admitted.
     -- The certified lost end is the durable point's position, and it reaches the hot segment's base minus one, the end of every segment a quorum sealed (Lean Ideal.Step.declareLoss hcov).
     -- Logkeeper refuses a lower point InvalidBasis (law::loss_covers, DurablePoint::covers); its predecessor walk refuses on an unreadable predecessor, an exhausted walk, or a found checkpoint that fails verification, and never falls back to the birth basis below it.
-    -- The cell judges the same cover (cell/src/decide.rs loss_cover) before it writes a successor root or sends the seal, and refuses LOSS_UNCOVERED, retryable once a checkpoint through that end is published.
+    -- The cell judges the same cover (cell/src/decide.rs loss_cover) before it writes a successor root or sends the seal.
+    -- A point below a sealed predecessor's end is first recovered without a writer (RecoverWriterlessBoundary); LOSS_UNCOVERED is refused only when no sealed segment backs the gap.
     -- The loss evidence names only the hot segment's members, so a sealed predecessor's records, held by keepers no evidence names, are never discarded.
     -- The durable point is the newest checkpoint over the listed root objects and every root the database owns by record: its root register's published roots and each root a live fork edge pins (fold-persisted durable_roots::durable_point, newest_owned_checkpoint).
     -- A fork child is born only from such a root (RegisteredRetainedRoot::pin_fork), so the point never falls below a checkpoint a child inherits, whatever the listing misses (13 N-R, C05-1, C05-2).
@@ -623,6 +624,21 @@ rule OpenLogTier {
 invariant NoAppendAfterTerminal {
     for log in SegmentLog:
         log.terminal_sealed implies log.sealed_through.value >= 0
+}
+
+rule RecoverWriterlessBoundary {
+    -- The hot segment's quorum is gone and no writer published a boundary root at sealed_through, so the loss has no point that covers it.
+    -- The cell derives that point from sealed evidence alone (Logkeeper SPEC 4 WB1-WB4), under the declared loss's turn and after its quiet window:
+    -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper Checkpoint::boundary over the fence the hot genesis carries.
+    -- It reads nothing above sealed_through, appends to no segment, and refuses LOSS_BOUNDARY_AMBIGUOUS on a foreign or unadmitted predecessor, and LOSS_BOUNDARY_PENDING while the predecessor's keepers do not answer; no root object is written on a refusal.
+    -- It publishes under the hot segment's own writer epoch, so a loss refused NotLost leaves a live writer unfenced in the root register. The root is registered pending before its object lands and published after.
+    -- A retry after the root object lands finds the point covering and derives nothing.
+    when: LossDeclaredBelowBoundary(log, recovered)
+    requires: not log.terminal_sealed and not log.quarantined and recovered.value = log.sealed_through.value
+
+    ensures:
+        -- The durable point moves to recovered; the sealed end and the head are unchanged.
+        log.sealed_through.value = recovered.value and not log.terminal_sealed
 }
 
 invariant NoAppendWhileQuarantined {

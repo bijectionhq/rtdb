@@ -125,3 +125,9 @@ pub const WRITE_PIPELINE_CLOSED: Code =
 
 pub const STREAM_COORDINATES: Code = Code::new("rtdb.multi/stream-coordinates", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A writerless boundary root (Logkeeper SPEC §4 WB1–WB4) could not be derived yet: the sealed predecessor's keepers
+/// did not answer every record through its end. Nothing was published; retried.
+pub const LOSS_BOUNDARY_PENDING: Code = Code::new("rtdb.multi/loss-boundary-pending", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The sealed evidence a writerless boundary root would rest on is ambiguous or foreign: the hot genesis continues no
+/// sealed segment, or another one, or its carried fence does not admit the recorded end. Nothing was published.
+pub const LOSS_BOUNDARY_AMBIGUOUS: Code = Code::new("rtdb.multi/loss-boundary-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));

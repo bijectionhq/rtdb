@@ -12,7 +12,8 @@ impl Seats {
         let successor = order.successor;
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let name = db.to_string();
-        match decide::loss(&name, db, current.head.value.clone(), successor, &order.evidence) {
+        let replication = self.log(db).verifier.replication();
+        match decide::loss(&name, db, current.head.value.clone(), successor, &order.evidence, replication) {
             Loss::Declare { .. } => {}
             Loss::Declared => return Err(head_moved(db, "reopen the selected loss envelope")),
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
@@ -22,7 +23,7 @@ impl Seats {
         if current.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
-        let durable = self.loss_durable(db, &current.head.value).await?
+        let durable = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let continued = Continued {
             successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
@@ -55,28 +56,50 @@ impl Seats {
         }
     }
 
-    /// What a declared loss of `db` over `head` continues: `db`'s durable point ([`Self::durable`]), judged by
-    /// [`decide::loss_cover`] against `head`'s hot segment before any successor root or seal.
-    async fn loss_durable(&self, db: Db, head: &Head) -> Result<Option<(DurablePoint, Bytes)>> {
-        let point = self.durable(db).await?;
+    /// What a declared loss of `db` over the `observed` head continues: `db`'s durable point ([`Self::durable`]),
+    /// judged by [`decide::loss_cover`] against the hot segment before any successor root or seal. When the point ends
+    /// below that segment's frontier and the segment continues one a quorum sealed, its writer died before it
+    /// published its boundary root. The point is then recovered from sealed evidence alone
+    /// ([`Self::recover_boundary`]) and read again, so the loss discards only the hot segment's records.
+    async fn loss_durable(&self, db: Db, observed: &HeadObservation) -> Result<Option<(DurablePoint, Bytes)>> {
+        let hot = match &observed.head.value {
+            Head::Hot { genesis, .. } => Some((genesis.base, matches!(genesis.predecessor, Predecessor::Segment { .. }))),
+            _ => None,
+        };
+        let mut point = self.durable(db).await?;
+        let below_sealed_end = hot.is_some_and(|(base, continues_sealed)| {
+            continues_sealed && point.as_ref().is_some_and(|(durable, _)| !durable.covers(base))
+        });
+        if below_sealed_end {
+            self.recover_boundary(db, observed).await?;
+            point = self.durable(db).await?;
+        }
         if let Some((durable, _)) = &point {
-            let hot_base = match head {
-                Head::Hot { genesis, .. } => Some(genesis.base),
-                _ => None,
-            };
-            decide::loss_cover(&db.to_string(), db, durable, hot_base)?;
+            decide::loss_cover(&db.to_string(), db, durable, hot.map(|(base, _)| base))?;
         }
         Ok(point)
     }
 
+    /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4): derives and publishes `db`'s boundary checkpoint at the end of
+    /// the sealed segment the `observed` hot segment continues, from that segment's live keepers and the fence the hot
+    /// genesis carries, with no writer of the hot segment. The declared loss runs it after its quiet window. Refused
+    /// with no root object written when the evidence is ambiguous or the sealed keepers do not answer.
+    async fn recover_boundary(&self, db: Db, observed: &HeadObservation) -> Result<()> {
+        let checkpoint = self.databases.opener()
+            .writerless_boundary(self.log(db), observed.head.clone(), observed.writer_epoch).await?;
+        tracing::warn!(target: "rtdb_multi::cell", %db, through = checkpoint.through.0,
+            "A declared loss recovered the lost database's boundary checkpoint from its sealed predecessor, with no writer");
+        Ok(())
+    }
+
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
-    /// reaches every position a quorum sealed ([`Self::loss_durable`]). The hot segment above that cut can be
-    /// unavailable.
+    /// reaches every position a quorum sealed, recovered without a writer when none published it
+    /// ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(lost).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        let (durable, _) = self.loss_durable(lost, &observed.head.value).await?
+        let (durable, _) = self.loss_durable(lost, &observed).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;

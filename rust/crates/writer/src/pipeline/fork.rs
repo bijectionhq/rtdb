@@ -29,14 +29,16 @@ use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
+mod boundary;
 mod census;
 mod import;
 
-/// Which rows of a head a projected birth image holds.
+/// Which rows of a head a projected image holds.
 enum Selection<'a> {
     /// A filtered fork's selected rows, whose census the child is born with.
     Filter(&'a ForkFilter, &'a mut census::MaterializedCensus),
-    /// Every row: a regional replacement's imported image, whose census its fold already carries.
+    /// Every row: a regional replacement's imported image, or a writerless boundary root of the database itself, whose
+    /// census its fold already carries.
     Whole,
 }
 

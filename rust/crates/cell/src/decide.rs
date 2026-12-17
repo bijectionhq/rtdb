@@ -13,8 +13,8 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_value::coord::Version;
 use logkeeper_contract::{
-    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
-    RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
+    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Next, PoolId, Predecessor, Refusal,
+    Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
@@ -371,10 +371,11 @@ pub enum Loss {
     Refused(Anomaly),
 }
 
-/// A declared loss of `name`'s database `db` to `successor`, under `evidence`, over its head.
-pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence) -> Loss {
+/// A declared loss of `name`'s database `db` to `successor`, under `evidence`, over its head, where the database's log
+/// replicates as `replication`.
+pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
     match head {
-        Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) => Loss::SealedOnward,
+        Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, evidence, replication) => Loss::SealedOnward,
         Head::Hot { segment, genesis, .. } => Loss::Declare { segment, genesis },
         Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if log_address::successor(&named).1 == successor.0 => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
@@ -410,17 +411,12 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
     }
 }
 
-/// Whether `predecessor` is a segment sealed by a quorum's fence that at least two of `keepers` were members of: the
-/// segment a loss declaration names was sealed onward, so it was not lost.
-pub fn sealed_by_quorum(predecessor: &Predecessor, keepers: &[u128]) -> bool {
+/// Whether `predecessor` is a segment sealed by a quorum's fence that `evidence` names a quorum-losing set of keepers
+/// of (Logkeeper `LossEvidence::covers_with_replication`, the same cover its loss seal judges): the segment a loss
+/// declaration names was sealed onward, so it was not lost.
+pub fn sealed_by_quorum(predecessor: &Predecessor, evidence: &LossEvidence, replication: Replication) -> bool {
     let Predecessor::Segment { members, .. } = predecessor else { return false };
-    names_two(members, keepers)
-}
-
-/// Whether at least two distinct `keepers` are among `members`.
-fn names_two(members: &[Member], keepers: &[u128]) -> bool {
-    let named: BTreeSet<u128> = keepers.iter().copied().filter(|keeper| members.iter().any(|member| member.keeper.0 == *keeper)).collect();
-    named.len() >= 2
+    log_evidence(evidence).covers_with_replication(members, replication)
 }
 
 pub fn not_hot(name: &str) -> Anomaly {
@@ -447,7 +443,7 @@ pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
     let frontier = base.0.saturating_sub(1);
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!("{name} ({db}) cannot be declared lost yet: its newest durable point ends at {}, \
                  below {frontier}, the end of a segment a quorum sealed whose keepers still hold its records. Nothing was declared and no successor \
-                 was born; publish a checkpoint through {frontier}, then declare the loss again", through.0))
+                 was born. No sealed segment of the awake head supplies a checkpoint through {frontier}; restore one, then declare the loss again", through.0))
 }
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {

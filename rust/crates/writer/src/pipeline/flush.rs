@@ -1622,25 +1622,22 @@ async fn certify_root(
 
 /// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
 /// header from the seat's tail and certified by the quorum fence the continuing segment's genesis carries, over
-/// Logkeeper's chain at `end` (Logkeeper `Checkpoint::sealed`). It never rests on the predecessor writer's seal, whose
-/// commit can lie below `end`. `None` when the sealed segment is not in the seat's tail.
+/// Logkeeper's chain at `end` (Logkeeper `Checkpoint::boundary`, the one builder a writerless boundary root also
+/// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. `None` when the sealed
+/// segment is not in the seat's tail.
 fn boundary_checkpoint(seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> Result<Option<logkeeper_contract::Checkpoint>> {
     let stand = seat.stand();
-    let Some((id, chain, fence)) = stand.newest_first()
+    let Some((continuing, id)) = stand.newest_first()
         .find_map(|segment| match &segment.genesis.predecessor {
-            logkeeper_contract::Predecessor::Segment { id, end: sealed, chain, fence, .. } if *sealed == end => Some((*id, *chain, fence.clone())),
+            logkeeper_contract::Predecessor::Segment { id, end: sealed, .. } if *sealed == end => Some((segment, *id)),
             _ => None,
         }) else {
         return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there"));
     };
     let Some(sealed) = stand.tail.iter().find(|segment| segment.id == id) else { return Ok(None) };
-    if last_masking < sealed.genesis.masking_base {
-        return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's last masking position lies below its sealed segment's masking base"));
-    }
-    let checkpoint = logkeeper_contract::Checkpoint::sealed(sealed, end, chain, root, last_masking, fence);
-    checkpoint.verify_evidence(seat.log.verifier.as_ref())
-        .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A boundary root's fence certificate does not admit its boundary"))?;
-    Ok(Some(checkpoint))
+    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, sealed, root, last_masking, seat.log.verifier.as_ref())
+        .map(Some)
+        .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("A boundary root's sealed evidence does not certify its boundary: {refused}")))
 }
 
 /// The restorable floor in force on `log`'s head, which a root published now records as its `writer_history_floor`:

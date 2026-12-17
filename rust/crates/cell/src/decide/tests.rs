@@ -157,13 +157,13 @@ fn a_create_whose_head_moved_on_after_its_name_bound_is_still_decided() {
 
 #[test]
 fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
-    let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence()) {
+    let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence(), Replication::Standard) {
         Loss::Refused(anomaly) => anomaly.code.name,
         other => panic!("{other:?}"),
     };
     assert_eq!(refused(cold(1).value), rtdb_cell_records::errors::LOSS_REFUTED.name);
     assert_eq!(refused(ended(None, false).value), "rtdb.multi/loss-not-hot");
-    assert_eq!(loss("a", db(1), ended(Some((pool_b(), db_id(db(2)))), true).value, db(2), &evidence()), Loss::Declared);
+    assert_eq!(loss("a", db(1), ended(Some((pool_b(), db_id(db(2)))), true).value, db(2), &evidence(), Replication::Standard), Loss::Declared);
     assert_eq!(refused(ended(Some((pool_b(), db_id(db(3)))), true).value), "rtdb.multi/loss-not-hot", "lost to another successor");
 }
 
@@ -173,10 +173,25 @@ fn a_loss_needs_two_named_members_confirmed_terminated() {
     assert!(!LossEvidence { keepers: vec![1, 1], ..evidence() }.is_complete());
     assert!(!LossEvidence { confirmed: false, ..evidence() }.is_complete());
     assert!(!LossEvidence { statement: " ".into(), ..evidence() }.is_complete());
-    let members = [1, 2, 3].map(|keeper| Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new("euw1-az1").unwrap() });
-    assert!(names_two(&members, &[1, 3, 9]));
-    assert!(!names_two(&members, &[1, 9]));
-    assert!(!sealed_by_quorum(&Predecessor::Empty, &[1, 2]));
+}
+
+/// Whether the segment a loss names was sealed onward is Logkeeper's own loss cover over the predecessor's members, so
+/// it follows the log's replication rather than a fixed pair.
+#[test]
+fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_cover() {
+    let member = |keeper, zone| logkeeper_contract::Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new(zone).unwrap() };
+    let sealed = |members: Vec<logkeeper_contract::Member>| Predecessor::Segment {
+        id: SegmentId(9), base: Lsn(5), end: Lsn(10), members, chain: [6; 32], seal: None, fence: Default::default(), checkpoint: None,
+    };
+    let names = |keepers: &[u128]| LossEvidence { keepers: keepers.to_vec(), ..evidence() };
+    let standard = sealed(vec![member(1, "a"), member(2, "b"), member(3, "c")]);
+    assert!(sealed_by_quorum(&standard, &names(&[1, 3, 9]), Replication::Standard));
+    assert!(!sealed_by_quorum(&standard, &names(&[1, 9]), Replication::Standard), "one member is no quorum loss");
+    assert!(!sealed_by_quorum(&standard, &names(&[1, 1]), Replication::Standard), "a repeated keeper counts once");
+    let single = sealed(vec![member(1, "a")]);
+    assert!(sealed_by_quorum(&single, &names(&[1]), Replication::LocalSingleKeeper), "a single keeper is its own quorum");
+    assert!(!sealed_by_quorum(&single, &names(&[1]), Replication::Standard), "one member is no standard segment");
+    assert!(!sealed_by_quorum(&Predecessor::Empty, &evidence(), Replication::Standard));
 }
 
 #[test]

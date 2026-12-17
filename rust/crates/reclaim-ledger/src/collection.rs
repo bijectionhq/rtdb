@@ -333,6 +333,22 @@ impl RootRegister {
         self.live.iter().chain(self.first_split_scan.iter())
     }
 
+    /// This register at `epoch` with `root` added, pending unless `published` or already published.
+    fn with_root(&self, epoch: u64, root: RegisteredRoot, published: bool) -> Self {
+        let mut next = self.clone();
+        next.epoch = epoch;
+        if self.epoch != epoch {
+            next.first_split_scan = None;
+        }
+        if !next.live.contains(&root) {
+            next.live.push(root);
+            if !published { next.pending.push(root); }
+        } else if published {
+            next.pending.retain(|pending| *pending != root);
+        }
+        next
+    }
+
     fn encode(&self) -> Result<Bytes> {
         let bytes = serde_json::to_vec(&RootRegisterEnvelope {
             format: COLLECTION_FORMAT,
@@ -810,6 +826,28 @@ impl<'a> CollectionRecords<'a> {
     }
 
     // --- RootRegister (writer-epoch fenced) ---
+
+    /// Adds `root` to `database`'s root register under `epoch` in one tag compare-and-swap, keeping every root it
+    /// holds: pending until its root object lands, then `published`. A published root is never returned to pending.
+    /// For a publisher with no writer state to replace the register from. Refuses `rtdb/writer-fenced` as
+    /// [`Self::write_root_register`] does.
+    pub async fn add_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot, published: bool) -> Result<()> {
+        let key = CollectionKey::RootRegister { database }.encode()?;
+        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        loop {
+            backoff.wait().await;
+            let observed = self.store.get_tagged(&key).await?;
+            let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            let next = current.with_root(epoch, root, published);
+            if next == current { return Ok(()); }
+            let encoded = next.encode()?;
+            let applied = match &observed {
+                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied { return Ok(()); }
+        }
+    }
 
     /// Replaces `database`'s root register under `epoch`. Refuses `rtdb/writer-fenced` if a strictly newer writer
     /// epoch has already written the register.
@@ -1720,6 +1758,27 @@ mod tests {
             SegmentDropSend::Shared));
         records.withdraw_segment_drop(attempt).await.unwrap();
         assert_eq!(reopened.segment_drop(db, segment, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
+    }
+
+    #[tokio::test]
+    async fn an_added_root_is_pending_until_published_and_drops_no_other_root() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let (held, cut, boundary) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
+        records.write_root_register(db, 5, [held], Some(cut)).await.unwrap();
+        let published = async || records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>();
+
+        records.add_root(db, 5, boundary, false).await.unwrap();
+        assert_eq!(published().await, vec![held], "no reader takes a root whose object has not landed for a published one");
+        assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap(), "a pending root is protected from collection");
+        records.add_root(db, 5, boundary, true).await.unwrap();
+        records.add_root(db, 5, boundary, false).await.unwrap();
+        assert_eq!(published().await, vec![held, boundary], "a published root never returns to pending");
+        assert!(records.registered_root(db, cut.0, cut.1).await.unwrap(), "another cut's pending root stays protected");
+
+        let fenced = records.add_root(db, 4, (12, [4; 32]), true).await.unwrap_err();
+        assert_eq!(fenced.code.name, crate::errors::WRITER_FENCED.name);
     }
 
     #[tokio::test]
