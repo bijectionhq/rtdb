@@ -82,6 +82,9 @@
 -- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
 -- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
 -- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
+-- That round is sent after the grant's request arrived, so a caller that submits a windowed request only after an earlier commit was acknowledged or read back may use the new commit's instant as an upper bound, in keeper time, on when the earlier commit became durable.
+-- The bound fails only when every keeper clock in the round runs behind, and a commit's instant never bounds that commit's own durability.
+-- A grant without a seed round gives no such bound: a successor can recover a frame that one slow keeper stored under its ceiling and that no second clock accepted.
 -- A decision takes its time floor from its grant and the committed predecessor.
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
