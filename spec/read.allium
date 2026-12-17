@@ -1563,4 +1563,5 @@ entity CertifiedOwnerPage {
 -- Only an independent root has a complete local epoch. Ancestor masks and loss successors preclude this evidence.
 -- A cut=N predicate requires that observation and compares before releasing any page.
 -- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
--- Submit rejects epoch headers before ordering. An attachment preflight cannot guard a transaction.
+-- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
+-- An attachment preflight cannot guard a transaction or its staged fallback.

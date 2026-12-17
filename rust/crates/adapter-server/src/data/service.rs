@@ -420,6 +420,13 @@ fn parse_expect_epochs(metadata: &MetadataMap) -> Result<Option<ExpectedEpochs>,
         .ok_or_else(|| invalid_request_status("invalid x-rtdb-expect-epochs metadata"))
 }
 
+fn reject_write_epochs(metadata: &MetadataMap) -> Result<(), Status> {
+    if parse_expect_epochs(metadata)?.is_some() {
+        return Err(unsupported_status("typed.submit-epoch", "A write requires an ordered transaction guard"));
+    }
+    Ok(())
+}
+
 fn insert_observed_epochs(metadata: &mut MetadataMap, observed: &ObservedEpochs) {
     if let Ok(value) = observed.to_header_value().parse() {
         metadata.insert(OBSERVED_EPOCHS_HEADER, value);
@@ -1433,9 +1440,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, mut requests) = request.into_parts();
-        if parse_expect_epochs(&metadata)?.is_some() {
-            return Err(unsupported_status("typed.submit-epoch", "Submit requires an ordered transaction guard"));
-        }
+        reject_write_epochs(&metadata)?;
         let Some(first) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
@@ -2476,7 +2481,23 @@ mod tests {
         .unwrap();
         let mut submit_req = Request::new(futures::stream::once(std::future::ready(submit_body.clone())));
         submit_req.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
-        assert!(client.submit(submit_req).await.is_err());
+        let publish = || {
+            let mut request = Request::new(proto::PublishRequest::default());
+            request.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
+            request
+        };
+        let mut stage = Request::new(proto::AdmitPublicationPartRequest::default());
+        stage.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
+        for status in [
+            client.submit(submit_req).await.err().unwrap(),
+            client.admit_publication_part(stage).await.err().unwrap(),
+            client.publish(publish()).await.err().unwrap(),
+            client.publish_pages(publish()).await.err().unwrap(),
+        ] {
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.submit-epoch"));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
         let submit_resp = client.submit(Request::new(futures::stream::once(std::future::ready(submit_body)))).await.unwrap();
         let mut replies = submit_resp.into_inner();
         let mut saw_applied = false;
