@@ -32,8 +32,9 @@ impl Forks<'_> {
                 if let Some(pin) = self.database.head().meta.pin(&name)
                     && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
                     && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
-                    // Inside its notice a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
-                    && witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at
+                    // Inside its notice (`witnessed.upper() >= warn_at`, the exact boundary that warns the
+                    // consumer) a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
+                    && witnessed.upper() < CursorPinWindow::from_expiry(pin.expires).warn_at
                 {
                     return Ok(CursorPinGrant {
                         enrollment: rtdb_value::coord::Version(enrollment), window: CursorPinWindow::from_expiry(pin.expires),
@@ -61,7 +62,10 @@ impl Forks<'_> {
             && pin.after.is_some_and(|pinned| after.0 <= pinned)
         {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
-            let pending = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(Timestamp);
+            // Adjust raw `pending_lower` by X-7 `DEFAULT_MAX_AHEAD_US` so a fast keeper cannot lapse the pin early.
+            let pending = self.database.db_log.seat()
+                .and_then(|seat| seat.witnessed.pending_lower())
+                .map(|lo| rtdb_value::lapse::safe_folded_lower(Timestamp(lo), rtdb_value::lapse::DEFAULT_MAX_AHEAD_US));
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
@@ -86,12 +90,9 @@ impl Forks<'_> {
         let (started, window, append_before) = match existing {
             Some(pin) => (pin.cursor_started.expect("a cursor pin has a start"), CursorPinWindow::from_expiry(pin.expires), pin.expires),
             None => {
-                let started = head.meta.witnessed_lo().map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
-                let window = CursorPinWindow::starting(started, time)?;
-                if window.warn_at <= witnessed.upper() {
-                    return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::OutOfWindow).code(),
-                        "The witnessed enrollment leaves no time before its warning"));
-                }
+                let folded_safe = head.meta.safe_expiry_lower(rtdb_value::lapse::DEFAULT_MAX_AHEAD_US);
+                let started = folded_safe.map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
+                let window = CursorPinWindow::starting_for(started, witnessed.upper(), time)?;
                 (started, window, window.warn_at)
             }
         };

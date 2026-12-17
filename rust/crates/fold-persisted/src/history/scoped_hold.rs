@@ -114,10 +114,14 @@ impl Retention {
         self.scoped.values().map(|held| held.floor).min()
     }
 
-    /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed time is past `witnessed`:
-    /// what a collector keeps root objects for. With no witness every folded hold counts, which retires late, never early.
+    /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed true-time lower bound
+    /// `witnessed` is past their expiry (the one lapse law, [`rtdb_value::lapse::lapsed`]): what a collector keeps root
+    /// objects for. With no witness every folded hold counts, which retires late, never early.
     pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
-        self.scoped.values().filter(|held| witnessed.is_none_or(|lower| held.hold.expires_at > lower)).map(|held| held.floor).min()
+        self.scoped.values()
+            .filter(|held| !rtdb_value::lapse::lapsed(held.hold.expires_at, witnessed))
+            .map(|held| held.floor)
+            .min()
     }
 
     pub(crate) fn apply_scoped(
@@ -127,9 +131,12 @@ impl Retention {
         Ok(())
     }
 
-    /// Folds a scoped hold section: the holds expired at its observation time go, then it takes or releases its hold.
+    /// Folds a scoped hold section: holds lapsed under `edit.observed_at` (which must be a keeper-witnessed safe lower
+    /// bound, never a host wall clock or upper bound) are retired by [`rtdb_value::lapse::lapsed`], then it takes or
+    /// releases its hold.
     pub(crate) fn hold_scoped(&mut self, edit: &ScopedHoldEdit) {
-        let expired = self.scoped.iter().filter(|(_, held)| held.hold.expires_at <= edit.observed_at)
+        let expired = self.scoped.iter()
+            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at, Some(edit.observed_at)))
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped.remove(&id);

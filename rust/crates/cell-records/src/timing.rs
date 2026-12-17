@@ -14,3 +14,32 @@ pub fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
 pub fn millis(duration: Duration) -> Millis {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
+
+/// Safe durable receipt-watermark cutoff (`expired_through`) computed from a keeper-witnessed true-time lower bound
+/// `safe_lower_millis`: subtracts both `retry_for` (`RETRY_FOR`) and `max_future_skew_millis` so no lifecycle receipt
+/// key legally admitted under `check_receipt_admission` can be prematurely expired by a watermark advance.
+pub fn receipt_watermark_cutoff(
+    safe_lower_millis: i64,
+    retry_for: Duration,
+    max_future_skew_millis: i64,
+) -> i64 {
+    let skew = max_future_skew_millis.max(0);
+    safe_lower_millis
+        .saturating_sub(millis(retry_for))
+        .saturating_sub(skew)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receipt_watermark_cutoff_reserves_retry_window_and_future_skew() {
+        let retry_ms = millis(RETRY_FOR);
+        let skew_ms = 60_000;
+        let now_ms = retry_ms + skew_ms + 5_000;
+        assert_eq!(receipt_watermark_cutoff(now_ms, RETRY_FOR, skew_ms), 5_000);
+        // Negative skew input clamps at zero instead of advancing the watermark forward.
+        assert_eq!(receipt_watermark_cutoff(now_ms, RETRY_FOR, -10_000), skew_ms + 5_000);
+    }
+}

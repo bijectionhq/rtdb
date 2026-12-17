@@ -76,16 +76,25 @@ impl DueRunner {
     /// Runs `act` under the claim `held` to its end, renewing the claim every quarter of the escalation ceiling to one
     /// ceiling ahead ([`Attempt::Renew`]), and answers the act's outcome with the claim's last successor. A claim's
     /// successor comes due only after a ceiling without renewal, so a live act is never cut short and no other runner
-    /// fires the item while it runs, even under wall-clock skew of up to three quarters of the ceiling.
+    /// fires the item while it runs, even under wall-clock skew of up to half the ceiling minus rate margin.
     ///
     /// `None` when a renewal finds the claim retired (the item was cleared or disposed while the act ran), or when
-    /// renewals keep failing until half the claim is left: the act is then stopped, because the item is no longer this
-    /// runner's to act on.
+    /// monotonic elapsed time since the send of the last confirmed claim/renewal (`claim_send`) exhausts the safe
+    /// lease budget (`rtdb_value::lapse::holder_lease_holds`), or when wall time reaches half the claim remaining.
+    /// Checking monotonic elapsed time from `claim_send` ensures a backwards host wall-clock jump or stalled renewal
+    /// RPC can never keep an expired claim running into a successor's tenure.
     async fn run_claimed(
-        &self, act: impl std::future::Future<Output = Result<FireOutcome>>, mut held: DueWork,
+        &self,
+        act: impl std::future::Future<Output = Result<FireOutcome>>,
+        mut held: DueWork,
+        mut last_confirmed_send: rtdb_effects::Tick,
     ) -> Option<(FireOutcome, DueWork)> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
+        if claim_monotonic_exhausted(self.monotonic.now().saturating_duration_since(last_confirmed_send), ceiling) {
+            tracing::warn!(key = %held.marker.key(), "A due item's initial claim exhausted its safe lease window before start; the act stops");
+            return None;
+        }
         tokio::pin!(act);
         loop {
             tokio::select! {
@@ -101,15 +110,33 @@ impl DueRunner {
                     return Some((outcome, held));
                 }
                 () = self.monotonic.sleep(ceiling / 4) => {
+                    let send_tick = self.monotonic.now();
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     match timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
-                        Ok(Some(renewed)) => held = renewed.work,
+                        Ok(Some(renewed)) => {
+                            last_confirmed_send = send_tick;
+                            held = renewed.work;
+                            if claim_monotonic_exhausted(
+                                self.monotonic.now().saturating_duration_since(last_confirmed_send),
+                                ceiling,
+                            ) {
+                                tracing::warn!(key = %held.marker.key(), "A due item's delayed renewal exhausted its safe lease window; the act stops");
+                                return None;
+                            }
+                        }
                         Ok(None) => {
                             tracing::warn!(key = %held.marker.key(), "A due item's claim was retired while its act ran; the act stops");
                             return None;
                         }
-                        Err(error) if held.marker.at.saturating_sub(now) <= millis(ceiling / 2) => {
-                            tracing::warn!(key = %held.marker.key(), code = %error.code.name, "A due item's claim could not be renewed; the act stops");
+                        Err(error)
+                            if claim_lease_exhausted(
+                                self.monotonic.now().saturating_duration_since(last_confirmed_send),
+                                ceiling,
+                                held.marker.at,
+                                now,
+                            ) =>
+                        {
+                            tracing::warn!(key = %held.marker.key(), code = %error.code.name, "A due item's claim could not be renewed within its safe lease window; the act stops");
                             return None;
                         }
                         Err(error) => tracing::debug!(key = %held.marker.key(), code = %error.code.name, "A due item's claim renewal failed"),
@@ -155,10 +182,11 @@ impl DueRunner {
             timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             return Ok(());
         }
+        let claim_send = self.monotonic.now();
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
-        let Some((outcome, held)) = self.run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone()).await
+        let Some((outcome, held)) = self.run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send).await
         else {
             return Ok(());
         };
@@ -308,4 +336,53 @@ fn malformed(marker: &DueMarker, what: &str) -> Anomaly {
 
 pub(super) fn extension_required() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
+}
+
+/// Whether monotonic elapsed time since the send of the last confirmed claim or renewal has exhausted half the
+/// escalation ceiling (minus two-sided X-5/X-7 rate drift and timer precision).
+fn claim_monotonic_exhausted(elapsed: Duration, ceiling: Duration) -> bool {
+    !rtdb_value::lapse::holder_lease_holds(
+        elapsed,
+        ceiling,
+        ceiling / 2,
+        rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+    )
+}
+
+/// Whether a failed claim renewal must stop the running act: either monotonic elapsed time since the last confirmed
+/// send exhausted the safe lease window (immune to host wall-clock backwards jumps), or wall-clock remaining time fell
+/// to half the ceiling or less (conservative under forward wall-clock skew).
+fn claim_lease_exhausted(elapsed: Duration, ceiling: Duration, marker_at: Millis, wall_now: Millis) -> bool {
+    claim_monotonic_exhausted(elapsed, ceiling) || marker_at.saturating_sub(wall_now) <= millis(ceiling / 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim() {
+        let ceiling = Duration::from_secs(60);
+        let marker_at = 1_060_000;
+        // Host wall clock jumped backwards by 120 seconds (so wall says 180s remain!),
+        // but monotonic elapsed time since the last confirmed renewal send reached 30s.
+        let jumped_back_wall = 880_000;
+        assert!(
+            claim_lease_exhausted(Duration::from_secs(30), ceiling, marker_at, jumped_back_wall),
+            "monotonic lease guard stops the act even when host wall clock jumped backwards",
+        );
+    }
+
+    #[test]
+    fn a_forward_wall_skew_or_rate_margin_boundary_stops_conservatively() {
+        let ceiling = Duration::from_secs(60);
+        let marker_at = 1_060_000;
+        // Inside both monotonic safe window and wall remaining: keep running.
+        assert!(!claim_lease_exhausted(Duration::from_secs(15), ceiling, marker_at, 1_015_000));
+        // Wall clock jumped forward so <= ceiling/2 remains: stop conservatively.
+        assert!(claim_lease_exhausted(Duration::from_secs(15), ceiling, marker_at, 1_030_000));
+        // Inside monotonic 30s minus ~31ms rate+precision margin: still holds; at 30s: exhausted.
+        assert!(!claim_monotonic_exhausted(Duration::from_millis(29_960), ceiling));
+        assert!(claim_monotonic_exhausted(Duration::from_secs(30), ceiling));
+    }
 }

@@ -518,6 +518,8 @@ entity DurableCursorPin {
     -- A named pin written under the current descriptor may have no cursor enrollment.
     -- Before activating an incompatible descriptor, preserve each required pin opening through authenticated replacement with the same cut, cursor state and continuity obligations, or obtain terminal discharge from its owner.
     -- Single-owner writer admission resolves the commit under the restorable floor and computes the expiry using fresh keeper time.
+    -- A repeat enrollment inside its notice window (witnessed upper bound at or past warning_at_micros, matching the consumer's lapse warning) supersedes the expiring enrollment with a fresh one.
+    -- Enrollment requires the notice window to strictly exceed the X-7 uncertainty band and leave warning_at_micros strictly above witnessed_upper (progress separated from safety).
     -- The writer refuses to start multiple-owner custody while a single-owner cursor enrollment is live.
     enrolled_at: Integer
     version: Integer

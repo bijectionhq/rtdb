@@ -318,6 +318,18 @@ impl DbHead {
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.index.witness.0 }
+
+    /// True-time-safe expiry lower bound derived from the folded keeper witness under X-7 `max_ahead_us`:
+    /// subtracts `max_ahead_us` so fast keepers or restarted-keeper reservations cannot trigger premature expiry.
+    pub fn safe_expiry_lower(&self, max_ahead_us: u64) -> Option<Timestamp> {
+        self.witnessed_lo().map(|lo| rtdb_value::lapse::safe_folded_lower(lo, max_ahead_us))
+    }
+
+    /// Canonical true-time-safe retry floor for receipt reclamation and admission under the default X-7 envelope
+    /// (`rtdb_value::lapse::DEFAULT_MAX_AHEAD_US`).
+    pub fn effective_retry_floor(&self) -> Option<Timestamp> {
+        rtdb_value::lapse::effective_retry_floor(self.witnessed_lo(), rtdb_value::lapse::DEFAULT_MAX_AHEAD_US)
+    }
     pub(crate) fn lineage(&self) -> &Lineage { &self.index.lineage }
     pub(crate) fn erasure(&self) -> &Erasure { &self.index.erasure }
     pub(crate) fn definitions(&self) -> &Definitions { &self.index.definitions }

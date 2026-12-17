@@ -164,9 +164,11 @@ entity SegmentRetirement {
 -- The exact segment or seal effect needs a family grant over a closed allocation and a strictly later verified physical floor.
 -- Claim ends (rtdb.allium Claim, ClaimEnd).
 -- A claim stops protecting only on a durable end record (release, tombstone, epoch install, a finished erase job, or a restore's end of session and hold claims in its undone interval), on a declared-loss succession, or on a lapse.
--- A lapse is one law for every leased claim: the claim's deadline is at or below a keeper-witnessed lower bound on now.
+-- A lapse is one law for every leased claim: the claim's deadline is at or below a true-time-safe keeper-witnessed lower bound on now (after subtracting X-7 max_ahead_us from raw keeper bounds).
 -- With no witness a leased claim holds; a node's clock, a batch's system time or an upper bound never lapses one.
--- History pins and cursor holds in both hosts, a fork's hold on an ended parent's terminal retention, and adapter receipts and publication keys lapse by that law (Rust rtdb_value::lapse::lapsed).
+-- History pins, cursor holds, scoped holds, a fork's hold on an ended parent's terminal retention, and adapter receipts and publication keys lapse by that law (Rust rtdb_value::lapse::lapsed; raw folded bounds apply rtdb_value::lapse::safe_folded_lower).
+-- A local-clock lease wait before collection or disposal (such as KeyHome's L_KEY on BootClock) inflates the lease duration by the X-5/X-7 monotonic rate margin plus timer precision on top of the true-time-safe witnessed upper bound (rtdb_value::lapse::rate_inflated).
+-- A due-runner claim holder checks monotonic elapsed time from the local send of its last confirmed claim or renewal (rtdb_value::lapse::holder_lease_holds), so a backwards host wall-clock jump never extends an expired claim.
 -- A dropped database's retention hold states the same law over integers in the kernel step its proof mounts (rtdb_reclaim::kernel_step::retention_hold_step); the two agree.
 -- A raised floor never ends a claim: it is clamped to the lowest live claim.
 -- Absence, silence and an incomplete traversal are never end evidence.

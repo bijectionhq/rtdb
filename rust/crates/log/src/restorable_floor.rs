@@ -180,7 +180,14 @@ fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) 
     annex.collection_candidate = if candidate == annex.collected_before {
         None
     } else {
-        let until = crate::WitnessedDeadline::after(now, logkeeper_contract::L_KEY).map_err(|_| Refusal::Corrupted)?;
+        // KeyHome caches segment keys for `L_KEY` on a local `BootClock` (rate error <= `DEFAULT_MAX_RATE_PPM`).
+        // Inflate `L_KEY` by rate error plus timer precision on top of `now.upper()` so collection never races a
+        // slow-clock KeyHome lease eviction.
+        let wait = rtdb_value::lapse::rate_inflated(
+            logkeeper_contract::L_KEY,
+            rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+        );
+        let until = crate::WitnessedDeadline::after(now, wait).map_err(|_| Refusal::Corrupted)?;
         Some((candidate, until))
     };
     Ok(true)
@@ -198,7 +205,14 @@ mod tests {
         assert!(record_release(&mut annex, 12, now(0)).is_err());
         assert!(record_release(&mut annex, 7, now(0)).unwrap());
         let mut reopened = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
-        let deadline = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
+        let bare = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
+        let wait = rtdb_value::lapse::rate_inflated(
+            logkeeper_contract::L_KEY,
+            rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+        );
+        let deadline = i64::try_from(wait.as_micros()).unwrap();
+        assert!(deadline > bare, "rate margin strictly extends the collection wait past bare L_KEY");
+        assert!(!record_release(&mut reopened, 11, now(bare)).unwrap());
         assert!(!record_release(&mut reopened, 11, now(deadline - 1)).unwrap());
         assert_eq!(reopened.collected_before, 0);
         assert!(record_release(&mut reopened, 11, now(deadline)).unwrap());

@@ -71,6 +71,29 @@ impl CursorPinWindow {
         Ok(window)
     }
 
+    /// Computes a fresh enrollment window from the safe lower bound `started_lower` and verifies that the pre-expiry
+    /// warning leaves positive progress time above `witnessed_upper` under the default X-7 clock-uncertainty envelope.
+    pub fn starting_for(
+        started_lower: Timestamp,
+        witnessed_upper: Timestamp,
+        cut_time: Option<Timestamp>,
+    ) -> Result<Self> {
+        let window = Self::starting(started_lower, cut_time)?;
+        if !rtdb_value::lapse::renewal_notice_sufficient(
+            CURSOR_PIN_NOTICE,
+            rtdb_value::lapse::DEFAULT_MAX_BEHIND_US,
+            rtdb_value::lapse::DEFAULT_MAX_AHEAD_US,
+            Duration::ZERO,
+        ) || window.warn_at <= witnessed_upper
+        {
+            return Err(Anomaly::from_code(
+                OUT_OF_WINDOW,
+                "The witnessed enrollment leaves no time before its warning",
+            ));
+        }
+        Ok(window)
+    }
+
     pub fn from_expiry(expires: Timestamp) -> Self {
         let notice = i64::try_from(CURSOR_PIN_NOTICE.as_micros()).expect("pin notice fits");
         Self { warn_at: Timestamp(expires.0.saturating_sub(notice)), expires }
@@ -235,5 +258,15 @@ mod tests {
         assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21)).unwrap_err().code, CONFLICT);
         assert!(pin.holds(Some(Timestamp(19))));
         assert!(!pin.holds(Some(Timestamp(20))));
+    }
+
+    #[test]
+    fn cursor_pin_starting_for_rejects_enrollment_whose_warning_is_already_passed_by_upper_bound() {
+        let started = Timestamp(10_000_000);
+        let ok = CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None).unwrap();
+        assert!(ok.warn_at > Timestamp(started.0 + 2_000_000));
+        // If witnessed_upper already reaches warn_at (e.g. wide skew or cut near MAX_HISTORY_WINDOW), refuse.
+        let refused = CursorPinWindow::starting_for(started, ok.warn_at, None).unwrap_err();
+        assert_eq!(refused.code, OUT_OF_WINDOW);
     }
 }

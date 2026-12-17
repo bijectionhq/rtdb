@@ -3784,3 +3784,37 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - (e) `publish::create_content` returning definite `Error::IoLaneFull` on resend #2 after resend #1 returned `Error::Remote`.
 - regression source (unrun): `scoped_head.rs` `an_ambiguous_control_write_rejects_winning_seal_end_and_aba_return`; `keyrings.rs` `a_keyring_update_preserves_unsettled_across_later_errors_and_exhaustion`; `publish.rs` `an_immutable_create_preserves_unknown_when_a_resend_is_refused`.
 - Verify: `lake build RTDB.Log.Seal RTDB.Reclaim.PlacedRegister` from `verification/rtdb` (after Codex models these obligations alongside `P7-11-head-settlement-and-register-algebra`).
+
+### P7-04-lease-and-expiry-margins
+- status: todo (Codex-owned RTDB proof implementation; Phase 7 Lane 04 handoff)
+- depends-on: `P7-03-*` (Lane 03 X-7 `ClockBounds` & true-time-safe `Witnessed`), `P6-08-bounded-identity-reclaims-its-row`, `One lapse law`
+- scope:
+  - `rust/crates/value/src/lapse.rs`: `lapsed`, `safe_folded_lower`, `lapsed_with_margin`, `effective_retry_floor`, `rate_inflated`, `deadline_with_rate_margin`, `holder_lease_holds`, `renewal_notice_sufficient`
+  - `rust/crates/log/src/restorable_floor.rs` (`record_release`) & `rust/crates/log/src/database_scope.rs` (`segment_key_lease_deadline`)
+  - `rust/crates/cell-due/src/due_runner/firing.rs` (`run_claimed`, `claim_monotonic_exhausted`, `claim_lease_exhausted`)
+  - `rust/crates/history/src/history_pin.rs` (`HistoryPinState::holds`, `CursorPinWindow::starting_for`) & `rust/crates/writer/src/pipeline/backup.rs` (`update_cursor_pin`)
+  - `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`safe_expiry_lower`, `effective_retry_floor`) & `rust/crates/fold-persisted/src/history/scoped_hold.rs` (`live_scoped_hold_floor`, `hold_scoped`)
+  - `rust/crates/cell-records/src/timing.rs` (`receipt_watermark_cutoff`)
+- refinement map:
+  - Under Lane 03's X-7 premise (`earliest_end_us = raw_lo - max_ahead_us <= t_end` and `t_begin <= latest_begin_us = raw_hi + max_behind_us`) and X-5 rate bound (`|d(local)/dt - 1| <= max_rate_ppm / 10^6`):
+    1. **One lapse law (`IrreversibleLapseSound`):** For any protective claim (history pin, cursor pin, scoped hold, fork terminal-retention hold, dropped-DB retention hold, retry receipt, adapter receipt, publication staging release) with deadline `D`, `lapsed(D, safe_lower)` holds only when `t_end >= D` in true time, and `lapsed(D, None)` is always `false` (silence never lapses). Raw folded bounds apply `safe_folded_lower(raw_lo, max_ahead_us)` before comparison so fast keepers or restarted-keeper `+1s` reservations cannot lapse a claim early.
+    2. **Key-lease collection wait (`KeyLeaseWaitSound`):** When `KeyHome` caches a segment key at true time `t_0 <= now.upper()` and evicts after `L_KEY` on its local `BootClock` (rate error `<= max_rate_ppm`), eviction completes by true time `t_evict <= now.upper() + rate_inflated(L_KEY, max_rate_ppm)`. Setting `until = WitnessedDeadline::after(now, rate_inflated(L_KEY, max_rate_ppm))` and certifying release only on `until.judge(later) == Verdict::Past` proves `t_certify >= t_evict`.
+    3. **Monotonic due-claim holder exclusion (`DueClaimNoOverlap`):** Anchoring `last_confirmed_send` on the monotonic clock BEFORE sending `Attempt::Claim` / `Attempt::Renew` and stopping when `!holder_lease_holds(elapsed, ceiling, ceiling / 2, max_rate_ppm)` guarantees the runner stops strictly before `ceiling / 2` true seconds elapse from `last_confirmed_send`, even under arbitrary backwards host wall-clock jumps or stalled renewal RPCs.
+    4. **Cursor pin warning-to-renewal continuity (`CursorPinSupersedeNoStarvation`):** `CursorPinWindow::starting_for` enforces `CURSOR_PIN_NOTICE > max_behind_us + max_ahead_us` and `warn_at > witnessed_upper`, and `update_cursor_pin` treats any repeat `Enroll` with `witnessed.upper() >= warn_at` as a superseding re-enrollment, matching the consumer's warning trigger (`verbs.rs`).
+    5. **Retry horizon admission-vs-reclamation safety (`RetryReclaimNeverPrecedesRefusal`):** Coordinated with Lane 06: whenever `reclaim_floor <= admit_floor` and both derive monotonically from `effective_retry_floor(folded_lo, max_ahead_us)` (preserved across failover, fork, and restore), no reclaimed receipt row can ever be admitted as unused, while slow clocks and outages delay reclamation (progress) without weakening at-most-once (safety).
+    6. **Lifecycle receipt watermark margin (`WatermarkPreservesSkewAdmitted`):** `receipt_watermark_cutoff(safe_lower_ms, RETRY_FOR, max_future_skew_ms) <= safe_lower_ms - RETRY_FOR - max_future_skew_ms` ensures no lifecycle key admitted at `issued_at <= now + max_future_skew` is expired before `RETRY_FOR` true time elapses.
+- negative controls (each mutant must fail the corresponding proposition):
+  - (a) Omit `rate_inflated` in `record_release` / `segment_key_lease_deadline` (use bare `L_KEY`): breaks (2) when `BootClock` runs slow by `500 ppm` (600s lease lasts 600.300s).
+  - (b) Revert `claim_lease_exhausted` in `due_runner/firing.rs` to check only `held.marker.at - wall_now <= ceiling / 2`: breaks (3) when host wall clock jumps backwards by 120s during failed renewal.
+  - (c) Revert `backup.rs:36` to `witnessed.lower() < warn_at`: breaks (4) when `witnessed.lower() < warn_at <= witnessed.upper()` (consumer warned to renew gets old expiring pin back).
+  - (d) Omit `safe_folded_lower` on raw `pending_lower` or raw `meta.witnessed_lo()` in `backup.rs`: breaks (1) when a restarted keeper signs `+1s` ahead and lapses a live cursor pin early.
+  - (e) Allow `reclaim_floor > admit_floor` (e.g., reclaim on raw `witnessed_lo` while admitting on `safe_expiry_lower`): breaks (5), allowing a reclaimed bounded key to re-execute.
+  - (f) Omit `max_future_skew_millis` subtraction in `receipt_watermark_cutoff`: breaks (6) for a key issued `+max_future_skew` ahead.
+- regression sources (authored, unrun):
+  - `rust/crates/value/src/lapse.rs` `tests::{raw_folded_lower_subtracts_max_ahead_margin_before_lapsing, rate_inflated_covers_slow_boot_clock_and_timer_precision, holder_lease_holds_reserves_skew_budget_and_two_sided_rate_drift, renewal_notice_separates_progress_margin_from_uncertainty_band}`
+  - `rust/crates/cell-due/src/due_runner/firing.rs` `tests::{a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim, a_forward_wall_skew_or_rate_margin_boundary_stops_conservatively}`
+  - `rust/crates/history/src/history_pin.rs` `tests::cursor_pin_starting_for_rejects_enrollment_whose_warning_is_already_passed_by_upper_bound`
+  - `rust/crates/log/src/restorable_floor.rs` `tests::a_collection_receipt_waits_for_the_persisted_lease_deadline`
+  - `rust/crates/cell-records/src/timing.rs` `tests::receipt_watermark_cutoff_reserves_retry_window_and_future_skew`
+- maps-to: `spec/reclamation.allium` `ClaimEnd`; `spec/history.allium` `DurableCursorPin`.
+- Verify: none yet.

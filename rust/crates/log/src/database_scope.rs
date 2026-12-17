@@ -370,10 +370,15 @@ impl DatabaseLog {
         })
     }
 
-    /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged.
+    /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged,
+    /// inflating `L_KEY` by the X-5/X-7 boot-clock rate margin plus timer precision on top of `observed.upper()`.
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;
-        crate::WitnessedDeadline::after(observed, logkeeper_contract::L_KEY)
+        let wait = rtdb_value::lapse::rate_inflated(
+            logkeeper_contract::L_KEY,
+            rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+        );
+        crate::WitnessedDeadline::after(observed, wait)
     }
 
     pub fn scope(&self) -> Scope {
