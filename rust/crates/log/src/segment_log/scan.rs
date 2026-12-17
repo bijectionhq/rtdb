@@ -13,7 +13,7 @@ pub enum ScanError {
     Trimmed { floor: Lsn },
     /// The page leaves the next requested position missing.
     Gap,
-    /// The page repeats a position or reports a lower committed head than the preceding page.
+    /// The page supplies a position below the next requested one: the history moved backwards under the scan.
     Regressed,
     /// The underlying read failed or supplied invalid page bounds.
     Read(SegmentLogError),
@@ -113,9 +113,9 @@ where
             if expected < next.floor {
                 return Err(ScanError::Trimmed { floor: next.floor });
             }
-            if page.as_ref().is_some_and(|page| next.head < page.head) {
-                return Err(ScanError::Regressed);
-            }
+            // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
+            // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
+            // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
             page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter() });
         }
         let current = page.as_mut().expect("the scan fetched a page");
@@ -203,13 +203,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn record_scan_rejects_a_repeated_position_or_a_backward_head() {
-        for answer in [page(1, 3, &[1, 2]), page(1, 1, &[])] {
-            let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, answer)]);
-            assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
-            assert_eq!(records.next().await, Some(Err(ScanError::Regressed)));
-            assert!(records.next().await.is_none());
+    async fn record_scan_rejects_a_repeated_position() {
+        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, page(1, 3, &[1, 2]))]);
+        assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
+        assert_eq!(records.next().await, Some(Err(ScanError::Regressed)));
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn record_scan_reads_lower_commit_evidence_as_a_gap_not_a_regression() {
+        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, page(1, 1, &[]))]);
+        assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
+        assert_eq!(records.next().await, Some(Err(ScanError::Gap)));
+        assert!(records.next().await.is_none());
+        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, page(1, 2, &[2])), (3, page(1, 3, &[3]))]);
+        for at in 1..=3 {
+            assert!(matches!(records.next().await, Some(Ok((Lsn(position), _))) if position == at));
         }
+        assert!(records.next().await.is_none());
     }
 
     #[tokio::test]

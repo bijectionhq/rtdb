@@ -71,20 +71,19 @@ pub type SegmentLogResult<T> = std::result::Result<T, SegmentLogError>;
 struct Page {
     /// The first position the history still holds.
     floor: Lsn,
-    /// The highest position known committed when the page was read.
+    /// The highest position the read's quorum evidenced as committed: a later read can report a lower one.
     head: Lsn,
     records: Vec<(Lsn, Bytes)>,
 }
 
 impl Page {
-    fn unchanged_tail(mut self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
-        if self.head < at {
-            return Err(log_head_regressed(self.head, at));
-        }
+    /// A page whose commit evidence ends below `at` certifies nothing: another quorum, or a keeper restarted since,
+    /// can report less than the evidence `at` was applied on (Logkeeper K7), so it is no regression of the log.
+    fn unchanged_tail(mut self, at: Lsn, floor: Lsn) -> Option<Bytes> {
         if self.head != at || self.floor != floor || self.records.len() != 1 {
-            return Ok(None);
+            return None;
         }
-        Ok(self.records.pop().filter(|(position, _)| *position == at).map(|(_, bytes)| bytes))
+        self.records.pop().filter(|(position, _)| *position == at).map(|(_, bytes)| bytes)
     }
 }
 
@@ -594,7 +593,7 @@ impl SegmentLog {
             Err(SegmentLogError::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(segment_log_error(error)),
         };
-        page.unchanged_tail(at, floor)
+        Ok(page.unchanged_tail(at, floor))
     }
 
     async fn page(&self, from: Lsn, limit: usize, purpose: commitment::OpeningPurpose) -> SegmentLogResult<Page> {
@@ -1805,12 +1804,12 @@ mod tests {
     fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
         let frame = Bytes::from_static(b"frame");
         let page = Page { floor: Lsn(2), head: Lsn(3), records: vec![(Lsn(3), frame.clone())] };
-        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)).unwrap(), Some(frame));
-        assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)).unwrap(), None);
-        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)).unwrap(), None);
-        assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)).unwrap_err().code.name, "rtdb/log-regressed");
+        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)), Some(frame));
+        assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)), None);
+        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)), None);
+        assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)), None, "lower commit evidence certifies nothing and faults nothing");
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
-        assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)).unwrap(), None);
+        assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)), None);
     }
 
     #[test]

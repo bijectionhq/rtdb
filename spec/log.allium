@@ -379,6 +379,31 @@ rule UnknownAppendResealsInPlace {
         retried implies recovered_end < first
 }
 
+rule DurablePrefixCuts {
+    -- The cuts of one database's log, in log positions, with the owner that holds each.
+    -- Accepted: a keeper stores an append and signs its position only after its WAL sync covers it (Logkeeper SPEC §12, keeper group commit).
+    -- Committed: the Logkeeper writer counts a batch committed only once a quorum signed it, in position order, so the committed appends are a prefix.
+    -- A definite append failure means every member refused it without a retry, so no keeper holds it; any other failure is unknown.
+    -- Writer applied: the RTDB writer installs a group, and answers it, only from that committed outcome; a speculative decision is never this cut.
+    -- Commit evidence: a reader's quorum reports the writer's signed commit, and Logkeeper serves records only at or below it.
+    -- A fresh head answers at the quorum's greatest accepted position only when its evidence covers it (commit >= target), so fresh heads never decrease (Logkeeper T2(iii)).
+    -- Commit evidence alone can decrease between reads: another quorum can answer, and a restarted keeper may lose a commit note it published before syncing it (Logkeeper K7).
+    -- A record scan, a replay and an unchanged-tail check therefore read lower evidence as a missing position, never as a regressed log; only a fresh head below the applied position, a repeated position or a different record at an applied position is a regression.
+    -- Follower applied: a follower applies only records its Logkeeper reads served, so at most the commit evidence, and it may run ahead of the writer's applied cut while the writer has not yet observed that group's quorum (P10.3).
+    -- That early visibility is legitimate: the position is quorum-durable and every recovery keeps it.
+    -- A linearizable read the writer confirms under its head lease runs between append groups, after every group sent before it was observed, so it answers at or above any position a follower served before the read was invoked.
+    -- An unknown outcome or an observed fence ends the lease, and the read takes a fresh round instead.
+    -- Recovered: a fence or reseal ends the segment at or above every committed position (Logkeeper T1c), so it keeps every acknowledged and every follower-visible position until a declared loss ends the database identity.
+    -- It can also keep accepted positions no one acknowledged, whose callers hold an unknown outcome.
+    -- Premise KeeperSectorWrite: a keeper's WAL rewrites the partial tail sector with the same bytes before the new ones, and a power loss leaves each physical sector with its old or its new contents, so a torn write loses only the unacknowledged sync group.
+    when: DurableCutsObserved(writer_applied, committed, evidence, follower_applied, recovered_end)
+    ensures:
+        writer_applied <= committed
+        follower_applied <= evidence
+        evidence <= committed
+        committed <= recovered_end
+}
+
 rule HeadSealIsTheOnlyAuthorityChange {
     -- One seal law (M29): a database's writer, segment, image, pool or ending changes only by one compare-and-set of its head register over the exact predecessor version, sent through Logkeeper's sole seal entry with a digest-bound SealEnvelope.
     -- A seal from Hot to anything but a declared-loss End certifies the predecessor segment's end, by a quorum fence or, for an in-place roll, by the same writer sealing its own segment, and the next genesis or Cold image binds that end and chain.
