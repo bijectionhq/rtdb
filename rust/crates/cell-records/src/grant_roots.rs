@@ -32,7 +32,6 @@ const POOL_SIGNER_FORMAT: u32 = ControlFamily::PoolSigner.declaration().format()
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot {
-    write_id: Uuid,
     incarnation: Uuid,
     roots: RootSet,
 }
@@ -47,7 +46,6 @@ pub struct HeldRoots {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SignerSnapshot {
-    write_id: Uuid,
     signer: PoolSignerSlot,
 }
 
@@ -79,7 +77,7 @@ impl<'a> GrantRootRegisters<'a> {
         if !valid_snapshot(incarnation, roots) {
             return Err(invalid_roots());
         }
-        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), incarnation, roots: roots.clone() })
+        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { incarnation, roots: roots.clone() })
     }
 
     /// Installs the empty predecessor of the grant-root stream for the activated `incarnation`, once.
@@ -96,15 +94,15 @@ impl<'a> GrantRootRegisters<'a> {
     }
 
     fn encode_signer(signer: &PoolSignerSlot) -> Result<Vec<u8>> {
-        encode_envelope(POOL_SIGNER_FORMAT, &SignerSnapshot { write_id: Uuid::new_v4(), signer: signer.clone() })
+        encode_envelope(POOL_SIGNER_FORMAT, &SignerSnapshot { signer: signer.clone() })
     }
 
     pub async fn current(&self, cell: &Cell) -> Result<Option<Tagged<HeldRoots>>> {
         let Some((bytes, tag)) = self.store.get_tagged(&Self::key(cell)?).await? else {
             return Ok(None);
         };
-        let Snapshot { write_id, incarnation, roots } = decode_envelope::<Snapshot>(GRANT_ROOTS_FORMAT, &bytes)?;
-        if write_id.is_nil() || !valid_snapshot(incarnation, &roots) {
+        let Snapshot { incarnation, roots } = decode_envelope::<Snapshot>(GRANT_ROOTS_FORMAT, &bytes)?;
+        if !valid_snapshot(incarnation, &roots) {
             return Err(invalid_roots());
         }
         Ok(Some(Tagged { value: HeldRoots { incarnation, roots }, tag }))
@@ -114,10 +112,7 @@ impl<'a> GrantRootRegisters<'a> {
         let Some((bytes, tag)) = self.store.get_tagged(&Self::signer_key(pool)?).await? else {
             return Ok(None);
         };
-        let SignerSnapshot { write_id, signer } = decode_envelope::<SignerSnapshot>(POOL_SIGNER_FORMAT, &bytes)?;
-        if write_id.is_nil() {
-            return Err(invalid_roots());
-        }
+        let SignerSnapshot { signer } = decode_envelope::<SignerSnapshot>(POOL_SIGNER_FORMAT, &bytes)?;
         Ok(Some(Tagged { value: signer.checked().map_err(|_| invalid_roots())?, tag }))
     }
 }

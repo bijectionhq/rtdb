@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_history::row_deadline::{KeyNamespace, REACTION_PURPOSE};
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
     submit::reaction::{AdmittedInterest, ReactionAddress},
@@ -75,7 +75,7 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let key = member_key(address);
         let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
-        rows.first().map(|row| decode_envelope(MEMBER_FORMAT, &row.value)).transpose()
+        rows.first().map(|row| decode_value(MEMBER_FORMAT, &row.value)).transpose()
     }
 
     /// Records a non-keyed reaction's member progress in the reaction-cut state of the same reservation.
@@ -84,7 +84,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
         let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
-            (member_key(address), Some(encode_envelope(MEMBER_FORMAT, &progress)?)),
+            (member_key(address), Some(encode_value(MEMBER_FORMAT, &progress)?)),
         ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -104,7 +104,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<()> {
         let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
         self.rewind_range(roots, historical, range, edits, |value| {
-            let _: MemberProgress = decode_envelope(MEMBER_FORMAT, value)?;
+            let _: MemberProgress = decode_value(MEMBER_FORMAT, value)?;
             Ok(())
         }).await
     }

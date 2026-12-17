@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 use rtdb_history::{fork_filter::ForkFilter, row_deadline::{REACTION_PURPOSE, RowAddress, Slots}};
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{DeadlineEdits, DeadlineTransition, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
@@ -35,7 +35,7 @@ impl RowDeadlineIndex<'_> {
         let end = inline.map_or_else(|| KeyNamespace::ReactionCut.end(), cut_key);
         rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..end, self.memory, |row| {
             let at = cut_version(&row.key)?;
-            let slots = decode_envelope(FORMAT, &row.value)?;
+            let slots = decode_value(FORMAT, &row.value)?;
             selected = Some((at, RowDeadlineRoots { slots, fired: None }));
             Ok(false)
         }).await?;
@@ -70,7 +70,7 @@ impl RowDeadlineIndex<'_> {
             if inline_cut(&root)?.is_some() { checkpoints.extend(roots.slots); }
             rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::ReactionCut.key()), self.memory, |row| {
                 let _ = cut_version(&row.key)?;
-                let slots: Option<[u8; 32]> = decode_envelope(FORMAT, &row.value)?;
+                let slots: Option<[u8; 32]> = decode_value(FORMAT, &row.value)?;
                 checkpoints.extend(slots);
                 Ok(true)
             }).await?;
@@ -187,7 +187,7 @@ pub(super) fn cut_key(at: Version) -> Vec<u8> {
 }
 
 pub(super) fn encode_cut(root: Option<[u8; 32]>) -> Result<Vec<u8>> {
-    encode_envelope(FORMAT, &root)
+    encode_value(FORMAT, &root)
 }
 
 /// A rewind binds its checkpoint to the new slot root in the authenticated root descriptor.

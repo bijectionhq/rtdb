@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_format::cow_page::RootRef;
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, table_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock}};
 use rtdb_value::{
     coord::Version,
@@ -25,7 +25,7 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut selected = Vec::new();
         rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(table_key(table)), self.memory, |row| {
-            let id: Uuid = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
+            let id: Uuid = decode_value(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != selection_key(table, id) {
                 return Err(invalid("The reaction selection differs from its address"));
             }
@@ -59,7 +59,7 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut enrollments = Vec::new();
         rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::EnrollmentById.key()), self.memory, |row| {
-            let enrollment: ReactionEnrollment = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
+            let enrollment: ReactionEnrollment = decode_value(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
             }
@@ -151,7 +151,7 @@ impl RowDeadlineIndex<'_> {
             let stop = (!end.is_empty()).then_some(end.as_slice());
             let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
             rtdb_cow_tree::visit(&self.pages, &root, keys, self.memory, |row| {
-                let (address, state): (RowAddress, Slots) = decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+                let (address, state): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
                     return Err(invalid("The reaction slot differs from its enrollment key"));
                 }
@@ -181,7 +181,7 @@ impl RowDeadlineIndex<'_> {
     async fn reaction_value<T: serde::de::DeserializeOwned>(&self, root: Option<&RootRef>, key: Vec<u8>, format: u32) -> Result<Option<T>> {
         let Some(root) = root else { return Ok(None); };
         let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
-        rows.first().map(|row| decode_envelope(format, &row.value)).transpose()
+        rows.first().map(|row| decode_value(format, &row.value)).transpose()
     }
 
     async fn reaction_stock(&self, root: Option<&RootRef>, principal: [u8; 32]) -> Result<Stock> {
@@ -197,8 +197,8 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let table = old_or_new.interest.table.table_ref();
         let id = old_or_new.interest.id;
-        let value = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, old_or_new)).transpose()?;
-        let selected = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, &id)).transpose()?;
+        let value = admit.then(|| encode_value(ENROLLMENT_FORMAT, old_or_new)).transpose()?;
+        let selected = admit.then(|| encode_value(ENROLLMENT_FORMAT, &id)).transpose()?;
         let mut edits = BTreeMap::from([
             (id_key(id), value),
             (selection_key(&table, id), selected),
@@ -215,7 +215,7 @@ impl RowDeadlineIndex<'_> {
 
 pub(super) fn edit_reaction_layout(entry: ReactionEnrollment, edits: &mut TreeEdits) -> Result<()> {
     entry.check()?;
-    edits.insert(id_key(entry.interest.id), Some(encode_envelope(ENROLLMENT_FORMAT, &entry)?));
+    edits.insert(id_key(entry.interest.id), Some(encode_value(ENROLLMENT_FORMAT, &entry)?));
     Ok(())
 }
 
@@ -229,7 +229,7 @@ struct Stock {
 }
 
 fn stock_value(count: u32) -> Result<Option<Vec<u8>>> {
-    (count != 0).then(|| encode_envelope(STOCK_FORMAT, &count)).transpose()
+    (count != 0).then(|| encode_value(STOCK_FORMAT, &count)).transpose()
 }
 
 fn id_key(id: Uuid) -> Vec<u8> {

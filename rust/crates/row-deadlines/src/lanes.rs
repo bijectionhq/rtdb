@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use rtdb_history::row_deadline::{FiredKey, REACTION_PURPOSE, RowRange, Slot, Slots};
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneRetirement, Layout, stale_layout}},
     submit::reaction::{AdmittedInterest, ReactionAddress, ReactionFiring, ReactionLaneLookup},
@@ -30,7 +30,7 @@ impl RowDeadlineIndex<'_> {
         let key = progress_key(address);
         let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         let Some(row) = rows.first() else { return Ok(None); };
-        let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, &row.value)?;
+        let progress: LaneProgress<WriterChangeCursor> = decode_value(PROGRESS_FORMAT, &row.value)?;
         if !progress.validates(at) {
             return Err(invalid("The stored reaction progress has an invalid frontier or revision"));
         }
@@ -42,7 +42,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
         let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
-            (progress_key(address), Some(encode_envelope(PROGRESS_FORMAT, progress)?)),
+            (progress_key(address), Some(encode_value(PROGRESS_FORMAT, progress)?)),
         ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -278,7 +278,7 @@ impl RowDeadlineIndex<'_> {
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
         let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::ReactionLaneOrigin.key()), self.memory).await?;
-        rows.first().map(|row| decode_envelope(ORIGIN_FORMAT, &row.value)).transpose()
+        rows.first().map(|row| decode_value(ORIGIN_FORMAT, &row.value)).transpose()
             .map(Option::unwrap_or_default)
     }
 
@@ -286,7 +286,7 @@ impl RowDeadlineIndex<'_> {
         if self.reaction_enrollments(child).await?.iter().all(|entry| entry.layout().is_none()) { return Ok(child); }
         let base = self.pages.root(child.slots).await?;
         let edits = BTreeMap::from([
-            (KeyNamespace::ReactionLaneOrigin.key(), Some(encode_envelope(ORIGIN_FORMAT, &LaneOrigin::at_birth(at))?)),
+            (KeyNamespace::ReactionLaneOrigin.key(), Some(encode_value(ORIGIN_FORMAT, &LaneOrigin::at_birth(at))?)),
         ]);
         let slots = self.apply_slots(child.slots, base.as_ref(), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..child })
@@ -297,7 +297,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<()> {
         let range = prefix_keys(KeyNamespace::ReactionLaneProgress.key());
         self.rewind_range(roots, historical, range, edits, |value| {
-            let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, value)?;
+            let progress: LaneProgress<WriterChangeCursor> = decode_value(PROGRESS_FORMAT, value)?;
             if !progress.validates(marker) { return Err(invalid("Invalid checkpointed reaction progress")); }
             Ok(())
         }).await?;

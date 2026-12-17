@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, row_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::submit::reaction::{
     ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection,
 };
@@ -35,7 +35,7 @@ impl RowDeadlineIndex<'_> {
     async fn debt_counts(&self, root: &RootRef, place: &ReactionDebtSelection) -> Result<Option<ReactionDebtCounts>> {
         let key = counts_key(place);
         let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
-        rows.first().map(|row| decode_envelope(COUNTS_FORMAT, &row.value)).transpose()
+        rows.first().map(|row| decode_value(COUNTS_FORMAT, &row.value)).transpose()
     }
 
     async fn debt_covered(&self, root: &RootRef) -> Result<bool> {
@@ -109,7 +109,7 @@ impl RowDeadlineIndex<'_> {
         let mut counts = BTreeMap::new();
         let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
         rtdb_cow_tree::visit(&self.pages, root, slots, self.memory, |row| {
-            let (address, state): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            let (address, state): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             if row.key != row_prefix(&address) {
                 return Err(invalid("The deadline slot differs from its address"));
             }
@@ -144,7 +144,7 @@ fn write_counts(
     counts: BTreeMap<ReactionDebtSelection, ReactionDebtCounts>, edits: &mut BTreeMap<Vec<u8>, Option<Vec<u8>>>,
 ) -> Result<()> {
     for (place, counts) in counts {
-        let value = (!counts.is_empty()).then(|| encode_envelope(COUNTS_FORMAT, &counts)).transpose()?;
+        let value = (!counts.is_empty()).then(|| encode_value(COUNTS_FORMAT, &counts)).transpose()?;
         edits.insert(counts_key(&place), value);
     }
     Ok(())
@@ -260,7 +260,7 @@ mod tests {
         let root = index.pages.root(enrolled.slots).await.unwrap().unwrap();
         let slots = index.apply_slots(enrolled.slots, Some(&root), BTreeMap::from([
             (KeyNamespace::ReactionDebt.key(), None),
-            (row_prefix(row), Some(encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(row, armed(5, 10))).unwrap())),
+            (row_prefix(row), Some(encode_value(ROW_DEADLINE_SLOT_FORMAT, &(row, armed(5, 10))).unwrap())),
         ]), None).await.unwrap();
         let legacy = RowDeadlineRoots { slots, ..enrolled };
         let refusal = index.reaction_debt(legacy, &place).await.unwrap_err();

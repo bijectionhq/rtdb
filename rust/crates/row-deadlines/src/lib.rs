@@ -19,7 +19,8 @@ use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::ReactionDebtChange;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
-use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
+use rtdb_store::register::{Db, Pool, RegisterStore};
+use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -140,7 +141,7 @@ fn folded_slot_key(row: &RowAddress, role: &str) -> Vec<u8> {
 pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> EntityId { EntityId::Binary(folded_slot_key(row, role)) }
 
 fn folded_cells(id: Vec<u8>, entry: &FoldedRowDeadline) -> Result<StructFields<Value>> {
-    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, entry)?;
+    let value = encode_value(ROW_DEADLINE_INDEX_FORMAT, entry)?;
     Ok(StructFields::from([
         ("_id".to_owned(), EntityId::Binary(id).as_value()),
         (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
@@ -162,7 +163,7 @@ pub fn row_deadline_table_cleared_cells(table: &TableRef) -> Result<StructFields
 }
 
 pub fn decode_folded_row_deadline(bytes: &[u8]) -> Result<FoldedRowDeadline> {
-    decode_envelope(ROW_DEADLINE_INDEX_FORMAT, bytes)
+    decode_value(ROW_DEADLINE_INDEX_FORMAT, bytes)
 }
 
 /// The folded-table key ranges holding `row`'s slots and the markers that end them: its table's marker, and the row's
@@ -365,7 +366,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
                         target: DueTarget::Unsharded,
@@ -393,7 +394,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 if !slots.is_empty() {
                     out.insert(address, slots);
                 }
@@ -411,7 +412,7 @@ impl<'a> RowDeadlineIndex<'a> {
     async fn read_table_rows(&self, root: &RootRef, table: &TableRef) -> Result<Vec<RowAddress>> {
         let mut rows = Vec::new();
         rtdb_cow_tree::visit(&self.pages, root, table_rows(table), self.memory, |row| {
-            let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             rows.push(address);
             Ok(true)
         }).await?;
@@ -427,7 +428,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let range = key.to_vec()..strictly_after(key.to_vec());
         let rows = rtdb_cow_tree::scan(&self.pages, root, range, self.memory).await?;
         rows.first().map_or_else(|| Ok(Slots::default()), |row| {
-            let (_, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            let (_, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             Ok(slots)
         })
     }
@@ -504,9 +505,9 @@ impl<'a> RowDeadlineIndex<'a> {
             for (role, slot) in pending {
                 if previous.get(role) == Some(&slot) { continue; }
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                edits.fired.insert(fired.key().into_bytes(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
+                edits.fired.insert(fired.key().into_bytes(), Some(encode_value(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
-            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
+            let slots = (!next.is_empty()).then(|| encode_value(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
             edits.slots.insert(key, slots);
         }
         self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
@@ -613,7 +614,7 @@ impl<'a> RowDeadlineIndex<'a> {
             for prefix in prefixes {
                 let keys = prefix_keys(automatic_prefix(prefix));
                 rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |row| {
-                    let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+                    let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
                     if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
                     edits.insert(row.key, None);
                     edits.insert(deadline.time_key(), None);
@@ -622,7 +623,7 @@ impl<'a> RowDeadlineIndex<'a> {
             }
         }
         for (deadline, armed) in entries {
-            let encoded = armed.then(|| encode_envelope(EXPIRY_DEADLINE_FORMAT, &deadline)).transpose()?;
+            let encoded = armed.then(|| encode_value(EXPIRY_DEADLINE_FORMAT, &deadline)).transpose()?;
             for key in [deadline.row_key(), deadline.time_key()] {
                 let mut unchanged = encoded.is_none();
                 if let Some(root) = &base {
@@ -669,7 +670,7 @@ impl<'a> RowDeadlineIndex<'a> {
         if start >= end { return Ok(Vec::new()); }
         let mut deadlines = Vec::new();
         rtdb_cow_tree::visit(&self.pages, &root, start..end, self.memory, |row| {
-            let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+            let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.time_key() != row.key { return Err(invalid("The expiry address differs from its time key")); }
             deadlines.push(deadline);
             Ok(deadlines.len() < limit.get())
@@ -684,7 +685,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
         rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticByRow.key()), self.memory, |row| {
-            let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+            let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
             if moved(&deadline) { deadlines.insert(deadline); }
             Ok(true)
@@ -697,13 +698,13 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticCoverage.key()), self.memory).await?;
-        rows.first().map(|row| decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
+        rows.first().map(|row| decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
     }
 
     /// Marks a staged automatic index complete at this restore marker.
     pub async fn cover_automatic_expiry(&self, roots: RowDeadlineRoots, restore: u64) -> Result<RowDeadlineRoots> {
         let base = self.pages.root(roots.slots).await?;
-        let value = encode_envelope(EXPIRY_DEADLINE_FORMAT, &restore)?;
+        let value = encode_value(EXPIRY_DEADLINE_FORMAT, &restore)?;
         let slots = self.apply_slots(roots.slots, base.as_ref(), BTreeMap::from([(KeyNamespace::AutomaticCoverage.key(), Some(value))]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -717,7 +718,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut range = rows.fired_keys();
         if let Some(after) = after { range.start = range.start.max(strictly_after(after.as_bytes().to_vec())); }
         rtdb_cow_tree::visit(&self.pages, &root, range, self.memory, |row| {
-            let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+            let fired: FiredRow = decode_value(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
             if fired.key().as_bytes() != row.key.as_slice() { return Err(invalid("The fired address differs from its indexed key")); }
             if !rows.contains(&fired.row) { return Ok(true); }
             visit(fired)
@@ -1093,8 +1094,8 @@ mod tests {
     #[test]
     fn a_slot_index_entry_refuses_a_retired_or_unknown_format() {
         for format in [3, ROW_DEADLINE_INDEX_FORMAT, ROW_DEADLINE_SLOT_FORMAT + 1] {
-            let encoded = encode_envelope(format, &Slots::default()).unwrap();
-            assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_SLOT_FORMAT, &encoded).unwrap_err().code.name, "rtdb.directory/format-unsupported");
+            let encoded = encode_value(format, &Slots::default()).unwrap();
+            assert_eq!(decode_value::<Slots>(ROW_DEADLINE_SLOT_FORMAT, &encoded).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }
     }
 

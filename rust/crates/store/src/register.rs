@@ -212,6 +212,18 @@ pub enum WriteDiscipline {
     CasThenDelete,
 }
 
+impl WriteDiscipline {
+    /// Whether this discipline authorizes conditional replacement under an observed tag.
+    pub const fn allows_replace(self) -> bool {
+        matches!(self, Self::Cas | Self::CasThenDelete)
+    }
+
+    /// Whether this discipline authorizes deletion.
+    pub const fn allows_delete(self) -> bool {
+        matches!(self, Self::CreateThenDelete | Self::CasThenDelete)
+    }
+}
+
 /// Declared register family: scope kind, grant class, write discipline, durable owner, family name
 /// and envelope format version.
 ///
@@ -347,11 +359,208 @@ impl fmt::Display for RegisterPrefix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
 }
 
+/// Non-nil 128-bit identity of one logical register mutation.
+///
+/// Every ordinary register write carries a fresh `WriteId` inside its stored envelope so that
+/// content-tagged object stores (such as S3 single-part `PutObject` MD5 ETags) assign a distinct
+/// tag even when a register revisits an earlier value (`A -> B -> A`), is deleted and recreated
+/// with identical bytes, or restores an earlier value. Retrying a single ambiguous mutation keeps
+/// its `WriteId` fixed across sends ([`PreparedWrite`]); every new logical mutation draws a fresh
+/// `WriteId`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriteId(uuid::Uuid);
+
+impl WriteId {
+    /// Mints a fresh non-nil 128-bit random write identity.
+    pub fn fresh() -> Self {
+        let id = uuid::Uuid::new_v4();
+        debug_assert!(!id.is_nil());
+        Self(id)
+    }
+
+    /// Wraps `id`, refusing the nil UUID.
+    pub fn from_uuid(id: uuid::Uuid) -> Option<Self> {
+        (!id.is_nil()).then_some(Self(id))
+    }
+
+    pub const fn as_uuid(self) -> uuid::Uuid {
+        self.0
+    }
+}
+
+impl fmt::Display for WriteId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Serialize for WriteId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for WriteId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let id = uuid::Uuid::deserialize(deserializer)?;
+        Self::from_uuid(id).ok_or_else(|| serde::de::Error::custom("register write identity must not be nil"))
+    }
+}
+
 /// A register value as read, paired with the provider tag a CAS or tagged delete expects.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tagged<T> {
     pub value: T,
     pub tag: Tag,
+}
+
+/// A register value as read, paired with both its provider tag and its stored [`WriteId`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Identified<T> {
+    pub value: T,
+    pub tag: Tag,
+    pub write: WriteId,
+}
+
+impl<T> Identified<T> {
+    pub fn into_tagged(self) -> Tagged<T> {
+        Tagged { value: self.value, tag: self.tag }
+    }
+
+    pub fn as_precondition(&self) -> WritePrecondition {
+        WritePrecondition::Matches { tag: self.tag.clone(), write: self.write }
+    }
+}
+
+/// Result of a conditional tag-checked read carrying the stored [`WriteId`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum IdentifiedRead<T> {
+    Missing,
+    Unchanged,
+    Changed(Identified<T>),
+}
+
+/// Precondition bound to one [`PreparedWrite`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WritePrecondition {
+    /// Create only when the key is absent (`If-None-Match: *`).
+    Absent,
+    /// Replace only when the key still holds this exact observed write (`If-Match: tag`).
+    Matches { tag: Tag, write: WriteId },
+}
+
+/// One prepared logical register mutation with a fixed [`WriteId`] and encoded envelope bytes.
+///
+/// Retrying an ambiguous send of the *same* logical mutation reuses this `PreparedWrite` so its
+/// write identity and serialized bytes stay constant across sends, while `in_doubt` latches on
+/// `OUTCOME_UNKNOWN` so a subsequent `Conflict` or refusal never falsely claims non-application.
+/// Every *new* logical mutation must be prepared anew to draw a fresh [`WriteId`].
+pub struct PreparedWrite<T> {
+    key: RegisterKey,
+    precondition: WritePrecondition,
+    write: WriteId,
+    bytes: Bytes,
+    in_doubt: bool,
+    _value: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for PreparedWrite<T> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            precondition: self.precondition.clone(),
+            write: self.write,
+            bytes: self.bytes.clone(),
+            in_doubt: self.in_doubt,
+            _value: PhantomData,
+        }
+    }
+}
+
+impl<T> fmt::Debug for PreparedWrite<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedWrite")
+            .field("key", &self.key)
+            .field("precondition", &self.precondition)
+            .field("write", &self.write)
+            .field("bytes_len", &self.bytes.len())
+            .field("in_doubt", &self.in_doubt)
+            .finish()
+    }
+}
+
+impl<T> PreparedWrite<T> {
+    pub fn key(&self) -> &RegisterKey { &self.key }
+    pub fn family(&self) -> RegisterFamily { self.key.1 }
+    pub fn precondition(&self) -> &WritePrecondition { &self.precondition }
+    pub const fn write_id(&self) -> WriteId { self.write }
+    pub fn bytes(&self) -> &Bytes { &self.bytes }
+    pub const fn in_doubt(&self) -> bool { self.in_doubt }
+}
+
+/// Outcome of one send of a [`PreparedWrite`], honoring the monotone doubt latch (`in_doubt`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// This send applied and installed `PreparedWrite::write_id()` under the returned `Tag`.
+    Applied(Tag),
+    /// Definite refusal: no earlier send of this `PreparedWrite` was unknown, and the provider
+    /// refused the precondition (`412` / `404`), proving this mutation did not apply.
+    NotApplied,
+    /// Unknown outcome: either this send returned `OUTCOME_UNKNOWN`, or an earlier send of this
+    /// `PreparedWrite` was already in doubt so a later `Conflict` or refusal cannot prove
+    /// non-application. Call [`Register::settle`] to classify against a fresh read.
+    Unknown,
+}
+
+/// Settlement of an unknown [`PreparedWrite`] against a fresh observation of the register.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WriteSettlement<T> {
+    /// The register holds `PreparedWrite::write_id()`: this mutation definitely applied.
+    Applied(Identified<T>),
+    /// Definite non-application: provable only for [`WriteDiscipline::CreateOnly`] when a distinct
+    /// [`WriteId`] occupies the key.
+    NotApplied(Option<Identified<T>>),
+    /// The mutation had not applied as of this observation: either the exact predecessor
+    /// `(tag, write)` is still stored (which cannot recur after any mutation), or a non-deletable
+    /// family (`CreateOnly` / `Cas`) is still absent. An earlier in-flight send may still arrive.
+    Pending(Option<Identified<T>>),
+    /// Indistinguishable from read-back alone: the mutation may have applied and been overwritten
+    /// or deleted, or another writer may have won first.
+    Unknown(Option<Identified<T>>),
+}
+
+/// Pure settlement law for an ambiguous register write against a fresh observation.
+pub fn settle_prepared_write<T>(
+    discipline: WriteDiscipline,
+    precondition: &WritePrecondition,
+    write: WriteId,
+    observed: Option<Identified<T>>,
+) -> WriteSettlement<T> {
+    let can_replace = discipline.allows_replace();
+    let can_delete = discipline.allows_delete();
+    match observed {
+        Some(current) if current.write == write => WriteSettlement::Applied(current),
+        None => match precondition {
+            WritePrecondition::Absent if !can_delete => WriteSettlement::Pending(None),
+            WritePrecondition::Absent | WritePrecondition::Matches { .. } => WriteSettlement::Unknown(None),
+        },
+        Some(current) => match precondition {
+            WritePrecondition::Absent => {
+                if !can_replace && !can_delete {
+                    WriteSettlement::NotApplied(Some(current))
+                } else {
+                    WriteSettlement::Unknown(Some(current))
+                }
+            }
+            WritePrecondition::Matches { tag, write: predecessor } => {
+                if current.write == *predecessor && current.tag == *tag {
+                    WriteSettlement::Pending(Some(current))
+                } else {
+                    WriteSettlement::Unknown(Some(current))
+                }
+            }
+        },
+    }
 }
 
 /// Outcome of a conditional register write: a create on absence or a replace under the observed tag.
@@ -436,17 +645,27 @@ impl<T> UpdateOutcome<T> {
 #[serde(deny_unknown_fields)]
 struct Envelope<T> {
     format: u32,
+    write: WriteId,
     value: T,
 }
 
-/// Encodes `value` inside the versioned register envelope.
+/// Encodes `value` inside the versioned register envelope with a fresh [`WriteId`].
 pub fn encode_envelope<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(&Envelope { format, value })
+    encode_envelope_with_id(format, WriteId::fresh(), value)
+}
+
+/// Encodes `value` inside the versioned register envelope under the caller-supplied [`WriteId`].
+///
+/// Used by [`PreparedWrite`] so retries of one ambiguous mutation send identical bytes and a
+/// single stable write identity, while every new mutation draws [`WriteId::fresh`].
+pub fn encode_envelope_with_id<T: Serialize>(format: u32, write: WriteId, value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(&Envelope { format, write, value })
         .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))
 }
 
-/// Decodes `bytes` from the register envelope, refusing any format other than `expected`.
-pub fn decode_envelope<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<T> {
+/// Decodes `bytes` from the register envelope, refusing any format other than `expected` and any
+/// missing or nil [`WriteId`], returning `(value, write)`.
+pub fn decode_envelope_with_id<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<(T, WriteId)> {
     #[derive(Deserialize)]
     struct FormatHeader {
         format: u32,
@@ -461,7 +680,13 @@ pub fn decode_envelope<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Resu
     }
     let envelope: Envelope<T> = serde_json::from_slice(bytes)
         .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))?;
-    Ok(envelope.value)
+    Ok((envelope.value, envelope.write))
+}
+
+/// Decodes `bytes` from the register envelope, refusing any format other than `expected` and any
+/// missing or nil [`WriteId`].
+pub fn decode_envelope<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<T> {
+    decode_envelope_with_id(expected, bytes).map(|(value, _)| value)
 }
 
 /// Checks one path component for register key safety.
@@ -679,20 +904,18 @@ impl<T> Register<T> {
     }
 
     fn require_delete(&self) -> Result<()> {
-        match self.family.write_discipline {
-            WriteDiscipline::CreateThenDelete | WriteDiscipline::CasThenDelete => Ok(()),
-            WriteDiscipline::CreateOnly | WriteDiscipline::Cas => {
-                Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits deletion"))
-            }
+        if self.family.write_discipline.allows_delete() {
+            Ok(())
+        } else {
+            Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits deletion"))
         }
     }
 
     fn require_replace(&self) -> Result<()> {
-        match self.family.write_discipline {
-            WriteDiscipline::Cas | WriteDiscipline::CasThenDelete => Ok(()),
-            WriteDiscipline::CreateOnly | WriteDiscipline::CreateThenDelete => {
-                Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits replacement"))
-            }
+        if self.family.write_discipline.allows_replace() {
+            Ok(())
+        } else {
+            Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits replacement"))
         }
     }
 
@@ -758,35 +981,147 @@ impl<T> Register<T> {
 }
 
 impl<T: DeserializeOwned> Register<T> {
-    pub async fn read(&self, key: &RegisterKey) -> Result<Option<Tagged<T>>> {
+    pub async fn read_identified(&self, key: &RegisterKey) -> Result<Option<Identified<T>>> {
         self.check_family(key.1)?;
         match self.store.get_tagged(key.as_str()).await? {
             None => Ok(None),
-            Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(self.family.format, &bytes)?, tag })),
+            Some((bytes, tag)) => {
+                let (value, write) = decode_envelope_with_id(self.family.format, &bytes)?;
+                Ok(Some(Identified { value, tag, write }))
+            }
+        }
+    }
+
+    pub async fn read(&self, key: &RegisterKey) -> Result<Option<Tagged<T>>> {
+        Ok(self.read_identified(key).await?.map(Identified::into_tagged))
+    }
+
+    pub async fn read_if_changed_identified(&self, key: &RegisterKey, known: &Tag) -> Result<IdentifiedRead<T>> {
+        self.check_family(key.1)?;
+        match self.store.read_tagged(key.as_str(), known).await? {
+            TaggedObject::Missing => Ok(IdentifiedRead::Missing),
+            TaggedObject::Unchanged => Ok(IdentifiedRead::Unchanged),
+            TaggedObject::Changed(bytes, tag) => {
+                let (value, write) = decode_envelope_with_id(self.family.format, &bytes)?;
+                Ok(IdentifiedRead::Changed(Identified { value, tag, write }))
+            }
         }
     }
 
     pub async fn read_if_changed(&self, key: &RegisterKey, known: &Tag) -> Result<RegisterRead<T>> {
-        self.check_family(key.1)?;
-        match self.store.read_tagged(key.as_str(), known).await? {
-            TaggedObject::Missing => Ok(RegisterRead::Missing),
-            TaggedObject::Unchanged => Ok(RegisterRead::Unchanged),
-            TaggedObject::Changed(bytes, tag) => Ok(RegisterRead::Changed(Tagged {
-                value: decode_envelope(self.family.format, &bytes)?,
-                tag,
-            })),
-        }
+        Ok(match self.read_if_changed_identified(key, known).await? {
+            IdentifiedRead::Missing => RegisterRead::Missing,
+            IdentifiedRead::Unchanged => RegisterRead::Unchanged,
+            IdentifiedRead::Changed(identified) => RegisterRead::Changed(identified.into_tagged()),
+        })
+    }
+
+    /// Settles an ambiguous [`PreparedWrite`] by reading the register back and applying
+    /// [`settle_prepared_write`].
+    pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
+        self.check_family(prepared.key.1)?;
+        let observed = self.read_identified(&prepared.key).await?;
+        Ok(settle_prepared_write(
+            self.family.write_discipline,
+            &prepared.precondition,
+            prepared.write,
+            observed,
+        ))
     }
 }
 
 impl<T: Serialize> Register<T> {
-    /// Creates the register conditionally on absence.
+    /// Prepares one create-on-absence mutation with a fresh [`WriteId`].
+    pub fn prepare_create(&self, key: &RegisterKey, value: &T) -> Result<PreparedWrite<T>> {
+        self.check_family(key.1)?;
+        let write = WriteId::fresh();
+        let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
+        Ok(PreparedWrite {
+            key: key.clone(),
+            precondition: WritePrecondition::Absent,
+            write,
+            bytes,
+            in_doubt: false,
+            _value: PhantomData,
+        })
+    }
+
+    /// Prepares one conditional replacement over `observed` with a fresh [`WriteId`] distinct from
+    /// `observed.write`.
+    pub fn prepare_replace(&self, key: &RegisterKey, observed: &Identified<T>, value: &T) -> Result<PreparedWrite<T>> {
+        self.check_family(key.1)?;
+        self.require_replace()?;
+        let mut write = WriteId::fresh();
+        while write == observed.write {
+            write = WriteId::fresh();
+        }
+        let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
+        Ok(PreparedWrite {
+            key: key.clone(),
+            precondition: observed.as_precondition(),
+            write,
+            bytes,
+            in_doubt: false,
+            _value: PhantomData,
+        })
+    }
+
+    /// Prepares a create when `observed` is `None`, or a conditional replace when `Some`.
+    pub fn prepare_cas(
+        &self,
+        key: &RegisterKey,
+        observed: Option<&Identified<T>>,
+        value: &T,
+    ) -> Result<PreparedWrite<T>> {
+        match observed {
+            None => self.prepare_create(key, value),
+            Some(current) => self.prepare_replace(key, current, value),
+        }
+    }
+
+    /// Sends one conditional write attempt for `prepared`.
+    ///
+    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt = true` and returns
+    /// [`SendOutcome::Unknown`]. Once `in_doubt` is latched, any subsequent `Conflict` or provider
+    /// error on a resend of the same `prepared` also stays [`SendOutcome::Unknown`] because an
+    /// earlier send may have applied; call [`Self::settle`] to classify by read-back.
+    pub async fn send(&self, prepared: &mut PreparedWrite<T>) -> Result<SendOutcome> {
+        self.check_family(prepared.key.1)?;
+        if matches!(prepared.precondition, WritePrecondition::Matches { .. }) {
+            self.require_replace()?;
+        }
+        let reply = match &prepared.precondition {
+            WritePrecondition::Absent => self.store.create(prepared.key.as_str(), prepared.bytes.clone()).await,
+            WritePrecondition::Matches { tag, .. } => {
+                self.store.replace(prepared.key.as_str(), tag, prepared.bytes.clone()).await
+            }
+        };
+        match reply {
+            Ok(CasOutcome::Applied(tag)) => Ok(SendOutcome::Applied(tag)),
+            Ok(CasOutcome::Conflict) => {
+                if prepared.in_doubt {
+                    Ok(SendOutcome::Unknown)
+                } else {
+                    Ok(SendOutcome::NotApplied)
+                }
+            }
+            Err(error) if error.code == crate::errors::OUTCOME_UNKNOWN => {
+                prepared.in_doubt = true;
+                Ok(SendOutcome::Unknown)
+            }
+            Err(_) if prepared.in_doubt => Ok(SendOutcome::Unknown),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Creates the register conditionally on absence with a fresh [`WriteId`].
     pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<CasOutcome> {
         self.check_family(key.1)?;
         self.store.create(key.as_str(), encode_envelope(self.family.format, value)?).await
     }
 
-    /// Writes `value` conditionally on `observed`: a create when `None`, a replace under the tag when `Some`.
+    /// Writes `value` conditionally on `observed` with a fresh [`WriteId`]: a create when `None`, a
+    /// replace under the tag when `Some`.
     pub async fn cas(&self, key: &RegisterKey, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
         self.check_family(key.1)?;
         if observed.is_some() {
@@ -894,6 +1229,110 @@ mod tests {
         let bytes = encode_envelope(1, &Counter { n: 7 }).unwrap();
         let err = decode_envelope::<Counter>(2, &bytes).unwrap_err();
         assert_eq!(err.code.name, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn envelope_requires_non_nil_write_identity_and_mints_fresh_bytes_per_write() {
+        let first = encode_envelope(2, &Counter { n: 7 }).unwrap();
+        let second = encode_envelope(2, &Counter { n: 7 }).unwrap();
+        assert_ne!(first, second, "distinct ordinary mutations carry distinct write identities");
+        let (v1, id1) = decode_envelope_with_id::<Counter>(2, &first).unwrap();
+        let (v2, id2) = decode_envelope_with_id::<Counter>(2, &second).unwrap();
+        assert_eq!(v1, Counter { n: 7 });
+        assert_eq!(v2, Counter { n: 7 });
+        assert_ne!(id1, id2);
+
+        let missing_write = br#"{"format":2,"value":{"n":7}}"#;
+        assert_eq!(
+            decode_envelope::<Counter>(2, missing_write).unwrap_err().code.name,
+            "rtdb.directory/codec",
+        );
+
+        let nil_write = br#"{"format":2,"write":"00000000-0000-0000-0000-000000000000","value":{"n":7}}"#;
+        assert_eq!(
+            decode_envelope::<Counter>(2, nil_write).unwrap_err().code.name,
+            "rtdb.directory/codec",
+        );
+        assert!(WriteId::from_uuid(uuid::Uuid::nil()).is_none());
+    }
+
+    #[test]
+    fn settle_prepared_write_honors_every_discipline_and_precondition() {
+        let prev_id = WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap();
+        let ours_id = WriteId::from_uuid(uuid::Uuid::from_u128(2)).unwrap();
+        let other_id = WriteId::from_uuid(uuid::Uuid::from_u128(3)).unwrap();
+        let prev_tag = Tag("\"prev\"".into());
+        let ours_tag = Tag("\"ours\"".into());
+        let other_tag = Tag("\"other\"".into());
+
+        let prev = Identified { value: Counter { n: 1 }, tag: prev_tag.clone(), write: prev_id };
+        let ours = Identified { value: Counter { n: 2 }, tag: ours_tag.clone(), write: ours_id };
+        let other = Identified { value: Counter { n: 2 }, tag: other_tag.clone(), write: other_id };
+
+        // Matching our WriteId always proves Applied regardless of discipline or precondition.
+        for discipline in [
+            WriteDiscipline::CreateOnly,
+            WriteDiscipline::CreateThenDelete,
+            WriteDiscipline::Cas,
+            WriteDiscipline::CasThenDelete,
+        ] {
+            assert_eq!(
+                settle_prepared_write(discipline, &WritePrecondition::Absent, ours_id, Some(ours.clone())),
+                WriteSettlement::Applied(ours.clone()),
+            );
+            assert_eq!(
+                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(ours.clone())),
+                WriteSettlement::Applied(ours.clone()),
+            );
+        }
+
+        // CreateOnly: Absent -> Pending; other WriteId -> definite NotApplied.
+        assert_eq!(
+            settle_prepared_write::<Counter>(WriteDiscipline::CreateOnly, &WritePrecondition::Absent, ours_id, None),
+            WriteSettlement::Pending(None),
+        );
+        assert_eq!(
+            settle_prepared_write(WriteDiscipline::CreateOnly, &WritePrecondition::Absent, ours_id, Some(other.clone())),
+            WriteSettlement::NotApplied(Some(other.clone())),
+        );
+
+        // Cas (non-deletable, replaceable): Create + None -> Pending; Create + other -> Unknown.
+        assert_eq!(
+            settle_prepared_write::<Counter>(WriteDiscipline::Cas, &WritePrecondition::Absent, ours_id, None),
+            WriteSettlement::Pending(None),
+        );
+        assert_eq!(
+            settle_prepared_write(WriteDiscipline::Cas, &WritePrecondition::Absent, ours_id, Some(other.clone())),
+            WriteSettlement::Unknown(Some(other.clone())),
+        );
+
+        // Deletable families: Create + None or other -> Unknown (create could have landed and been deleted).
+        for discipline in [WriteDiscipline::CreateThenDelete, WriteDiscipline::CasThenDelete] {
+            assert_eq!(
+                settle_prepared_write::<Counter>(discipline, &WritePrecondition::Absent, ours_id, None),
+                WriteSettlement::Unknown(None),
+            );
+            assert_eq!(
+                settle_prepared_write(discipline, &WritePrecondition::Absent, ours_id, Some(other.clone())),
+                WriteSettlement::Unknown(Some(other.clone())),
+            );
+        }
+
+        // Replace: exact predecessor -> Pending (prev never recurs); any other state -> Unknown.
+        for discipline in [WriteDiscipline::Cas, WriteDiscipline::CasThenDelete] {
+            assert_eq!(
+                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(prev.clone())),
+                WriteSettlement::Pending(Some(prev.clone())),
+            );
+            assert_eq!(
+                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(other.clone())),
+                WriteSettlement::Unknown(Some(other.clone())),
+            );
+            assert_eq!(
+                settle_prepared_write::<Counter>(discipline, &prev.as_precondition(), ours_id, None),
+                WriteSettlement::Unknown(None),
+            );
+        }
     }
 
     #[tokio::test]

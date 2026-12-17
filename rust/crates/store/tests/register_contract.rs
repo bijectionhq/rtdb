@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use rtdb_store::register::{CasOutcome, RegisterStore};
 
@@ -54,7 +56,6 @@ async fn typed_register_mutations_require_the_declared_discipline_and_family() {
 
 #[tokio::test]
 async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority() {
-    use std::sync::Arc;
     use rtdb_blob::{ObjectKey, ReadContext, ReadContextSource, ReadLease, StorageRoot, memory::MemoryBlobStore, probe::Probe};
 
     let probe = Probe::new();
@@ -73,4 +74,367 @@ async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority
     let scoped = store.with_read_context(ReadContextSource::fixed(ReadContext::background().with_lease(Some(lease))));
     assert_eq!(scoped.get_tagged("rows/0000").await.unwrap_err().code, rtdb_blob::error::READ_LEASE_EXPIRED);
     assert_eq!(scoped.list_all("rows/").await.unwrap_err().code, rtdb_blob::error::READ_LEASE_EXPIRED);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum WriteFault {
+    LandedThenUnknown,
+    DroppedUnknown,
+    BusyRefusal,
+}
+
+/// S3-faithful test double whose tags are a deterministic digest of the stored bytes alone,
+/// reproducing single-part `PutObject` MD5 ETag aliasing when identical bytes return.
+struct ContentTaggedStore {
+    inner: Arc<dyn rtdb_blob::BlobStore>,
+    objects: parking_lot::Mutex<std::collections::BTreeMap<rtdb_blob::ObjectKey, Bytes>>,
+    faults: parking_lot::Mutex<std::collections::VecDeque<WriteFault>>,
+}
+
+impl ContentTaggedStore {
+    fn open() -> (Arc<Self>, RegisterStore) {
+        let holder: parking_lot::Mutex<Option<Arc<Self>>> = parking_lot::Mutex::new(None);
+        let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("content-tagged")
+            .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| {
+                let store = Arc::new(Self {
+                    inner,
+                    objects: parking_lot::Mutex::default(),
+                    faults: parking_lot::Mutex::default(),
+                });
+                *holder.lock() = Some(Arc::clone(&store));
+                store as Arc<dyn rtdb_blob::BlobStore>
+            })
+            .unwrap();
+        let store = holder.lock().take().unwrap();
+        (store, RegisterStore::new(opened.registers))
+    }
+
+    fn push_fault(&self, fault: WriteFault) {
+        self.faults.lock().push_back(fault);
+    }
+
+    fn tag(bytes: &[u8]) -> rtdb_blob::Tag {
+        let digest = rtdb_blob::sha256(bytes);
+        let mut hex = String::with_capacity(66);
+        hex.push('"');
+        for byte in digest {
+            use std::fmt::Write;
+            write!(hex, "{byte:02x}").unwrap();
+        }
+        hex.push('"');
+        rtdb_blob::Tag(hex)
+    }
+
+    fn remote_unknown(key: &rtdb_blob::ObjectKey) -> rtdb_blob::error::Error {
+        rtdb_blob::error::Error::Remote {
+            key: key.to_string(),
+            message: "injected 503 unknown write outcome".into(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_blob::BlobStore for ContentTaggedStore {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId {
+        self.inner.namespace()
+    }
+
+    async fn create(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        bytes: Bytes,
+    ) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+        let fault = self.faults.lock().pop_front();
+        match fault {
+            Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            _ => {}
+        }
+        let mut objects = self.objects.lock();
+        if objects.contains_key(key) {
+            return Ok(rtdb_blob::CreateOutcome::Occupied);
+        }
+        let tag = Self::tag(&bytes);
+        objects.insert(key.clone(), bytes);
+        if matches!(fault, Some(WriteFault::LandedThenUnknown)) {
+            return Err(Self::remote_unknown(key));
+        }
+        Ok(rtdb_blob::CreateOutcome::Created(tag))
+    }
+
+    async fn replace(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        tag: &rtdb_blob::Tag,
+        bytes: Bytes,
+    ) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+        let fault = self.faults.lock().pop_front();
+        match fault {
+            Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            _ => {}
+        }
+        let mut objects = self.objects.lock();
+        let Some(current) = objects.get(key) else {
+            return Ok(rtdb_blob::ReplaceOutcome::Conflict);
+        };
+        if Self::tag(current) != *tag {
+            return Ok(rtdb_blob::ReplaceOutcome::Conflict);
+        }
+        let next_tag = Self::tag(&bytes);
+        objects.insert(key.clone(), bytes);
+        if matches!(fault, Some(WriteFault::LandedThenUnknown)) {
+            return Err(Self::remote_unknown(key));
+        }
+        Ok(rtdb_blob::ReplaceOutcome::Replaced(next_tag))
+    }
+
+    async fn delete_tagged(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        tag: &rtdb_blob::Tag,
+    ) -> rtdb_blob::error::Result<bool> {
+        let fault = self.faults.lock().pop_front();
+        match fault {
+            Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            _ => {}
+        }
+        let mut objects = self.objects.lock();
+        match objects.get(key) {
+            None => Ok(true),
+            Some(current) if Self::tag(current) == *tag => {
+                objects.remove(key);
+                if matches!(fault, Some(WriteFault::LandedThenUnknown)) {
+                    return Err(Self::remote_unknown(key));
+                }
+                Ok(true)
+            }
+            Some(_) => Ok(false),
+        }
+    }
+
+    async fn read(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        range: Option<std::ops::Range<u64>>,
+        ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<Bytes> {
+        self.inner.read(key, range, ctx).await
+    }
+
+    async fn head(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> {
+        self.inner.head(key, ctx).await
+    }
+
+    async fn get_tagged(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        _ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
+        Ok(self.objects.lock().get(key).map(|bytes| (bytes.clone(), Self::tag(bytes))))
+    }
+
+    async fn list_page(
+        &self,
+        prefix: Option<&rtdb_blob::ObjectKey>,
+        continuation: Option<&rtdb_blob::ListContinuation>,
+        limit: usize,
+        ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> {
+        self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+
+    async fn stage(
+        &self,
+        key: &rtdb_blob::ObjectKey,
+        payload: rtdb_blob::StagePayload,
+    ) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+        self.inner.stage(key, payload).await
+    }
+
+    async fn complete(
+        &self,
+        token: &rtdb_blob::UploadToken,
+    ) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+        self.inner.complete(token).await
+    }
+
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<()> {
+        self.inner.abort(token).await
+    }
+
+    async fn completed(
+        &self,
+        token: &rtdb_blob::UploadToken,
+    ) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> {
+        self.inner.completed(token).await
+    }
+}
+
+#[tokio::test]
+async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_content_tagged_store() {
+    use rtdb_store::{
+        register::{GrantClass, IdentifiedRead, Register, RegisterFamily, RegisterRead, WriteDiscipline},
+        value_envelope::encode_value,
+    };
+
+    let (_, store) = ContentTaggedStore::open();
+    let family = RegisterFamily::new(
+        GrantClass::PoolMutable,
+        WriteDiscipline::CasThenDelete,
+        rtdb_store::register_owner!(),
+        "aba-test",
+        1,
+    );
+    let reg: Register<String> = store.family(family);
+    let key = reg.key("pool-a", &["slot"]).unwrap();
+
+    // A1 -> B -> A2 (value restored to "A").
+    let tag_a1 = reg.create(&key, &"A".to_owned()).await.unwrap().applied().unwrap();
+    let obs_a1 = reg.read_identified(&key).await.unwrap().unwrap();
+    let tag_b = reg.cas(&key, Some(&tag_a1), &"B".to_owned()).await.unwrap().applied().unwrap();
+    let tag_a2 = reg.cas(&key, Some(&tag_b), &"A".to_owned()).await.unwrap().applied().unwrap();
+    let obs_a2 = reg.read_identified(&key).await.unwrap().unwrap();
+
+    assert_ne!(obs_a1.write, obs_a2.write);
+    assert_ne!(tag_a1, tag_a2, "restoring A must mint a distinct S3 content tag");
+    assert_eq!(
+        reg.cas(&key, Some(&tag_a1), &"C".to_owned()).await.unwrap(),
+        CasOutcome::Conflict,
+        "delayed replace under pre-ABA tag cannot clobber A2",
+    );
+    assert!(
+        !reg.delete_tagged(&key, &tag_a1).await.unwrap(),
+        "delayed delete under pre-ABA tag cannot remove A2",
+    );
+    assert!(matches!(
+        reg.read_if_changed(&key, &tag_a1).await.unwrap(),
+        RegisterRead::Changed(tagged) if tagged.value == "A" && tagged.tag == tag_a2,
+    ));
+    assert!(matches!(
+        reg.read_if_changed_identified(&key, &tag_a1).await.unwrap(),
+        IdentifiedRead::Changed(identified) if identified == obs_a2,
+    ));
+
+    // Delete A2 and recreate A3 with identical value "A".
+    assert!(reg.delete_tagged(&key, &tag_a2).await.unwrap());
+    let tag_a3 = reg.create(&key, &"A".to_owned()).await.unwrap().applied().unwrap();
+    let obs_a3 = reg.read_identified(&key).await.unwrap().unwrap();
+    assert_ne!(obs_a2.write, obs_a3.write);
+    assert_ne!(tag_a2, tag_a3);
+    assert_eq!(reg.cas(&key, Some(&tag_a2), &"D".to_owned()).await.unwrap(), CasOutcome::Conflict);
+    assert!(!reg.delete_tagged(&key, &tag_a2).await.unwrap());
+    assert!(matches!(
+        reg.read_if_changed(&key, &tag_a2).await.unwrap(),
+        RegisterRead::Changed(tagged) if tagged.value == "A" && tagged.tag == tag_a3,
+    ));
+
+    // Negative control: deterministic {format, value} bytes without WriteId DO alias on ContentTaggedStore.
+    let raw_key = "control/aba";
+    let det_a = encode_value(1, &"A").unwrap();
+    let det_b = encode_value(1, &"B").unwrap();
+    let det_c = encode_value(1, &"C").unwrap();
+    let raw_tag_a1 = store.create(raw_key, det_a.clone()).await.unwrap().applied().unwrap();
+    let raw_tag_b = store.cas(raw_key, Some(&raw_tag_a1), det_b).await.unwrap().applied().unwrap();
+    let raw_tag_a2 = store.cas(raw_key, Some(&raw_tag_b), det_a).await.unwrap().applied().unwrap();
+    assert_eq!(raw_tag_a1, raw_tag_a2, "control confirms ContentTaggedStore reproduces S3 ETag aliasing");
+    assert_eq!(store.read_tagged(raw_key, &raw_tag_a1).await.unwrap(), rtdb_blob::TaggedObject::Unchanged);
+    assert!(store.cas(raw_key, Some(&raw_tag_a1), det_c).await.unwrap().applied().is_some());
+}
+
+#[tokio::test]
+async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_honors_in_doubt() {
+    use rtdb_store::register::{
+        GrantClass, Register, RegisterFamily, SendOutcome, WriteDiscipline, WriteSettlement,
+    };
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let cas_family = RegisterFamily::new(
+        GrantClass::PoolMutable,
+        WriteDiscipline::CasThenDelete,
+        rtdb_store::register_owner!(),
+        "prepared-cas",
+        1,
+    );
+    let reg: Register<u64> = store.family(cas_family);
+    let key = reg.key("pool-a", &["k"]).unwrap();
+    reg.create(&key, &10).await.unwrap().applied().unwrap();
+    let observed = reg.read_identified(&key).await.unwrap().unwrap();
+
+    // Send #1 lands on the store, then returns OUTCOME_UNKNOWN.
+    let mut prepared = reg.prepare_replace(&key, &observed, &20).unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    assert_eq!(reg.send(&mut prepared).await.unwrap(), SendOutcome::Unknown);
+    assert!(prepared.in_doubt());
+
+    // Resending the SAME PreparedWrite hits 412 Conflict (because send #1 landed), which MUST stay
+    // SendOutcome::Unknown (never NotApplied) while in_doubt is latched.
+    assert_eq!(reg.send(&mut prepared).await.unwrap(), SendOutcome::Unknown);
+
+    // Even a subsequent definite busy refusal (IoLaneFull) MUST stay Unknown while in_doubt is latched.
+    faulty.push_fault(WriteFault::BusyRefusal);
+    assert_eq!(reg.send(&mut prepared).await.unwrap(), SendOutcome::Unknown);
+
+    // Settling the original PreparedWrite proves Applied via its WriteId.
+    let landed = match reg.settle(&prepared).await.unwrap() {
+        WriteSettlement::Applied(current) => current,
+        other => panic!("expected Applied settlement, got {other:?}"),
+    };
+    assert_eq!(landed.value, 20);
+    assert_eq!(landed.write, prepared.write_id());
+
+    // Negative control: preparing a NEW mutation with the same value 20 mints a fresh WriteId and
+    // cannot claim Applied against the already-landed first mutation.
+    let rival_prepared = reg.prepare_replace(&key, &observed, &20).unwrap();
+    assert_ne!(rival_prepared.write_id(), prepared.write_id());
+    assert_eq!(
+        reg.settle(&rival_prepared).await.unwrap(),
+        WriteSettlement::Unknown(Some(landed.clone())),
+    );
+
+    // Dropped unknown send leaves predecessor intact -> settles as Pending, and resending the SAME
+    // PreparedWrite applies cleanly.
+    let mut dropped = reg.prepare_replace(&key, &landed, &30).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(reg.send(&mut dropped).await.unwrap(), SendOutcome::Unknown);
+    assert_eq!(
+        reg.settle(&dropped).await.unwrap(),
+        WriteSettlement::Pending(Some(landed.clone())),
+    );
+    let applied_tag = match reg.send(&mut dropped).await.unwrap() {
+        SendOutcome::Applied(tag) => tag,
+        other => panic!("expected retry of pending PreparedWrite to apply, got {other:?}"),
+    };
+    let final_obs = reg.read_identified(&key).await.unwrap().unwrap();
+    assert_eq!(final_obs.tag, applied_tag);
+    assert_eq!(final_obs.write, dropped.write_id());
+    assert_eq!(final_obs.value, 30);
+
+    // CreateOnly discipline: rival create settles as definite NotApplied, not Unknown.
+    let create_only_family = RegisterFamily::new(
+        GrantClass::PoolCreateOnly,
+        WriteDiscipline::CreateOnly,
+        rtdb_store::register_owner!(),
+        "prepared-create-only",
+        1,
+    );
+    let create_only: Register<u64> = store.family(create_only_family);
+    let co_key = create_only.key("pool-a", &["once"]).unwrap();
+    let mut attempt = create_only.prepare_create(&co_key, &1).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(create_only.send(&mut attempt).await.unwrap(), SendOutcome::Unknown);
+    assert_eq!(create_only.settle(&attempt).await.unwrap(), WriteSettlement::Pending(None));
+
+    create_only.create(&co_key, &1).await.unwrap().applied().unwrap();
+    let winner = create_only.read_identified(&co_key).await.unwrap().unwrap();
+    assert_ne!(winner.write, attempt.write_id());
+    assert_eq!(
+        create_only.settle(&attempt).await.unwrap(),
+        WriteSettlement::NotApplied(Some(winner)),
+    );
 }

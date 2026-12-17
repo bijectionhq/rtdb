@@ -2080,9 +2080,15 @@ mod tests {
     fn due_bucket_names_preserve_the_claim_bytes_and_rank_key() {
         let bucket = DueBucket::roots().remove(3);
         let claim = DueClaim { node: NodeId::new("n"), shard: bucket.clone(), rearmed: false };
+        let write = rtdb_store::register::WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap();
         assert_eq!(
-            encode_envelope(DUE_FORMAT, &claim).unwrap().as_slice(),
-            br#"{"format":6,"value":{"node":"n","shard":"0011","rearmed":false}}"#,
+            rtdb_store::register::encode_envelope_with_id(DUE_FORMAT, write, &claim).unwrap().as_slice(),
+            br#"{"format":6,"write":"00000000-0000-0000-0000-000000000001","value":{"node":"n","shard":"0011","rearmed":false}}"#,
+        );
+        assert_ne!(
+            encode_envelope(DUE_FORMAT, &claim).unwrap(),
+            encode_envelope(DUE_FORMAT, &claim).unwrap(),
+            "ordinary due claim writes draw fresh write identities",
         );
         assert_eq!(bucket.rank_key(&Pool::new("p")), "due/p/queue/0011");
     }

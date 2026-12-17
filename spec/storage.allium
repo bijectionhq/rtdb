@@ -443,6 +443,11 @@ rule CreateOnlyRegister {
     -- Create-only register put claims an absent key and refuses if already present.
     -- A second writer loses even with identical bytes.
     -- Registers live in the provider's register space, never in its unit space.
+    -- Every typed register envelope carries a mandatory non-nil per-mutation WriteId alongside its format version and value.
+    -- Distinct ordinary mutations draw fresh WriteIds so content-tagged stores such as S3 never repeat a tag across A->B->A, deletion and recreation, or value restoration.
+    -- Retrying a single ambiguous mutation reuses its PreparedWrite (fixed WriteId and bytes) and keeps its doubt latched so a later Conflict or refusal never proves non-application without read-back settlement.
+    -- A new logical mutation draws a fresh WriteId.
+    -- Immutable content-addressed publications and deterministic transactional values (such as folded-table and copy-on-write row-deadline entries) carry no random write identity.
     when: RegisterCreateRequested(store, key, tag)
     requires: not store.registers.contains(key)
 
@@ -452,6 +457,7 @@ rule CreateOnlyRegister {
 
 rule CompareAndSwapRegister {
     -- Tagged CAS replaces a register value only when the observed tag matches.
+    -- Because every mutation embeds a fresh WriteId, a stale tag from before an A->B->A cycle, deletion and recreation, or restore cannot match the later object for replace, delete_tagged or read_if_changed.
     when: RegisterCasRequested(store, key, expected_tag, next_tag)
     requires: store.registers.contains(key) and store.registers[key] == expected_tag
 

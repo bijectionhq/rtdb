@@ -270,15 +270,16 @@ mod tests {
         let lease = serde_json::to_string(&lease).unwrap();
         let other = serde_json::to_string(&other).unwrap();
         let format = ControlFamily::ControlMembers.declaration().format();
+        let write = "00000000-0000-4000-8000-000000000001";
         let envelope =
-            format!(r#"{{"format":{format},"value":{{"node":{lease},"other":{other}}}}}"#);
+            format!(r#"{{"format":{format},"write":"{write}","value":{{"node":{lease},"other":{other}}}}}"#);
         let valid =
             rtdb_store::register::decode_envelope::<ControlMembers>(format, envelope.as_bytes())
                 .unwrap();
         assert_eq!(valid.0.len(), 2);
 
         let duplicate =
-            format!(r#"{{"format":{format},"value":{{"node":{lease},"node":{other}}}}}"#);
+            format!(r#"{{"format":{format},"write":"{write}","value":{{"node":{lease},"node":{other}}}}}"#);
         let rejected =
             rtdb_store::register::decode_envelope::<ControlMembers>(format, duplicate.as_bytes());
         assert!(rejected.is_err());

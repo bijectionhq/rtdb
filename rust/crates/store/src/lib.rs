@@ -1,6 +1,7 @@
 //! Byte-level object storage and conditional registers.
 
 pub mod register;
+pub mod value_envelope;
 pub mod fork_upload;
 
 pub mod errors;

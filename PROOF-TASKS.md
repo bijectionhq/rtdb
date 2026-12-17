@@ -3571,3 +3571,47 @@ Model reseal as replacement by an injective generation unit and prove that closi
   10. **Model-to-Rust correspondence:** Each Rust step in Logkeeper (`CONTRACT.md` §9.1–§9.3), RTDB and Bijection refines its Lean transition outside mechanically linked Verus/Link areas.
 - maps-to: `spec/rtdb.allium` § Provider contract (X-1 to X-7); Logkeeper `docs/endgame/CONTRACT.md` §9.4; Bijection `verification/kernel-boundaries-and-guarantees.md`.
 - Verify: `lake build RTDB.Env RTDB.System.Constitution` from `verification/rtdb`.
+
+## P7-02-register-identity Fresh per-mutation WriteId prevents S3 ABA aliasing and settles ambiguous register writes
+
+- status: todo (implementation only, Phase 7 lane 02; nothing compiled, tested, proved or checked; Codex owns RTDB Lean/Verus proof implementation).
+- files: `rust/crates/store/src/register.rs` (`WriteId`, `Identified`, `WritePrecondition`, `PreparedWrite`, `SendOutcome`, `WriteSettlement`, `settle_prepared_write`, `Envelope`, `encode_envelope`, `encode_envelope_with_id`, `decode_envelope`, `decode_envelope_with_id`, `Register::{read_identified, read_if_changed_identified, prepare_create, prepare_replace, prepare_cas, send, settle}`), `rust/crates/store/src/value_envelope.rs` (`encode_value`, `decode_value`), `rust/crates/store/tests/register_contract.rs`, `rust/crates/cell-records/src/grant_roots.rs`, `rust/crates/row-deadlines/src/{enrollments,lanes,lib,member,reaction_cuts,reaction_debt}.rs`.
+- definitions:
+  - A register state at key `K` is `s ∈ Option (Format × WriteId × Value)` with `WriteId ≠ 0`.
+  - Under the S3 content-tag provider model (`A-s3-etag-injective`), `tag(f, w, v) = H(encode(f, w, v))` where `encode` is injective in `(f, w, v)` and `H` is collision-free on drawn random `WriteId`s.
+  - `FreshWriteId`: every new logical mutation draws a `WriteId` distinct from every prior stored `WriteId` and every concurrent distinct mutation; retries of a single `PreparedWrite` reuse its fixed `WriteId` and bytes and latch `in_doubt = true` on `OUTCOME_UNKNOWN`.
+  - `allows_replace(d)` holds iff `d ∈ {Cas, CasThenDelete}`; `allows_delete(d)` holds iff `d ∈ {CreateThenDelete, CasThenDelete}`.
+- propositions:
+  1. **No A→B→A replace aliasing (`P7-02-no-aba-replace`):** If `s_i = Some(f, w_1, A)`, `s_j = Some(f, w_2, B)` (`j > i`), and `s_k = Some(f, w_3, A)` (`k > j`) with `w_3 ≠ w_1`, then `tag(s_k) ≠ tag(s_i)` and any delayed `replace(K, tag(s_i), _)` arriving at `s_k` is refused (`Conflict`).
+  2. **No A→B→A or delete→recreate delete aliasing (`P7-02-no-aba-delete`):** Under `A(w_1) → B(w_2) → A(w_3)` or `A(w_1) → None → A(w_3)` (`w_3 ≠ w_1`), any delayed `delete_tagged(K, tag(s_i))` arriving at `s_k` is refused (`false` / `Conflict`), leaving `s_k` intact.
+  3. **No false `Unchanged` poll (`P7-02-no-false-unchanged`):** Under `A(w_1) → B(w_2) → A(w_3)` or `A(w_1) → None → A(w_3)` (`w_3 ≠ w_1`), `read_if_changed(K, tag(s_i))` at `s_k` returns `Changed(s_k)`, never `Unchanged`.
+  4. **Settlement soundness (`P7-02-settlement-soundness`):**
+     - `settle_prepared_write(d, pre, w, obs) = Applied(o) → ∃ t ≤ now, applied(w, t)`.
+     - `settle_prepared_write(d, pre, w, obs) = NotApplied(_) → ¬∃ t ≤ now, applied(w, t)` (proved only when `d = CreateOnly ∧ pre = Absent ∧ obs = Some(o) ∧ o.write ≠ w`).
+     - `settle_prepared_write(d, pre, w, obs) = Pending(_) → ¬∃ t ≤ now, applied(w, t)` (proved when `pre = Matches(tag, prev) ∧ obs = Some(prev)` or `pre = Absent ∧ ¬allows_delete(d) ∧ obs = None`; does NOT preclude a delayed in-flight send of `w` arriving after `now`).
+     - Monotone doubt latch: once `in_doubt = true`, `Register::send` never returns `SendOutcome::NotApplied` or a definite provider error for a subsequent send of the same `PreparedWrite`.
+  5. **Codec disjointness & determinism:** `register::decode_envelope` refuses any `{format, value}` payload without a non-nil `write` field; `value_envelope::decode_value` refuses any register envelope carrying `write`; `value_envelope::encode_value` is a pure deterministic function of `(format, value)` for `row-deadlines` CoW B-tree rows.
+- refinement map:
+  - `WriteId` → `rtdb_store::register::WriteId` (`Uuid::new_v4()`, non-nil validated on serde deserialize).
+  - `encode` → `rtdb_store::register::encode_envelope_with_id` (`Envelope { format, write, value }` JSON).
+  - `settle` → `rtdb_store::register::settle_prepared_write` / `Register::settle`.
+  - Doubt latch → `PreparedWrite::in_doubt` updated in `Register::send`.
+  - Deterministic KV rows → `rtdb_store::value_envelope::{encode_value, decode_value}`.
+  - Head register analogue → Logkeeper `HeadRecord { version, nonce }` (`Logkeeper.HeadSettlement`) + RTDB `ScopedHeadRegisters` 16-byte `Uuid::new_v4()` header nonce (`P6-06-cancelled-restore`).
+- limits & remaining trust assumptions:
+  - Delayed `create` (`If-None-Match: *`) on deletable families (`CreateThenDelete`, `CasThenDelete`): because object absence carries no tag on S3/GCS/Azure, a delayed `create` sent before an intervening create+delete can land once the key becomes absent again; `WriteId` distinguishes incarnations and blocks stale `replace`/`delete_tagged`, while non-resurrection requires `CreateOnly`, unique keys, or terminal tombstones.
+  - S3 ETag collision resistance (`A-s3-etag-injective`) and single-send provider refusal definiteness (owned by Lane 08).
+- negative controls:
+  1. Strip `WriteId` (encode deterministic `{format, value}` via `value_envelope::encode_value`): on `ContentTaggedStore`, `A → B → A` yields `tag_a1 == tag_a2`, delayed `replace` clobbers `A_2`, delayed `delete_tagged` deletes `A_2`, and `read_tagged` returns `Unchanged`.
+  2. Mint a fresh `WriteId` when retrying an ambiguous `PreparedWrite`: read-back against the second `WriteId` fails to identify the landed first send (`Unknown` instead of `Applied`).
+  3. Return `NotApplied` instead of `Unknown` when `obs.write ≠ w` on `Cas` / `CasThenDelete` or `CreateThenDelete`: falsified by the history where `w` landed and was immediately replaced or deleted.
+  4. Return `Pending` instead of `Unknown` when `pre = Absent ∧ obs = None` on `CreateThenDelete` / `CasThenDelete`: falsified by the history where `w` landed and was deleted before read-back.
+  5. Clear `in_doubt` on a subsequent `Conflict` or `IoLaneFull`: falsified by the history where send #1 landed with lost reply and send #2 returned `412` or `429`.
+- regression sources (authored, not run):
+  - `rtdb-store` `register::tests::{envelope_requires_non_nil_write_identity_and_mints_fresh_bytes_per_write, settle_prepared_write_honors_every_discipline_and_precondition}`
+  - `rtdb-store` `value_envelope::tests::deterministic_value_envelope_is_byte_identical_and_disjoint_from_register_envelopes`
+  - `rtdb-store` `tests/register_contract.rs::{stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_content_tagged_store, prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_honors_in_doubt}`
+  - `rtdb-cell-due` `due_queue::tests::due_bucket_names_preserve_the_claim_bytes_and_rank_key`
+  - `rtdb-identity-issuer` `pool_domains::tests::pool_domain_envelopes_use_the_cell_format_and_a_single_safe_segment`
+- maps-to: `spec/storage.allium` `CreateOnlyRegister`, `CompareAndSwapRegister`; `02-contract.md`; `01-contract.md` Regime II.
+- Verify: none yet.

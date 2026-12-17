@@ -316,7 +316,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
 
 #[test]
 fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_estimate() {
-    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
     let summary = ControlRecords::decode_summary(encoded).unwrap();
@@ -326,7 +326,7 @@ fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_est
 
 #[test]
 fn a_membership_summary_with_only_append_capacity_decodes_without_grouping() {
-    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"write":"00000000-0000-4000-8000-000000000002","value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2,
             "writer_append_capacity":{"appends_per_second":500,"valid_until_millis":135}}]}}"#;
@@ -882,7 +882,7 @@ async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_
     records.store().create(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
     assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
-    records.store().create(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
+    records.store().create(missing_status.as_str(), br#"{"format":1,"write":"00000000-0000-4000-8000-000000000003","value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
     assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code.name, "rtdb.directory/codec");
 }
 
