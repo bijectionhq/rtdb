@@ -68,6 +68,17 @@ impl<'a> FeedHistory<'a> {
     }
 }
 
+fn visit_file_writes(
+    trie: &rtdb_catalog::CatalogTrie, events: &rtdb_format::batch::EventBatch, mut keep: impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
+    for row in 0..events.len() {
+        let event = events.read_event(row)?;
+        if trie.hides(&event.header()) { continue; }
+        keep(event)?;
+    }
+    Ok(())
+}
+
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
 /// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
 /// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erased-since-basis`. A read resuming after a batch a
@@ -126,12 +137,7 @@ pub async fn read_applied_batches(
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper)) {
             storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {
-                for row in 0..events.len() {
-                    let event = events.read_event(row)?;
-                    if trie.hides(&event.header()) { continue; }
-                    keep(event)?;
-                }
-                Ok(())
+                visit_file_writes(trie, events, &mut keep)
             }).await?;
         }
     }
