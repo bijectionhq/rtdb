@@ -13,6 +13,7 @@
 pub(crate) mod audit;
 mod content;
 pub(crate) mod frames;
+pub(crate) mod images;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod swap;
@@ -369,7 +370,8 @@ pub trait EraseFollowUpDues: Send + Sync {
     async fn arm_frames(&self, work: DestroyFrames) -> Result<()>;
 }
 
-/// `member`'s log frames at or before this erase must be destroyed by the erase's deadline, first reviewed at `due`.
+/// `member`'s log frames at or before this erase, and its catalog images and unrooted uploads from before it, must be
+/// destroyed by the erase's deadline, first reviewed at `due`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DestroyFrames {
     pub issuer: Uuid,
@@ -445,6 +447,9 @@ pub enum ErasureIncident {
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
     FramesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: frames::FramesHeld, code: Option<String> },
+    /// Within [`DEADLINE_MARGIN`] of `erase_by`, `database` still stores a catalog image, a census page or an upload that
+    /// the erase at `position` of `issuer` covers. `held` and `code` are as for [`Self::FramesHeldLate`].
+    ImagesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld, code: Option<String> },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -518,6 +523,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
                     ?held, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
                 (IncidentKind::FramesHeldLate, Some(*database))
+            }
+            Self::ImagesHeldLate { issuer, position, database, erase_by, held, code } => {
+                tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
+                    ?held, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
+                (IncidentKind::ImagesHeldLate, Some(*database))
             }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
@@ -720,7 +730,7 @@ impl Collector {
             if let Some(follow_ups) = &self.follow_ups {
                 let due = paging_from(entry.erase_by);
                 let review = due.min(rtdb_history::erasure_time::purge_target(entry.t_e));
-                // Armed before coverage is recorded, so no covered member lacks the review of its frames.
+                // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
                 if !outcome.reached.is_empty() {
                     let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, outcome.reached.iter().copied()).await?;
                     for &member in outcome.reached.union(&lost) {
@@ -772,6 +782,10 @@ impl Collector {
                     }
                 };
                 if audit.failed() {
+                    // Durable before a later erase plans a patch over what this one left reachable.
+                    crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                        .write(issuer, position, &crate::progress::EraseProgress::AuditFailed { family_mask_digest }).await?;
+                    marks.publish().await?;
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
                     failed.push((position, entry.erase_by));

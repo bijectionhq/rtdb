@@ -1,0 +1,260 @@
+//! Whether the stored state an erase covers is destroyed: every catalog image from before it, with its census, and every
+//! upload no root names that could hold it.
+//!
+//! No pass rewrites a census page. A root commits to its census by digest and an install reads all of it, so a patched
+//! page would make every older root unreadable. An erase removes its rows from the live census instead, and the older
+//! pages leave with the roots that name them. This review is the evidence that they left. It reads what collection reads:
+//! the database's pages, its upload claims, its roots and its retirement records, in that order, which is the order an
+//! object moves through them, so an object that moves during the review is seen in at least one.
+
+use rtdb_log::{DatabaseLog, Witnessed};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, root_ref}, durable_roots::newest_cold, history::DbHead};
+use rtdb_reclaim_ledger::collection::Claim;
+use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
+use rtdb_value::coord::Lsn;
+
+use super::super::collection::{current_roots, db_root, reach_catalogs_in};
+use super::{frames::Standing, *};
+use crate::progress::{EraseProgress, EraseProgressRecords};
+
+/// What holds a member's state from before an erase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImagesHeld {
+    /// No audit of the erase has passed yet, so nothing proves what its patches left out.
+    Unaudited,
+    /// The member names no root, so nothing bounds what it stored before the erase.
+    Unpublished,
+    /// A retained root does not reflect the erase: the member has not resolved it, or a restore point, a pin or a fork
+    /// edge keeps an older root.
+    Root,
+    /// A root past the erase superseded objects that collection has not finished deleting.
+    Retired,
+    /// An upload no root names could hold the erased rows and its claim still protects it: its writer epoch or erase job
+    /// has not ended, no root covers its log position yet, or a fork attempt is still writing.
+    Upload,
+    /// A stored catalog page that no root, claim or retirement record names.
+    Unregistered,
+    /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
+    KeyLease,
+}
+
+pub type ImageStanding = Standing<ImagesHeld>;
+
+/// The version from which `image` holds nothing the erase at `position` of `issuer` covers, where it is at or past it.
+fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
+    let at = image.erase_on_history(*issuer.as_bytes(), position)?;
+    (image.head().basis.version() >= at).then_some(at.0)
+}
+
+/// Whether an object's `claims` prove that it holds nothing the erase covers.
+/// A writer's claim names the version its content was taken from. A log record's position proves nothing: a fenced writer
+/// can have stored an object for a position another record took, and the next root past that position settles it. The job
+/// of `issuer` writes a later erase's patches after it swapped in those of the earlier ones, so only an earlier erase's
+/// upload can still hold the rows, unless an audit of this erase ever failed (`audit_failed`): then a patch planned after
+/// the failed pass, or written by it, can hold them too.
+pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
+    claims.iter().any(|claim| match claim.claimant {
+        Claimant::WriterEpoch { projected, .. } => projected >= reflected_at,
+        Claimant::EraseJob { issuer: job, position: at } => !audit_failed && job == issuer && at >= position,
+        Claimant::LogTail(_) | Claimant::Rewrite(_) => false,
+    })
+}
+
+/// Whether an object at `key` can hold a row: the other families hold names, positions and erase subjects only.
+fn holds_rows(key: &ObjectKey) -> Result<bool> {
+    Ok(matches!(KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch))
+}
+
+impl Collector {
+    /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
+    /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
+    pub async fn review_images(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<ImageStanding> {
+        let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(Standing::Settled) };
+        let member = log.database();
+        if evidence.images_retired(member) {
+            return Ok(Standing::Settled);
+        }
+        let now = self.time.witness_scope().await?;
+        if evidence.audited_masks.is_empty() {
+            return Ok(Standing::owed(ImagesHeld::Unaudited, entry.erase_by, now));
+        }
+        match self.images_through(member, issuer, position, now).await? {
+            Ok(through) => {
+                self.record(issuer, position, &EraseProgress::ImagesRetired { db: *member.as_bytes(), through }).await?;
+                Ok(Standing::Settled)
+            }
+            Err(held) => Ok(Standing::owed(held, entry.erase_by, now)),
+        }
+    }
+
+    /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
+    async fn images_through(
+        &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed,
+    ) -> Result<std::result::Result<u64, ImagesHeld>> {
+        let store = self.storage.store();
+        let records = CollectionRecords::new(store.as_ref());
+        if let Some(disposal) = records.disposal_settled(member).await? {
+            return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(ImagesHeld::KeyLease) });
+        }
+        if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
+            return Ok(Err(ImagesHeld::Upload));
+        }
+        let prefix: String = database_id(member).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let pages = store.list(Some(&ObjectKey::new(format!("catalog/{prefix}"))?)).await?;
+        let claims = records.claims(member).await?;
+        let mut inherited = Vec::new();
+        for ancestor in self.ancestors(member).await? {
+            inherited.push(records.claims(ancestor).await?);
+        }
+        let roots = current_roots(store.as_ref(), member, self.storage.disposed(member).await?).await?.all;
+        let ended = records.final_retirement(member).await?;
+        if roots.is_empty() && ended.is_none() {
+            return Ok(Err(ImagesHeld::Unpublished));
+        }
+        // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
+        if ended.is_none() && newest_cold(store.as_ref(), member).await?.is_some_and(|root| !root.owed().is_empty()) {
+            return Ok(Err(ImagesHeld::Root));
+        }
+
+        // A database whose end released its roots keeps nothing, so every object it still stores is held.
+        let mut reflected_at = if roots.is_empty() { u64::MAX } else { 0 };
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        for &(owner, at, digest) in &roots {
+            let names = self.storage.object_names(owner).await?;
+            let catalog = BoundedCatalog::install(
+                root_ref(owner, Lsn(at), digest), store.clone(), names, Arc::clone(&cache), self.storage.head_codec(),
+            ).await?;
+            let Some(from) = self.storage.open_head(&catalog)?.and_then(|image| reflected(&image, issuer, position)) else {
+                return Ok(Err(ImagesHeld::Root));
+            };
+            reflected_at = reflected_at.max(from);
+        }
+        let oldest = roots.iter().filter(|(owner, _, _)| *owner == member).map(|(_, at, _)| *at).min();
+
+        // A record at or below the oldest kept root can retire objects of a root from before the erase. Every later one
+        // retires objects of a root that reflects it.
+        let bound = oldest.unwrap_or(u64::MAX);
+        let mut superseded = BTreeSet::new();
+        for (_, record) in records.retirements(member).await? {
+            if record.at <= bound { return Ok(Err(ImagesHeld::Retired)); }
+            superseded.extend(record.retired_keys());
+        }
+        for key in ended.iter().flat_map(|record| record.retired_keys()) {
+            if holds_rows(&key)? && self.stores(&key).await? { return Ok(Err(ImagesHeld::Retired)); }
+        }
+
+        let mut unproven = BTreeMap::new();
+        // Read after the claims: a later erase's upload is claimed only once the failure before it is recorded.
+        let audit_failed = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name()).evidence(issuer, position).await?.audit_failed;
+        for (key, claims) in &claims {
+            if holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
+                unproven.insert(key.clone(), ImagesHeld::Upload);
+            }
+        }
+        // An ancestor's job patches this member's files too, keeping the rows its own erase does not cover, and claims the
+        // metadata and index sections it uploads under the ancestor. Patch files carry no claim and are not seen here. Its other uploads hold the ancestor's state, which this erase does not reach.
+        for (key, claims) in inherited.iter().flatten() {
+            let job = claims.iter().any(|claim| matches!(claim.claimant, Claimant::EraseJob { .. }));
+            if job && holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
+                unproven.insert(key.clone(), ImagesHeld::Upload);
+            }
+        }
+        for page in pages {
+            if !claims.contains_key(&page.key) && !superseded.contains(&page.key) {
+                unproven.insert(page.key, ImagesHeld::Unregistered);
+            }
+        }
+        if !unproven.is_empty() {
+            let mut reach = BTreeSet::new();
+            let roots: Vec<_> = roots.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
+            reach_catalogs_in(&self.storage, &roots, &mut reach, false).await?;
+            for (key, held) in unproven {
+                // A claim outlives an upload that never arrived, and the upload can still arrive.
+                if !reach.contains(&key) && (held == ImagesHeld::Upload || self.stores(&key).await?) {
+                    return Ok(Err(held));
+                }
+            }
+        }
+        Ok(Ok(oldest.unwrap_or_default()))
+    }
+
+    /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the
+    /// lineage manifests record, since a released database has no root and a root can omit a lost predecessor.
+    async fn ancestors(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
+        let mut pending = vec![member];
+        pending.extend(ErasePlan::over(&self.storage).member(member).await?.into_iter().flat_map(|member| member.chain));
+        let mut seen = BTreeSet::new();
+        while let Some(database) = pending.pop() {
+            if seen.insert(database) {
+                pending.extend(rtdb_lineage::lineage::lineage(self.storage.store().as_ref(), database).await?.parent());
+            }
+        }
+        seen.remove(&member);
+        Ok(seen)
+    }
+
+    /// Whether the store holds `key`. A deletion takes the recovery region's copy before the serving one.
+    async fn stores(&self, key: &ObjectKey) -> Result<bool> {
+        match self.storage.store().head_fresh(key).await {
+            Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => Ok(true),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Raises the incident of state still held within the deadline margin, and answers the error the review fails with.
+    pub fn raise_images_held(
+        &self, issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: ImagesHeld, code: Option<String>,
+    ) -> Anomaly {
+        let incident = ErasureIncident::ImagesHeldLate { issuer, position, database, erase_by, held, code };
+        incident.raise(self.storage.incidents());
+        ErasureIncident::failure(&[incident])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATABASE: Uuid = Uuid::from_u128(1);
+
+    fn claims(claimants: &[Claimant]) -> Vec<Claim> {
+        let object = ObjectKey::new("catalog/ab/page").unwrap();
+        claimants.iter().map(|&claimant| Claim { db: DATABASE, claimant, object: object.clone(), ring: None, key: object.clone() }).collect()
+    }
+
+    /// X08-2: the projection version tells a live writer's upload from before the erase from one after it.
+    #[test]
+    fn only_an_upload_projected_at_or_past_the_reflection_is_proven() {
+        let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, DATABASE, 20, false);
+        let writer = |projected| Claimant::WriterEpoch { epoch: 3, projected };
+        assert!(!judge(&[writer(19)]));
+        assert!(judge(&[writer(20)]));
+        assert!(!judge(&[writer(0)]), "an upload that names no version proves nothing");
+        assert!(judge(&[writer(19), writer(21)]), "one content has one name, so either projection proves it");
+        assert!(!judge(&[Claimant::LogTail(25)]), "a fenced writer's record position says nothing of its content");
+        assert!(!judge(&[writer(19), Claimant::LogTail(25)]));
+        assert!(!judge(&[Claimant::Rewrite(Uuid::from_u128(9))]));
+    }
+
+    /// Two open erases of one issuer never wait for each other's uploads both ways.
+    #[test]
+    fn an_erase_waits_for_the_uploads_of_earlier_erases_only() {
+        let job = |issuer, position| claims(&[Claimant::EraseJob { issuer, position }]);
+        assert!(!clean(&job(DATABASE, 9), 20, DATABASE, 20, false));
+        assert!(clean(&job(DATABASE, 20), 20, DATABASE, 20, false));
+        assert!(clean(&job(DATABASE, 31), 20, DATABASE, 20, false));
+        assert!(!clean(&job(Uuid::from_u128(2), 31), 20, DATABASE, 20, false), "another issuer's position orders nothing here");
+    }
+
+    /// F13-3: the audit of 20 fails, the same pass uploads a patch for 31 and stops before its swap. Neither that upload nor
+    /// one of 20 itself proves 20's rows gone, even after a later audit of 20 passes.
+    #[test]
+    fn no_job_upload_is_proven_once_an_audit_of_the_erase_failed() {
+        for position in [20, 31] {
+            let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position }]);
+            assert!(!clean(&job, 20, DATABASE, 20, true));
+        }
+        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: 3, projected: 20 }]), 20, DATABASE, 20, true));
+    }
+}

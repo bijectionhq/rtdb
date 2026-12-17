@@ -80,6 +80,13 @@ pub enum EraseProgress {
     /// A review found `held` holding frames of `db`, first at the keeper-witnessed `since_micros`. Recorded again only when
     /// the reason changes. It is a report and evidence of nothing: `FramesDestroyed` alone ends it.
     FramesHeld { db: [u8; 16], held: rtdb_typed::purge::FramesHeld, since_micros: i64 },
+    /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
+    /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older. It does not
+    /// cover an unnamed patch file of a failed erase attempt, which carries no claim.
+    ImagesRetired { db: [u8; 16], through: u64 },
+    /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
+    /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
+    AuditFailed { family_mask_digest: [u8; 32] },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -126,6 +133,10 @@ pub struct EraseEvidence {
     pub destroyed_frames: BTreeMap<[u8; 16], u64>,
     /// What the newest review to change its finding found holding each database's frames, with that review's time.
     pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_typed::purge::FramesHeld)>,
+    /// The databases that store nothing from before the erase outside their data files, with the oldest root each keeps.
+    pub retired_images: BTreeMap<[u8; 16], u64>,
+    /// Whether any audit of the erase failed, whatever a later one found.
+    pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -157,6 +168,11 @@ impl EraseEvidence {
     /// What the last review found holding `database`'s frames, while their destruction is not recorded.
     pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed::purge::FramesHeld)> {
         self.held_frames.get(database.as_bytes()).copied().filter(|_| !self.frames_destroyed(database))
+    }
+
+    /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.
+    pub fn images_retired(&self, database: Uuid) -> bool {
+        self.retired_images.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -370,6 +386,8 @@ impl<'a> EraseProgressRecords<'a> {
                     let found = out.held_frames.entry(db).or_insert((since_micros, held));
                     *found = (*found).max((since_micros, held));
                 }
+                EraseProgress::ImagesRetired { db, through } => { out.retired_images.insert(db, through); }
+                EraseProgress::AuditFailed { .. } => out.audit_failed = true,
             }
         }
         Ok(out)
@@ -408,6 +426,8 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::RewriteClaimed { .. }
                 | EraseProgress::FramesDestroyed { .. }
                 | EraseProgress::FramesHeld { .. }
+                | EraseProgress::ImagesRetired { .. }
+                | EraseProgress::AuditFailed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
         }

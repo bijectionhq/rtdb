@@ -847,8 +847,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The receipt adds Replica when recovery history is configured and IndexRouters when router retirements were confirmed.
 -- Each line reports pending, deleted or punctured, with its counts and 32-byte evidence digest.
 -- The log counts distinct databases whose puncture obligations are all logged.
--- Objects and backups settle when all recorded landings are judged, and the backup count describes pins live at observation that cover pre-erase history.
--- Replica also requires that every log puncture be recorded and binds the recovery evidence through the key posture.
+-- Objects and backups settle when all recorded landings are judged and every covered database has retired its images from before the erase (reclamation.allium EraseImageRetirement), and the backup count describes pins live at observation that cover pre-erase history.
+-- Replica requires the same and that every log puncture be recorded and binds the recovery evidence through the key posture.
 -- IndexSections counts rewritten sections, while IndexHead records the observed mask boundary.
 -- Settled line times come from keeper-witnessed audit or the observation for log, index head and routers.
 -- The key posture binds landed and judged objects, logged punctures and the settled keyring set.

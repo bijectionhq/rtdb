@@ -107,7 +107,36 @@ Two kinds of object are stored before a root names them and hold no row file.
   A census page holds row ids, sizes, version coordinates, the valid times at which a row's slices change, and the value of a declared counter.
   It holds no key and no other column.
   The erase removes its rows from the live census, so roots published after it do not count them.
-  An older page goes only when collection removes the last root or log-tail claim that protects it, and no purge receipt is evidence of that.
+  An older page goes only when collection removes the last root or log-tail claim that protects it.
+  The receipt's Objects, Backups and Replica lines stay `Pending` until that has happened in every covered database.
+
+The evidence is the `ImagesRetired` progress record of each covered database, written by `Collector::review_images`.
+The review reads the database's catalog pages, upload claims, roots and retirement records in the order an object moves through them.
+It records the fact only when all of these hold:
+
+- Every root the database keeps reflects the erase, fork-edge pins and an inherited birth root included.
+- No retirement record at or below the oldest kept root is still pending.
+- Every upload no root names is proved clean.
+  A writer's claim names the version its content was taken from, so an upload from at or past the erase is clean and a live writer keeps it.
+- No stored catalog page lacks a root, a claim and a retirement record.
+
+The review runs with the frame review, from the same follow-up, and deletes nothing.
+Inside the deadline margin the follow-up collects, wakes a cold member that must publish, and raises `rtdb_erasure_images_held_late_total` for what is still held.
+
+The evidence has limits.
+A writer whose epoch has ended can finish an upload after the review, and the next collection deletes it because its claim came first.
+A live writer's own abandoned upload from before the erase, and a census snapshot it stored before the erase, hold the line until that epoch ends.
+A reader behind the next root can still replay the record that names such a snapshot, so the review does not release it.
+An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims too.
+Metadata and index sections a stopped ancestor's job left behind hold the fork's evidence until that erase leaves the ledger.
+Patch files under `data/<domain>/patches/` carry no claim, so the review cannot see one a failed or stopped attempt left behind.
+Such a file can keep a row that a later erase covers, and `ImagesRetired` does not prove that none exists.
+If the fork's own stopped job holds the ancestor's erase as well, neither settles without an operator.
+A patch of the erase's own stopped job was never audited itself; it counts as clean because the job writes it without the erased rows.
+The upload of a stopped job counts as clean for its own erase and earlier ones only if no audit of the erase in question ever failed.
+A failed audit is recorded as `AuditFailed` before the pass goes on, and is never withdrawn.
+After one, an upload that a stopped pass left at that position or a later one holds the line until its erase leaves the ledger, which it may never do, so the incident calls for an operator.
+Object versions and backups kept by the storage provider are outside it.
 
 ## Ordered unit bindings
 

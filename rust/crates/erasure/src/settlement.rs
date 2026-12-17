@@ -110,6 +110,7 @@ impl<'a> ErasureRecords<'a> {
         let count = |holds: fn(&MemberLog) -> bool| purge.logs.values().filter(|log| holds(log)).count() as u64;
         let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed));
         let log_holds = purge.logs.iter().filter_map(|(&database, log)| log.hold(DatabaseId::from_uuid(database))).collect();
+        let images_retired = count(|log| log.images_retired);
         let evidence = purge.progress;
         let evidence = PurgeFacts {
             erased, observed, databases,
@@ -118,7 +119,7 @@ impl<'a> ErasureRecords<'a> {
             audited: &evidence.audited, routers: &routers, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
-                logged, frames_destroyed, log_databases: purge.logs.len() as u64, log_holds,
+                logged, frames_destroyed, images_retired, log_databases: purge.logs.len() as u64, log_holds,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
                 recovery_history: self.store.has_recovery_history(), settlement,
@@ -260,18 +261,22 @@ struct MemberPurge {
     landings_judged: bool,
 }
 
-/// What one member's log holds of the erase. Neither fact is evidence for the other.
+/// What is proven of one member's log and stored state. No fact here is evidence for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MemberLog {
     logged: bool,
     frames_destroyed: bool,
+    images_retired: bool,
     /// What the last review found holding the frames, while they are not destroyed.
     found: Option<(i64, FramesHeld)>,
 }
 
 impl MemberLog {
     fn read(progress: &EraseEvidence, database: Uuid, logged: bool) -> Self {
-        Self { logged, frames_destroyed: progress.frames_destroyed(database), found: progress.frames_held(database) }
+        Self {
+            logged, frames_destroyed: progress.frames_destroyed(database), images_retired: progress.images_retired(database),
+            found: progress.frames_held(database),
+        }
     }
 
     /// Why the log still holds the receipt's Log line, or `None` once it does not.
@@ -295,7 +300,7 @@ impl MemberPurge {
         }
         let covered = progress.covered.keys().copied();
         for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {
-            // A lost log takes no further record, so only the destruction of its frames is owed.
+            // A lost log takes no further record, so only the destruction of its frames and its stored state is owed.
             logs.entry(database).and_modify(|log: &mut MemberLog| log.logged = true)
                 .or_insert_with(|| MemberLog::read(&progress, database, true));
         }
@@ -331,6 +336,7 @@ impl MemberPurge {
                 held.logged &= log.logged;
                 held.frames_destroyed &= log.frames_destroyed;
                 held.found = held.found.max(log.found);
+                held.images_retired &= log.images_retired;
             }).or_insert(log);
         }
         Ok(())
@@ -389,7 +395,7 @@ mod tests {
         let shared = Uuid::from_u128(11);
         let child = Uuid::from_u128(12);
         let ring = |id| KeyringId { lineage: LineageId([id; 16]), keyring: [id; 16] };
-        let log = |logged, frames_destroyed| MemberLog { logged, frames_destroyed };
+        let log = |logged, frames_destroyed| MemberLog { logged, frames_destroyed, images_retired: frames_destroyed, found: None };
         let mut purge = MemberPurge {
             progress: EraseEvidence {
                 patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, settled: Some(5),

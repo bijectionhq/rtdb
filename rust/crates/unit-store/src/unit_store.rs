@@ -2085,7 +2085,7 @@ mod tests {
             ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),
             ("lineage/ab/0000000000000001", KeyFamily::ManifestOfIds),
             ("collection/roots/ab", KeyFamily::CollectionOfNames),
-            ("collection/claims/ab/epoch.00000000000000000001/-/x", KeyFamily::CollectionOfNames),
+            ("collection/claims/ab/epoch.00000000000000000001.00000000000000000000/-/x", KeyFamily::CollectionOfNames),
             ("collection/tombstone/ab/cd", KeyFamily::CollectionOfNames),
             ("collection/retired/ab/00000000000000000001-0102030405060708", KeyFamily::CollectionOfNames),
             ("collection/final-retirement/ab", KeyFamily::CollectionOfNames),

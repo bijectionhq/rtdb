@@ -1510,7 +1510,7 @@ impl<'a> CollectionRecords<'a> {
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
     pub async fn any_writer_claim_before(&self, database: Uuid, epoch: u64) -> Result<bool> {
         Ok(self.claims(database).await?.values().flatten().any(|claim| {
-            matches!(claim.claimant, Claimant::WriterEpoch(claimed) if claimed < epoch)
+            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if claimed < epoch)
         }))
     }
 
@@ -1763,7 +1763,7 @@ mod tests {
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },
-            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch(7), ring: Some(ring), object: obj.clone() },
+            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12 }, ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::LogTail(9), ring: None, object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15 }, ring: Some(ring), object: obj },
@@ -1778,9 +1778,9 @@ mod tests {
             assert_eq!(foreign.code.name, "rtdb/collection-key", "foreign database key must be refused at decode");
         }
 
-        let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
+        let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
         assert_eq!(CollectionKey::parse(&foreign_root, db).unwrap_err().code.name, "rtdb/collection-key");
-        let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
+        let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
         assert_eq!(CollectionKey::parse(&foreign_seal, db).unwrap_err().code.name, "rtdb/collection-key");
 
         let bad = [
@@ -1789,9 +1789,10 @@ mod tests {
             "collection/tombstone/11111111111111111111111111111111",
             "collection/retired/11111111111111111111111111111111/42-0102030405060708",
             "collection/claims/11111111111111111111111111111111/erase-pending/-/data",
+            "collection/claims/11111111111111111111111111111111/epoch.00000000000000000007/-/data",
             "collection/loss-released/11111111111111111111111111111111",
         ];
-        assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001/-/s3://bucket/obj").is_err());
+        assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001.00000000000000000000/-/s3://bucket/obj").is_err());
         for key in bad {
             let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
             assert_eq!(err.code.name, "rtdb/collection-key", "{key} must be refused");
@@ -2049,7 +2050,7 @@ mod tests {
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };
         let obj = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
 
-        let ticket1 = records.claim(db, Claimant::WriterEpoch(4), Some(ring), obj.clone()).await.unwrap();
+        let ticket1 = records.claim(db, Claimant::WriterEpoch { epoch: 4, projected: 0 }, Some(ring), obj.clone()).await.unwrap();
         let ticket2 = records.claim(db, Claimant::LogTail(11), None, obj.clone()).await.unwrap();
         assert_eq!(ticket1.object(), &obj);
         assert_ne!(ticket1.claim_key(), ticket2.claim_key());

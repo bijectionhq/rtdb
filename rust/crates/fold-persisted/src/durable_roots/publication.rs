@@ -107,7 +107,7 @@ async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) 
     let bytes = image.object().encode()?;
     let root = root_object(db, image.through, epoch, &bytes)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch(epoch), None, root.key().clone()).await?;
+        .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0 }, None, root.key().clone()).await?;
     root.write(store, bytes).await?;
     Ok(())
 }

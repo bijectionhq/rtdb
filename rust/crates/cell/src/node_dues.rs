@@ -68,8 +68,9 @@ pub trait PoolDueWork: Send + Sync {
     /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
     /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
-    /// Reviews whether `member`'s log frames at or before the erase at `position` of `issuer` are destroyed, and near the
-    /// erase's deadline drives the drops still owed. `Done` only once the erase records their destruction.
+    /// Reviews whether `member`'s log frames at or before the erase at `position` of `issuer`, and its stored images and
+    /// uploads from before it, are destroyed, and near the erase's deadline drives the drops and collection still owed.
+    /// `Done` only once the erase records the destruction of both.
     async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome>;
     /// Witnessed lower bound for judging when the next scope visit is due.
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
@@ -358,26 +359,41 @@ impl PoolDueWork for NodePoolDueWork {
 
 
     async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome> {
-        use rtdb_erasure::FrameStanding;
+        use rtdb_erasure::Standing;
 
         let opener = self.databases.opener();
         let storage = self.databases.collection().erasure(opener);
         let log = self.log.database(member.0);
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
-        match collector.review_frames(&log, issuer.0, position).await? {
-            FrameStanding::Settled => return Ok(FireOutcome::Done),
-            FrameStanding::Owed { late: false, review, .. } => {
-                return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review.0) });
-            }
-            FrameStanding::Owed { late: true, .. } => {}
-        }
-        let driven = self.drive_frame_drops(member).await;
-        let FrameStanding::Owed { held, erase_by, .. } = collector.review_frames(&log, issuer.0, position).await? else {
+        let frames = collector.review_frames(&log, issuer.0, position).await?;
+        let images = collector.review_images(&log, issuer.0, position).await?;
+        let reviews = [
+            match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
+            match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
+        ];
+        let Some((review, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
             return Ok(FireOutcome::Done);
         };
+        if !late {
+            return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review.0) });
+        }
+        // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the
+        // erase, covers its last segment and publishes a root past it.
+        let driven = self.drive_frame_drops(member).await;
         let code = driven.err().map(|error| error.code.name.to_owned());
-        let error = collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code);
-        Ok(FireOutcome::Failed { error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()) })
+        let mut held_late = Vec::new();
+        if let Standing::Owed { held, erase_by, .. } = collector.review_frames(&log, issuer.0, position).await? {
+            held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()));
+        }
+        if let Standing::Owed { held, erase_by, .. } = collector.review_images(&log, issuer.0, position).await? {
+            held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code));
+        }
+        if held_late.is_empty() {
+            return Ok(FireOutcome::Done);
+        }
+        let errors: Vec<_> = held_late.iter()
+            .map(|error| format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default())).collect();
+        Ok(FireOutcome::Failed { error: errors.join("; ") })
     }
 
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {

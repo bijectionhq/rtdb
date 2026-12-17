@@ -11,18 +11,29 @@ use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
 use super::*;
-use crate::progress::{EraseProgress, EraseProgressRecords};
+use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 
-/// How often frames that are still held are reviewed before the erase's deadline margin. A review wakes no database.
-const FRAME_REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// How often what is still held is reviewed before the erase's deadline margin. A review wakes no database.
+const REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub use rtdb_typed::purge::FramesHeld;
 
+/// Where the destruction of one surface of a member stands, `H` naming what holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FrameStanding {
+pub enum Standing<H> {
     /// The destruction is recorded, or the erase's entry retired on a receipt that required it.
     Settled,
-    Owed { held: FramesHeld, erase_by: Timestamp, review: Timestamp, late: bool },
+    Owed { held: H, erase_by: Timestamp, review: Timestamp, late: bool },
+}
+
+pub type FrameStanding = Standing<FramesHeld>;
+
+impl<H> Standing<H> {
+    pub(super) fn owed(held: H, erase_by: Timestamp, now: Witnessed) -> Self {
+        let paging = paging_from(erase_by);
+        let next = now.upper().0.saturating_add(i64::try_from(REVIEW.as_micros()).unwrap_or(i64::MAX));
+        Self::Owed { held, erase_by, review: Timestamp(next).min(paging), late: now.upper() >= paging }
+    }
 }
 
 /// Judges the frames at or below `through` against the drop journal.
@@ -48,17 +59,23 @@ pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: imp
 }
 
 impl Collector {
+    /// The ledger entry and the recorded evidence of the erase a review is for; `None` once its entry has retired.
+    pub(super) async fn reviewed(&self, issuer: Uuid, position: u64) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let entry = match erase_ledger::written_entry(store, domain, issuer, position).await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => return Ok(None),
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(Some((entry, EraseProgressRecords::new(store, domain).evidence(issuer, position).await?)))
+    }
+
     /// Records the destruction of the frames of `log`'s database at or before the erase at `position` of `issuer` once the
     /// drop journal proves it, and otherwise says what holds them. Wakes no database.
     pub async fn review_frames(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<FrameStanding> {
-        let (store, domain, member) = (self.storage.store(), self.storage.domain_name(), log.database());
-        let entry = match erase_ledger::written_entry(store.as_ref(), domain, issuer, position).await {
-            Ok(Some(entry)) => entry,
-            Ok(None) => return Ok(FrameStanding::Settled),
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(FrameStanding::Settled),
-            Err(error) => return Err(error),
-        };
-        let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer, position).await?;
+        let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(FrameStanding::Settled) };
+        let member = log.database();
         if evidence.frames_destroyed(member) {
             return Ok(FrameStanding::Settled);
         }
@@ -77,7 +94,7 @@ impl Collector {
         let held = match self.frames_through(log, head.as_ref(), entry.t_e, covered, now).await? {
             Ok(through) => {
                 self.record(issuer, position, &EraseProgress::FramesDestroyed { db: *member.as_bytes(), through }).await?;
-                return Ok(FrameStanding::Settled);
+                return Ok(Standing::Settled);
             }
             Err(held) => held,
         };
@@ -89,11 +106,7 @@ impl Collector {
                     "Could not record what holds an erase's log frames");
             }
         }
-        let paging = paging_from(entry.erase_by);
-        let next = now.upper().0.saturating_add(i64::try_from(FRAME_REVIEW.as_micros()).unwrap_or(i64::MAX));
-        Ok(FrameStanding::Owed {
-            held, erase_by: entry.erase_by, review: Timestamp(next).min(paging), late: now.upper() >= paging,
-        })
+        Ok(Standing::owed(held, entry.erase_by, now))
     }
 
     /// The position that bounds the member's frames at or before `t_e`, once every one of them is destroyed.
@@ -169,14 +182,14 @@ impl Collector {
     }
 
     /// Writes one progress fact about the erase at `position` under the issuer's publication keyring.
-    async fn record(&self, issuer: Uuid, position: u64, fact: &EraseProgress) -> Result<()> {
+    pub(super) async fn record(&self, issuer: Uuid, position: u64, fact: &EraseProgress) -> Result<()> {
         let plan = ErasePlan::over(&self.storage);
         let lineage = match plan.member(issuer).await? {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
             None => None,
         };
         let lineage = lineage.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
-            "The issuer has no root to record a member's frames under"))?;
+            "The issuer has no root to record a member's destruction under"))?;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));

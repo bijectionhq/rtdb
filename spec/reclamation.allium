@@ -224,6 +224,34 @@ rule EraseFrameDestruction {
     ensures: FramesDestroyed(erase, member, frames_through)
 }
 
+rule EraseImageRetirement {
+    -- F01-7, F01-3: a catalog image from before an erase carries the census of the erased rows: row ids, sizes, version coordinates, valid times and counter values.
+    -- No pass rewrites a census page, since a root commits to it by digest, so the page leaves with the roots that name it.
+    -- The review reads the member's catalog pages, its upload claims, its roots and its retirement records, in the order an object moves through them.
+    -- Every root the member keeps must reflect the erase: its registered roots, its fork-edge pins, and its newest or inherited birth root.
+    -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
+    -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
+    -- A writer's upload claim names the version its content was projected at; an unrooted upload is clean at or past the version that orders the erase.
+    -- A log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
+    -- A census snapshot that a mask record names is claimed again at that record's version once the record commits.
+    -- A live writer's snapshot or abandoned upload from before the erase stays protected, and holds the evidence until its epoch ends.
+    -- The image review waits for a passed audit of the erase.
+    -- An erase job's upload at or past the erase's position is clean only if no audit of that erase ever failed (AuditFailed, recorded before the pass plans a later erase).
+    -- The review reads the erase-job claims of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
+    -- A patch file itself carries no claim, so one a failed attempt left behind is outside this evidence.
+    -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
+    -- A stored catalog page that no root, claim or retirement record names is a hold, since no owner would delete it.
+    -- The result is recorded once as an erase progress fact (ImagesRetired), which a restart reads back; a settled disposal past its lease deadline is the same evidence.
+    -- The follow-up of EraseFrameDestruction runs this review too, and ends only once both facts are recorded.
+    -- State still held inside the margin raises rtdb_erasure_images_held_late_total with the hold (unaudited, unpublished, root, retired, upload, unregistered or key lease).
+    -- An upload a fenced writer completes after the review is deleted by the next collection, since its claim precedes it; the fact does not cover that interval.
+    when: EraseImageReview(erase, member, oldest_root, reflected_at)
+
+    requires: oldest_root.version >= reflected_at
+
+    ensures: ImagesRetired(erase, member, oldest_root)
+}
+
 -- The currently admitted collection contract follows below.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.

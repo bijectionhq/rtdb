@@ -1870,11 +1870,15 @@ impl FlushRead<'_> {
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
-    /// writer seated.
+    /// writer seated. Each upload's claim names the version its content is taken from: the pending cut's while one is
+    /// open, since its files and its root hold the state there, and the head's otherwise.
     pub fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
+        let state = self.database.state();
+        let head = state.transactions.head().cut().basis.position();
+        let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.position().min(head));
         let tag = UploadTag::writer(
             Arc::clone(&self.database.store), self.database.options.database, WriterEpoch::new(writer_epoch.epoch.0),
-        );
+        ).projected_at(projected);
         Publications { units: self.database.options.units.clone(), tag }
     }
 

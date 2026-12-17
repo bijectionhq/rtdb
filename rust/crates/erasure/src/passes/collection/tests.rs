@@ -741,7 +741,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     let collection = CollectionRecords::new(store);
     let object = ObjectKey::new(format!("~objects/{}/fork-birth-object", CHILD.simple())).unwrap();
     cell.raw.plant(&object, Bytes::from_static(b"birth-object")).await;
-    collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0 }, None, object.clone()).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());

@@ -100,7 +100,7 @@ impl Forks<'_> {
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
-            let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
+            let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?.digest;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: None, scope_change: None,
                 marker_commit_micros: time.0,
@@ -370,7 +370,7 @@ impl Forks<'_> {
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
-                let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
+                let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?.digest;
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),

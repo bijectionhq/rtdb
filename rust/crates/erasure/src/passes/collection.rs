@@ -329,12 +329,12 @@ impl<'a> Reclamation<'a> {
 
 /// A root with the database whose lineage names its top page, which a walk of it has to know.
 #[derive(Clone, Copy, Debug)]
-struct DbRoot {
+pub(super) struct DbRoot {
     db: Uuid,
     root: ObjectRef,
 }
 
-async fn reach_catalogs_in(
+pub(super) async fn reach_catalogs_in(
     storage: &ErasureStorage,
     roots: &[DbRoot],
     reachable: &mut BTreeSet<ObjectKey>,
@@ -417,7 +417,7 @@ where F: Future<Output = Result<bool>> + Send,
     Ok(true)
 }
 
-fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_value::coord::Lsn(through), digest) } }
+pub(super) fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_value::coord::Lsn(through), digest) } }
 
 async fn archive_floor_bound(
     archive: &rtdb_reclaim_ledger::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
@@ -641,12 +641,12 @@ async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
     Ok(())
 }
 
-struct MemberRoots {
-    all: BTreeSet<CatalogRoot>,
+pub(super) struct MemberRoots {
+    pub(super) all: BTreeSet<CatalogRoot>,
     fork_pins: BTreeSet<CatalogRoot>,
 }
 
-async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
+pub(super) async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
     let records = CollectionRecords::new(store);
     // The register before the edges, and both before the birth references: an edge opens while its root is registered, and
     // a birth checks either one after its reference is durable. So a root missing from all three reads is held by none.
@@ -959,7 +959,7 @@ impl Reclamation<'_> {
         for key in published.chain(certifications) {
             if let Some(claims) = claims.get(&key) {
                 let writer_claims: Vec<Claim> = claims.iter()
-                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch(_)))
+                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
                     .cloned().collect();
                 collection.release_claims(&writer_claims).await?;
             }
@@ -1957,7 +1957,7 @@ fn claim_evidence(claim: &Claim) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,
         claimant: match claim.claimant {
-            Claimant::WriterEpoch(epoch) => ClaimantKind::WriterEpoch(epoch),
+            Claimant::WriterEpoch { epoch, .. } => ClaimantKind::WriterEpoch(epoch),
             Claimant::LogTail(at) => ClaimantKind::LogTail(at),
             Claimant::Rewrite(job) => ClaimantKind::Rewrite(job),
             Claimant::EraseJob { issuer, position } => ClaimantKind::EraseJob { issuer, position },

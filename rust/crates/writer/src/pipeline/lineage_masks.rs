@@ -94,16 +94,20 @@ impl WriterCore {
                 head.meta.with_corrected_lineage_mask(version, &erases, evidence.clone())?;
                 sections.push(Framed::encode(&evidence)?.into_untyped());
             }
-            let digest = self.persist_census_snapshot(writer_epoch, next.0, &fold).await?;
+            let census = self.persist_census_snapshot(writer_epoch, next.0, &fold).await?;
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
                 rows: Vec::new(),
                 subjects: Default::default(),
             })?.into_untyped();
-            let census_section = Framed::encode(&CensusSnapshot::base(digest))?.into_untyped();
+            let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?.into_untyped();
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;
+            // The mask has committed. Without the claim the erase's image evidence waits for this writer epoch to end.
+            if let Err(error) = self.claim_committed_census(writer_epoch, version, &census).await {
+                tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a masked census at its version");
+            }
             return Ok(true);
         }
         Ok(false)

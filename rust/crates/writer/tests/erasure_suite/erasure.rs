@@ -1560,7 +1560,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let store = cell.storage.store().as_ref();
     let collection = CollectionRecords::new(store);
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
-    collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0 }, None, object.clone()).await.unwrap();
 
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
@@ -1766,6 +1766,218 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     assert_eq!(cell.incidents.count(metric), raised + 1);
     let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert!(!evidence.frames_destroyed(DATABASE));
+}
+
+/// F01-7, X08-1, X08-6: a root from before the erase keeps its census page, so the receipt's stored state stays owed while a
+/// fork edge holds that root, and settles once collection deleted the page. A second collector stands for a restart.
+#[tokio::test]
+async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_is_deleted() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld, progress::EraseProgressRecords};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, _) = writer.retained_root(None).await.unwrap();
+    writer.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    let prefix = rtdb_blob::key::ObjectKey::new("catalog").unwrap();
+    let older = cell.store.list(Some(&prefix)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let recorded = || async {
+        EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().images_retired(DATABASE)
+    };
+
+    let ImageStanding::Owed { held, late: false, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("the fork edge still pins a root from before the erase");
+    };
+    assert_eq!(held, ImagesHeld::Root);
+    assert!(!recorded().await);
+
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge(&log, CHILD).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert!(recorded().await);
+    let mut deleted = 0;
+    for page in &older { deleted += usize::from(!cell.stored(&page.key).await); }
+    assert!(deleted > 0, "the evidence follows the deletion of the older root's pages");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
+/// F01-3, X08-2, X08-7: an upload no root names holds the evidence when its content can predate the erase, and a live
+/// writer's upload from after the erase neither holds it nor is deleted.
+#[tokio::test]
+async fn an_unrooted_upload_holds_the_evidence_only_if_its_content_can_predate_the_erase() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let epoch = records.registered_epoch(DATABASE).await.unwrap();
+    let object = |name: &str| rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
+    let (dirty, clean) = (object("before-the-erase"), object("after-the-erase"));
+    for (key, projected) in [(&dirty, position - 1), (&clean, position)] {
+        cell.plant(key, bytes::Bytes::from_static(b"upload")).await;
+        records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected }, None, key.clone()).await.unwrap();
+    }
+    let review = || async { Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap() };
+    assert!(matches!(review().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
+    assert!(cell.stored(&dirty).await, "the review reports the hold and deletes nothing");
+
+    let claims = records.claims(DATABASE).await.unwrap();
+    records.release_claims(&claims[&dirty]).await.unwrap();
+    assert_eq!(review().await, ImageStanding::Settled);
+    assert!(cell.stored(&clean).await, "a live upload from after the erase survives the evidence");
+}
+
+/// A catalog page that no root, claim or retirement record names has no owner that would delete it, so it is reported.
+#[tokio::test]
+async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    let space: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let stray = rtdb_blob::key::ObjectKey::new(format!("catalog/{space}/census-stray")).unwrap();
+    cell.plant(&stray, bytes::Bytes::from_static(b"stray")).await;
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let ImageStanding::Owed { held: ImagesHeld::Unregistered, erase_by, .. } = collector.review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("the stray page is reported");
+    };
+    let metric = rtdb_erasure::incidents::IMAGES_HELD_LATE_TOTAL;
+    let raised = cell.incidents.count(metric);
+    collector.raise_images_held(DATABASE, position, DATABASE, erase_by, ImagesHeld::Unregistered, None);
+    assert_eq!(cell.incidents.count(metric), raised + 1);
+}
+
+/// X08-4: a child's inherited root from before the parent's erase holds the child's evidence and not the parent's.
+#[tokio::test]
+async fn a_sleeping_child_on_an_older_root_owes_its_own_image_evidence() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    parent.transact(erase(3, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, outcome) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD));
+    let child = cell.logs.observer(CHILD);
+    assert!(matches!(collector.review_images(&child, DATABASE, position).await.unwrap(), ImageStanding::Owed { held: ImagesHeld::Root, .. }));
+}
+
+/// F13-4: a parent's erase job claims its patches of a child's files under the parent. One it left behind can hold a row
+/// the child erased, so it holds the child's evidence and names the hold.
+#[tokio::test]
+async fn an_ancestors_stopped_erase_job_holds_a_childs_image_evidence() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(erase(3, 1)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let log = cell.logs.observer(CHILD);
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap()
+        .into_iter().next().unwrap();
+    child.rewrite_inherited_files(&cell.jobs).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_db(&log).await.unwrap();
+    }
+    let review = || async { Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).review_images(&log, CHILD, position).await.unwrap() };
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{:016x}-stopped", DATABASE.simple(), position + 9)).unwrap();
+    cell.plant(&patch, bytes::Bytes::from_static(b"patch")).await;
+    records.claim(DATABASE, Claimant::EraseJob { issuer: DATABASE, position: position + 9 }, None, patch.clone()).await.unwrap();
+    assert!(matches!(review().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
+    assert!(cell.stored(&patch).await, "the review deletes nothing");
+
+    let claims = records.claims(DATABASE).await.unwrap();
+    records.release_claims(&claims[&patch]).await.unwrap();
+    assert_eq!(review().await, ImageStanding::Settled, "nothing else held the child's evidence");
+}
+
+/// N13-13: a closed head bounds a member's frames only against a time witnessed before the head was read, so a witness that
+/// may not be past the erase leaves the frames owed.
+#[tokio::test]
+async fn a_closed_head_settles_no_frames_until_the_witness_passes_the_erase() {
+    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let held = Collector::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).review_frames(&log, DATABASE, position).await;
+    assert!(held.is_err(), "no witness, no bound: {held:?}");
+    let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(!evidence.frames_destroyed(DATABASE));
+    let standing = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_frames(&log, DATABASE, position).await.unwrap();
+    assert!(matches!(standing, FrameStanding::Owed { held: FramesHeld::OpenSegment, .. }));
 }
 
 #[tokio::test]

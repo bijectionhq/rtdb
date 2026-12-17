@@ -313,6 +313,13 @@ pub struct WriterCore {
     turns: Arc<turns::LocalTurns>,
 }
 
+/// A census snapshot the writer stored before the log record that names it.
+pub(in crate::pipeline) struct StoredCensus {
+    pub(in crate::pipeline) digest: rtdb_value::hash::Digest,
+    keys: Vec<rtdb_blob::key::ObjectKey>,
+    ring: rtdb_keys::names::KeyringId,
+}
+
 impl WriterCore {
     pub fn options(&self) -> &WriterOptions { &self.options }
 
@@ -415,16 +422,31 @@ impl WriterCore {
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 
+    /// Writes `census`, the state the record at `at` leaves, for that record to name. The writer epoch holds the snapshot
+    /// beside the log tail, since a reader behind the next root replays the record from it.
     pub(in crate::pipeline) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
-    ) -> Result<rtdb_value::hash::Digest> {
+    ) -> Result<StoredCensus> {
         let publication = self.flush_read().publications_under(writer_epoch).publication();
         let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(
             self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,
         ).await?;
         publication.keys.publish().await?;
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.options.database, at, &keys).await?;
-        Ok(digest)
+        Ok(StoredCensus { digest, keys, ring: publication.keys.ring() })
+    }
+
+    /// Claims `census` as the state at `version`, once the record naming it committed there: the upload's own claim names
+    /// the state before that record, which an erase the record resolves is not yet out of.
+    pub(in crate::pipeline) async fn claim_committed_census(
+        &self, writer_epoch: AppendAuthority, version: rtdb_value::coord::Version, census: &StoredCensus,
+    ) -> Result<()> {
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
+        let claimant = rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer_epoch.epoch.0, projected: version.0 };
+        for key in &census.keys {
+            records.claim(self.options.database, claimant, Some(census.ring), key.clone()).await?;
+        }
+        Ok(())
     }
 
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
@@ -437,7 +459,7 @@ impl WriterCore {
         let time = self.census_moment().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
         let at = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next.0;
-        let digest = self.persist_census_snapshot(epoch, at, &census).await?;
+        let digest = self.persist_census_snapshot(epoch, at, &census).await?.digest;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
         })?.into_untyped();

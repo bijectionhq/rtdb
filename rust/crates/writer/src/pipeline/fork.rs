@@ -213,7 +213,7 @@ impl WriterCore {
 }
 
 impl Forks<'_> {
-    fn birth_uploads(&self, child: Uuid, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
+    fn birth_uploads(&self, child: Uuid, birth: Version, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
         let parent_units = &self.database.options.units;
         let (units, tag_store) = match staging {
             Some(staging) => (
@@ -223,7 +223,7 @@ impl Forks<'_> {
             None => (parent_units.clone(), Arc::clone(&self.database.store)),
         };
         // Epoch zero keeps uploads covered until the child registers a writer root or is disposed.
-        (units, UploadTag::writer(tag_store, child, WriterEpoch::GENESIS))
+        (units, UploadTag::writer(tag_store, child, WriterEpoch::GENESIS).projected_at(birth.0))
     }
 
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
@@ -258,7 +258,7 @@ impl Forks<'_> {
 
         // The freshly materialized files belong to the child's aligned birth line.
         let birth_version = Version(fork.at);
-        let (units, tag) = self.birth_uploads(child, staging);
+        let (units, tag) = self.birth_uploads(child, birth_version, staging);
         let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
         let mut attempts = 0..super::flush::DROP_ATTEMPTS;
         let root = loop {

@@ -87,6 +87,7 @@ pub struct UploadTag {
     store: Arc<UnitStore>,
     database: Uuid,
     origin: TagOrigin,
+    projected: u64,
     claimed: Arc<parking_lot::Mutex<BTreeSet<ObjectKey>>>,
 }
 
@@ -96,12 +97,21 @@ impl UploadTag {
             store,
             database,
             origin,
+            projected: 0,
             claimed: Arc::new(parking_lot::Mutex::new(BTreeSet::new())),
         }
     }
 
     pub fn writer(store: Arc<UnitStore>, database: Uuid, epoch: WriterEpoch) -> Self {
         Self::new(store, database, TagOrigin::Writer { epoch })
+    }
+
+    /// This tag for uploads whose content is the database's state at `version`, with every erase its history orders at or
+    /// below it applied. A collector reads it from the claim to tell a live writer's upload from one that can hold an
+    /// erased row, so `version` is never above the state the content was taken from.
+    pub fn projected_at(mut self, version: u64) -> Self {
+        self.projected = version;
+        self
     }
 
     pub fn erase_job(store: Arc<UnitStore>, issuer: Uuid, position: u64) -> Self {
@@ -122,7 +132,7 @@ impl UploadTag {
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
         let (database, claimant) = match self.origin {
-            TagOrigin::Writer { epoch } => (self.database, Claimant::WriterEpoch(epoch.as_u64())),
+            TagOrigin::Writer { epoch } => (self.database, Claimant::WriterEpoch { epoch: epoch.as_u64(), projected: self.projected }),
             TagOrigin::Job { issuer, attempt } => (issuer, Claimant::EraseJob { issuer, position: attempt.position() }),
         };
         let claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };

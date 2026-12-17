@@ -11,8 +11,10 @@ use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store:
 /// What holds an uploaded object against collection while no current root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Claimant {
-    /// A database writer epoch (or a worker acting under it).
-    WriterEpoch(u64),
+    /// A database writer epoch (or a worker acting under it). `projected` is the version of the database the object's
+    /// content was taken from: every erase its history orders at or below that version is already out of it. Zero where
+    /// the uploader names no version, which proves nothing.
+    WriterEpoch { epoch: u64, projected: u64 },
     /// A published object named by a log record beyond the newest root.
     LogTail(u64),
     /// A rewrite/compaction job upload before publication.
@@ -24,7 +26,7 @@ pub enum Claimant {
 impl Claimant {
     fn encode_segment(self) -> String {
         match self {
-            Self::WriterEpoch(epoch) => format!("epoch.{epoch:020}"),
+            Self::WriterEpoch { epoch, projected } => format!("epoch.{epoch:020}.{projected:020}"),
             Self::LogTail(position) => format!("log-tail.{position:020}"),
             Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
             Self::EraseJob { issuer, position } => format!("erase-job.{}.{position:016x}", issuer.simple()),
@@ -33,7 +35,8 @@ impl Claimant {
 
     fn parse_segment(text: &str) -> Option<Self> {
         if let Some(rest) = text.strip_prefix("epoch.") {
-            return parse_u64_dec20(rest).map(Self::WriterEpoch);
+            let (epoch, projected) = rest.split_once('.')?;
+            return Some(Self::WriterEpoch { epoch: parse_u64_dec20(epoch)?, projected: parse_u64_dec20(projected)? });
         }
         if let Some(rest) = text.strip_prefix("log-tail.") {
             return parse_u64_dec20(rest).map(Self::LogTail);
