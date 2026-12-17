@@ -220,3 +220,8 @@ pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
     "rtdb.spatial/invalid-partition",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A Gorilla XOR float stream (`RTDBTS01` value chunk) whose bits are not its canonical encoding.
+pub const XOR_FLOAT_STREAM: Code = Code::new(
+    "rtdb.format/xor-float-stream",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
