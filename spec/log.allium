@@ -473,8 +473,8 @@ rule HeadLeaseExcludesASuccessorFence {
 }
 
 rule DeclaredLossRestsOnAttestedSilence {
-    -- A declared loss seals End without a quorum fence, so no fence excludes the lost writer's appends.
-    -- Its safety rests on the environment premise LossAttestationSound: the operator's confirmed termination of at least two named members of the segment implies that no quorum of it ever answers again.
+    -- A declared loss seals End without a quorum fence, so no fence certificate bounds the lost writer's appends.
+    -- Its safety rests on rtdb.allium Provider contract LK-10: the named members are gone by external X-4 (LossAttestationSound), and every other member answers fenced before the End CAS (Logkeeper SegmentReader::fence_unnamed), so no quorum of the segment admits an append again.
     -- The act waits one non-zero quiet window (cell/src/decide.rs QuietWindow) from receipt of the evidence before it takes the database's turn, which outlasts the old segment's head lease under L-clock.
     -- If a fence quorum answers, Logkeeper refuses NotLost and nothing is declared; a head already sealed onward by a quorum of the named members refuses LOSS_REFUTED.
     -- Acknowledged writes above the successor's durable point are lost by design: DurableAcknowledgement holds until a declared loss ends the database.

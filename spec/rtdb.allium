@@ -345,8 +345,8 @@ invariant EncoderIdentity {
 -- Deleted in Phase 4: LK-0 (now external X-1), LK-2 (quorum intersection is a lemma of Ideal.Quorum, quorum_intersect; its Rust image is the Quorum line of the refinement map), LK-15 (LK-12's holder clause, with residual X-6).
 --
 -- Refinement map, for a reachable state with ChainInjective H.
--- A tenure is a maximal chain of consecutive installed segments of one owner, since an in-place roll keeps the epoch; it is numbered by the head version whose CAS installed its first segment.
--- The owner is the RTDB writer the genesis writer_binding names (Logkeeper SignKind::WriterBinding); Ideal.Genesis carries only the segment key, so the owner function is a parameter of the map, not a premise.
+-- A tenure is a maximal run of Hot installs joined by same-writer rolls (database attached.rs AttachmentGeneration::rolled); it is numbered by the head version of its first install, and every other head CAS starts a new tenure, by the same node or not. Its owner is the placement of that first install.
+-- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
 -- opened: claimed and installed.
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
@@ -407,7 +407,7 @@ invariant EncoderIdentity {
 -- LK-10 Loss evidence (Step.declareLoss: hcov a verified checkpoint at or above the frontier, hminority no quorum of members not gone, hev every member gone or fenced; loss_freezes_appends, loss_no_commit_after, loss_rpo).
 --   Rust: law::loss_covers and BirthLoss::finish (hcov, Logkeeper LOSS-COVER); LossEvidence::covers_with_replication (hminority); SegmentReader::fence_unnamed fences every member the evidence does not name before the End CAS (hev, Logkeeper LOSS-EVIDENCE, c9ff818d). A named member is gone only by external X-4; a member neither named nor answering fenced refuses the loss, so the operator names it or the loss waits.
 --   A keeper fence is per segment, not per epoch, and its Fenced answer leaves only after its WAL group syncs (LK-4, Logkeeper COMMIT-DURABLE trace).
---   RTDB-discharged half (Ideal.Sys has no fork): the durable point is at or above every checkpoint a live fork child was born from (fold-persisted durable_point over owned roots, 164948e6c0; PROOF-TASKS P4-05-loss-reaches-fork-births). Writerless recovery's boundary checkpoint (06) only supplies a durable point through the sealed predecessor's E; the End{lost} CAS must still go through the same Logkeeper seal, so it cannot bypass fence_unnamed.
+--   RTDB-discharged half (Ideal.Sys has no fork): the durable point is at or above every checkpoint a live fork child was born from (fold-persisted durable_point over owned roots, 164948e6c0; PROOF-TASKS P4-05-loss-reaches-fork-births). Writerless recovery (Logkeeper Checkpoint::boundary, cell lifecycle seats/loss.rs recover_boundary; PROOF-TASKS P4-06-writerless-boundary) only supplies a durable point through the sealed predecessor's E; the End{lost} CAS still goes through the same Logkeeper seal, so it does not bypass fence_unnamed.
 --   Dropped (hev, the pre-c9ff818d seal): members a, b, c; a admits batch [9, 10], then a and b are terminated and c is slow; the fence round reaches nobody, the evidence names {a, b} and End{lost} is CASed at a checkpoint through 4; c, unnamed and unfenced, admits [9, 10] and the writer counts {a, c} and acknowledges 9 and 10 after the End (loss_no_commit_after and QuorumGoneAfterDeclaration fail).
 --   Dropped (hminority): a loss declared while a quorum is alive lets the old writer commit after End; a recovered child misses an acknowledged record its parent still serves (DeclaredLossEndsTheId fails).
 -- LK-11 Drop order: the segment key is deleted before the bytes, both under a verified checkpoint that covers E (Step.dropKey, Step.drop, drop_requires_cover, drop_safe; Rust Log::drop_segment). It enters RetentionSafety and PhysicalErasure, never FencedLog; with it the key home's create-only, never-deleted tombstone (Step.createKey requires absent; keyhome Held::Retired) enters as KeyGeneration.UnversionedKeyHome.
@@ -1103,7 +1103,7 @@ guarantee DeclaredLoss {
 }
 
 guarantee KeyedRetryOnce {
-    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; an in-place restore rewinds receipts and its record names every receipt it undid, so an undone record never answers APPLIED and a retry of its key after the marker answers ReceiptRestored (prior use unknown), never a second application.
+    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; an in-place restore rewinds receipts and its record names every receipt it undid, so an undone record never answers APPLIED and a retry of its key after the marker answers as a redacted receipt at its recorded position (RetryUnverifiable, MAY_HAVE_APPLIED), never a second application.
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
