@@ -195,6 +195,12 @@ pub enum Total {
 }
 
 impl LinearSum {
+    /// An integer-only state from an exact sum and its net contributor count,
+    /// for example a vectorized partial.
+    pub fn integers(sum: i128, contributors: i128) -> Self {
+        Self { contributors, floats: 0, integer: sum, fraction: None }
+    }
+
     /// Add an integer contributor with a signed multiplicity.
     pub fn add_integer(&mut self, value: i64, weight: i64) {
         self.contributors = self.contributors.wrapping_add(i128::from(weight));

@@ -1,6 +1,7 @@
 use super::*;
 use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
 use crate::{ScalarAccumulator, ScalarState, SumFactory};
+use rtdb_value::exact_sum::Total;
 use crate::grouped::square_column;
 use crate::reduction::NumericCell;
 use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicUsize, Ordering}};
@@ -1153,9 +1154,10 @@ async fn fixed_aggregate_results_keep_declared_layout_nulls_and_page_custody() {
         value, unit, timezone: Some(timezone.into()),
     };
     for (function, left, right, expected) in [
-        (AggregateFunction::Sum, Value::I32(i32::MAX), Value::I32(1), Value::I32(i32::MIN)),
-        (AggregateFunction::Sum, Value::I64(i64::MAX), Value::I64(1), Value::I64(i64::MIN)),
-        (AggregateFunction::Sum, Value::F32(-0.0), Value::F32(-0.0), Value::F32(-0.0)),
+        (AggregateFunction::Sum, Value::I32(i32::MAX), Value::I32(-1), Value::I32(i32::MAX - 1)),
+        (AggregateFunction::Sum, Value::I64(i64::MAX), Value::I64(-1), Value::I64(i64::MAX - 1)),
+        // An exact zero is positive zero, as in the typed read.
+        (AggregateFunction::Sum, Value::F32(-0.0), Value::F32(-0.0), Value::F32(0.0)),
         (AggregateFunction::Average, duration(-10), duration(-15), duration(-12)),
         (AggregateFunction::Sum, decimal(9, 1, 0), decimal(9, 1, 0), decimal(18, 1, 0)),
         (AggregateFunction::Sum, decimal(1, 20, 0), decimal(2, 20, 2), decimal(102, 22, 2)),
@@ -1720,14 +1722,17 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
         states.sum_page(rows, GroupMapping::Grouped(&[0, 0, 1]), |_| true, Some(0), &factory, &execution.context).unwrap();
         drop(pressure);
-        assert!(matches!(states.values[0].accumulator, ScalarState::F32(value) if value.to_bits() == expected.to_bits()));
+        let ScalarState::Linear(sum, _) = &states.values[0].accumulator else { panic!("Expected a linear sum"); };
+        let Total::Float(value) = sum.total() else { panic!("Expected a floating sum"); };
+        // A negative zero input sums to the exact zero, which is positive.
+        assert_eq!((value as f32).to_bits(), if expected == 0.0 { 0 } else { expected.to_bits() });
         assert!(matches!(states.values[1].accumulator, ScalarState::Empty));
     }
     assert_eq!(memory.used_bytes(), baseline);
 }
 
 #[tokio::test]
-async fn mixed_decimal_float_sum_keeps_the_binary32_accumulation_order() {
+async fn mixed_decimal_float_sum_rounds_each_input_to_binary32_and_sums_exactly() {
     let execution = execution(8);
     let midpoint = (1i128 << 54) + (1i128 << 30);
     let positive = Value::Decimal(decimal128_value(midpoint + 1, 20, 0).unwrap());
@@ -2218,17 +2223,19 @@ async fn sum_factory_admits_complete_vectors_before_reading_the_mask() {
 }
 
 #[tokio::test]
-async fn sum_uses_vector_narrowing_and_float_accumulator_width() {
+async fn sum_narrows_once_and_rounds_the_exact_float_sum_once() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-    assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::I32),LogicalType::Scalar(ScalarType::I64),vec![vec![Value::I64(i64::MAX),Value::I64(2)]],None)).await,Value::I32(1));
+    let mut narrowed = primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::I32),LogicalType::Scalar(ScalarType::I64),vec![vec![Value::I64(i64::MAX),Value::I64(2)]],None);
+    assert_eq!(narrowed.next_batch().await.err().unwrap().code.name,"rtdb.lang/overflow-error");drop(narrowed);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
     let near_midpoint = (1i64 << 54) + (1i64 << 30) + 1;
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::I64),vec![vec![Value::I64(near_midpoint)]],None)).await,Value::F32(((1u64 << 54) + (1u64 << 31)) as f32));
-    assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::F32),vec![vec![Value::F32(16_777_216.0),Value::F32(1.0)],vec![Value::F32(-16_777_216.0)]],None)).await,Value::F32(0.0));
+    assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::F32),vec![vec![Value::F32(16_777_216.0),Value::F32(1.0)],vec![Value::F32(-16_777_216.0)]],None)).await,Value::F32(1.0));
     assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[test]
-fn primitive_group_sums_wrap_within_the_reserved_state() {
+fn primitive_group_sums_stay_exact_within_the_reserved_state() {
     let execution = execution(32);
     let memory = &execution.context.memory;
     let baseline = memory.used_bytes();
@@ -2238,13 +2245,39 @@ fn primitive_group_sums_wrap_within_the_reserved_state() {
     let output = LogicalType::Scalar(ScalarType::I64);
 
     for state in &mut states.values {
-        state.add_numeric(NumericCell::Integer(i64::MAX), &output).unwrap();
-        state.add_numeric(NumericCell::Integer(1), &output).unwrap();
-        assert!(matches!(state.accumulator, ScalarState::I64(i64::MIN)));
+        state.add_numeric(NumericCell::Integer(i64::MAX), &output, memory).unwrap();
+        state.add_numeric(NumericCell::Integer(1), &output, memory).unwrap();
+        let ScalarState::Linear(sum, None) = &state.accumulator else { panic!("Expected an uncharged integer sum"); };
+        assert_eq!(sum.total(), Total::Integer(i128::from(i64::MAX) + 1));
+        state.add_numeric(NumericCell::Integer(-1), &output, memory).unwrap();
+        let ScalarState::Linear(sum, None) = &state.accumulator else { panic!("Expected an uncharged integer sum"); };
+        assert_eq!(sum.total(), Total::Integer(i128::from(i64::MAX)));
     }
 
     drop((pressure, states));
     assert_eq!(memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
+async fn integer_sums_keep_signed_intermediates_and_refuse_only_an_unrepresentable_result() {
+    let execution = execution(1);let baseline = execution.context.memory.used_bytes();
+    let (int32, int64) = (LogicalType::Scalar(ScalarType::I32), LogicalType::Scalar(ScalarType::I64));
+    for (ty, pages, expected) in [
+        (int32.clone(), vec![vec![Value::I32(i32::MAX), Value::I32(1)], vec![Value::I32(-1)]], Some(Value::I32(i32::MAX))),
+        (int64.clone(), vec![vec![Value::I64(i64::MAX), Value::I64(1)], vec![Value::I64(-1)]], Some(Value::I64(i64::MAX))),
+        (int32, vec![vec![Value::I32(i32::MAX)], vec![Value::I32(1)]], None),
+        (int64, vec![vec![Value::I64(i64::MAX)], vec![Value::I64(1)]], None),
+    ] {
+        let mut cursor = primitive_cursor(&execution,AggregateFunction::Sum,ty.clone(),ty,pages,None);
+        match expected {
+            Some(expected) => assert_eq!(primitive_result(cursor).await, expected),
+            None => {
+                assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/overflow-error");
+                drop(cursor);
+            }
+        }
+        assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
+    }
 }
 
 #[test]

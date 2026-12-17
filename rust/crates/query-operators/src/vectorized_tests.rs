@@ -518,7 +518,7 @@ async fn vectorized_global_aggregates_match_reference_with_edge_cases() {
     }).unwrap());
     let runtime = EmittedRelation::derive(rel, &[], mem).unwrap();
 
-    // Multi-batch with i64 wrapping overflow (i64::MAX + 10), -0.0 / +0.0, NaN, NULLs, all-NULL col.
+    // Multi-batch with a signed intermediate beyond i64 (i64::MAX + 10) that cancels exactly, -0.0 / +0.0, NaN, NULLs, all-NULL col.
     let b1 = make_batch(
         vec![
             arrow_col("vi", Arc::new(Int64Array::from(vec![Some(i64::MAX), None, Some(10)])), f_i64.data_type.clone()),
@@ -555,10 +555,9 @@ async fn vectorized_global_aggregates_match_reference_with_edge_cases() {
     let r = &rows[0];
     assert_eq!(r[0], Value::I64(5)); // COUNT(*)
     assert_eq!(r[1], Value::I64(4)); // COUNT(vi)
-    let expected_sum_i64 = i64::MAX.wrapping_add(10).wrapping_add(-5).wrapping_add(i64::MIN);
-    assert_eq!(r[2], Value::I64(expected_sum_i64));
-    let expected_avg_i64 = ((i64::MAX as f64) + 10.0 + (-5.0) + (i64::MIN as f64)) / 4.0;
-    assert_value_bit_eq(&r[3], &Value::F64(expected_avg_i64), "avg_i64");
+    // The exact sum is 4, narrowed once; the average rounds that exact sum once.
+    assert_eq!(r[2], Value::I64(4));
+    assert_value_bit_eq(&r[3], &Value::F64(1.0), "avg_i64");
     assert_eq!(r[4], Value::I64(i64::MIN)); // MIN(vi)
     assert_eq!(r[5], Value::I64(i64::MAX)); // MAX(vi)
     assert!(matches!(r[6], Value::F64(v) if v.is_nan())); // SUM(vf) with NaN
@@ -733,7 +732,7 @@ async fn vectorized_grouped_multi_key_and_filter_matches_reference_row_evaluator
             st.c_star += 1;
             let pass_filter = vi_all[r].is_some_and(|v| v > -50);
             if let Some(v) = vi_all[r] {
-                st.sum_vi = Some(st.sum_vi.map_or(v, |s| s.wrapping_add(v)));
+                st.sum_vi = Some(st.sum_vi.map_or(v, |s| s + v));
                 if pass_filter {
                     st.c_vi_f += 1;
                     if st.avg_cnt == 0 { st.avg_sum = v as f64; } else { st.avg_sum += v as f64; }

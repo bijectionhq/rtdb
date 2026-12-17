@@ -73,6 +73,14 @@
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
 -- A PostgreSQL prepared numeric parameter describes the numeric family and binds with the precision and scale of its supplied value.
 
+---- Aggregates
+
+-- Numeric SUM, AVG and the variance sums fold the read subsystem's exact linear measure of their non-null inputs, so row order, batching, grouping strategy and demotion cannot change an answer or its refusal.
+-- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.
+-- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
+-- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
+-- AVG divides the once-rounded exact sum by the count of non-null inputs, and a SUM or AVG over no non-null input is null.
+
 ---- Window functions
 
 -- SELECT can evaluate several window functions with independently ordered partitions.

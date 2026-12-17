@@ -2,7 +2,11 @@
 //!
 //! Provides:
 //! - Direct O(1) / primitive-slice accumulation for `COUNT(*)`, `COUNT(col)`,
-//!   `SUM(i64/f64)`, `AVG(i64/f64)`, `MIN(i64/f64/utf8)`, and `MAX(i64/f64/utf8)`.
+//!   `SUM(i64)`, `AVG(i64)`, `MIN(i64/f64/utf8)`, and `MAX(i64/f64/utf8)`.
+//!   Integer sums and averages keep an exact 128-bit sum and a contributor
+//!   count per group and narrow once at the end. Floating sums and averages
+//!   take the scalar path's exact linear measure instead, because no
+//!   per-row floating accumulation is independent of row order.
 //! - Compact `MemoryBudget`-accounted flat columnar accumulators that emit Arrow
 //!   arrays directly without per-row `Value` boxing, with lossless demotion to
 //!   [`ScalarGroups`] if a later batch has an incompatible layout.
@@ -24,7 +28,9 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_plan::{AggregateExpr, AggregateFunction, Field as PlanField};
 use rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
+    exact_sum::LinearSum,
     float_order::f64_key,
     logical::{LogicalType, ScalarType, TimeUnit},
     value::Value,
@@ -188,10 +194,7 @@ pub(crate) fn try_accumulate_counts(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VectorizedKind {
     SumI64,
-    SumI64ToF64,
-    SumF64,
     AvgI64,
-    AvgF64,
     MinI64,
     MaxI64,
     MinF64,
@@ -201,9 +204,12 @@ enum VectorizedKind {
 }
 
 enum AccStorage {
+    /// Exact integer sums and their non-null contributor counts. Wrapping
+    /// 128-bit addition is exact while the true sum fits, which fewer than
+    /// 2^64 contributors of at most 2^63 each guarantee.
+    Linear { sums: Vec<i128>, counts: Vec<i64> },
     I64 { values: Vec<i64>, valid: Vec<u8> },
     F64 { values: Vec<f64>, valid: Vec<u8> },
-    Avg { sums: Vec<f64>, counts: Vec<i64> },
     Utf8 { values: Vec<Option<String>>, string_bytes: usize },
 }
 
@@ -228,17 +234,8 @@ impl VectorizedAccumulator {
             (AggregateFunction::Sum, LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::I64)) => {
                 VectorizedKind::SumI64
             }
-            (AggregateFunction::Sum, LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F64)) => {
-                VectorizedKind::SumI64ToF64
-            }
-            (AggregateFunction::Sum, LogicalType::Scalar(ScalarType::F64), LogicalType::Scalar(ScalarType::F64)) => {
-                VectorizedKind::SumF64
-            }
             (AggregateFunction::Average, LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F64)) => {
                 VectorizedKind::AvgI64
-            }
-            (AggregateFunction::Average, LogicalType::Scalar(ScalarType::F64), LogicalType::Scalar(ScalarType::F64)) => {
-                VectorizedKind::AvgF64
             }
             (AggregateFunction::Min, LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::I64)) => {
                 VectorizedKind::MinI64
@@ -262,16 +259,9 @@ impl VectorizedAccumulator {
         };
 
         let storage = match kind {
-            VectorizedKind::SumI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64 => {
-                AccStorage::I64 { values: Vec::new(), valid: Vec::new() }
-            }
-            VectorizedKind::SumI64ToF64
-            | VectorizedKind::SumF64
-            | VectorizedKind::MinF64
-            | VectorizedKind::MaxF64 => AccStorage::F64 { values: Vec::new(), valid: Vec::new() },
-            VectorizedKind::AvgI64 | VectorizedKind::AvgF64 => {
-                AccStorage::Avg { sums: Vec::new(), counts: Vec::new() }
-            }
+            VectorizedKind::SumI64 | VectorizedKind::AvgI64 => AccStorage::Linear { sums: Vec::new(), counts: Vec::new() },
+            VectorizedKind::MinI64 | VectorizedKind::MaxI64 => AccStorage::I64 { values: Vec::new(), valid: Vec::new() },
+            VectorizedKind::MinF64 | VectorizedKind::MaxF64 => AccStorage::F64 { values: Vec::new(), valid: Vec::new() },
             VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => {
                 AccStorage::Utf8 { values: Vec::new(), string_bytes: 0 }
             }
@@ -289,6 +279,12 @@ impl VectorizedAccumulator {
         let bytes = self.storage_bytes_for(count)?;
         let reservation = self.memory.reserve(bytes)?;
         match &mut self.storage {
+            AccStorage::Linear { sums, counts } => {
+                sums.reserve_exact(count - current);
+                counts.reserve_exact(count - current);
+                sums.resize(count, 0);
+                counts.resize(count, 0);
+            }
             AccStorage::I64 { values, valid } => {
                 values.reserve_exact(count - current);
                 valid.reserve_exact(count - current);
@@ -301,12 +297,6 @@ impl VectorizedAccumulator {
                 values.resize(count, 0.0);
                 valid.resize(count, 0);
             }
-            AccStorage::Avg { sums, counts } => {
-                sums.reserve_exact(count - current);
-                counts.reserve_exact(count - current);
-                sums.resize(count, 0.0);
-                counts.resize(count, 0);
-            }
             AccStorage::Utf8 { values, .. } => {
                 values.reserve_exact(count - current);
                 values.resize(count, None);
@@ -318,23 +308,23 @@ impl VectorizedAccumulator {
 
     fn len(&self) -> usize {
         match &self.storage {
+            AccStorage::Linear { counts, .. } => counts.len(),
             AccStorage::I64 { values, .. } => values.len(),
             AccStorage::F64 { values, .. } => values.len(),
-            AccStorage::Avg { counts, .. } => counts.len(),
             AccStorage::Utf8 { values, .. } => values.len(),
         }
     }
 
     fn storage_bytes_for(&self, count: usize) -> Result<usize> {
         match &self.storage {
+            AccStorage::Linear { .. } => count
+                .checked_mul(size_of::<i128>() + size_of::<i64>())
+                .ok_or_else(agg_size_error),
             AccStorage::I64 { .. } => count
                 .checked_mul(size_of::<i64>() + size_of::<u8>())
                 .ok_or_else(agg_size_error),
             AccStorage::F64 { .. } => count
                 .checked_mul(size_of::<f64>() + size_of::<u8>())
-                .ok_or_else(agg_size_error),
-            AccStorage::Avg { .. } => count
-                .checked_mul(size_of::<f64>() + size_of::<i64>())
                 .ok_or_else(agg_size_error),
             AccStorage::Utf8 { string_bytes, .. } => count
                 .checked_mul(size_of::<Option<String>>())
@@ -376,15 +366,8 @@ impl VectorizedAccumulator {
 
         // Check expected physical and logical types match this accumulator's kind.
         let expected_scalar = match self.kind {
-            VectorizedKind::SumI64
-            | VectorizedKind::SumI64ToF64
-            | VectorizedKind::AvgI64
-            | VectorizedKind::MinI64
-            | VectorizedKind::MaxI64 => ScalarType::I64,
-            VectorizedKind::SumF64
-            | VectorizedKind::AvgF64
-            | VectorizedKind::MinF64
-            | VectorizedKind::MaxF64 => ScalarType::F64,
+            VectorizedKind::SumI64 | VectorizedKind::AvgI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64 => ScalarType::I64,
+            VectorizedKind::MinF64 | VectorizedKind::MaxF64 => ScalarType::F64,
             VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => ScalarType::Utf8,
         };
         if let Some(l) = logical
@@ -406,30 +389,10 @@ impl VectorizedAccumulator {
         }
 
         match self.kind {
-            VectorizedKind::SumI64 => {
+            VectorizedKind::SumI64 | VectorizedKind::AvgI64 => {
                 let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
-                let AccStorage::I64 { values, valid } = &mut self.storage else { unreachable!() };
-                accumulate_sum_i64(values, valid, arr.values(), arr.nulls(), mapping, filter, work)?;
-            }
-            VectorizedKind::SumI64ToF64 => {
-                let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
-                let AccStorage::F64 { values, valid } = &mut self.storage else { unreachable!() };
-                accumulate_sum_i64_to_f64(values, valid, arr.values(), arr.nulls(), mapping, filter, work)?;
-            }
-            VectorizedKind::SumF64 => {
-                let arr = array.as_any().downcast_ref::<Float64Array>().expect("Float64Array");
-                let AccStorage::F64 { values, valid } = &mut self.storage else { unreachable!() };
-                accumulate_sum_f64(values, valid, arr.values(), arr.nulls(), mapping, filter, work)?;
-            }
-            VectorizedKind::AvgI64 => {
-                let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
-                let AccStorage::Avg { sums, counts } = &mut self.storage else { unreachable!() };
-                accumulate_avg_i64(sums, counts, arr.values(), arr.nulls(), mapping, filter, work)?;
-            }
-            VectorizedKind::AvgF64 => {
-                let arr = array.as_any().downcast_ref::<Float64Array>().expect("Float64Array");
-                let AccStorage::Avg { sums, counts } = &mut self.storage else { unreachable!() };
-                accumulate_avg_f64(sums, counts, arr.values(), arr.nulls(), mapping, filter, work)?;
+                let AccStorage::Linear { sums, counts } = &mut self.storage else { unreachable!() };
+                accumulate_integer_sum(sums, counts, arr.values(), arr.nulls(), mapping, filter, work)?;
             }
             VectorizedKind::MinI64 | VectorizedKind::MaxI64 => {
                 let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
@@ -474,34 +437,26 @@ impl VectorizedAccumulator {
         let mut groups = ScalarGroups::new(&self.memory)?;
         groups.ensure(len)?;
         match (self.kind, self.storage) {
-            (
-                VectorizedKind::SumI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64,
-                AccStorage::I64 { values, valid },
-            ) => {
+            (VectorizedKind::SumI64 | VectorizedKind::AvgI64, AccStorage::Linear { sums, counts }) => {
+                let average = self.kind == VectorizedKind::AvgI64;
+                for (dst, (sum, count)) in groups.values.iter_mut().zip(sums.into_iter().zip(counts)) {
+                    if count != 0 {
+                        if average { dst.count = count; }
+                        dst.accumulator = ScalarState::linear(LinearSum::integers(sum, i128::from(count)), &self.memory)?;
+                    }
+                }
+            }
+            (VectorizedKind::MinI64 | VectorizedKind::MaxI64, AccStorage::I64 { values, valid }) => {
                 for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
                     if ok != 0 {
                         dst.accumulator = ScalarState::I64(v);
                     }
                 }
             }
-            (
-                VectorizedKind::SumI64ToF64
-                | VectorizedKind::SumF64
-                | VectorizedKind::MinF64
-                | VectorizedKind::MaxF64,
-                AccStorage::F64 { values, valid },
-            ) => {
+            (VectorizedKind::MinF64 | VectorizedKind::MaxF64, AccStorage::F64 { values, valid }) => {
                 for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
                     if ok != 0 {
                         dst.accumulator = ScalarState::F64(v);
-                    }
-                }
-            }
-            (VectorizedKind::AvgI64 | VectorizedKind::AvgF64, AccStorage::Avg { sums, counts }) => {
-                for (dst, (s, c)) in groups.values.iter_mut().zip(sums.into_iter().zip(counts)) {
-                    if c != 0 {
-                        dst.count = c;
-                        dst.accumulator = ScalarState::F64(s);
                     }
                 }
             }
@@ -531,10 +486,35 @@ impl VectorizedAccumulator {
         }
         let memory = work.memory();
         match (self.kind, self.storage) {
-            (
-                VectorizedKind::SumI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64,
-                AccStorage::I64 { values, valid },
-            ) => {
+            (VectorizedKind::SumI64, AccStorage::Linear { sums, counts }) => {
+                // One narrowing per group: a signed intermediate never refuses.
+                let values = sums.iter().zip(&counts)
+                    .map(|(&sum, &count)| if count == 0 { Ok(0) } else { i64::try_from(sum).map_err(|_| overflow()) })
+                    .collect::<Result<Vec<i64>>>()?;
+                let has_null = counts.iter().any(|&count| count == 0);
+                let logical = if has_null { field.data_type.clone().maybe() } else { field.data_type.clone() };
+                let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
+                let nulls = has_null.then(|| NullBuffer::from_iter(counts.iter().map(|&count| count != 0)));
+                let array: ArrayRef = Arc::new(Int64Array::new(ScalarBuffer::from(values), nulls));
+                let charge = memory.reserve(array.get_array_memory_size().saturating_add(256))?;
+                drop(self.reservation);
+                Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
+            }
+            (VectorizedKind::AvgI64, AccStorage::Linear { sums, counts }) => {
+                // The exact sum rounds once before the division, as the scalar path does.
+                let values: Vec<f64> = sums.iter().zip(&counts)
+                    .map(|(&sum, &count)| if count == 0 { 0.0 } else { sum as f64 / count as f64 })
+                    .collect();
+                let has_null = counts.iter().any(|&count| count == 0);
+                let logical = if has_null { field.data_type.clone().maybe() } else { field.data_type.clone() };
+                let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
+                let nulls = has_null.then(|| NullBuffer::from_iter(counts.iter().map(|&count| count != 0)));
+                let array: ArrayRef = Arc::new(Float64Array::new(ScalarBuffer::from(values), nulls));
+                let charge = memory.reserve(array.get_array_memory_size().saturating_add(256))?;
+                drop(self.reservation);
+                Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
+            }
+            (VectorizedKind::MinI64 | VectorizedKind::MaxI64, AccStorage::I64 { values, valid }) => {
                 let has_null = valid.iter().any(|&v| v == 0);
                 let logical = if has_null {
                     field.data_type.clone().maybe()
@@ -548,13 +528,7 @@ impl VectorizedAccumulator {
                 drop(self.reservation);
                 Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
             }
-            (
-                VectorizedKind::SumI64ToF64
-                | VectorizedKind::SumF64
-                | VectorizedKind::MinF64
-                | VectorizedKind::MaxF64,
-                AccStorage::F64 { values, valid },
-            ) => {
+            (VectorizedKind::MinF64 | VectorizedKind::MaxF64, AccStorage::F64 { values, valid }) => {
                 let has_null = valid.iter().any(|&v| v == 0);
                 let logical = if has_null {
                     field.data_type.clone().maybe()
@@ -564,28 +538,6 @@ impl VectorizedAccumulator {
                 let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
                 let nulls = has_null.then(|| NullBuffer::from_iter(valid.iter().map(|&v| v != 0)));
                 let array: ArrayRef = Arc::new(Float64Array::new(ScalarBuffer::from(values), nulls));
-                let charge = memory.reserve(array.get_array_memory_size().saturating_add(256))?;
-                drop(self.reservation);
-                Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
-            }
-            (VectorizedKind::AvgI64 | VectorizedKind::AvgF64, AccStorage::Avg { mut sums, counts }) => {
-                let mut has_null = false;
-                for (sum, &cnt) in sums.iter_mut().zip(counts.iter()) {
-                    if cnt == 0 {
-                        has_null = true;
-                        *sum = 0.0;
-                    } else {
-                        *sum /= cnt as f64;
-                    }
-                }
-                let logical = if has_null {
-                    field.data_type.clone().maybe()
-                } else {
-                    field.data_type.clone()
-                };
-                let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
-                let nulls = has_null.then(|| NullBuffer::from_iter(counts.iter().map(|&c| c != 0)));
-                let array: ArrayRef = Arc::new(Float64Array::new(ScalarBuffer::from(sums), nulls));
                 let charge = memory.reserve(array.get_array_memory_size().saturating_add(256))?;
                 drop(self.reservation);
                 Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
@@ -637,118 +589,14 @@ impl VectorizedAccumulator {
 // Tight primitive-slice accumulation loops
 // ============================================================================
 
-fn accumulate_sum_i64(
-    sums: &mut [i64],
-    valid: &mut [u8],
-    values: &[i64],
-    nulls: Option<&NullBuffer>,
-    mapping: GroupMapping<'_>,
-    filter: Option<&PredicateSelection>,
-    work: &impl BatchWork,
-) -> Result<()> {
-    let nulls = nulls.filter(|n| n.null_count() > 0);
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut acc = if valid[0] != 0 { sums[0] } else { 0 };
-                for chunk in values.chunks(1024) {
-                    work.check_cancelled()?;
-                    let mut local = 0i64;
-                    for &v in chunk {
-                        local = local.wrapping_add(v);
-                    }
-                    acc = acc.wrapping_add(local);
-                }
-                sums[0] = acc;
-                valid[0] = 1;
-            }
-            (None, Some(nulls)) => {
-                let mut acc = if valid[0] != 0 { sums[0] } else { 0 };
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if nulls.is_valid(row) {
-                        acc = acc.wrapping_add(v);
-                        any = true;
-                    }
-                }
-                sums[0] = acc;
-                valid[0] = u8::from(any);
-            }
-            (Some(sel), None) => {
-                let mut acc = if valid[0] != 0 { sums[0] } else { 0 };
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if sel.contains(row) {
-                        acc = acc.wrapping_add(v);
-                        any = true;
-                    }
-                }
-                sums[0] = acc;
-                valid[0] = u8::from(any);
-            }
-            (Some(sel), Some(nulls)) => {
-                let mut acc = if valid[0] != 0 { sums[0] } else { 0 };
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if sel.contains(row) && nulls.is_valid(row) {
-                        acc = acc.wrapping_add(v);
-                        any = true;
-                    }
-                }
-                sums[0] = acc;
-                valid[0] = u8::from(any);
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    let g = g as usize;
-                    sums[g] = sums[g].wrapping_add(v);
-                    valid[g] = 1;
-                }
-            }
-            (None, Some(nulls)) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if nulls.is_valid(row) {
-                        let g = g as usize;
-                        sums[g] = sums[g].wrapping_add(v);
-                        valid[g] = 1;
-                    }
-                }
-            }
-            (Some(sel), None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if sel.contains(row) {
-                        let g = g as usize;
-                        sums[g] = sums[g].wrapping_add(v);
-                        valid[g] = 1;
-                    }
-                }
-            }
-            (Some(sel), Some(nulls)) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if sel.contains(row) && nulls.is_valid(row) {
-                        let g = g as usize;
-                        sums[g] = sums[g].wrapping_add(v);
-                        valid[g] = 1;
-                    }
-                }
-            }
-        },
-    }
-    Ok(())
+fn overflow() -> Anomaly {
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
-fn accumulate_sum_i64_to_f64(
-    sums: &mut [f64],
-    valid: &mut [u8],
+/// Adds each selected non-null value exactly and counts it.
+fn accumulate_integer_sum(
+    sums: &mut [i128],
+    counts: &mut [i64],
     values: &[i64],
     nulls: Option<&NullBuffer>,
     mapping: GroupMapping<'_>,
@@ -756,285 +604,30 @@ fn accumulate_sum_i64_to_f64(
     work: &impl BatchWork,
 ) -> Result<()> {
     let nulls = nulls.filter(|n| n.null_count() > 0);
+    let admitted = |row: usize| filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row));
     match mapping {
         GroupMapping::Global(_) => {
-            let mut acc = sums[0];
-            let mut any = valid[0] != 0;
+            let (mut sum, mut count) = (sums[0], counts[0]);
             for (row, &v) in values.iter().enumerate() {
                 work.check_cancelled_at(row)?;
-                if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                    let f = v as f64;
-                    if any {
-                        acc += f;
-                    } else {
-                        acc = f;
-                        any = true;
-                    }
+                if admitted(row) {
+                    sum = sum.wrapping_add(i128::from(v));
+                    count += 1;
                 }
             }
-            sums[0] = acc;
-            valid[0] = u8::from(any);
+            sums[0] = sum;
+            counts[0] = count;
         }
         GroupMapping::Grouped(groups) => {
             for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
                 work.check_cancelled_at(row)?;
-                if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
+                if admitted(row) {
                     let g = g as usize;
-                    let f = v as f64;
-                    if valid[g] != 0 {
-                        sums[g] += f;
-                    } else {
-                        sums[g] = f;
-                        valid[g] = 1;
-                    }
+                    sums[g] = sums[g].wrapping_add(i128::from(v));
+                    counts[g] += 1;
                 }
             }
         }
-    }
-    Ok(())
-}
-
-fn accumulate_sum_f64(
-    sums: &mut [f64],
-    valid: &mut [u8],
-    values: &[f64],
-    nulls: Option<&NullBuffer>,
-    mapping: GroupMapping<'_>,
-    filter: Option<&PredicateSelection>,
-    work: &impl BatchWork,
-) -> Result<()> {
-    let nulls = nulls.filter(|n| n.null_count() > 0);
-    // Accumulate sequentially in row order to preserve bit-for-bit IEEE 754 results
-    // (including `-0.0` preservation on first value and non-associative rounding).
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut iter = values.iter();
-                let mut acc = if valid[0] != 0 {
-                    sums[0]
-                } else if let Some(&first) = iter.next() {
-                    valid[0] = 1;
-                    first
-                } else {
-                    return Ok(());
-                };
-                for (i, &v) in iter.enumerate() {
-                    work.check_cancelled_at(i)?;
-                    acc += v;
-                }
-                sums[0] = acc;
-            }
-            _ => {
-                let mut acc = sums[0];
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        if any {
-                            acc += v;
-                        } else {
-                            acc = v;
-                            any = true;
-                        }
-                    }
-                }
-                sums[0] = acc;
-                valid[0] = u8::from(any);
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    let g = g as usize;
-                    if valid[g] != 0 {
-                        sums[g] += v;
-                    } else {
-                        sums[g] = v;
-                        valid[g] = 1;
-                    }
-                }
-            }
-            _ => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let g = g as usize;
-                        if valid[g] != 0 {
-                            sums[g] += v;
-                        } else {
-                            sums[g] = v;
-                            valid[g] = 1;
-                        }
-                    }
-                }
-            }
-        },
-    }
-    Ok(())
-}
-
-fn accumulate_avg_i64(
-    sums: &mut [f64],
-    counts: &mut [i64],
-    values: &[i64],
-    nulls: Option<&NullBuffer>,
-    mapping: GroupMapping<'_>,
-    filter: Option<&PredicateSelection>,
-    work: &impl BatchWork,
-) -> Result<()> {
-    let nulls = nulls.filter(|n| n.null_count() > 0);
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut iter = values.iter();
-                let mut cnt = counts[0];
-                let mut acc = if cnt != 0 {
-                    sums[0]
-                } else if let Some(&first) = iter.next() {
-                    cnt = 1;
-                    first as f64
-                } else {
-                    return Ok(());
-                };
-                for (i, &v) in iter.enumerate() {
-                    work.check_cancelled_at(i)?;
-                    acc += v as f64;
-                    cnt = cnt.wrapping_add(1);
-                }
-                sums[0] = acc;
-                counts[0] = cnt;
-            }
-            _ => {
-                let mut acc = sums[0];
-                let mut cnt = counts[0];
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let f = v as f64;
-                        if cnt != 0 {
-                            acc += f;
-                        } else {
-                            acc = f;
-                        }
-                        cnt = cnt.wrapping_add(1);
-                    }
-                }
-                sums[0] = acc;
-                counts[0] = cnt;
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    let g = g as usize;
-                    let f = v as f64;
-                    if counts[g] != 0 {
-                        sums[g] += f;
-                    } else {
-                        sums[g] = f;
-                    }
-                    counts[g] = counts[g].wrapping_add(1);
-                }
-            }
-            _ => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let g = g as usize;
-                        let f = v as f64;
-                        if counts[g] != 0 {
-                            sums[g] += f;
-                        } else {
-                            sums[g] = f;
-                        }
-                        counts[g] = counts[g].wrapping_add(1);
-                    }
-                }
-            }
-        },
-    }
-    Ok(())
-}
-
-fn accumulate_avg_f64(
-    sums: &mut [f64],
-    counts: &mut [i64],
-    values: &[f64],
-    nulls: Option<&NullBuffer>,
-    mapping: GroupMapping<'_>,
-    filter: Option<&PredicateSelection>,
-    work: &impl BatchWork,
-) -> Result<()> {
-    let nulls = nulls.filter(|n| n.null_count() > 0);
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut iter = values.iter();
-                let mut cnt = counts[0];
-                let mut acc = if cnt != 0 {
-                    sums[0]
-                } else if let Some(&first) = iter.next() {
-                    cnt = 1;
-                    first
-                } else {
-                    return Ok(());
-                };
-                for (i, &v) in iter.enumerate() {
-                    work.check_cancelled_at(i)?;
-                    acc += v;
-                    cnt = cnt.wrapping_add(1);
-                }
-                sums[0] = acc;
-                counts[0] = cnt;
-            }
-            _ => {
-                let mut acc = sums[0];
-                let mut cnt = counts[0];
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        if cnt != 0 {
-                            acc += v;
-                        } else {
-                            acc = v;
-                        }
-                        cnt = cnt.wrapping_add(1);
-                    }
-                }
-                sums[0] = acc;
-                counts[0] = cnt;
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    let g = g as usize;
-                    if counts[g] != 0 {
-                        sums[g] += v;
-                    } else {
-                        sums[g] = v;
-                    }
-                    counts[g] = counts[g].wrapping_add(1);
-                }
-            }
-            _ => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let g = g as usize;
-                        if counts[g] != 0 {
-                            sums[g] += v;
-                        } else {
-                            sums[g] = v;
-                        }
-                        counts[g] = counts[g].wrapping_add(1);
-                    }
-                }
-            }
-        },
     }
     Ok(())
 }

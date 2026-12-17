@@ -320,7 +320,7 @@ impl ScalarGroups {
             let state = &mut self.values[group];
             match page.numeric_cell(index, argument) {
                 Some(NumericCell::Decimal(coefficient, parameters)) => {
-                    if let Some(result) = summer.add_decimal_float(state, coefficient, parameters.scale) {
+                    if let Some(result) = summer.add_decimal_float(state, coefficient, parameters.scale, &self.state) {
                         result?;
                         continue;
                     }

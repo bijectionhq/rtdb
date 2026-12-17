@@ -10,6 +10,7 @@ use rtdb_value::{
     decimal_text::decimal_text,
     error::Result,
     errors::OVERFLOW_ERROR,
+    exact_sum::{LinearSum, Total},
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{Direction, compare_values},
     value::Value,
@@ -124,6 +125,10 @@ pub enum ScalarState {
     TemporalExtremum(i64),
     Boolean(bool),
     Retained(Value, Arc<rtdb_budget::memory::MemoryReservation>),
+    /// The exact linear measure of a numeric SUM, AVG or variance. Its
+    /// integer part fits the group's reserved state; the reservation charges
+    /// the exact floating part once a floating contributor allocates it.
+    Linear(LinearSum, Option<Arc<rtdb_budget::memory::MemoryReservation>>),
 }
 
 impl ScalarState {
@@ -141,6 +146,41 @@ impl ScalarState {
             _ => None,
         }
     }
+
+    pub fn linear(sum: LinearSum, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
+        let reservation = charge_fraction(&sum, None, memory)?;
+        Ok(Self::Linear(sum, reservation))
+    }
+}
+
+fn charge_fraction(
+    sum: &LinearSum, reservation: Option<Arc<rtdb_budget::memory::MemoryReservation>>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<Option<Arc<rtdb_budget::memory::MemoryReservation>>> {
+    match (sum.retained_bytes(), reservation) {
+        (0, reservation) => Ok(reservation),
+        (_, Some(reservation)) => Ok(Some(reservation)),
+        (bytes, None) => Ok(Some(memory.reserve(bytes)?)),
+    }
+}
+
+fn overflow() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
+}
+
+/// The SQL narrowing of a finished linear measure: an integer result column
+/// reports overflow when the exact sum is out of its range, and a floating
+/// one rounds the exact sum once to binary64 (then to binary32 for REAL).
+fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
+    Ok(match (without_nullability(output), sum.total()) {
+        (_, Total::Empty) => Value::Null,
+        (LogicalType::Scalar(ScalarType::I64), Total::Integer(sum)) => Value::I64(i64::try_from(sum).map_err(|_| overflow())?),
+        (LogicalType::Scalar(ScalarType::I32), Total::Integer(sum)) => Value::I32(i32::try_from(sum).map_err(|_| overflow())?),
+        (LogicalType::Scalar(ScalarType::F64), Total::Integer(sum)) => Value::F64(sum as f64),
+        (LogicalType::Scalar(ScalarType::F64), Total::Float(sum)) => Value::F64(sum),
+        (LogicalType::Scalar(ScalarType::F32), Total::Integer(sum)) => Value::F32(sum as f32),
+        (LogicalType::Scalar(ScalarType::F32), Total::Float(sum)) => Value::F32(sum as f32),
+        _ => return Err(sum_state()),
+    })
 }
 
 #[derive(Default)]
@@ -245,31 +285,27 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn add_numeric(&mut self, value: NumericCell, output: &LogicalType) -> Result<()> {
-        use ScalarState as S;
-        self.accumulator = match (output, &mut self.accumulator, value) {
-            (LogicalType::Scalar(ScalarType::I32), S::I32(sum), NumericCell::Integer(value)) => {
-                *sum = sum.wrapping_add(value as i32);
-                return Ok(());
-            }
-            (LogicalType::Scalar(ScalarType::I64), S::I64(sum), NumericCell::Integer(value)) => {
-                *sum = sum.wrapping_add(value);
-                return Ok(());
-            }
-            (LogicalType::Scalar(ScalarType::F32), S::F32(sum), value) => {
-                *sum += value.as_f32();
-                return Ok(());
-            }
-            (LogicalType::Scalar(ScalarType::F64), S::F64(sum), value) => {
-                *sum += value.as_f64();
-                return Ok(());
-            }
-            (LogicalType::Scalar(ScalarType::I32), S::Empty, NumericCell::Integer(value)) => S::I32(value as i32),
-            (LogicalType::Scalar(ScalarType::I64), S::Empty, NumericCell::Integer(value)) => S::I64(value),
-            (LogicalType::Scalar(ScalarType::F32), S::Empty, value) => S::F32(value.as_f32()),
-            (LogicalType::Scalar(ScalarType::F64), S::Empty, value) => S::F64(value.as_f64()),
+    /// Folds one numeric contributor into the exact linear measure. Integers
+    /// stay exact and floats are never rounded per addition, so row order,
+    /// batching and demotion cannot change the answer, and an integer result
+    /// narrows once at [`Self::finish`].
+    pub fn add_numeric(&mut self, value: NumericCell, output: &LogicalType, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        use ScalarType as T;
+        match (output, value) {
+            (LogicalType::Scalar(T::I32 | T::I64), NumericCell::Integer(_))
+            | (LogicalType::Scalar(T::F32 | T::F64), _) => {}
             _ => return Err(sum_state()),
-        };
+        }
+        if matches!(self.accumulator, ScalarState::Empty) {
+            self.accumulator = ScalarState::Linear(LinearSum::default(), None);
+        }
+        let ScalarState::Linear(sum, reservation) = &mut self.accumulator else { return Err(sum_state()) };
+        match value {
+            NumericCell::Integer(value) => sum.add_integer(value, 1),
+            NumericCell::Float32(value) => sum.add_float(f64::from(value), 1),
+            NumericCell::Float64(value) => sum.add_float(value, 1),
+        }
+        *reservation = charge_fraction(sum, reservation.take(), memory)?;
         Ok(())
     }
 
@@ -374,8 +410,8 @@ impl ScalarAccumulator {
     }
     pub fn average_double(&self) -> Option<f64> {
         if self.count == 0 { return None; }
-        match self.accumulator {
-            ScalarState::F64(sum) => Some(sum / self.count as f64),
+        match &self.accumulator {
+            ScalarState::Linear(sum, _) => sum.average(),
             _ => None,
         }
     }
@@ -383,7 +419,12 @@ impl ScalarAccumulator {
     pub fn variance_double(&self, function: &AggregateFunction) -> Option<f64> {
         use AggregateFunction as A;
         let sample = matches!(function, A::VarianceSample | A::StddevSample);
-        let ScalarState::F64(sum) = self.accumulator else { return None; };
+        let ScalarState::Linear(sum, _) = &self.accumulator else { return None; };
+        let sum = match sum.total() {
+            Total::Empty => return None,
+            Total::Integer(sum) => sum as f64,
+            Total::Float(sum) => sum,
+        };
         if self.count < if sample { 2 } else { 1 } { return None; }
         let variance = (self.squares? - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64;
         Some(if matches!(function, A::StddevPopulation | A::StddevSample) { variance.sqrt() } else { variance })
@@ -427,6 +468,7 @@ impl ScalarAccumulator {
                     Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?)
                 }
                 ScalarState::Retained(value, _) => value.clone(),
+                ScalarState::Linear(sum, _) => linear_value(sum, ty)?,
             },
         };
         Ok(value)
@@ -493,13 +535,15 @@ impl<'a> SumFactory<'a> {
         validate_sum_factory(input,without_nullability(output))?;
         Ok(Self { input,output: without_nullability(output) })
     }
-    pub(crate) fn add_decimal_float(&self, state: &mut ScalarAccumulator, coefficient: [u8; 32], scale: i32) -> Option<Result<()>> {
+    pub(crate) fn add_decimal_float(
+        &self, state: &mut ScalarAccumulator, coefficient: [u8; 32], scale: i32, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Option<Result<()>> {
         let value = match self.output {
             LogicalType::Scalar(ScalarType::F32) => NumericCell::decimal_f32(coefficient, scale),
             LogicalType::Scalar(ScalarType::F64) => Ok(NumericCell::Float64(decimal_bytes_to_f64(&coefficient, scale))),
             _ => return None,
         };
-        Some(value.and_then(|value| state.add_numeric(value, self.output)))
+        Some(value.and_then(|value| state.add_numeric(value, self.output, memory)))
     }
     pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
@@ -511,12 +555,17 @@ impl<'a> SumFactory<'a> {
             (LogicalType::Scalar(S::Decimal { .. }),LogicalType::Scalar(S::Decimal { .. }))) { return Ok(()); }
         let next = match self.output {
             LogicalType::Scalar(S::I32 | S::I64) =>
-                return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output),
+                return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output, memory),
             LogicalType::Scalar(S::F32) => {
-                return state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output);
+                return state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output, memory);
             }
             LogicalType::Scalar(S::F64) => {
-                return state.add_numeric(NumericCell::Float64(vector_double(value)?), self.output);
+                // An integer contributor to a DOUBLE sum stays exact until the one rounding.
+                let cell = match value {
+                    Value::F32(_) | Value::F64(_) | Value::Decimal(_) => NumericCell::Float64(vector_double(value)?),
+                    _ => NumericCell::Integer(signed_integer(value)?),
+                };
+                return state.add_numeric(cell, self.output, memory);
             }
             LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
                 let input = if null { None } else { Some(decimal_value(value)?) };
