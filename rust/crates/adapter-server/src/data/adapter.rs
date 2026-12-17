@@ -141,6 +141,10 @@ pub enum FamilyMemberTarget {
 /// Placement for the pool node that initiates and certifies head reads.
 #[async_trait::async_trait]
 pub trait ReadIndexRouting: Send + Sync {
+    /// Placement is an ingress decision. The writer can certify and count
+    /// eligible demand even when its own membership view has no follower.
+    fn has_read_followers(&self) -> bool;
+
     fn count_certified(&self, database: DatabaseId, now: rtdb_effects::Tick) -> FollowerFanout;
 
     async fn certified_follower(

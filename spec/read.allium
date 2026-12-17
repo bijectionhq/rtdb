@@ -1055,6 +1055,8 @@ entity PoolRead {
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
     -- A head read through node pool ingress obtains one certificate from the database writer after the call began.
     -- A writer-only Describe read refuses a peer certificate because it cannot serve through the certified follower path.
+    -- An eligible head or scoped exact read contributes demand once at the writer, including when no follower is visible.
+    -- Only the originating node chooses placement, so a writer with a different membership view can certify without relaying again.
     -- The demand-sized placement selects the primary.
     -- Before dispatch the ingress may dial one alternate live follower, including the next rank for a width of one.
     -- Only one accepted peer receives the read from this ingress.

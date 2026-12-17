@@ -619,6 +619,8 @@ It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool
 A pool may run read followers (`rtdb run` with a `follower` process section, `rtdb-host::follower`): processes that advertise `MemberRole::Follower`, open the storage domain read-only (`rtdb-cell::ReadOnlyReclaim`, a shared key service, no retirement) and serve only followed reads.
 A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
 For a local replica, the adapter transfers the node's request lease into the reply stream so completion or cancellation releases the charge.
+An eligible head or scoped exact read contributes demand once at the writer, including when no follower is visible.
+Only the originating node chooses placement, so a writer with a different membership view can certify without relaying again.
 For certified reads the demand ticket rotates the primary within the placed prefix.
 Only a failed peer connection permits another dial, up to two sequential dials total.
 With width one the second rendezvous rank is a standby.

@@ -366,7 +366,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn serving_node(&self) -> Option<String> { Some(self.agent().ok()?.node_id().to_owned()) }
 
     fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {
-        self.agent().ok()?.mover().has_read_followers().then_some(self)
+        Some(self)
     }
 
     fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::FamilyMemberRouting> { Some(self) }
@@ -521,6 +521,10 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
 
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
+    fn has_read_followers(&self) -> bool {
+        self.agent().is_ok_and(|agent| agent.mover().has_read_followers())
+    }
+
     fn count_certified(
         &self, database: rtdb_value::coord::DatabaseId, now: rtdb_effects::Tick,
     ) -> rtdb_adapter_server::data::adapter::FollowerFanout {

@@ -1052,6 +1052,8 @@ impl AdapterIngress for CertifiedRoute {
 
 #[async_trait::async_trait]
 impl ReadIndexRouting for CertifiedRoute {
+    fn has_read_followers(&self) -> bool { self.follower.is_some() }
+
     fn count_certified(&self, _: DatabaseId, _: rtdb_effects::Tick) -> FollowerFanout {
         let ticket = self.counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         FollowerFanout { width: std::num::NonZeroU32::MIN, ticket: u64::from(ticket) }
@@ -1090,13 +1092,19 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
         ingress: ingress.clone(), heads: unread_heads(None), successor: None,
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
+    // Before the first follower appears the writer already sees demand.
+    let mut direct = Data::connect(&writer.server, Some("rtdb:secret")).await;
+    assert!(matches!(direct.read_outcome(tenant_read()).await, proto::read_reply::Outcome::Page(_)));
+    assert_eq!(certifier.counted.load(Ordering::SeqCst), 1);
+    drop(direct);
+    // The ingress sees a follower before the writer does.
     let request = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
     assert_eq!(page.cut.unwrap().position, committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Covering);
     let advanced = seat.maintenance().applied_head().await.unwrap().applied_version().0;
     assert!(advanced > committed);
-    assert_eq!(certifier.counted.load(Ordering::SeqCst), 1);
+    assert_eq!(certifier.counted.load(Ordering::SeqCst), 2);
     assert_eq!(ingress.counted.load(Ordering::SeqCst), 0);
 
     drop((client, sql));

@@ -942,7 +942,9 @@ impl DataService {
             return Err(unsupported_status("typed.head-epoch", "Epochs require the committed writer head"));
         }
         let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
-        let (reading, held) = if speculative || request.describes || expect_epochs.is_some() {
+        let writer_only = speculative || request.describes || expect_epochs.is_some();
+        let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
+        let (reading, held) = if writer_only {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
             match self.at_writer_for(&admitted, &request.name, request.writer_epoch, purpose).await? {
                 Placed::Here(reading, held) => (reading, held),
@@ -950,10 +952,10 @@ impl DataService {
             }
         } else if let Some(index) = read_index {
             self.certified_reader(&admitted, &request, index).await?
-        } else if (request.at == ReadAt::Head || scoped_exact) && let Some(routing) = self.read_indexes() {
-            if admitted.origin().relayed {
-                return Err(forbidden_status("A relayed scoped or head read requires its writer's read index"));
-            }
+        } else if eligible && !admitted.origin().relayed
+            && let Some(routing) = self.read_indexes()
+            && routing.has_read_followers()
+        {
             let ask = DecodedReadIndex {
                 name: request.name.clone(), database: request.database, writer_epoch: request.writer_epoch,
                 want_covering_seal: request.seal == Some(proto::SealKind::Covering),
@@ -1059,6 +1061,11 @@ impl DataService {
                 service.check_replica_delivery(&admitted, &database).await?;
             }
             if let Some(grant) = first_grant {
+                // With zero followers the serving writer must still publish
+                // demand. Certified pages counted at ReadIndex never enter here.
+                if eligible && database.catalog().is_some() && let Some(routing) = service.read_indexes() {
+                    routing.count_certified(bound, service.0.monotonic.now());
+                }
                 let authority = read_release(&admitted, &release).await?;
                 service.check_read(&admitted, &database)?;
                 handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
