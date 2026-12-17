@@ -87,7 +87,7 @@ impl Seats {
         let adopted = log.observe_head().await.map_err(|_| crate::lifecycle::pool_heads::seal_unsettled(db))?;
         guard.check().await?;
         let settlement = Next::Move { to: log.db.pool.clone() }
-            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal, true);
+            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal);
         match settlement {
             SealSettlement::Landed => {
                 let selected = MoveFence::open(&log, &adopted).await?;

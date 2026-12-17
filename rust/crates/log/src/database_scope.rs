@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
-    RootBasis, Scope, SealEnvelope, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
@@ -505,7 +505,7 @@ impl DatabaseLog {
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(mut current) = self.observe_head().await
                     && current.writer_epoch == installed.0 && current.head.pool == self.db.pool
-                    && next.settle_unknown(predecessor.version, &current.head, current.last_seal, true) == SealSettlement::Landed
+                    && next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed
                     && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
                 {
                     current.head.version = installed;
@@ -722,6 +722,21 @@ impl DatabaseLog {
         self.heads.set_annex(&self.db, head.version, bytes).await
     }
 
+    /// One send of an annex change that its sender prepares again over each head it finds. `None`: another write moved
+    /// the head, or the outcome is unknown, so the sender reads the head again and stops if it already holds the change.
+    /// `sends` remembers an unknown one: the sender answers its own end through [`SealSends::conclude`], because a
+    /// refusal read after it does not prove that the change never landed (Logkeeper SPEC §9.4).
+    pub(crate) async fn resend_annex(
+        &self, sends: &mut SealSends, head: &Versioned<Head>, annex: HeadAnnex,
+    ) -> WriteResult<Option<Versioned<Head>>> {
+        match sends.decide(self.update_annex(head, annex).await) {
+            Ok(Ok(kept)) => Ok(Some(kept)),
+            Ok(Err(Refusal::HeadMoved { .. }))
+            | Err(WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_)) => Ok(None),
+            Ok(Err(refusal)) | Err(WriteError::Definite(refusal)) => Err(refusal.into()),
+        }
+    }
+
     /// Opens the Cell standing named by the observed head's annex.
     pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
         match &self.scoped_heads {
@@ -744,6 +759,14 @@ impl DatabaseLog {
 
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
+        let mut sends = SealSends::default();
+        let marked = self.mark_lineage_stamp_over(&mut sends, writer_epoch, namespace).await;
+        marked.map_err(|error| sends.conclude(error))
+    }
+
+    async fn mark_lineage_stamp_over(
+        &self, sends: &mut SealSends, writer_epoch: u64, namespace: Digest32,
+    ) -> WriteResult<()> {
         for _ in 0..MAX_ANNEX_RETRY {
             let observed = self.observe_head().await?;
             self.require_not_moving(&observed.head).await?;
@@ -754,15 +777,11 @@ impl DatabaseLog {
             if !annex.lineage_stamps.insert(namespace) {
                 return Ok(());
             }
-            match self.update_annex(&observed.head, annex).await {
-                Ok(kept) => {
-                    if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
-                        return Err(Refusal::Corrupted.into());
-                    }
-                    return Ok(());
+            if let Some(kept) = self.resend_annex(sends, &observed.head, annex).await? {
+                if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
+                    return Err(Refusal::Corrupted.into());
                 }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
-                Err(error) => return Err(error),
+                return Ok(());
             }
         }
         Err(Refusal::Busy.into())

@@ -250,7 +250,7 @@ pub(in crate::lifecycle) async fn seal_end(
         rtdb_log::checked_head(log, &observed.head.value)?;
         let ended_next = matches!(&observed.head.value, Head::End { .. })
             && expected.0.checked_add(1) == Some(observed.head.version.0);
-        match next.settle_unknown(expected, &observed.head, observed.last_seal, true) {
+        match next.settle_unknown(expected, &observed.head, observed.last_seal) {
             SealSettlement::Resend | SealSettlement::Stale => {
                 tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
                     "An End seal's outcome is unsettled and the head read decides nothing; sealing again");
@@ -447,12 +447,12 @@ impl PoolHeads {
                 Err(head_moved(db, format!("found version {}", current.version.0)))
             }
             Err(error) => {
-                // An unsettled annex put is settled by re-reading the annex.
-                let reread = self.read(db).await?.ok_or_else(|| rtdb_log::write_error(error.clone()))?;
-                if reread.standing == *next && reread.version() > expected_version {
-                    return Ok(reread.sealed());
+                // An unsettled annex put is settled by re-reading the annex. A head that cannot be read settles
+                // nothing, so the put's own answer stands: its read failure is never the refusal of an unknown put.
+                match self.read(db).await {
+                    Ok(Some(reread)) if reread.standing == *next && reread.version() > expected_version => Ok(reread.sealed()),
+                    _ => Err(rtdb_log::write_error(error)),
                 }
-                Err(rtdb_log::write_error(error))
             }
         }
     }

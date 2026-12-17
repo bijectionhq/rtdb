@@ -1,4 +1,4 @@
-use logkeeper_contract::{Head, Lsn, Refusal, Versioned, WriteError, WriteResult};
+use logkeeper_contract::{Head, Lsn, Refusal, SealSends, Versioned, WriteResult};
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, scoped_head::HeadObservation};
 
@@ -108,8 +108,18 @@ impl DatabaseLog {
         self.install_restorable_floor(observed, floor, at, Some(at)).await
     }
 
+    /// Once a send was unknown, a raise that stops without finding its floor answers `Unknown`, never a refusal.
     pub(crate) async fn install_restorable_floor(
-        &self, mut observed: HeadObservation, floor: RestorableFloor, at: Lsn, archive_boundary: Option<Lsn>,
+        &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn, archive_boundary: Option<Lsn>,
+    ) -> WriteResult<Versioned<Head>> {
+        let mut sends = SealSends::default();
+        let raised = self.install_restorable_floor_over(&mut sends, observed, floor, at, archive_boundary).await;
+        raised.map_err(|error| sends.conclude(error))
+    }
+
+    async fn install_restorable_floor_over(
+        &self, sends: &mut SealSends, mut observed: HeadObservation, floor: RestorableFloor, at: Lsn,
+        archive_boundary: Option<Lsn>,
     ) -> WriteResult<Versioned<Head>> {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
@@ -143,15 +153,11 @@ impl DatabaseLog {
             }
             annex.floor = floor;
             annex.floor_lsn = archive_boundary;
-            match self.update_annex(&head, annex).await {
-                Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
-                Ok(_) => return Err(Refusal::Corrupted.into()),
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) => observed = self.observe_head().await?,
-                Err(error @ WriteError::Unknown(_)) => {
-                    // A read-back of a committed raise is sufficient to retire its prefix.
-                    observed = self.observe_head().await.map_err(|_| error)?;
-                }
-                Err(error) => return Err(error),
+            match self.resend_annex(sends, &head, annex).await? {
+                Some(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
+                Some(_) => return Err(Refusal::Corrupted.into()),
+                // A read-back of a committed raise is sufficient to retire its prefix.
+                None => observed = self.observe_head().await?,
             }
         }
         Err(Refusal::Busy.into())

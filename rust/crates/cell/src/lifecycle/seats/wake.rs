@@ -168,7 +168,7 @@ impl Seats {
                     rtdb_log::checked_head(&log, &observed.head.value)?;
                     // No selection identifies a lost `Hot`: its segment is unknown, and a landed one holds no writer
                     // here, so `Landed` and `Moved` answer alike.
-                    match (next.settle_unknown(expected, &observed.head, observed.last_seal, true), predecessor) {
+                    match (next.settle_unknown(expected, &observed.head, observed.last_seal), predecessor) {
                         (SealSettlement::Resend | SealSettlement::Stale, _)
                         | (SealSettlement::Reprepare, SeatPredecessor::Wake(_)) => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,

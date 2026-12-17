@@ -10,7 +10,7 @@
 //!   version above every version the lost home could have granted.
 //! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex stays v4.
 
-use logkeeper_contract::{Head, Refusal, Versioned, WriteError, WriteResult};
+use logkeeper_contract::{Head, Refusal, SealSends, Versioned, WriteResult};
 use rtdb_value::coord::Version;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
@@ -50,8 +50,15 @@ impl DatabaseLog {
     /// section, and returns the ceiling in force after it: at least `ceiling`. Monotone: a ceiling at or below the one in
     /// force changes nothing. An `End` head is refused [`Refusal::Ended`]: its ceiling is final. A competing annex write is
     /// retried over the head it left; an outcome left unknown is settled by reading the head back, since a raise repeated
-    /// over its own landed write changes nothing.
+    /// over its own landed write changes nothing. Once a send was unknown, a raise that stops without finding its ceiling
+    /// answers `Unknown`, never a refusal: the raise may have landed before the head ended.
     pub async fn raise_version_ceiling(&self, ceiling: Version) -> WriteResult<Version> {
+        let mut sends = SealSends::default();
+        let raised = self.raise_version_ceiling_over(&mut sends, ceiling).await;
+        raised.map_err(|error| sends.conclude(error))
+    }
+
+    async fn raise_version_ceiling_over(&self, sends: &mut SealSends, ceiling: Version) -> WriteResult<Version> {
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = self.observe_head().await?.head;
             if let Head::End { .. } = &head.value {
@@ -62,12 +69,8 @@ impl DatabaseLog {
                 return Ok(held);
             }
             annex.version_ceiling = Some(ceiling);
-            match self.update_annex(&head, annex).await {
-                Ok(committed) => {
-                    return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
-                Err(error) => return Err(error),
+            if let Some(committed) = self.resend_annex(sends, &head, annex).await? {
+                return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
             }
         }
         Err(Refusal::Busy.into())

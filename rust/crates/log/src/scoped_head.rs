@@ -10,8 +10,8 @@ use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, Next, Predecessor, ReadResult, Refusal, Replication, RetireUnborn,
-    RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed, SealEnvelope, SegmentReads, SegmentRef,
-    UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult,
+    RetireUnbornOutcome, RootBasis, Scope, SealAnnex, SealSettlement, Sealed, SealEnvelope, SegmentReads, SegmentRef,
+    UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult, settle_unknown_annex,
 };
 use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
@@ -632,6 +632,9 @@ impl ScopedHeadRegisters {
         self.commit_exact_control(db, observed, next).await
     }
 
+    /// Commits `next` as the selected control over exactly the observed head. An ambiguous put that its own bytes do
+    /// not confirm is settled as every annex write is (Logkeeper SPEC §9.4, `settle_unknown_annex`): the annex names
+    /// the prepared control by digest, so it identifies this write among every write over the same version.
     async fn commit_exact_control(
         &self, db: &DbRef, observed: &HeadObservation, next: ControlDigest,
     ) -> WriteResult<Versioned<Head>> {
@@ -659,7 +662,17 @@ impl ScopedHeadRegisters {
                 let current = self.read(db, None).await?.head;
                 Err(Refusal::HeadMoved { current: Box::new(current) }.into())
             }
-            Err(RegisterError::Ambiguous) => Err(WriteError::unknown(UnknownCause::Register)),
+            Err(RegisterError::Ambiguous) => {
+                let unknown = || WriteError::unknown(UnknownCause::Register);
+                let current = self.read(db, None).await.map_err(|_| unknown())?.head;
+                match settle_unknown_annex(observed.head.version, &current, &record.annex) {
+                    SealSettlement::Landed => Ok(current),
+                    SealSettlement::Moved | SealSettlement::Reprepare => {
+                        Err(Refusal::HeadMoved { current: Box::new(current) }.into())
+                    }
+                    SealSettlement::Resend | SealSettlement::Superseded | SealSettlement::Stale => Err(unknown()),
+                }
+            }
             Err(error) => Err(read_error(error).into()),
         }
     }
@@ -1710,6 +1723,71 @@ mod tests {
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.commit_head("head", next.clone(), Condition::Absent).await, expected);
+        }
+    }
+
+    /// A store whose one armed head put loses to `rival`, installed under the same condition, and answers `Ambiguous`.
+    struct RivalHead {
+        inner: MemoryRegisters,
+        rival: Mutex<Option<Bytes>>,
+    }
+
+    impl Objects for RivalHead {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+            Objects::get(&self.inner, key)
+        }
+
+        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                let rival = matches!(condition, Condition::Matches(_)).then(|| self.rival.lock().unwrap().take()).flatten();
+                let Some(rival) = rival else { return Objects::put_if(&self.inner, key, bytes, condition).await };
+                Objects::put_if(&self.inner, key, rival, condition).await?;
+                Err(RegisterError::Ambiguous)
+            })
+        }
+    }
+
+    /// A control write of unknown outcome is refused only by its exact successor: another control at the next version
+    /// is the definite `HeadMoved`, and one a version later leaves the outcome unknown, since this write may have
+    /// landed and been replaced.
+    #[tokio::test]
+    async fn an_ambiguous_control_write_is_settled_by_its_exact_successor() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let cold = HeadRecord {
+            db: db.clone(),
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1),
+            nonce: 1,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        for later_writes in [0, 1] {
+            let theirs = Arc::new(MemoryRegisters::new());
+            let other = ScopedHeadRegisters::new(theirs.clone());
+            logkeeper::HeadRegister::put_if(&other, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+            let control = other.prepare_control(&db, ControlKind::Resume, Bytes::from_static(b"theirs")).await.unwrap();
+            let before = other.read(&db, None).await.unwrap();
+            let mut won = other.compare_resume_control(&db, &before, false, control).await.unwrap();
+            for _ in 0..later_writes {
+                let next = other.prepare_control(&db, ControlKind::Resume, Bytes::from_static(b"later")).await.unwrap();
+                let before = other.read(&db, None).await.unwrap();
+                won = other.compare_resume_control(&db, &before, true, next).await.unwrap();
+            }
+            let (rival, _) = Objects::get(theirs.as_ref(), &key).await.unwrap().unwrap();
+
+            let store = Arc::new(RivalHead { inner: MemoryRegisters::new(), rival: Mutex::new(None) });
+            let registers = ScopedHeadRegisters::new(store.clone());
+            logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+            let ours = registers.prepare_control(&db, ControlKind::Resume, Bytes::from_static(b"ours")).await.unwrap();
+            let before = registers.read(&db, None).await.unwrap();
+            *store.rival.lock().unwrap() = Some(rival);
+            let answer = registers.compare_resume_control(&db, &before, false, ours).await;
+            if later_writes == 0 {
+                assert_eq!(answer, Err(Refusal::HeadMoved { current: Box::new(won) }.into()));
+            } else {
+                assert_eq!(answer, Err(WriteError::unknown(UnknownCause::Register)));
+            }
         }
     }
 

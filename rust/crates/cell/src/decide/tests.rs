@@ -286,29 +286,29 @@ fn a_drop_is_terminal_with_no_memo() {
 }
 
 /// SPEC §9.4 as RTDB's seal senders consume it (Logkeeper `Next::settle_unknown`): a lost seal is sent again only from
-/// a head still at its expected version, lands only as the seal at exactly the next version that records it with the
-/// sender's selection, and is otherwise read again, never reported refused by its caller.
+/// a head still at its expected version, lands only as the seal at exactly the next version that records its
+/// transition, and is otherwise read again, never reported refused by its caller. The sender compares its own selection.
 #[test]
 fn an_unknown_seal_is_settled_by_its_exact_successor_version() {
     use logkeeper_contract::SealSettlement;
     let drop = end(Lsn(3));
-    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4), true), SealSettlement::Resend);
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4)), SealSettlement::Resend);
     // An End is final, so it is its own seal whatever `sealed_at` the sender read.
-    assert_eq!(drop.settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(1), true), SealSettlement::Landed);
-    assert_eq!(drop.settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(9), false), SealSettlement::Moved,
-        "the same ending under another sender's selected Terminal control is not this seal's");
-    assert_eq!(drop.settle_unknown(HeadVersion(4), &ended(None, false), HeadVersion(9), true), SealSettlement::Moved,
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(1)), SealSettlement::Landed);
+    assert_eq!(end(Lsn(4)).settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(9)), SealSettlement::Moved,
+        "another ending at the exact successor; the same one under another selected control is `seal_end`'s to refuse");
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &ended(None, false), HeadVersion(9)), SealSettlement::Moved,
         "an ending recorded past the seal's successor version is not this seal's, and this End never landed");
-    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(6), HeadVersion(4), true), SealSettlement::Reprepare,
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(6), HeadVersion(4)), SealSettlement::Reprepare,
         "only annex writes moved the predecessor");
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
-    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4), true), SealSettlement::Resend);
-    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(5), HeadVersion(5), true), SealSettlement::Moved,
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4)), SealSettlement::Resend);
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(5), HeadVersion(5)), SealSettlement::Moved,
         "another act parked the head");
     // 13 N-N: a read below the predecessor decides nothing, not even for an End.
-    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(7), HeadVersion(7), true), SealSettlement::Stale);
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(7), HeadVersion(7)), SealSettlement::Stale);
     // A non-ending seal sealed over past its successor version may have landed: undecided, never a refusal.
-    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(7), HeadVersion(6), true), SealSettlement::Superseded);
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(7), HeadVersion(6)), SealSettlement::Superseded);
 }
 
 /// 13 N-M as RTDB's End sender (`seal_end`) consumes it through Logkeeper `SealSends`: the first send is unknown, the
@@ -320,11 +320,11 @@ fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
     let drop = end(Lsn(3));
     let mut sends = SealSends::default();
     assert!(sends.decide(Err::<(), _>(WriteError::unknown(UnknownCause::Register))).is_err());
-    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(8), HeadVersion(8), true), SealSettlement::Resend);
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(8), HeadVersion(8)), SealSettlement::Resend);
     let landed = ended(None, false);
     let resend = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed.clone()) }));
     assert!(sends.decide(resend).is_err(), "a refusal of the resend speaks for the resend only");
-    assert_eq!(drop.settle_unknown(HeadVersion(8), &landed, HeadVersion(8), true), SealSettlement::Landed);
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &landed, HeadVersion(8)), SealSettlement::Landed);
     // Control: with no send in doubt, the same refusal is this sender's answer.
     let fresh = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed) }));
     assert!(matches!(SealSends::default().decide(fresh), Ok(Err(Refusal::HeadMoved { .. }))));
