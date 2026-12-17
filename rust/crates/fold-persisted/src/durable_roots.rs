@@ -52,6 +52,7 @@ use uuid::Uuid;
 /// selection from filtered fork roots; format 17 omitted the independent fork birth timestamp.
 /// Format 18 carried the retired application history label on empty roots.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
+/// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
 const FORMAT: u8 = 19;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
@@ -63,15 +64,20 @@ const FORK: u8 = 2;
 // Tag 3 (COVERED_BIRTH) is retired.
 const STAMPED_BIRTH: u8 = 4;
 const IMPORTED: u8 = 5;
+const OWING: u8 = 6;
 
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
+/// `owed` holds the family erases the database was born owing and had not resolved at `through`
+/// ([`ImportedRoot::owed`]). Only a root recovered without a writer carries any: a writer resolves each before it cuts
+/// a root of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
     pub root_publish: RootPublish,
     pub through: Lsn,
     pub last_masking: Lsn,
     pub depth: u32,
+    pub owed: Vec<AppliedClosure>,
 }
 
 /// The parent's held cut a fork child opens.
@@ -109,6 +115,8 @@ impl ForkCut {
 /// caps it at `at`, the one copy of the cap; the child's log starts a fresh chain there.
 /// `depth` counts the inherited chain before any projection into a child-owned catalog.
 /// `window` is the history window the creator chose for the child.
+/// `owed` holds the family erases the parent root it inherits still owed ([`RootRef::owed`]): the child holds them from
+/// its birth and resolves each in its own history, as the parent would have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
@@ -120,6 +128,7 @@ pub struct ForkRoot {
     pub birth_time: Timestamp,
     pub filtered: Option<FilteredFork>,
     pub shared: Option<CappedFork>,
+    pub owed: Vec<AppliedClosure>,
     pub custody_edep: Option<u64>,
 }
 
@@ -274,12 +283,7 @@ impl ImportedRoot {
         {
             return Err(malformed("an imported root disagrees with its certified cut"));
         }
-        if self.owed.iter().any(|erase| erase.issuer.is_nil())
-            || !self.owed.windows(2).all(|pair| (pair[0].issuer, pair[0].position) < (pair[1].issuer, pair[1].position))
-        {
-            return Err(malformed("an imported root's owed family erases are not strictly ordered"));
-        }
-        Ok(())
+        check_owed(&self.owed)
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -302,16 +306,7 @@ impl ImportedRoot {
         bytes.extend_from_slice(&binding.position.to_be_bytes());
         bytes.extend_from_slice(&binding.cut.basis.version().0.to_be_bytes());
         bytes.extend_from_slice(&binding.cut.system_time.0.to_be_bytes());
-        let owed = u32::try_from(self.owed.len()).map_err(|_| malformed("an imported root owes too many family erases"))?;
-        bytes.extend_from_slice(&owed.to_be_bytes());
-        for erase in &self.owed {
-            let effect = erase.erase.encode()?;
-            let length = u32::try_from(effect.len()).map_err(|_| malformed("an owed family erase is too large"))?;
-            bytes.extend_from_slice(erase.issuer.as_bytes());
-            bytes.extend_from_slice(&erase.position.to_be_bytes());
-            bytes.extend_from_slice(&length.to_be_bytes());
-            bytes.extend_from_slice(&effect);
-        }
+        put_owed(&mut bytes, &self.owed)?;
         bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
@@ -338,25 +333,7 @@ impl ImportedRoot {
         let position = bytes.get_u64();
         let version = bytes.get_u64();
         let system_time = Timestamp(bytes.get_i64());
-        if bytes.remaining() < 4 {
-            return Err(malformed("an imported root's owed family erases are truncated"));
-        }
-        let mut owed = Vec::new();
-        for _ in 0..bytes.get_u32() {
-            if bytes.remaining() < 16 + 8 + 4 {
-                return Err(malformed("an imported root's owed family erase is truncated"));
-            }
-            let issuer = take_uuid(&mut bytes);
-            let at = bytes.get_u64();
-            let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
-            if bytes.remaining() < length {
-                return Err(malformed("an imported root's owed family erase is truncated"));
-            }
-            let erase = FamilyEraseEffect::decode(&bytes[..length])
-                .map_err(|_| malformed("an imported root's owed family erase is not canonical"))?;
-            bytes.advance(length);
-            owed.push(AppliedClosure { issuer, position: at, erase });
-        }
+        let owed = take_owed(&mut bytes)?;
         let root_publish = crate::sections::RootPublish::try_decode(bytes)
             .map_err(|_| malformed("an imported root names no publication"))?.0;
         let binding = ImageBinding {
@@ -611,6 +588,17 @@ impl ColdRoot {
         }
     }
 
+    /// The family erases a database opened on this root owes a resolution of its own history, which no erase ledger
+    /// of this storage domain records.
+    pub fn owed(&self) -> &[AppliedClosure] {
+        match self {
+            Self::Root(root) => &root.owed,
+            Self::Fork(fork) => &fork.owed,
+            Self::Imported(imported) => &imported.owed,
+            Self::Empty { .. } => &[],
+        }
+    }
+
     fn set_birth_custody_edep(&mut self, cover: u64) -> Result<()> {
         match self {
             Self::Empty { custody_edep, .. } => *custody_edep = Some(cover),
@@ -622,7 +610,15 @@ impl ColdRoot {
     }
 
     pub fn encode(&self) -> Result<Bytes> {
-        let bytes = self.encode_bare()?;
+        let mut bytes = self.encode_bare()?;
+        // An imported root carries its own list in its body.
+        if let Self::Root(RootRef { owed, .. }) | Self::Fork(ForkRoot { owed, .. }) = self && !owed.is_empty() {
+            check_owed(owed)?;
+            let mut owing = vec![FORMAT, OWING];
+            put_owed(&mut owing, owed)?;
+            owing.put_slice(&bytes);
+            bytes = owing.into();
+        }
         let dependency = match self {
             Self::Empty { custody_edep, .. } => *custody_edep,
             Self::Fork(fork) => fork.custody_edep,
@@ -725,11 +721,22 @@ impl ColdRoot {
             3 => Err(malformed("The covered birth root tag is retired")),
             STAMPED_BIRTH if bytes.remaining() >= 8 => {
                 let dependency = bytes.get_u64();
-                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED, ..]) {
+                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED | OWING, ..]) {
                     return Err(malformed("A stamped root requires one bare birth root"));
                 }
                 let mut root = Self::decode(bytes)?;
                 root.set_birth_custody_edep(dependency)?;
+                Ok(root)
+            }
+            OWING => {
+                let owing = take_owed(&mut bytes)?;
+                if owing.is_empty() || !matches!(bytes, [FORMAT, ROOT | FORK, ..]) {
+                    return Err(malformed("An owing root requires its family erases and one bare root"));
+                }
+                let mut root = Self::decode(bytes)?;
+                if let Self::Root(RootRef { owed, .. }) | Self::Fork(ForkRoot { owed, .. }) = &mut root {
+                    *owed = owing;
+                }
                 Ok(root)
             }
             EMPTY if bytes.remaining() >= 9 => {
@@ -832,13 +839,62 @@ impl ColdRoot {
                     }
                     _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
-                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared, custody_edep: None };
+                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared, owed: Vec::new(), custody_edep: None };
                 fork.check_catalog()?;
                 Ok(Self::Fork(fork))
             }
             _ => Err(malformed("unknown root kind")),
         }
     }
+}
+
+/// Appends `owed`, the family erases a root's database still owes a resolution: a count, then each erase with its length.
+fn put_owed(bytes: &mut Vec<u8>, owed: &[AppliedClosure]) -> Result<()> {
+    let count = u32::try_from(owed.len()).map_err(|_| malformed("a root owes too many family erases"))?;
+    bytes.put_u32(count);
+    for erase in owed {
+        let effect = erase.erase.encode()?;
+        let length = u32::try_from(effect.len()).map_err(|_| malformed("an owed family erase is too large"))?;
+        bytes.put_slice(erase.issuer.as_bytes());
+        bytes.put_u64(erase.position);
+        bytes.put_u32(length);
+        bytes.put_slice(&effect);
+    }
+    Ok(())
+}
+
+fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
+    if bytes.remaining() < 4 {
+        return Err(malformed("a root's owed family erases are truncated"));
+    }
+    let mut owed = Vec::new();
+    for _ in 0..bytes.get_u32() {
+        if bytes.remaining() < 16 + 8 + 4 {
+            return Err(malformed("a root's owed family erase is truncated"));
+        }
+        let issuer = take_uuid(bytes);
+        let position = bytes.get_u64();
+        let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
+        if bytes.remaining() < length {
+            return Err(malformed("a root's owed family erase is truncated"));
+        }
+        let erase = FamilyEraseEffect::decode(&bytes[..length])
+            .map_err(|_| malformed("a root's owed family erase is not canonical"))?;
+        bytes.advance(length);
+        owed.push(AppliedClosure { issuer, position, erase });
+    }
+    check_owed(&owed)?;
+    Ok(owed)
+}
+
+/// Owed family erases are strictly ordered by issuer and position, so one debt has one encoding.
+fn check_owed(owed: &[AppliedClosure]) -> Result<()> {
+    if owed.iter().any(|erase| erase.issuer.is_nil())
+        || !owed.windows(2).all(|pair| (pair[0].issuer, pair[0].position) < (pair[1].issuer, pair[1].position))
+    {
+        return Err(malformed("a root's owed family erases are not strictly ordered"));
+    }
+    Ok(())
 }
 
 fn take_uuid(bytes: &mut &[u8]) -> Uuid {
@@ -877,7 +933,7 @@ impl RootRef {
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
-        Ok(Self { root_publish, through, last_masking, depth })
+        Ok(Self { root_publish, through, last_masking, depth, owed: Vec::new() })
     }
 }
 
@@ -1452,11 +1508,11 @@ mod tests {
 
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
-        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
+        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None,
-            custody_edep: None,
+            owed: Vec::new(), custody_edep: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
             cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)), valid_time: None },
@@ -1511,7 +1567,7 @@ mod tests {
             let mut fork = ForkRoot {
                 parent: Uuid::from_u128(2), at: 7, root: [1; 32],
                 cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
-                depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, custody_edep: None,
+                depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
             };
             assert_eq!(fork.genesis_cap_time(), signed);
             fork.cut = fork.loss_cut(Uuid::from_u128(9));
@@ -1527,7 +1583,7 @@ mod tests {
         let lost = Uuid::from_u128(9);
         let mut fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, custody_edep: None,
+            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
         };
         for (cap, valid_time) in [(None, None), (Some(Timestamp(6)), None), (None, Some(Timestamp(0))), (Some(Timestamp(6)), Some(Timestamp(-1)))] {
             fork.cut = ForkCut::Exact { position: 4, time: Timestamp(5), cap, valid_time };
@@ -1560,7 +1616,7 @@ mod tests {
 
     #[test]
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
-        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
+        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
         let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
@@ -1605,7 +1661,7 @@ mod tests {
 
     #[test]
     fn a_head_parks_on_its_committed_chain() {
-        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0 };
+        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new() };
         assert!(matches!(root.park([6; 32]).unwrap(), Next::Park { chain: [6, ..], through: Lsn(10), last_masking: Lsn(8), .. }));
     }
 
@@ -1654,7 +1710,7 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
         let images: Vec<_> = [Lsn(0), Lsn(3)].into_iter().map(|last_masking| {
-            let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0 };
+            let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0, owed: Vec::new() };
             ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap()
         }).collect();
         for (publisher, image) in [5, 6].into_iter().zip(&images) {
@@ -1679,7 +1735,7 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
-            let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
+            let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let image = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap();
             let bytes = image.object().encode().unwrap();
             root_object(db, image.through, through, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
@@ -1736,7 +1792,7 @@ mod tests {
                 codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                 reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             };
-            let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0 };
+            let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
             let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
             publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
@@ -1750,7 +1806,7 @@ mod tests {
             let fork = ForkRoot {
                 parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
-                custody_edep: None,
+                owed: Vec::new(), custody_edep: None,
             };
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
             let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
@@ -1795,7 +1851,7 @@ mod tests {
                     codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                     reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
                 },
-                through: Lsn(through), last_masking: Lsn(0), depth: 0,
+                through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
             }
         }
 
@@ -1963,6 +2019,38 @@ mod tests {
         ] {
             let refused = ImportedRoot { owed: unordered, ..imported() };
             assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
+    }
+
+    #[test]
+    fn a_recovered_root_and_a_fork_of_it_carry_owed_family_erases_and_a_root_owing_none_keeps_its_bytes() {
+        let debt = vec![owed(0x61, 3, 1), owed(0x62, 1, 3)];
+        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
+        let fork = ForkRoot {
+            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
+            birth_time: Timestamp(42), filtered: None, shared: None, owed: debt.clone(), custody_edep: None,
+        };
+        let stamped = ForkRoot { custody_edep: Some(4), ..fork.clone() };
+        for owing in [ColdRoot::Root(root.clone()), ColdRoot::Fork(fork.clone()), ColdRoot::Fork(stamped)] {
+            let encoded = owing.encode().unwrap();
+            assert_eq!(ColdRoot::decode(&encoded).unwrap(), owing);
+            assert_eq!(owing.owed(), debt);
+            for len in 0..encoded.len() {
+                assert!(ColdRoot::decode(&encoded[..len]).is_err());
+            }
+        }
+
+        let bare = ColdRoot::Root(RootRef { owed: Vec::new(), ..root.clone() }).encode().unwrap();
+        assert_eq!(bare[..2], [FORMAT, ROOT]);
+        assert!(ColdRoot::decode(&bare).unwrap().owed().is_empty());
+        let empty = [&[FORMAT, OWING, 0, 0, 0, 0][..], &bare[..]].concat();
+        assert!(ColdRoot::decode(&empty).is_err(), "a root that owes nothing has one encoding");
+        let owing = ColdRoot::Root(root.clone()).encode().unwrap();
+        let list = owing.len() - bare.len();
+        assert!(ColdRoot::decode(&[&owing[..list], &owing[..]].concat()).is_err(), "only a bare root owes");
+        for unordered in [vec![owed(0x61, 5, 2), owed(0x61, 3, 1)], vec![owed(0x61, 3, 1), owed(0x61, 3, 2)]] {
+            let refused = ColdRoot::Root(RootRef { owed: unordered, ..root.clone() });
+            assert_eq!(refused.encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
         }
     }
 

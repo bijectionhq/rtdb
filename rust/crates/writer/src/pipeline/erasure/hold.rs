@@ -156,6 +156,12 @@ impl WriterCore {
         // §2.10-H.19 G10: a restore of this database's predecessor that died left its `HOLD(lineage)`; no restore runs beside a
         // seat opening.
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
+        self.settle_fenced_family_hold(writer).await
+    }
+
+    /// Settles the hold instance a writer below `writer`'s epoch left. The log's fence below that epoch fixed whether
+    /// its erase committed, so a writerless recovery at that fence makes the same choice a seated writer does.
+    pub(in crate::pipeline) async fn settle_fenced_family_hold(&self, writer: AppendAuthority) -> Result<()> {
         if let Some(fence) = HoldFence::previous_writer(
             self.store.as_ref(), self.family_lineage(), self.options.database, writer.epoch.0,
         ).await? {

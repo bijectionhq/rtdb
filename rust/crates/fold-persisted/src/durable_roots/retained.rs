@@ -214,7 +214,7 @@ mod tests {
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
-        let root = RootRef { root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0 };
+        let root = RootRef { root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
         let exact = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Empty).unwrap();
         let adjacent = ColdImage::of(&ColdRoot::Root(RootRef { through: Lsn(8), ..root }), RootBasis::Empty).unwrap();
         assert_eq!(registered.bind(&exact).unwrap().root_publish.frontier, Version(47));

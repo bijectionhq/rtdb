@@ -3879,29 +3879,119 @@ async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published
     assert_eq!(super::visible_docs(&recovered).await, 1);
 }
 
-/// Safety cannot be established: an erase at or below the sealed end whose mark never rose, then a ledger that cannot be
-/// read. Neither publishes a root. The first control is the acknowledged erase of the case above.
-#[tokio::test]
-async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
-    use rtdb_fold_persisted::durable_roots::durable_point;
+/// The database's masking mark, read past every cache.
+async fn marked(cell: &Cell) -> Option<u64> {
+    let reader = cell.storage.reader_state(DATABASE).await.unwrap();
+    reader.options.masking_marks.as_ref().expect("the cell keeps masking marks").read(DATABASE).await.unwrap().erase
+}
 
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut first = wake(&cell, &handle, cold).await;
+/// S1 commits the subject row's erase and stops before its masking mark rises, with its ledger entry written or not, and
+/// S2's segment is installed at S1's fenced end with no writer.
+async fn sealed_over_an_unmarked_erase(cell: &Cell, log: &Mem, entry_written: bool) -> DatabaseLog {
+    let (handle, cold) = born(cell, log).await;
+    let mut first = wake(cell, &handle, cold).await;
     first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
+    if !entry_written {
+        cell.faults.fail_next_write("/erase-ledger/");
+    }
     assert!(first.apply_transaction(&erase_subject(2)).await.is_err(), "no receipt answers an erase whose mark did not rise");
     cell.marks.failing.store(false, Ordering::SeqCst);
     let version = handle.observe_head().await.unwrap().head.version;
     drop(first);
     let (_, dead) = seal_hot(&handle, version).await;
     drop(dead);
+    assert_eq!(marked(cell).await, None, "the erase is committed and unmarked");
+    handle
+}
+
+/// F01-1, N13-9. The sealed segment commits an erase whose mark never rose, and no writer will finish it. The recovery
+/// publishes the entry and mark from the sealed record first, then a root that holds no erased row. A repeat marks and
+/// publishes nothing new.
+#[tokio::test]
+async fn a_boundary_recovery_finishes_a_committed_erase_whose_mark_never_rose() {
+    for entry_written in [true, false] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let handle = sealed_over_an_unmarked_erase(&cell, &log, entry_written).await;
+        let end = segment(&handle).await.genesis.predecessor_end();
+        let before = super::unit_names(&cell).await;
+        let observed = handle.observe_head().await.unwrap();
+
+        let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+        assert_eq!(recovered.through, end);
+        let mark = marked(&cell).await.expect("the recovery raised the owed mark");
+        let listed = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+        assert_eq!(listed.iter().copied().max(), Some(mark), "the mark names the written entry");
+        assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
+        let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+        assert_eq!(super::visible_docs(&reader).await, 1);
+
+        cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+        assert_eq!(marked(&cell).await, Some(mark));
+        assert_eq!(registered_at(&cell, end).await.0.len(), 1, "one root is published at the sealed end");
+    }
+}
+
+/// Two recoveries that both opened before either acted settle one erase and publish one root.
+#[tokio::test]
+async fn two_recoveries_of_one_unmarked_erase_publish_one_mark_and_one_root() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let handle = sealed_over_an_unmarked_erase(&cell, &log, false).await;
+    let end = segment(&handle).await.genesis.predecessor_end();
     let observed = handle.observe_head().await.unwrap();
-    let refused = cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap_err();
+    let mut one = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+    let mut two = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+    one.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let mark = marked(&cell).await;
+    two.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    assert_eq!(marked(&cell).await, mark);
+    assert_eq!(registered_at(&cell, end).await.0.len(), 1);
+}
+
+/// A recovery that stalled while the head moved to another tenure raises no mark and registers no root. A writer
+/// seated after it finishes the same erase.
+#[tokio::test]
+async fn a_recovery_of_a_superseded_tenure_marks_nothing() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let handle = sealed_over_an_unmarked_erase(&cell, &log, true).await;
+    let end = segment(&handle).await.genesis.predecessor_end();
+    let observed = handle.observe_head().await.unwrap();
+    let mut stalled = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+    let (_, replaced) = seal_hot(&handle, observed.head.version).await;
+    drop(replaced);
+
+    let refused = stalled.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::LOSS_BOUNDARY_PENDING);
+    assert_eq!(marked(&cell).await, None);
+    let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap();
+    assert!(register.is_none_or(|register| register.walked().all(|root| root.0 != end.0)), "the stalled recovery registered a root");
+
+    let (writer, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(marked(&cell).await.is_some());
+    assert_eq!(super::visible_docs(&writer).await, 1);
+}
+
+/// Safety cannot be established: the mark of an erase at or below the sealed end still cannot be written, then a ledger
+/// that cannot be read. Neither publishes a root. The first case recovers once the marks answer.
+#[tokio::test]
+async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
+    use rtdb_fold_persisted::durable_roots::durable_point;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let handle = sealed_over_an_unmarked_erase(&cell, &log, true).await;
+    let observed = handle.observe_head().await.unwrap();
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.is_err());
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    assert_eq!(marked(&cell).await, None);
     let base = segment(&handle).await.genesis.base;
     assert!(!durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
+    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    assert!(durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
 
     let cell = Cell::new();
     let log = Mem::new();

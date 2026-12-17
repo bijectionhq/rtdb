@@ -686,6 +686,7 @@ mod tests {
         let image = crate::durable_roots::ColdImage::of(
             &crate::durable_roots::ColdRoot::Root(crate::durable_roots::RootRef {
                 root_publish: publish, through, last_masking: logkeeper_contract::Lsn(0), depth: meta.fork_depth(),
+                owed: Vec::new(),
             }),
             logkeeper_contract::RootBasis::Empty,
         ).unwrap();
@@ -757,7 +758,7 @@ mod tests {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
-            custody_edep: None,
+            owed: Vec::new(), custody_edep: None,
         });
         let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
             ColdRoot::Fork(fork) => fork,

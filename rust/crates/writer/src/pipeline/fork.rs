@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
+use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod boundary;
@@ -121,6 +122,8 @@ pub struct ChildBasis {
     pub parent: Checkpoint,
     exact: Option<ExactFork>,
     pub birth_time: Timestamp,
+    /// The family erases the inherited root still owes, which the child is born owing.
+    owed: Vec<AppliedClosure>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +131,15 @@ struct ExactFork {
     version: Version,
     time: Timestamp,
     valid_time: Option<Timestamp>,
+}
+
+/// A fork's cut over a registered parent root its edge now holds.
+struct PinnedFork {
+    parent: Checkpoint,
+    owed: Vec<AppliedClosure>,
+    cap: Option<Timestamp>,
+    exact: Option<(Version, Timestamp)>,
+    window: Duration,
 }
 
 impl ChildBasis {
@@ -168,7 +180,7 @@ impl ChildBasis {
     fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, custody_edep: None }
+        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None }
     }
 }
 
@@ -650,17 +662,19 @@ impl Forks<'_> {
                 None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
-            let (parent, cap, exact, window) = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
+            let PinnedFork { parent, owed, cap, exact, window } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let birth_time = self.database.keeper_time().await?.upper();
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time })
+            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, owed })
         }).await
     }
 
-    /// The checkpoint this database's root object at `through` carries: the one its flush took there.
-    async fn root_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<Checkpoint> {
+    /// The checkpoint this database's root object at `through` carries, the one its flush took there, and the family
+    /// erases that root still owes.
+    async fn root_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<(Checkpoint, Vec<AppliedClosure>)> {
         let (image, _) = registered.image(self.database.store.as_ref()).await?;
-        checkpoint(image)
+        let owed = image.decode()?.owed().to_vec();
+        Ok((checkpoint(image)?, owed))
     }
 
     /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
@@ -692,9 +706,9 @@ impl Forks<'_> {
             let registered = RegisteredRetainedRoot::require_published(
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
-            let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
+            let (point, _, owed) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let born = async {
-                let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
+                let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time, owed };
                 // The successor continues the lost database's history, so it keeps its window.
                 let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
                 let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
@@ -723,10 +737,10 @@ impl Forks<'_> {
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
             let parent = checkpoint(image.clone())?;
             let valid_time = from.valid_time();
-            let (point, exact) = self.fork_over(registered, &image, child, from).await?;
+            let (point, exact, owed) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point, parent, exact, birth_time })
+            Ok(ChildBasis { point, parent, exact, birth_time, owed })
         }).await
     }
 
@@ -734,18 +748,18 @@ impl Forks<'_> {
     /// root, or, where the root places owners other than home, on the line over every root it lists.
     async fn fork_over(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
-    ) -> Result<(PinnedRoot, Option<(Version, Timestamp)>)> {
+    ) -> Result<(PinnedRoot, Option<(Version, Timestamp)>, Vec<AppliedClosure>)> {
         let root = registered.bind(image)?;
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        let (_, cap, exact, window) = self.open_pinned_fork(registered, child, from, None).await?;
-        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
+        let PinnedFork { owed, cap, exact, window, .. } = self.open_pinned_fork(registered, child, from, None).await?;
+        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact, owed))
     }
 
     async fn open_pinned_fork(
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
-    ) -> Result<(Checkpoint, Option<Timestamp>, Option<(Version, Timestamp)>, Duration)> {
+    ) -> Result<PinnedFork> {
         registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
@@ -758,7 +772,8 @@ impl Forks<'_> {
                 return Err(Anomaly::gone("The fork parent has been disposed"));
             }
             let (cap, exact, window) = self.fork_cut(registered, from, ceiling).await?;
-            Ok((self.root_checkpoint(registered).await?, cap, exact, window))
+            let (parent, owed) = self.root_checkpoint(registered).await?;
+            Ok(PinnedFork { parent, owed, cap, exact, window })
         }.await;
         if result.is_err() {
             rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;

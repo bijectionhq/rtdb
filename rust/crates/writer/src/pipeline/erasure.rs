@@ -6,7 +6,7 @@ use rtdb_lineage::lineage::hold_fence::HoldFence;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::{HeadState, WriterCore};
+use super::{AppendAuthority, HeadState, WriterCore};
 
 mod adoption;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
@@ -21,6 +21,23 @@ pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>, ledger_b
     let head = head.with_lineage_erasures(reader.current());
     let Some(mark) = reader.read_mark() else { return head };
     head.with_erasure_reader(Arc::clone(reader), mark, ledger_bytes)
+}
+
+/// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, at the writer epoch `epoch`.
+pub(super) struct HotTenure<'a> {
+    pub(super) log: &'a rtdb_log::DatabaseLog,
+    pub(super) segment: logkeeper_contract::SegmentId,
+    pub(super) epoch: AppendAuthority,
+}
+
+impl HotTenure<'_> {
+    /// Refuses once the head left this tenure: a writer took the database over, or its loss or end was sealed.
+    async fn require_standing(&self) -> Result<()> {
+        let current = self.log.head().await.map_err(rtdb_log::log_error)?;
+        if current.value.segment().is_some_and(|segment| segment.id == self.segment) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
+            "The database left the tenure its recovery observed; nothing was published for it"))
+    }
 }
 
 pub struct ErasureView<'a> {
@@ -203,14 +220,7 @@ impl ErasureWork<'_> {
     /// before acknowledging or opening writes; repeatable.
     pub async fn finish_owed_erasure(&mut self) -> Result<()> {
         Box::pin(async move {
-            let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
-                return Ok(());
-            };
-            if let Some(marks) = self.database.options.masking_marks.as_ref()
-                && let Some(at) = marks.read(self.database.options.database).await?.erase.filter(|&at| at >= position)
-            {
-                return self.database.erasure().finish_mark_publication(at).await;
-            }
+            let Some(position) = self.database.erasure().unmarked_erasure().await? else { return Ok(()) };
             let finished = async {
                 self.database.retire_staged_payload_keys().await?;
                 self.database.erasure().ensure_owed_ledger_entry(position).await?;
@@ -221,6 +231,34 @@ impl ErasureWork<'_> {
             self.database.erasure().report_due().await;
             finished
         }).await
+    }
+
+    /// Publishes the entry and masking mark the newest erase at or below a sealed segment's end owes, with no writer.
+    /// The state must be the replay through exactly that end, so a quorum-sealed record is the evidence the erase
+    /// committed. `hot` is the tenure observed above that end, and no mark rises once the database left it.
+    /// The database's writers take the same steps in the same order, so each converges with a racing writer or another
+    /// recovery: the entry is create-only, the publication instance is resumed by its mark, and the mark only rises.
+    /// The newest notice is the only one that can be owed: every erase finishes the one before it first.
+    pub(super) async fn finish_sealed_erasure(&mut self, hot: &HotTenure<'_>) -> Result<()> {
+        if self.database.state().transactions.owed_notice().is_none() { return Ok(()); }
+        if let Some(position) = self.database.erasure().unmarked_erasure().await? {
+            let erasure = self.database.erasure();
+            let ledger = erasure.ledger();
+            hot.require_standing().await?;
+            self.database.retire_staged_payload_keys_below(hot.epoch).await?;
+            erasure.record_owed_entry(&ledger, hot.epoch, position).await?;
+            if let Err(error) = erasure.publish_mask_in(&ledger, position, Some(hot)).await {
+                // A publication whose mark another publisher raised is released here: nothing else of an ended database
+                // would remove its instance.
+                if let Err(left) = erasure.unmarked_erasure().await {
+                    tracing::warn!(code = %left.code, database = %self.database.options.database,
+                        "An interrupted erase publication was not released; the next attempt settles it");
+                }
+                return Err(error);
+            }
+        }
+        // The mark may have risen after this reader opened, by this call or by another publisher.
+        self.refresh_ledgers_now().await
     }
 
     /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
@@ -281,17 +319,42 @@ impl ErasureView<'_> {
         ).await
     }
 
+    /// The position of the erase this database's fold still owes a masking mark, if any. Where the mark already covers
+    /// it, releases the publications that mark landed instead.
+    async fn unmarked_erasure(&self) -> Result<Option<u64>> {
+        let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
+            return Ok(None);
+        };
+        if let Some(marks) = self.database.options.masking_marks.as_ref()
+            && let Some(at) = marks.read(self.database.options.database).await?.erase.filter(|&at| at >= position)
+        {
+            self.finish_mark_publication(at).await?;
+            return Ok(None);
+        }
+        Ok(Some(position))
+    }
+
     /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always
     /// publishes its keys and advances and verifies its masking mark so recovery re-drives publication and marking.
     pub(super) async fn ensure_owed_ledger_entry(&self, position: u64) -> Result<()> {
         let ledger = self.database.erase_ledger();
-        let written = ledger.listed().await?;
-        if !written.contains(&position) {
-            self.write_ledger_entry(&ledger, position).await?;
-        }
-        self.arm_after_erase(position).await?;
+        self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;
         self.publish_mask(&ledger, position).await?;
         Ok(())
+    }
+
+    /// Writes the entry the erase at `position` owes under `epoch`, unless it is written, and arms what follows it.
+    async fn record_owed_entry(
+        &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
+    ) -> Result<()> {
+        if !ledger.listed().await?.contains(&position) {
+            self.write_ledger_entry(ledger, epoch, position).await?;
+        }
+        self.arm_after_erase(position).await
+    }
+
+    fn seated_epoch(&self) -> Result<AppendAuthority> {
+        self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)
     }
 
     /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
@@ -300,7 +363,7 @@ impl ErasureView<'_> {
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
         if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
             let ledger = self.database.erase_ledger();
-            self.write_ledger_entry(&ledger, position).await?;
+            self.write_ledger_entry(&ledger, self.seated_epoch()?, position).await?;
             self.arm_after_erase(position).await?;
             self.publish_mask(&ledger, position).await?;
         }
@@ -311,11 +374,20 @@ impl ErasureView<'_> {
     /// instance is added, every stream of the issuer's subtree settles for it, the mask publishes and its mark is
     /// verified, and only then is the instance removed. A stopped publisher's instance is resumed by the next one.
     pub async fn publish_mask(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
+        self.publish_mask_in(ledger, position, None).await
+    }
+
+    /// [`Self::publish_mask`] for a publisher that holds no writer seat: the mark rises only while the database is still
+    /// in the tenure `hot` once the subtree settled. A seated writer passes none.
+    async fn publish_mask_in(
+        &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64, hot: Option<&HotTenure<'_>>,
+    ) -> Result<u64> {
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
         let instance = fence.open_publication(store, Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
+        if let Some(hot) = hot { hot.require_standing().await?; }
         let marked = ledger.publish_and_mark(position).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
@@ -352,9 +424,11 @@ impl ErasureView<'_> {
         Ok(())
     }
 
-    /// The entry the erase at `position` owes, derived from the committed record this writer folded, written through
-    /// the database's one ledger writer.
-    async fn write_ledger_entry(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<()> {
+    /// The entry the erase at `position` owes, derived from the committed record this database folded, written through
+    /// the database's one ledger writer and sealed as a publication of `epoch`.
+    async fn write_ledger_entry(
+        &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
+    ) -> Result<()> {
         let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
             .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
@@ -363,7 +437,7 @@ impl ErasureView<'_> {
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_lineage::lineage::descendants(store, database).await?).collect();
-        let publication = self.database.flush_read().publications()?.publication();
+        let publication = self.database.flush_read().publications_under(epoch).publication();
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
             resolves: owed.resolves(), scope,

@@ -75,7 +75,7 @@ Every path that writes rows into files of its own follows one rule, because no e
 | Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs from the start of every ledger to its next root |
 | Writerless boundary root | Masks, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
 | Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |
-| Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by |
+| Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by, as readers of a recovered root do by `RootRef::owed` |
 | Shared fork and loss successor | Write no row files, so the erase reaches the parent's |
 | Recovery export | Copies sealed objects and records as they are; the import above owes their erases |
 
@@ -87,7 +87,16 @@ A publication the opened root already holds owes nothing, so most failovers run 
 
 The writerless boundary root does not wait for the lost database to resolve a family erase, because no writer of it will.
 The mask redacts a closed unit's versions whether or not the erase is resolved, and the successor keeps the issuer in its chain and resolves it there.
-Two debts do hold the recovery, since only a writer settles them: an erase at or below the sealed end whose masking mark never rose, and a family erase still owed from an imported birth root.
+An erase committed at or below the sealed end whose masking mark never rose is finished by the recovery itself (`finish_sealed_erasure`).
+The evidence is the quorum-sealed record, whose replay folds the ledger entry it owes.
+The recovery publishes that entry and mark through the writer's own steps, and raises no mark once the head has left the hot segment it observed.
+If the entry, the family fence or the mark cannot be written, the recovery refuses and publishes no root.
+It first retires the staged payload keys that writers below the hot segment claimed and the sealed root does not hold, and leaves any the hot segment's own writer claimed.
+
+A family erase still owed from an imported birth root stays owed, because resolving it appends a record and only a writer appends.
+The projection hides its units, and the recovered root carries the debt as `RootRef::owed`.
+A declared-loss successor or a fork born on that root inherits it as `ForkRoot::owed`, holds it from its first read, and resolves it before it serves.
+A root a writer cuts owes nothing, so its bytes are unchanged.
 
 Two kinds of object are stored before a root names them and hold no row file.
 

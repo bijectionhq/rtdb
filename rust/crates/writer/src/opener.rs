@@ -507,8 +507,8 @@ impl DatabaseOpener {
     /// that segment's live keepers alone and published under `epoch`, the writer epoch `head` was observed at. A
     /// declared loss then rests on it. Its files hold no version an erase the lineage chain acknowledged before its
     /// object was written hides, and the chain's erase jobs reach it for a later one. Refuses
-    /// [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`], [`crate::errors::LOSS_BOUNDARY_PENDING`],
-    /// [`crate::errors::FAMILY_ERASE_UNRESOLVED`] and [`crate::errors::ROOT_OVERTAKEN`], or, when the open itself cannot
+    /// [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`], [`crate::errors::LOSS_BOUNDARY_PENDING`] and
+    /// [`crate::errors::ROOT_OVERTAKEN`], the refusal of a store an owed erase's publication needs, or, when the open itself cannot
     /// read or verify the sealed segment, the reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`,
     /// `GENESIS_MISSING` or the log's), always with no root published.
     pub async fn writerless_boundary(

@@ -563,22 +563,20 @@ impl SeatStatus<'_> {
 }
 
 impl WriterCore {
-    /// Holds the family erases a regional replacement's imported birth root `root` carries (RG-833) in this database's
-    /// erasure reader, so its reads admit them under the family mask from its first read and its writer resolves each in
-    /// its own history before its first root of its own; any other root holds none, its own ledger recording every
-    /// resolution of an erase owed from birth.
+    /// Holds the family erases `root` still owes ([`ColdRoot::owed`]) in this database's erasure reader, so its reads
+    /// admit them under the family mask from its first read and its writer resolves each in its own history before it
+    /// cuts a root. A regional replacement's imported birth root carries them (RG-833), and so do the boundary root
+    /// recovered from its history without a writer and a fork born on that root. A root a writer cut owes none, its own
+    /// ledger recording every resolution.
     pub(super) fn hold_birth_erases(&self, root: &ColdRoot) -> Result<()> {
-        let owed = match root {
-            ColdRoot::Imported(imported) => imported.owed.iter().map(|owed| rtdb_erase_ledger::erase_ledger::BirthOwedErase {
-                issuer: owed.issuer.into_bytes(),
-                position: owed.position,
-                t_e: owed.erase.t_e,
-                erase_by: owed.erase.erase_by,
-                inflight_micros: owed.erase.inflight_micros,
-                units: owed.erase.units.clone(),
-            }).collect(),
-            _ => Vec::new(),
-        };
+        let owed: Vec<_> = root.owed().iter().map(|owed| rtdb_erase_ledger::erase_ledger::BirthOwedErase {
+            issuer: owed.issuer.into_bytes(),
+            position: owed.position,
+            t_e: owed.erase.t_e,
+            erase_by: owed.erase.erase_by,
+            inflight_micros: owed.erase.inflight_micros,
+            units: owed.erase.units.clone(),
+        }).collect();
         self.erasure_reader.owe_from_birth(&owed)
     }
 

@@ -15,6 +15,12 @@
 //! closed it; the successor keeps the issuers in its chain and resolves them in its own history. Where the ledgers
 //! cannot show what to mask, nothing is projected ([`WriterCore::require_boundary_masked`]).
 //!
+//! Two debts a stopped writer can leave are settled from the same sealed evidence. An erase committed at or below `E`
+//! whose masking mark never rose is published first, as a writer's takeover publishes it: its record is quorum-sealed
+//! and the replay to `E` folds the entry it owes ([`WriterCore::settle_sealed_erasure`]). A family erase this database
+//! was born owing stays owed: resolving it appends a record, which only a writer does. The projection hides its units,
+//! and the root carries the debt ([`RootRef::owed`]) to the successor, whose writer resolves it before it serves.
+//!
 //! The root is published under `S`'s own writer epoch, as `S`'s flush would publish it, so it fences no writer: if
 //! the loss is refused because `S`'s quorum answers after all, a live writer of `S` goes on. It is registered pending
 //! once its files and catalog are stored, so collection never takes them, and the ledgers are read again before its
@@ -33,6 +39,7 @@ use rtdb_fold_persisted::{
     catalog::roots,
     durable_roots::{ColdRoot, RootRef, newest_object_through, publication::put_root},
 };
+use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::DatabaseLog;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
@@ -44,7 +51,7 @@ use rtdb_value::{
 };
 
 use super::{Projection, Selection, WriterCore};
-use crate::pipeline::flush::DROP_ATTEMPTS;
+use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS};
 
 impl WriterCore {
     /// Derives, publishes and returns the writerless boundary checkpoint at the end `E` of the sealed segment the `Hot`
@@ -52,10 +59,11 @@ impl WriterCore {
     /// reader opened at `head`'s recorded cut ([`crate::DatabaseOpener::writerless_boundary`]). Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] when
     /// `head` is not awake on a segment continuing a sealed one, the reader did not reach exactly `E`, or the carried
     /// fence does not certify the root at `E`; [`crate::errors::LOSS_BOUNDARY_PENDING`] when the sealed segment's
-    /// records through `E` cannot be read now or it holds an erase no ledger records;
-    /// [`crate::errors::FAMILY_ERASE_UNRESOLVED`] when it still owes a family erase from its birth; and
-    /// [`crate::errors::ROOT_OVERTAKEN`] when erases kept landing while the root was derived. No root is published on a
-    /// refusal, and no root object is written unless the chain's erase jobs could neither run nor be armed.
+    /// records through `E` cannot be read now, or the head left `head`'s segment before an erase below `E` was marked;
+    /// and [`crate::errors::ROOT_OVERTAKEN`] when erases kept landing while the root was derived. An owed erase whose
+    /// entry, family fence or mark cannot be written refuses with that store's own code, and the next attempt resumes
+    /// it. No root is published on a refusal, and no root object is written unless the chain's erase jobs could
+    /// neither run nor be armed.
     pub(crate) async fn writerless_boundary(&mut self, log: &DatabaseLog, head: &Versioned<Head>, epoch: u64) -> Result<Checkpoint> {
         let Head::Hot { genesis: hot, .. } = &head.value else {
             return Err(ambiguous("The database is not awake: a seal already fixed its durable point"));
@@ -71,6 +79,7 @@ impl WriterCore {
         let sealed = seat.stand().tail.iter().find(|segment| segment.id == id).cloned()
             .ok_or_else(|| ambiguous("The sealed segment is not in the reader's verified tail"))?;
         let last_masking = self.sealed_last_masking(log, &sealed, end).await?;
+        self.settle_sealed_erasure(log, &head.value, epoch).await?;
 
         let database = self.options.database;
         let store = Arc::clone(&self.store);
@@ -97,27 +106,35 @@ impl WriterCore {
             "Erase ledger entries kept landing while the boundary root was derived; the recovery runs again later"))
     }
 
-    /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` cannot show every
-    /// version it must hide, each a debt only a writer of this database settles:
-    /// - an erase committed at or below the end whose writer stopped before its masking mark rose. No receipt
-    ///   answered it, and no ledger would ever name its versions to an erase job.
-    /// - a family erase owed from birth ([`WriterCore::hold_birth_erases`]) and not resolved yet. The imported birth
-    ///   root alone carries it, so a root of this database's own would lose it for the successor.
+    /// Publishes what an erase committed at or below the sealed end still owes: its writer stopped before the masking
+    /// mark rose, so no receipt answered it and no erase job would ever learn its versions. An erase that never
+    /// committed is in no sealed record and folds no notice, so nothing is published for it. The hold instance a
+    /// writer below the observed tenure left is settled first, as that tenure's own writer would: the seal at the end
+    /// fixed whether its erase committed.
+    async fn settle_sealed_erasure(&mut self, log: &DatabaseLog, head: &Head, epoch: u64) -> Result<()> {
+        let segment = head.segment().ok_or_else(|| ambiguous("The database is not awake on a segment"))?.id;
+        let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(epoch) };
+        self.settle_fenced_family_hold(epoch).await?;
+        self.erasure_work().finish_sealed_erasure(&HotTenure { log, segment, epoch }).await
+    }
+
+    /// The family erases this database was born owing and has not resolved at the state it holds, which a root recovered
+    /// without its writer carries on.
+    pub(super) fn unresolved_birth_erases(&self) -> Vec<AppliedClosure> {
+        let Some(root) = &self.seat.opening_root else { return Vec::new() };
+        let unresolved = self.erasure_reader.current().unresolved();
+        root.owed().iter().filter(|owed| unresolved.iter()
+            .any(|erase| erase.issuer == owed.issuer.into_bytes() && erase.position == owed.position)).cloned().collect()
+    }
+
+    /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
+    /// committed at or below it: no ledger would ever name its versions to an erase job.
     pub(super) fn require_boundary_masked(&self, masked_under: &LedgerMark) -> Result<()> {
         if let Some(owed) = self.state().transactions.owed_notice()
             && masked_under.newest(*self.options.database.as_bytes()).is_none_or(|marked| marked < owed.at().0)
         {
             return Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
                 format!("The erase at {} below the sealed end has no published ledger entry", owed.at().0)));
-        }
-        if let Some(ColdRoot::Imported(imported)) = &self.seat.opening_root {
-            let unresolved = self.erasure_reader.current().unresolved();
-            if imported.owed.iter().any(|owed| unresolved.iter()
-                .any(|erase| erase.issuer == owed.issuer.into_bytes() && erase.position == owed.position))
-            {
-                return Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
-                    "This database still owes a family erase it was born with, which only its imported birth root records"));
-            }
         }
         Ok(())
     }
@@ -168,7 +185,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases() })
     }
 
     /// The last masking position at `end`, from the sealed segment's records alone (Logkeeper `masking_fold`, K4): from

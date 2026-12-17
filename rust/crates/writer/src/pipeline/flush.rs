@@ -317,7 +317,7 @@ impl RetentionPlan {
             }
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);
-        let root = RootRef { root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth() };
+        let root = RootRef { root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: Vec::new() };
         let boundary = boundary_end(self.tip);
         let certificate = certify_root(seat, boundary, &root).await?;
         #[cfg(test)]
@@ -1601,7 +1601,7 @@ impl FlushWriter<'_> {
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
         CollectionRecords::new(&self.database.store).write_retirement(self.database.options.database, &retirement).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: Vec::new() })
     }
 }
 
@@ -1853,7 +1853,7 @@ impl FlushRead<'_> {
         let boundary = self.database.state().cut.as_ref()
             .filter(|cut| cut.through() == root_publish.frontier.0)
             .and_then(|cut| boundary_end(cut.tip));
-        let root = RootRef { root_publish, through, last_masking, depth };
+        let root = RootRef { root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, boundary, &root).await?;
         self.store_certified(writer_epoch, &root, checkpoint).await

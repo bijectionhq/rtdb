@@ -66,6 +66,15 @@ impl WriterCore {
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root).await
     }
 
+    /// [`Self::retire_staged_payload_keys`] for a writerless recovery whose state is exactly the sealed end below the
+    /// tenure `hot`: the payloads an earlier writer claimed that the sealed root does not hold. `hot`'s own writer
+    /// retires the same set before it serves, and a payload it claims itself is left alone.
+    pub(in crate::pipeline) async fn retire_staged_payload_keys_below(&self, hot: super::super::AppendAuthority) -> Result<()> {
+        let Some(fenced) = hot.epoch.0.checked_sub(1) else { return Ok(()) };
+        let root = self.state().transactions.head().meta.staging_root().clone();
+        retire_unheld_payloads(&self.store, self.options.database, fenced, self.options.units.lineage(), &root).await
+    }
+
     pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
         Ok(self.publication_pages_under(authority, rtdb_log::segment_log::next(self.state().head)?))

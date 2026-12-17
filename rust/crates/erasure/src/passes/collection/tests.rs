@@ -482,7 +482,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
             frontier: Version(7), through: CatalogLsn(7), root: [1; 32], codec: 1, chain: [0; 32], fold: [0; 32],
             t_through: Timestamp(1), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         },
-        through: Lsn(7), last_masking: Lsn(0), depth: 0,
+        through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
     };
     let bytes = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap().object().encode().unwrap();
     root_object(CHILD, Lsn(7), 1, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
