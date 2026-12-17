@@ -92,6 +92,14 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                 ("PUT /test-bucket/registers/one", "409 Conflict", "", "<Error><Code>InvalidToken</Code></Error>", Some("if-match: \"FiXture\"")),
                 ("DELETE /test-bucket/registers/one", "204 No Content", "", "", Some("if-match: \"FiXture\"")),
                 ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>", Some("if-match: \"FiXture\"")),
+                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
+                    "<ListBucketResult><IsTruncated>false</IsTruncated>",
+                    "<NextContinuationToken>more</NextContinuationToken></ListBucketResult>",
+                ), None),
+                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
+                    "<ListBucketResult><Name>test-bucket</Name><Prefix>registers/</Prefix>",
+                    "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
+                ), None),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -161,6 +169,10 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         assert!(matches!(provider.registers.replace(&key, &current, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
+        let ctx = ReadContext::foreground();
+        assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
+        let empty = provider.registers.list_page(None, None, 1, &ctx).await.unwrap();
+        assert!(empty.entries.is_empty() && empty.next.is_none());
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
