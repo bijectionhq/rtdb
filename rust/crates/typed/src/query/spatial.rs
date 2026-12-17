@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_geometry::{
     Coords, Geometry, GeometryDeclaration, GeometryRefusal, GeometrySpace, GeometryWork, Kind as GeometryKind, Size, cells,
     predicates::{
-        BoxRegion, CoverPredicate, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES, classify_box, point_distance,
+        BoxRegion, CoverPredicate, box_relation::box_intersects, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES, classify_box, point_distance,
         prepared::{Preparation, PreparedGeometry},
     },
     spatial_read::geometry_error,
@@ -83,10 +83,6 @@ impl<'a> SpatialProbe<'a> {
             .ok_or("A spatial read must fix every partition field within the prefix bound")?;
         let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
         let area = area.prepare()?;
-        if shapes && matches!(area, Area::Box(_)) {
-            // No exact predicate relates a longitude and latitude box to a shape.
-            return Err("A box read selects stored points: read a geometry column with Intersects".into());
-        }
         Ok(Self {
             query, column, area, prefixes, partitions: projection.partitions, inspected: 0,
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
@@ -434,7 +430,7 @@ impl Area {
         Ok(held.then_some(F64(0.0)))
     }
 
-    /// The score of a stored geometry: zero where a region meets it or lies within its distance of it, its geodesic
+    /// The score of a stored geometry: zero where a box or region meets it or lies within its distance of it, its geodesic
     /// distance from a distance area's origin, which is zero where the origin lies in it. A point scores as a stored
     /// point does; an empty geometry meets nothing.
     pub(super) fn shape_score(&self, geometry: Geometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
@@ -443,8 +439,10 @@ impl Area {
         work.scoped(|work| {
             let shape = PreparedGeometry::new(geometry, Preparation::Topology, work)?;
             Ok(match self {
-                // A box read over shapes is refused when the probe is made.
-                Self::Empty | Self::Box(_) => None,
+                Self::Empty => None,
+                // A shape meets a box where a position of it lies between
+                // the box's meridians and parallels, sides included.
+                Self::Box(area) => box_intersects(&shape, *area, work)?.then_some(F64(0.0)),
                 Self::Distance { origin, radius_m, .. } => {
                     let distance = origin.distance(&shape, work)?;
                     (distance <= *radius_m).then_some(F64(distance))

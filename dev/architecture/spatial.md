@@ -62,7 +62,7 @@ Before fetching a row it discards postings outside the logical ring, secondary p
 This also excludes unrelated points at ancestor keys from the candidate budget.
 The admitted row version still decides the exact score, even if it lies beyond the current ring.
 The fetched row decides a shape (`SpatialProbe::row_score`): a region intersects it or lies within its distance, and a distance read scores it by the geodesic distance to its nearest part.
-A box read over a geometry column is refused: no exact predicate relates a longitude and latitude box to a shape, so such a read uses `Intersects` with a polygon.
+A box read over a geometry column keeps the shapes a position of which lies in the closed box (`rtdb_geometry::predicates::box_relation`). Meridian sides are great elliptic arcs. A shape edge lies in a plane through the centre, so its part between the box's meridians reaches the latitudes between its ends and the plane's vertex, which settles the parallel sides without densifying them. An area that no edge brings into the box holds the box or misses it, and one corner settles that. Poles and both names of the antimeridian follow the point rule.
 
 A distance read seeks rings: the first from the larger of 1 km and its continuation distance, each next four times wider and bounded by the radius, each seeking only leaves no earlier ring sought.
 It stops when the page holds its lookahead hit within the current ring, since every point outside ranks after it, or when the ring reaches the radius.
@@ -79,6 +79,6 @@ Over a geometry column a region first drops, by the payload alone, every posting
 ## Remaining adapter requirements
 
 A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `Knn` or `Intersects` with XY WKB and an optional distance) and fixes every declared partition field by equality or membership.
-A typed spatial index holds points and stored geometries. A box over a geometry column is refused.
+A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly.
 Postings a region drops before reading their rows spend no candidate; the section budget bounds them.
 A partitioned SQL spatial declaration still scans each owned place and filters covers after the partition values, because SQL predicate equality does not constrain its partition prefix.

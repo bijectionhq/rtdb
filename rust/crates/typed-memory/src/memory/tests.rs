@@ -2374,12 +2374,21 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     assert_eq!(ids(&db, region(&world, None, 10)).0, vec![3]);
     assert!(ids(&db, region(&east, None, 10)).0.is_empty());
 
-    // A box relates no shape exactly, so it is refused over a geometry column; a non-canonical geometry is refused.
-    let mut boxed = region(&world, None, 10);
-    let Shape::Spatial { area, .. } = &mut boxed.shape else { unreachable!() };
-    *area = SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(1.0), north: F64(1.0) };
-    let at = db.cut().basis.position();
-    assert!(complete(db.read(&[boxed], Some(at), &scope, 1 << 20, Timestamp(9), None)).is_err());
+    // A box meets a shape exactly: the moved polygon's northern edge bows to 75.054 degrees between its corners at 75,
+    // so a box from 75.02 meets it and one from 75.1 does not. Each shape is read once.
+    let boxed = |west: f64, south: f64, east: f64, north: f64| {
+        let mut query = region(&world, None, 10);
+        let Shape::Spatial { area, .. } = &mut query.shape else { unreachable!() };
+        *area = SpatialArea::Within { west: F64(west), south: F64(south), east: F64(east), north: F64(north) };
+        query
+    };
+    assert_eq!(ids(&db, boxed(104.0, 75.02, 106.0, 76.0)).0, vec![1]);
+    assert!(ids(&db, boxed(104.0, 75.1, 106.0, 76.0)).0.is_empty());
+    assert_eq!(ids(&db, boxed(9.0, 9.0, 11.0, 11.0)).0, vec![3]);
+    let (mut both, _) = ids(&db, boxed(0.0, 0.0, 120.0, 80.0));
+    both.sort_unstable();
+    assert_eq!(both, vec![1, 3]);
+    // A non-canonical geometry is refused.
     let mut bad = point_wkb_with_negative_zero();
     bad.push(0);
     assert!(!rtdb_typed::model::canonical_geometry(&bad));

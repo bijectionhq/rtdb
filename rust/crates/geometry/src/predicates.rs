@@ -2,6 +2,7 @@
 //! Index covers accelerate these answers and never replace their predicates.
 #[cfg(test)]
 mod arc_intervals_tests;
+pub mod box_relation;
 pub(crate) mod collection;
 pub mod evaluation;
 pub mod operation;
