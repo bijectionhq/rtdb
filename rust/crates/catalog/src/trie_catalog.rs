@@ -28,7 +28,7 @@ pub struct ForkCap {
     pub system_time: Timestamp,
     /// Optional valid-time upper bound (inclusive) for bitemporal forks: inherited parent events whose valid interval
     /// lies strictly after `valid_time` are hidden, and straddling intervals are clipped to `[MIN, valid_time]`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub valid_time: Option<Timestamp>,
 }
 

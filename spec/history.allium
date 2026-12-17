@@ -146,6 +146,7 @@
 -- A fork or checkpointed loss successor copies the witnessed floor from its registered predecessor root, including when its data selection is capped below that root.
 -- A declared-loss successor that starts from an unflushed inherited birth retains the already registered birth floor.
 -- A historical or bitemporal fork records its exact `(position, system_time, valid_time)` cut in `ForkRoot` and `ForkCap` in O(1) zero-copy without synchronously scanning parent data pages or rebuilding census.
+-- Positional encodings of `ForkCap` retain the valid-time option even when the cut has no valid-time bound.
 -- An inherited `ForkCap` lazily hides and clips parent events outside its `(valid_time, system_time)` coordinate across persisted reads, index scans, and compaction merges while preserving ancestral erases and leaving child writes uncapped.
 -- A published run's sealed `PageDirectory` (`RTDBDIR3`) may carry salted per-page `PageZoneMap` summaries (IFC label/place bitset, erasure-unit bloom and single-unit salted commitment, `all_erased_before_epoch`, and bitemporal valid-time min-max bounds) alongside optional salted audit commitments while remaining backward-compatible with `RTDBDIR1` and `RTDBDIR2` fixtures.
 -- Zone-map pruning skips unreadable, out-of-window, or all-erased pages in O(1) before fetching or decompressing them with zero false negatives, and stores no raw plaintext labels or un-erased PII because its salt lives strictly inside the erasure-puncturable directory.

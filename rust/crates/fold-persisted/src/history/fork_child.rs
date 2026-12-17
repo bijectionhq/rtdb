@@ -296,6 +296,16 @@ mod tests {
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
 
+    #[test]
+    fn fork_caps_keep_the_valid_time_slot_in_positional_encoding() {
+        let caps = [
+            ForkCap { at: 5, position: 3, system_time: Timestamp(30), valid_time: None },
+            ForkCap { at: 8, position: 6, system_time: Timestamp(60), valid_time: Some(Timestamp(40)) },
+        ];
+        let bytes = bincode::serialize(&caps).unwrap();
+        assert_eq!(bincode::deserialize::<[ForkCap; 2]>(&bytes).unwrap(), caps);
+    }
+
     fn timed(position: u64, time: i64) -> Cut {
         Cut { basis: Basis::new(PARENT, position), system_time: Timestamp(time) }
     }
