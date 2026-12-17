@@ -165,22 +165,8 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn edit_reaction_registry(
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, edits: &mut TreeEdits,
     ) -> Result<()> {
-        let base = self.pages.root(roots.slots).await?;
-        let at = self.pages.root(historical.slots).await?;
         let stock_range = KeyNamespace::EnrollmentById.key()..KeyNamespace::DatabaseStock.end();
-        if let Some(base) = &base {
-            rtdb_cow_tree::visit(&self.pages, base, stock_range.clone(), self.memory, |row| {
-                edits.insert(row.key, None);
-                Ok(true)
-            }).await?;
-        }
-        if let Some(at) = &at {
-            rtdb_cow_tree::visit(&self.pages, at, stock_range, self.memory, |row| {
-                edits.insert(row.key, Some(row.value));
-                Ok(true)
-            }).await?;
-        }
-        Ok(())
+        self.rewind_range(roots, historical, stock_range, edits, |_| Ok(())).await
     }
 
     pub(super) async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {

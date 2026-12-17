@@ -25,6 +25,7 @@ Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
 `rtdb-cow-tree` traverses pages by key and writes empty summary bytes for newly allocated references.
+Its structural diff compares two roots range by range and skips any subtree whose page descriptor both trees share, so comparing a checkpoint with a later root costs the change between them.
 The `RTDBCOW2` root reference and the Arrow branch page retain their existing summary fields, with the original bytes carried forward for reused child references.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.

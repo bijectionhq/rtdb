@@ -459,6 +459,184 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     })
 }
 
+/// One key in a range whose row differs between a base tree and a head tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Difference {
+    /// Only the base holds the key.
+    Removed(Row),
+    /// Only the head holds the key.
+    Inserted(Row),
+    /// Both hold the key with different values.
+    Replaced { key: Vec<u8>, before: Vec<u8>, after: Vec<u8> },
+}
+
+impl Difference {
+    pub fn key(&self) -> &[u8] {
+        match self {
+            Self::Removed(row) | Self::Inserted(row) => &row.key,
+            Self::Replaced { key, .. } => key,
+        }
+    }
+
+    /// The key and the head's value for it, absent where the head no longer holds the key.
+    pub fn into_head(self) -> (Vec<u8>, Option<Vec<u8>>) {
+        match self {
+            Self::Removed(row) => (row.key, None),
+            Self::Inserted(row) => (row.key, Some(row.value)),
+            Self::Replaced { key, after, .. } => (key, Some(after)),
+        }
+    }
+}
+
+/// Visits, in key order, every key in `range` whose row differs between `base` and `head` (an absent root is the empty tree).
+///
+/// Two references to pages with the same descriptor authenticate the same rows, so a subtree both trees share is skipped
+/// without being read.
+/// Trees that share every page outside the edits separating them are compared by reading O(changes × height) pages.
+pub async fn diff(
+    store: &dyn PageReader,
+    base: Option<&RootRef>,
+    head: Option<&RootRef>,
+    range: Range<Vec<u8>>,
+    memory: &Arc<MemoryBudget>,
+    mut difference: impl FnMut(Difference) -> Result<bool> + Send,
+) -> Result<()> {
+    if range.start >= range.end {
+        return Ok(());
+    }
+    let mut base = DiffCursor::new(base);
+    let mut head = DiffCursor::new(head);
+    loop {
+        let next = match (base.front(), head.front()) {
+            (None, None) => return Ok(()),
+            (Some(DiffItem::Row(row)), other) if other.is_none_or(|other| other.starts_after(&row.key)) => {
+                Some(Difference::Removed(base.pop_row()))
+            }
+            (other, Some(DiffItem::Row(row))) if other.is_none_or(|other| other.starts_after(&row.key)) => {
+                Some(Difference::Inserted(head.pop_row()))
+            }
+            (Some(DiffItem::Row(before)), Some(DiffItem::Row(after))) => {
+                debug_assert_eq!(before.key, after.key);
+                let before = base.pop_row();
+                let after = head.pop_row();
+                (before.value != after.value)
+                    .then_some(Difference::Replaced { key: before.key, before: before.value, after: after.value })
+            }
+            (Some(left), Some(right)) if left.shares_page(right) => {
+                base.pending.pop();
+                head.pending.pop();
+                None
+            }
+            (left, right) => {
+                if DiffItem::expands_before(left, right) {
+                    base.expand(store, &range, memory).await?;
+                } else {
+                    head.expand(store, &range, memory).await?;
+                }
+                None
+            }
+        };
+        if let Some(next) = next
+            && !difference(next)?
+        {
+            return Ok(());
+        }
+    }
+}
+
+enum DiffItem {
+    /// A whole tree, whose fences are known only once its page is read.
+    Root(RootRef),
+    Subtree(Edge),
+    Row(Row),
+}
+
+impl DiffItem {
+    fn page(&self) -> Option<&RootRef> {
+        match self {
+            Self::Root(root) | Self::Subtree(Edge { root, .. }) => Some(root),
+            Self::Row(_) => None,
+        }
+    }
+
+    /// The smallest key this item can hold, absent for a whole tree.
+    fn first(&self) -> Option<&[u8]> {
+        match self {
+            Self::Root(_) => None,
+            Self::Subtree(edge) => Some(&edge.first),
+            Self::Row(row) => Some(&row.key),
+        }
+    }
+
+    fn starts_after(&self, key: &[u8]) -> bool {
+        self.first().is_some_and(|first| first > key)
+    }
+
+    fn shares_page(&self, other: &Self) -> bool {
+        self.page().zip(other.page()).is_some_and(|(left, right)| left.descriptor() == right.descriptor())
+    }
+
+    /// Whether the base front expands before the head front: the higher page first, so a lower page the other tree shares
+    /// can meet it at its own height, then the page whose keys start first.
+    fn expands_before(base: Option<&Self>, head: Option<&Self>) -> bool {
+        let (Some(base_page), Some(head_page)) = (base.and_then(Self::page), head.and_then(Self::page)) else {
+            return base.and_then(Self::page).is_some();
+        };
+        match base_page.height.cmp(&head_page.height) {
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Equal => base.and_then(Self::first) <= head.and_then(Self::first),
+        }
+    }
+}
+
+/// The unvisited part of one tree in a diff, nearest item last.
+/// Rows wait only at the front, so at most one leaf's rows are pending, held under that leaf's read charge.
+struct DiffCursor {
+    pending: Vec<DiffItem>,
+    leaf: Option<Arc<MemoryReservation>>,
+}
+
+impl DiffCursor {
+    fn new(root: Option<&RootRef>) -> Self {
+        Self { pending: root.cloned().map(DiffItem::Root).into_iter().collect(), leaf: None }
+    }
+
+    fn front(&self) -> Option<&DiffItem> {
+        self.pending.last()
+    }
+
+    fn pop_row(&mut self) -> Row {
+        let Some(DiffItem::Row(row)) = self.pending.pop() else { unreachable!("the diff front is a row") };
+        if !matches!(self.pending.last(), Some(DiffItem::Row(_))) {
+            self.leaf = None;
+        }
+        row
+    }
+
+    async fn expand(&mut self, store: &dyn PageReader, range: &Range<Vec<u8>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let (root, edge) = match self.pending.pop() {
+            Some(DiffItem::Root(root)) => (root, None),
+            Some(DiffItem::Subtree(edge)) => (edge.root.clone(), Some(edge)),
+            _ => unreachable!("the expanded diff front is a page"),
+        };
+        let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
+        match page {
+            DecodedPage::Branch(children) => {
+                self.pending.extend(children.into_edges(Some(range)).into_iter().rev().map(DiffItem::Subtree));
+            }
+            DecodedPage::Leaf(rows) => {
+                let rows = rows.into_rows(Some(range));
+                if !rows.is_empty() {
+                    self.leaf = charge;
+                }
+                self.pending.extend(rows.into_iter().rev().map(DiffItem::Row));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<RootRef>> {
     reachable_many(store, [root.clone()]).await
 }
@@ -603,11 +781,13 @@ mod tests {
     struct AllocatedPages {
         allocated: Mutex<BTreeMap<PhysicalObjectName, Bytes>>,
         next: std::sync::atomic::AtomicU64,
+        reads: std::sync::atomic::AtomicU64,
     }
 
     #[async_trait::async_trait]
     impl PageReader for AllocatedPages {
         async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.allocated
                 .lock()
                 .unwrap()
@@ -910,5 +1090,149 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    async fn differences(
+        store: &AllocatedPages, base: Option<&RootRef>, head: Option<&RootRef>, range: Range<Vec<u8>>, memory: &Arc<MemoryBudget>,
+    ) -> Vec<Difference> {
+        let mut found = Vec::new();
+        diff(store, base, head, range, memory, |difference| {
+            found.push(difference);
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        found
+    }
+
+    async fn naive_differences(
+        store: &AllocatedPages, base: Option<&RootRef>, head: Option<&RootRef>, range: Range<Vec<u8>>, memory: &Arc<MemoryBudget>,
+    ) -> Vec<Difference> {
+        let mut rows = BTreeMap::<Vec<u8>, (Option<Vec<u8>>, Option<Vec<u8>>)>::new();
+        if let Some(base) = base {
+            for row in scan(store, base, range.clone(), memory).await.unwrap() {
+                rows.entry(row.key).or_default().0 = Some(row.value);
+            }
+        }
+        if let Some(head) = head {
+            for row in scan(store, head, range, memory).await.unwrap() {
+                rows.entry(row.key).or_default().1 = Some(row.value);
+            }
+        }
+        rows.into_iter()
+            .filter_map(|(key, sides)| match sides {
+                (Some(value), None) => Some(Difference::Removed(Row { key, value })),
+                (None, Some(value)) => Some(Difference::Inserted(Row { key, value })),
+                (Some(before), Some(after)) if before != after => Some(Difference::Replaced { key, before, after }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn reads(store: &AllocatedPages) -> u64 {
+        store.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    #[tokio::test]
+    async fn diff_reads_only_the_unshared_spine_of_an_edited_tree() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(256 << 20);
+        let count = MAX_LEAF_ROWS * (MAX_FANOUT + 1);
+        let base = apply(&store, None, (0..count).map(put).collect(), &memory).await.unwrap().unwrap();
+        assert_eq!(base.height, 2);
+        let head = apply(
+            &store,
+            Some(&base),
+            vec![Edit::Put(Row { key: key(5), value: b"replaced".to_vec() }), Edit::Delete(key(6))],
+            &memory,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let pages = reachable(&store, &base).await.unwrap().len() as u64;
+
+        let before = reads(&store);
+        let found = differences(&store, Some(&base), Some(&head), Vec::new()..vec![u8::MAX; 5], &memory).await;
+        assert_eq!(found, [
+            Difference::Replaced { key: key(5), before: key(5), after: b"replaced".to_vec() },
+            Difference::Removed(Row { key: key(6), value: key(6) }),
+        ]);
+        let spine = reads(&store) - before;
+        assert_eq!(spine, 2 * (u64::from(base.height) + 1));
+        assert!(pages > 10 * spine);
+
+        let before = reads(&store);
+        assert!(differences(&store, Some(&base), Some(&base), Vec::new()..vec![u8::MAX; 5], &memory).await.is_empty());
+        assert_eq!(reads(&store), before);
+    }
+
+    #[tokio::test]
+    async fn diff_agrees_with_full_scans_for_shared_and_independently_built_trees() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(256 << 20);
+        let count = 3 * MAX_LEAF_ROWS + 100;
+        let base = apply(&store, None, (0..count).map(put).collect(), &memory).await.unwrap().unwrap();
+        let mut head = Some(base.clone());
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move |bound: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as usize % bound
+        };
+        for round in 0..24 {
+            let mut edits = BTreeMap::new();
+            for _ in 0..1 + next(40) {
+                let index = next(count + 200);
+                let edit = match next(3) {
+                    0 => Edit::Delete(key(index)),
+                    1 => Edit::Put(Row { key: key(index), value: vec![round as u8; 1 + next(6)] }),
+                    _ => Edit::Put(Row { key: [key(index), vec![0]].concat(), value: key(round) }),
+                };
+                edits.insert(edit.key().to_vec(), edit);
+            }
+            head = apply(&store, head.as_ref(), edits.into_values().collect(), &memory).await.unwrap();
+        }
+        let head = head.unwrap();
+        let rebuilt = apply(
+            &store,
+            None,
+            scan(&store, &head, Vec::new()..vec![u8::MAX; 6], &memory).await.unwrap().into_iter().map(Edit::Put).collect(),
+            &memory,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        for range in [Vec::new()..vec![u8::MAX; 6], key(17)..key(MAX_LEAF_ROWS + 3), key(count)..key(count + 300)] {
+            let expected = naive_differences(&store, Some(&base), Some(&head), range.clone(), &memory).await;
+            assert_eq!(differences(&store, Some(&base), Some(&head), range.clone(), &memory).await, expected);
+            assert_eq!(differences(&store, Some(&base), Some(&rebuilt), range.clone(), &memory).await, expected);
+            let reversed = naive_differences(&store, Some(&head), Some(&base), range.clone(), &memory).await;
+            assert_eq!(differences(&store, Some(&head), Some(&base), range, &memory).await, reversed);
+        }
+        assert!(!naive_differences(&store, Some(&base), Some(&head), Vec::new()..vec![u8::MAX; 6], &memory).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn diff_against_an_empty_tree_reports_every_row_and_stops_when_asked() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let root = apply(&store, None, (0..MAX_LEAF_ROWS + 1).map(put).collect(), &memory).await.unwrap().unwrap();
+        let everything = Vec::new()..vec![u8::MAX; 5];
+
+        let inserted = differences(&store, None, Some(&root), everything.clone(), &memory).await;
+        assert_eq!(inserted, (0..MAX_LEAF_ROWS + 1).map(|i| Difference::Inserted(Row { key: key(i), value: key(i) })).collect::<Vec<_>>());
+        let removed = differences(&store, Some(&root), None, key(3)..key(5), &memory).await;
+        assert_eq!(removed, (3..5).map(|i| Difference::Removed(Row { key: key(i), value: key(i) })).collect::<Vec<_>>());
+        assert!(differences(&store, None, None, everything.clone(), &memory).await.is_empty());
+        assert!(differences(&store, Some(&root), None, key(5)..key(5), &memory).await.is_empty());
+
+        let mut seen = Vec::new();
+        diff(&store, Some(&root), None, everything, &memory, |difference| {
+            seen.push(difference.into_head());
+            Ok(seen.len() < 2)
+        })
+        .await
+        .unwrap();
+        assert_eq!(seen, [(key(0), None), (key(1), None)]);
     }
 }

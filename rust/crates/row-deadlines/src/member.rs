@@ -103,18 +103,10 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, edits: &mut TreeEdits,
     ) -> Result<()> {
         let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
-        if let Some(root) = self.pages.root(roots.slots).await? {
-            for row in rtdb_cow_tree::scan(&self.pages, &root, range.clone(), self.memory).await? {
-                edits.insert(row.key, None);
-            }
-        }
-        if let Some(root) = self.pages.root(historical.slots).await? {
-            for row in rtdb_cow_tree::scan(&self.pages, &root, range, self.memory).await? {
-                let _: MemberProgress = decode_envelope(MEMBER_FORMAT, &row.value)?;
-                edits.insert(row.key, Some(row.value));
-            }
-        }
-        Ok(())
+        self.rewind_range(roots, historical, range, edits, |value| {
+            let _: MemberProgress = decode_envelope(MEMBER_FORMAT, value)?;
+            Ok(())
+        }).await
     }
 }
 

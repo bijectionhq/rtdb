@@ -296,19 +296,11 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version, edits: &mut TreeEdits,
     ) -> Result<()> {
         let range = prefix_keys(KeyNamespace::ReactionLaneProgress.key());
-        let current = self.pages.root(roots.slots).await?;
-        if let Some(root) = &current {
-            for row in rtdb_cow_tree::scan(&self.pages, root, range.clone(), self.memory).await? {
-                edits.insert(row.key, None);
-            }
-        }
-        if let Some(root) = self.pages.root(historical.slots).await? {
-            for row in rtdb_cow_tree::scan(&self.pages, &root, range, self.memory).await? {
-                let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, &row.value)?;
-                if !progress.validates(marker) { return Err(invalid("Invalid checkpointed reaction progress")); }
-                edits.insert(row.key, Some(row.value));
-            }
-        }
+        self.rewind_range(roots, historical, range, edits, |value| {
+            let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, value)?;
+            if !progress.validates(marker) { return Err(invalid("Invalid checkpointed reaction progress")); }
+            Ok(())
+        }).await?;
         for mut entry in self.reaction_enrollments(historical).await? {
             if entry.layout().is_some() {
                 entry.reopen(marker);

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
 use rtdb_history::{fork_filter::ForkFilter, row_deadline::{REACTION_PURPOSE, RowAddress, Slots}};
 use rtdb_typed::submit::reaction::ReactionAddress;
@@ -160,6 +160,24 @@ impl RowDeadlineIndex<'_> {
         self.edit_member_progress_rewind(roots, historical, edits).await?;
         self.edit_reaction_lanes(roots, historical, marker, edits).await
     }
+
+    /// Stages the edits that return `range` of the slot tree to its content at the `historical` checkpoint.
+    /// Only keys whose rows differ are edited, found by a structural diff that skips every page the checkpoint still shares
+    /// with the current root, so a rewind costs the change since the checkpoint rather than the size of either range.
+    /// `admit` checks each checkpointed value the rewind restores.
+    pub(super) async fn rewind_range(
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, range: Range<Vec<u8>>, edits: &mut TreeEdits,
+        mut admit: impl FnMut(&[u8]) -> Result<()> + Send,
+    ) -> Result<()> {
+        let current = self.pages.root(roots.slots).await?;
+        let checkpoint = self.pages.root(historical.slots).await?;
+        rtdb_cow_tree::diff(&self.pages, current.as_ref(), checkpoint.as_ref(), range, self.memory, |difference| {
+            let (key, value) = difference.into_head();
+            if let Some(value) = &value { admit(value)?; }
+            edits.insert(key, value);
+            Ok(true)
+        }).await
+    }
 }
 
 pub(super) fn cut_key(at: Version) -> Vec<u8> {
@@ -194,6 +212,35 @@ mod tests {
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_rewind_edits_only_the_keys_changed_since_its_checkpoint() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let key = |i: u32| [KeyNamespace::ReactionMemberProgress.key(), i.to_be_bytes().to_vec()].concat();
+        let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
+        let seeded: TreeEdits = (0..5000).map(|i| (key(i), Some(vec![1]))).collect();
+        let checkpoint = RowDeadlineRoots { slots: index.apply(None, None, seeded, None).await.unwrap(), fired: None };
+        let base = index.pages.root(checkpoint.slots).await.unwrap();
+        let changed = TreeEdits::from([(key(7), Some(vec![2])), (key(4000), None), (key(9000), Some(vec![3]))]);
+        let current = RowDeadlineRoots { slots: index.apply(checkpoint.slots, base.as_ref(), changed, None).await.unwrap(), fired: None };
+
+        let mut edits = TreeEdits::new();
+        let mut admitted = Vec::new();
+        index.rewind_range(current, checkpoint, range.clone(), &mut edits, |value| {
+            admitted.push(value.to_vec());
+            Ok(())
+        }).await.unwrap();
+        assert_eq!(edits, TreeEdits::from([(key(7), Some(vec![1])), (key(4000), Some(vec![1])), (key(9000), None)]));
+        assert_eq!(admitted, [vec![1], vec![1]]);
+
+        let mut unchanged = TreeEdits::new();
+        index.rewind_range(checkpoint, checkpoint, range.clone(), &mut unchanged, |_| Err(invalid("no value is restored"))).await.unwrap();
+        assert!(unchanged.is_empty());
+        let refused = index.rewind_range(current, checkpoint, range, &mut TreeEdits::new(), |_| Err(invalid("refused"))).await;
+        assert_eq!(refused.unwrap_err().message.as_deref(), Some("refused"));
+    }
 
     #[tokio::test]
     async fn trimming_retires_more_than_one_batch_of_checkpoints() {

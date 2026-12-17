@@ -128,6 +128,10 @@
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
 -- Reapplying automatic expiry edits that leave both orders identical preserves the slot root.
+-- A reaction rewind returns the checkpointed enrollment, stock, lane progress and member progress ranges of the slot root to their content at the selected checkpoint.
+-- It edits only the keys whose rows differ between the current slot root and that checkpoint, found by a structural diff that skips every page the two roots share.
+-- Two page references with the same descriptor authenticate the same rows, so the diff reads pages in proportion to the change since the checkpoint rather than to either range.
+-- The rewind checks each checkpointed value it restores, and a key it leaves unchanged keeps its current value.
 
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
