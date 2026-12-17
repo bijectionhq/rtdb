@@ -213,9 +213,6 @@ pub(super) fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
-    let first = if first.is_none() && access == RowAccess::All && answer.uses_rank_routers() {
-        router_model_change(view, answer)?
-    } else { first };
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
@@ -335,34 +332,6 @@ pub(super) fn answer_changed(
         return Ok(conflict(!agrees));
     }
     Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
-}
-
-/// A different calibration or model can change an approximate observation without a row write.
-fn router_model_change(view: &View<'_>, answer: &RecordedAnswer) -> Result<Option<Version>> {
-    use crate::typed::routers::{model_id, router_models_table};
-
-    let models = router_models_table();
-    if !view.head.snapshot().contains_table(&models) { return Ok(None); }
-    let at = answer.witness().cut();
-    let footprint = answer.witness().footprint();
-    let indexed = footprint.memberships().next().is_some();
-    let predicate = &answer.query().predicate;
-    let rows = view.reads.range(&models, &[], &[])?;
-    for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event_after(event, at)) {
-        let StoredOperation::Put(cells) = &event.operation else { continue; };
-        let scope = model_id(cells)?.scope;
-        let selected = if indexed {
-            predicate.places.contains(&scope.place) || footprint.covers_place(&scope.place)
-        } else {
-            predicate.admits_place(&scope.place)
-        };
-        if selected && footprint.sections().any(|key| {
-            key.table == scope.table && key.generation == scope.table_generation && key.identity == scope.projection
-        }) {
-            return Ok(Some(view.cut.basis.version()));
-        }
-    }
-    Ok(None)
 }
 
 /// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
@@ -587,7 +556,16 @@ fn witness_part_at(
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
         let rows = view.reads.range(&lifecycle, &lo, &hi)?;
-        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+        let transition = first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?;
+        // A model row holds the whole router, so it is read only where one was written since the witness.
+        let models = crate::typed::routers::router_models_table();
+        let calibration = if crate::typed::routers::router_table_changed(view.head, &models, since) {
+            let rows = view.reads.range(&models, &lo, &hi)?;
+            first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+        } else {
+            None
+        };
+        transition.into_iter().chain(calibration).min()
     } else {
         None
     };
@@ -895,16 +873,37 @@ pub(super) fn first_router_change<'a>(
     for event in events.filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let generation = decode_generation(cells)?;
-        let scope = &generation.id().scope;
-        if !predicate.admits_place(&scope.place) || !owned(&scope.place) || !learned.iter().any(|section| {
-            section.table == scope.table && section.identity == scope.projection && section.generation == scope.table_generation
-        }) {
-            continue;
-        }
+        if !routes(&generation.id().scope, learned, predicate, owned) { continue; }
         let Some(version) = generation_transition(&generation) else { continue; };
         if version > at.basis.version() {
             first = Some(first.map_or(version, |before: Version| before.min(version)));
         }
     }
     Ok(first)
+}
+
+/// A calibration changes how many cells an approximate read opens, so its hits can change while no row of the table and no
+/// lifecycle row is written.
+pub(super) fn first_calibration<'a>(
+    events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
+    owned: &dyn Fn(&[u8]) -> bool,
+) -> Result<Option<Version>> {
+    let mut first = None;
+    for event in events.filter(|event| event_after(event, at)) {
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let Some(scope) = crate::typed::routers::calibrated_scope(cells)? else { continue };
+        if !routes(&scope, learned, predicate, owned) { continue; }
+        let version = event_version(event).map_or(at.basis.version(), Version);
+        first = Some(first.map_or(version, |before: Version| before.min(version)));
+    }
+    Ok(first)
+}
+
+/// Whether a router of `scope` serves one of the `learned` sections at a place this evaluation reads.
+fn routes(
+    scope: &rtdb_index::generation::RouterScope, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, owned: &dyn Fn(&[u8]) -> bool,
+) -> bool {
+    predicate.admits_place(&scope.place) && owned(&scope.place) && learned.iter().any(|section| {
+        section.table == scope.table && section.identity == scope.projection && section.generation == scope.table_generation
+    })
 }

@@ -394,12 +394,6 @@ impl RecordedAnswer {
         self.aggregate_page || self.signed_vector || matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. })
     }
 
-    pub fn uses_rank_routers(&self) -> bool {
-        (self.signed_vector && matches!(self.query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)))
-            || matches!(self.query.shape, Shape::Fuse { ref components, .. } if components.iter().any(|component|
-                matches!(component.rank, crate::query::FuseRank::Vector { near, .. } if near != Some(Nearness::Exact))))
-    }
-
     fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {
         matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
             && Self::bounded_places(query, indexed)

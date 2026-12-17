@@ -357,6 +357,9 @@ After activation the place owner pins that version and selects up to 1,024 visib
 Up to 16 leave-one-out probes compare the learned lists with exact cosine neighbours from that held sample.
 The next model-row commit binds the measured list budget to the activation version and unions the sampled units with the training provenance.
 The router tree and signed section identity stay the same.
+A calibration writes no lifecycle row and no row of the table, yet it changes how many cells an approximate read opens.
+Live judgments, witness guards and answer guards therefore read it as a router change (`first_calibration`), and the change feed selects the watchers of its place (`changed_router_places`).
+A vector footprint does not say whether its read was exact, so an exact watcher also reads again.
 A sample unit erase taints the entire generation and purges the model versions and their learned sections.
 The writer makes the calibration its next router job and keeps the activation pinned through publication in the same maintenance pass.
 If the activation cut has retired across a restart, the planner stages a new generation from a retained cut.

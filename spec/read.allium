@@ -1030,7 +1030,8 @@ entity TypedChangeFeed {
     -- A data-only commit can deliver rows without ending the indexed selection.
     -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
-    -- A table-scoped router transition can select a witness without a data-row touch.
+    -- A table-scoped router transition or calibration can select a witness without a data-row touch.
+    -- A calibration committed after a vector witness invalidates it like an activation, in live and ordered judgments alike, because it changes how many cells an approximate read opens.
     -- If the activity window is uncertain the driver judges all live witnesses at the held cut.
     -- An invalidated witness is detached from the judgment index while its row deliveries drain.
     -- A registry change invalidates the interest after delivery drains through the complete invalidating commit.

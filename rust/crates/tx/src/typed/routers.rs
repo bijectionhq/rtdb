@@ -164,7 +164,20 @@ pub(crate) fn generation_transition(generation: &RouterGeneration) -> Option<Ver
     }
 }
 
-/// The logical places whose routing changed in this held activity window.
+/// The scope whose readers a model row reroutes: its calibration sets how many cells an approximate read opens, and no
+/// lifecycle row records it. A model staged without one serves no reader before its generation is activated.
+pub(crate) fn calibrated_scope(cells: &StructFields<Value>) -> Result<Option<RouterScope>> {
+    if cells.get("calibration").is_none() { return Ok(None); }
+    model_id(cells).map(|id| Some(id.scope))
+}
+
+/// Whether this head holds a write of the router table `table` above `after`. A flushed write counts by its flush.
+pub fn router_table_changed(head: &HeadState, table: &rtdb_value::id::TableRef, after: u64) -> bool {
+    head.live().last_writes().get(table).is_some_and(|at| at.tx_id.0 > i64::try_from(after).unwrap_or(i64::MAX))
+        || head.catalog().flushed(table).is_some_and(|through| through.0 > after)
+}
+
+/// The logical places whose routing changed in this held activity window, by a lifecycle transition or a calibration.
 pub async fn changed_router_places(
     head: &HeadState, storage: &Arc<BufferPool>, after: Version, cut: TimedCut, through: Version,
 ) -> Result<BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>> {
@@ -173,9 +186,22 @@ pub async fn changed_router_places(
     let lifecycle = router_generations_table();
     if !head.snapshot().contains_table(&lifecycle) { return Ok(BTreeSet::new()); }
     let mut admission = Admission::read(storage.read_memory())?;
-    let keys = BTreeSet::from([ReadKey::Range { table: lifecycle.clone(), lo: Vec::new(), hi: Vec::new() }]);
+    let models = router_models_table();
+    let calibrated = router_table_changed(head, &models, after.0);
+    let keys = std::iter::once(&lifecycle).chain(calibrated.then_some(&models)).map(|table| ReadKey::Range {
+        table: table.clone(), lo: Vec::new(), hi: Vec::new(),
+    }).collect();
     let reads = prefetch(head, storage, &keys, cut, &mut admission).await?;
     let mut places = BTreeSet::new();
+    if calibrated {
+        for event in reads.range(&models, &[], &[])?.iter().flat_map(|(_, events)| events) {
+            let StoredOperation::Put(cells) = &event.operation else { continue; };
+            let at = event.header().version().transaction_version();
+            if (event.position.is_none() || after < at && at <= through) && let Some(scope) = calibrated_scope(cells)? {
+                places.insert((scope.table, scope.place));
+            }
+        }
+    }
     for (_, events) in reads.range(&lifecycle, &[], &[])? {
         for event in events {
             let StoredOperation::Put(cells) = &event.operation else { continue; };

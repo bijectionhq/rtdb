@@ -98,7 +98,9 @@ use rows::{
     staged_place_changes, unmasked, unmasked_generation,
 };
 pub use witness::{Owns, OwnsTablePlace, WitnessPart, indexed_guard_part, witness_part, witness_part_for_tables, judge_unchanged_witness_parts, judge_witness_parts, live_witness};
-use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, ledger_erase_after, inherited_erase_since, first_router_change};
+use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, ledger_erase_after, inherited_erase_since};
+#[cfg(test)]
+use witness::{first_calibration, first_router_change};
 
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
 /// next needs instead of one at a time.
