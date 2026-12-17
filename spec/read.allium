@@ -308,7 +308,10 @@ entity TypedRead {
     -- A vector batch has a 256 KiB scratch charge ceiling; a larger single prefix uses scalar evaluation.
     -- Each candidate prefix is charged at a ceiling derived from its encoded entry before it is decoded.
     -- Batch boundaries never change the section frontier, signed contributor set or group identity.
-    -- Integer group sums use exact intermediate arithmetic and return null if the final value cannot be represented.
+    -- Every group sum, in rows, section batches and merged fragments, folds one exact linear measure of its signed non-null contributors and narrows it once at the end.
+    -- Integer group sums keep signed intermediate differences exact and return null if the final value cannot be represented.
+    -- A sum is null exactly when its net non-null contributor count is zero; contributors that cancel sum to zero.
+    -- A batch boundary or fragment never changes a group answer or turns it into a refusal.
     -- Floating group keys and extrema use the typed total order; a floating comparison is a residual rather than a section range bound.
     -- A floating sum is the exact sum of the admitted signed non-null multiset, rounded once to the nearest double with ties to even.
     -- An exact zero is positive zero; a net NaN, or net opposite infinities, is NaN; otherwise a net infinity or an out-of-range exact sum is that infinity.
@@ -1638,5 +1641,6 @@ entity CertifiedOwnerPage {
 -- Null inputs retain the group but do not enter a numeric measure.
 -- Integer overflow at publication, invalid multiplicity or refused fanout invalidates the entire step.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
--- Maintained floating sums and averages use the read subsystem's exact floating sum, including integer contributors to the same measure.
+-- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.
+-- A negative net integer or floating contributor count is an invalid multiplicity; a signed intermediate sum is not.
 -- A nonfinite total refuses publication, including when finite inputs overflow.

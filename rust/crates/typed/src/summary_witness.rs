@@ -133,7 +133,7 @@ impl SummaryMatch for SummaryWitness {
                     return Effect::Stable;
                 }
                 let answer = |inputs: &GroupInputs| {
-                    let mut aggregate = AggregateFold::covered(keys, measures);
+                    let mut aggregate = AggregateFold::new(keys, measures);
                     for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
                     aggregate.finish()
                 };

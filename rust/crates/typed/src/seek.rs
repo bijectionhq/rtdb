@@ -426,7 +426,7 @@ impl AggregatePrefix<'_> {
 }
 
 /// Chooses a section covering every column the predicate and measurements observe.
-/// A floating-point sum keeps row order because floating-point addition is order sensitive.
+/// A floating sum keeps the row path, because a section fragment carries no exact floating state.
 pub fn aggregate_index<'a>(
     def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
 ) -> Option<AggregateIndex<'a>> {

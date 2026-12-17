@@ -203,7 +203,7 @@ pub fn fold(
         JoinedMeasure::Min(_) => Measure::Min(format!("m{at}")),
         JoinedMeasure::Max(_) => Measure::Max(format!("m{at}")),
     }).collect();
-    let mut aggregate = AggregateFold::covered(&keys, &measures);
+    let mut aggregate = AggregateFold::new(&keys, &measures);
     let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
     let value = |column: &Column, pair: Pair| -> Value {
         let row = match column.side {

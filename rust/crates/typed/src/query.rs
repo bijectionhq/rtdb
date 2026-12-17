@@ -3,7 +3,7 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
-use rtdb_value::exact_sum::ExactSum;
+use rtdb_value::exact_sum::{LinearSum, Total};
 use crate::summary_witness::SummaryWitness;
 
 use rtdb_index::total::TotalFrame;
@@ -167,7 +167,7 @@ impl GroupFragment {
             key: self.key,
             measures: self.measures.into_iter().map(|measure| match measure {
                 MeasureFragment::Value(value) => value,
-                MeasureFragment::IntegerSum(sum) => MeasureFold::IntegerSum(Some(sum)).finish(),
+                MeasureFragment::IntegerSum(sum) => integer_sum(sum),
             }).collect(),
         }
     }
@@ -531,19 +531,10 @@ pub struct AggregateFold<'a> {
 }
 
 impl<'a> AggregateFold<'a> {
-    pub fn new(def: &TableDef, keys: &'a [String], measures: &'a [Measure]) -> Self {
-        Self::with_sums(keys, measures, |column| def.column(column).is_some_and(|field| field.ty == ColumnType::Float64))
-    }
-
-    pub(crate) fn covered(keys: &'a [String], measures: &'a [Measure]) -> Self {
-        Self::with_sums(keys, measures, |_| false)
-    }
-
-    fn with_sums(keys: &'a [String], measures: &'a [Measure], floating: impl Fn(&str) -> bool) -> Self {
+    pub fn new(keys: &'a [String], measures: &'a [Measure]) -> Self {
         let empty: Vec<_> = measures.iter().map(|measure| match measure {
             Measure::Count => MeasureFold::Count(Some(0)),
-            Measure::Sum(column) if floating(column) => MeasureFold::FloatSum(None),
-            Measure::Sum(_) => MeasureFold::IntegerSum(None),
+            Measure::Sum(_) => MeasureFold::Sum(LinearSum::default()),
             Measure::Min(_) => MeasureFold::Min(None),
             Measure::Max(_) => MeasureFold::Max(None),
         }).collect();
@@ -555,12 +546,19 @@ impl<'a> AggregateFold<'a> {
         self.push_repeated(&row.columns, 1);
     }
 
-    /// Folds the signed count of one admitted prefix whose aggregate inputs are constant.
+    /// Folds the live count of one admitted prefix whose aggregate inputs are constant.
+    /// A count and a sum also accept a negative count as an exact retraction;
+    /// an extremum ignores multiplicity, so signed extrema belong to
+    /// [`crate::maintained::Groups`].
     pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: i64) {
         let key = self.keys.iter().map(|column| fields.get(column).cloned().unwrap_or(Value::Null)).collect();
         let empty = &self.empty;
         let group = self.groups.entry(key).or_insert_with(|| empty.clone());
-        for (measure, fold) in self.measures.iter().zip(group) {
+        Self::push_measures(self.measures, group, fields, count);
+    }
+
+    fn push_measures(measures: &[Measure], group: &mut [MeasureFold], fields: &BTreeMap<String, Value>, count: i64) {
+        for (measure, fold) in measures.iter().zip(group) {
             let value = match measure {
                 Measure::Count => None,
                 Measure::Sum(field) | Measure::Min(field) | Measure::Max(field) => fields.get(field).filter(|value| !value.is_null()),
@@ -569,12 +567,10 @@ impl<'a> AggregateFold<'a> {
         }
     }
 
-    /// One group lookup per consecutive key run. Project one measure at a
-    /// time and keep the original prefix order, including across batches.
-    /// Only integer sums are eligible for the ordered section path.
-    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, i64)]) -> Option<()> {
-        use arrow_array::{Array, Int64Array};
-
+    /// One group lookup per consecutive key run, folding each live count with
+    /// the same measure state as [`Self::push_repeated`], so batch boundaries
+    /// and fragments cannot change an answer or its refusal.
+    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, i64)]) {
         let mut start = 0;
         while start < rows.len() {
             let first = rows[start].0;
@@ -582,47 +578,13 @@ impl<'a> AggregateFold<'a> {
             while end < rows.len() && self.keys.iter().all(|key| first.get(key) == rows[end].0.get(key)) {
                 end += 1;
             }
-            let run = &rows[start..end];
             let key = self.keys.iter().map(|name| first.get(name).cloned().unwrap_or(Value::Null)).collect();
-            let slots = self.groups.entry(key).or_insert_with(|| self.empty.clone());
-            for (measure, slot) in self.measures.iter().zip(slots) {
-                match (measure, slot) {
-                    (Measure::Count, MeasureFold::Count(total)) => {
-                        *total = Some(run.iter().try_fold((*total)?, |sum, (_, weight)| sum.checked_add(*weight))?);
-                    }
-                    (Measure::Sum(name), MeasureFold::IntegerSum(total)) => {
-                        if let [(fields, weight)] = run {
-                            if let Some(Value::Int64(n)) = fields.get(name) {
-                                *total = Some(total.unwrap_or_default().checked_add(i128::from(*n) * i128::from(*weight))?);
-                            }
-                            continue;
-                        }
-                        let values: Int64Array = run.iter().map(|(fields, _)| match fields.get(name) {
-                            Some(Value::Int64(n)) => Some(*n),
-                            _ => None,
-                        }).collect();
-                        let add = |sum: i128, i: usize| {
-                            sum.checked_add(i128::from(values.value(i)) * i128::from(run[i].1))
-                        };
-                        if values.null_count() < run.len() {
-                            let prior = total.unwrap_or_default();
-                            *total = Some(match values.nulls() {
-                                None => (0..run.len()).try_fold(prior, add)?,
-                                Some(valid) => valid.inner().set_indices().try_fold(prior, add)?,
-                            });
-                        }
-                    }
-                    (Measure::Min(name) | Measure::Max(name), fold) => {
-                        let values = run.iter().filter_map(|(fields, _)| fields.get(name).filter(|v| !v.is_null()));
-                        let best = if matches!(measure, Measure::Min(_)) { values.min() } else { values.max() };
-                        fold.push(best, 1);
-                    }
-                    _ => unreachable!("ordered section measures exclude floating sums"),
-                }
+            let group = self.groups.entry(key).or_insert_with(|| self.empty.clone());
+            for (fields, count) in &rows[start..end] {
+                Self::push_measures(self.measures, group, fields, *count);
             }
             start = end;
         }
-        Some(())
     }
 
     pub fn finish(self) -> Vec<Group> {
@@ -631,48 +593,47 @@ impl<'a> AggregateFold<'a> {
         }).collect()
     }
 
+    /// An integer sum stays exact in its fragment and narrows only after merging.
+    /// A floating sum's rounded value is never mergeable and the merger refuses it.
     pub fn finish_fragment(self) -> Vec<GroupFragment> {
         self.groups.into_iter().map(|(key, measures)| GroupFragment {
             key,
             measures: measures.into_iter().map(|measure| match measure {
-                MeasureFold::IntegerSum(Some(sum)) => MeasureFragment::IntegerSum(sum),
+                MeasureFold::Sum(sum) => match sum.total() {
+                    Total::Integer(sum) => MeasureFragment::IntegerSum(sum),
+                    _ => MeasureFragment::Value(MeasureFold::Sum(sum).finish()),
+                },
                 other => MeasureFragment::Value(other.finish()),
             }).collect(),
         }).collect()
     }
 }
 
+/// The typed read narrowing of an exact integer sum: null when it cannot be represented.
+fn integer_sum(sum: i128) -> Value {
+    i64::try_from(sum).map_or(Value::Null, Value::Int64)
+}
+
 #[derive(Clone)]
 enum MeasureFold {
     /// None once a checked addition overflowed.
     Count(Option<i64>),
-    IntegerSum(Option<i128>),
-    /// Signed non-null contributors and their exact sum. See [`ExactSum`].
-    FloatSum(Option<Box<(i64, ExactSum)>>),
+    /// Integer and floating contributors share one exact state. See [`LinearSum`].
+    Sum(LinearSum),
     Min(Option<Value>),
     Max(Option<Value>),
 }
 
 impl MeasureFold {
-    /// Weights are signed live row counts, so their total absolute value
-    /// stays below 2^63 and an i128 integer subtotal cannot overflow
-    /// (Phase 1J `RelationalMaintenance.int64_sum_exact`). If that bound were
-    /// ever broken the fold stays total instead of aborting: an overflowed
-    /// count finishes null, never a plausible integer, and a saturated sum
-    /// finishes out of range. Neither is a silent wrong answer.
+    /// Live counts total below 2^63, so a count cannot overflow and the sum
+    /// state is exact (Phase 1J `RelationalMaintenance.int64_sum_exact`). If
+    /// that bound were ever broken the fold stays total instead of aborting:
+    /// an overflowed count finishes null, never a plausible integer.
     fn push(&mut self, value: Option<&Value>, count: i64) {
         match (self, value) {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
-            (Self::IntegerSum(sum), Some(Value::Int64(value))) => {
-                // A saturated subtotal is outside Int64 and finishes as null.
-                *sum = Some(sum.unwrap_or_default().saturating_add(i128::from(*value) * i128::from(count)));
-            }
-            (Self::FloatSum(sum), Some(Value::Float64(value))) => {
-                // Signed weights retract exactly; the order of pushes is irrelevant.
-                let state = sum.get_or_insert_with(Default::default);
-                state.0 = state.0.saturating_add(count);
-                state.1.add_float(value.0, count);
-            }
+            (Self::Sum(sum), Some(Value::Int64(value))) => sum.add_integer(*value, count),
+            (Self::Sum(sum), Some(Value::Float64(value))) => sum.add_float(value.0, count),
             (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => *best = Some(value.clone()),
             (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => *best = Some(value.clone()),
             _ => {}
@@ -682,8 +643,11 @@ impl MeasureFold {
     fn finish(self) -> Value {
         match self {
             Self::Count(count) => count.map_or(Value::Null, Value::Int64),
-            Self::IntegerSum(sum) => sum.and_then(|sum| i64::try_from(sum).ok()).map_or(Value::Null, Value::Int64),
-            Self::FloatSum(sum) => sum.filter(|state| state.0 != 0).map_or(Value::Null, |state| Value::Float64(F64(state.1.value()))),
+            Self::Sum(sum) => match sum.total() {
+                Total::Empty => Value::Null,
+                Total::Integer(sum) => integer_sum(sum),
+                Total::Float(sum) => Value::Float64(F64(sum)),
+            },
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
         }
     }
@@ -711,7 +675,6 @@ mod tests {
 
     #[test]
     fn section_runs_match_scalar_weights_across_fragments_and_null_keys() {
-        let def = def();
         let shape = Shape::Aggregate {
             group_by: vec!["body".into()],
             measures: vec![Measure::Count, Measure::Sum("n".into()), Measure::Min("n".into()), Measure::Max("n".into())],
@@ -722,11 +685,11 @@ mod tests {
         let b = fields(Value::Null, Value::Int64(1));
         let c = fields(Value::Utf8("empty".into()), Value::Null);
         let d = fields(Value::Null, Value::Int64(-1));
-        let mut scalar = AggregateFold::new(&def, group_by, measures);
+        let mut scalar = AggregateFold::new(group_by, measures);
         let mut merger = AggregateMerger::new(&shape).unwrap();
         for page in [vec![(&a, 1), (&b, 2), (&c, 3), (&c, 4)], vec![(&d, 2)]] {
-            let mut section = AggregateFold::new(&def, group_by, measures);
-            section.push_section(&page).unwrap();
+            let mut section = AggregateFold::new(group_by, measures);
+            section.push_section(&page);
             for (fields, weight) in page { scalar.push_repeated(fields, weight); }
             assert!(merger.push_bounded(AggregateFragment::Groups(section.finish_fragment()), 2).unwrap());
         }
@@ -737,17 +700,12 @@ mod tests {
     fn float_sums_are_exact_for_any_row_order_and_signed_weight() {
         use crate::maintained::{Cell, Groups, Reduction};
 
-        let def = TableDef {
-            table: TableName::new("app", "docs").unwrap(),
-            columns: vec![ColumnDef { name: "x".into(), ty: ColumnType::Float64, nullable: true, backfill: None }],
-            indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
-        };
         let (keys, measures) = (vec![], vec![Measure::Sum("x".into())]);
         let fields = |x: f64| BTreeMap::from([("x".to_string(), Value::Float64(F64(x)))]);
         let inputs = [(1e16, 1), (1.0, 1), (-1e16, 1), (0.1, 3), (2.5, 2), (2.5, -2)];
         let mut seen = Vec::new();
         for rotation in 0..inputs.len() {
-            let mut fold = AggregateFold::new(&def, &keys, &measures);
+            let mut fold = AggregateFold::new(&keys, &measures);
             let mut maintained = Groups::<(), ()>::new(vec![Reduction::Sum]);
             let rotated = inputs.iter().cycle().skip(rotation).take(inputs.len());
             for &(x, weight) in rotated.clone() { fold.push_repeated(&fields(x), weight); }
@@ -764,10 +722,28 @@ mod tests {
         seen.dedup();
         assert_eq!(seen.len(), 1);
         // A retracted contributor set is null, not zero.
-        let mut fold = AggregateFold::new(&def, &keys, &measures);
+        let mut fold = AggregateFold::new(&keys, &measures);
         fold.push_repeated(&fields(0.0), 1);
         fold.push_repeated(&fields(0.0), -1);
         assert_eq!(fold.finish()[0].measures, vec![Value::Null]);
+    }
+
+    #[test]
+    fn integer_sums_answer_zero_for_cancelling_contributors_and_null_without_any() {
+        let (keys, measures) = (vec![], vec![Measure::Sum("n".into())]);
+        let n = |n| BTreeMap::from([("n".to_string(), Value::Int64(n))]);
+        let mut fold = AggregateFold::new(&keys, &measures);
+        fold.push_repeated(&n(5), 1);
+        fold.push_repeated(&n(-5), 1);
+        assert_eq!(fold.finish()[0].measures, vec![Value::Int64(0)]);
+        let mut fold = AggregateFold::new(&keys, &measures);
+        fold.push_repeated(&n(5), 1);
+        fold.push_repeated(&n(5), -1);
+        assert_eq!(fold.finish()[0].measures, vec![Value::Null]);
+        // A section batch keeps signed intermediates exact and narrows once.
+        let mut section = AggregateFold::new(&keys, &measures);
+        section.push_section(&[(&n(i64::MAX), 2), (&n(i64::MIN), 2)]);
+        assert_eq!(section.finish()[0].measures, vec![Value::Int64(-2)]);
     }
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {

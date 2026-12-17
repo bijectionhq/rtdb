@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::exact_sum::ExactSum;
+use rtdb_value::exact_sum::{LinearSum, Total};
 
 use crate::model::F64;
 
@@ -159,8 +159,8 @@ pub enum Cell<V> {
 
 enum Accumulator<V> {
     Count(i64),
-    /// `floats` counts float contributors; their exact sum is `fractional`.
-    Numeric { integers: i128, floats: i64, fractional: Box<ExactSum>, count: i64 },
+    /// The read subsystem's exact linear measure; its contributors are the multiplicity.
+    Numeric(LinearSum),
     Extreme(BTreeMap<V, i64>),
 }
 
@@ -168,9 +168,7 @@ impl<V: Ord + Clone> Accumulator<V> {
     fn new(reduction: Reduction) -> Self {
         match reduction {
             Reduction::Count => Self::Count(0),
-            Reduction::Sum | Reduction::Average => Self::Numeric {
-                integers: 0, floats: 0, fractional: Default::default(), count: 0,
-            },
+            Reduction::Sum | Reduction::Average => Self::Numeric(LinearSum::default()),
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
     }
@@ -179,16 +177,14 @@ impl<V: Ord + Clone> Accumulator<V> {
         match (self, value) {
             (_, Cell::Null) => Ok(()),
             (Self::Count(count), _) => advance(count, delta),
-            (Self::Numeric { integers, count, .. }, Cell::Integer(n)) => {
-                advance(count, delta)?;
-                *integers = integers.checked_add(i128::from(n) * i128::from(delta)).ok_or(Refusal::Overflow)?;
-                Ok(())
+            // Signed intermediate sums stay exact; only a negative multiplicity refuses.
+            (Self::Numeric(sum), Cell::Integer(n)) => {
+                sum.add_integer(n, delta);
+                if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
             }
-            (Self::Numeric { floats, fractional, count, .. }, Cell::Float(n)) => {
-                advance(count, delta)?;
-                advance(floats, delta)?;
-                fractional.add_float(n.0, delta);
-                Ok(())
+            (Self::Numeric(sum), Cell::Float(n)) => {
+                sum.add_float(n.0, delta);
+                if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
             }
             (Self::Extreme(values), Cell::Ordered(value)) => adjust(values, value, delta),
             _ => Err(Refusal::InvalidMeasure),
@@ -206,20 +202,24 @@ impl<V: Ord + Clone> Accumulator<V> {
                 };
                 Ok(bound.map_or(Cell::Null, |(v, _)| Cell::Ordered(v.clone())))
             }
-            Self::Numeric { integers, floats, fractional, count } => {
-                if *count == 0 { return Ok(Cell::Null); }
-                let average = matches!(reduction, Reduction::Average);
-                if !average && *floats == 0 {
-                    // A maintained answer cannot present overflow as an all-null group.
-                    return i64::try_from(*integers).map(Cell::Integer).map_err(|_| Refusal::Overflow);
-                }
-                // The canonical floating sum: the exact multiset total rounded
-                // once, so seed, replay and a fresh read agree in any order.
-                let mut exact = (**fractional).clone();
-                exact.add_integer(*integers);
-                let total = exact.value();
+            // The read subsystem's narrowing point, with the maintained
+            // presentation: seed, replay and a fresh read agree in any order.
+            Self::Numeric(sum) => {
+                let total = if matches!(reduction, Reduction::Average) {
+                    match sum.average() {
+                        None => return Ok(Cell::Null),
+                        Some(average) => average,
+                    }
+                } else {
+                    match sum.total() {
+                        Total::Empty => return Ok(Cell::Null),
+                        // A maintained answer cannot present overflow as an all-null group.
+                        Total::Integer(total) => return i64::try_from(total).map(Cell::Integer).map_err(|_| Refusal::Overflow),
+                        Total::Float(total) => total,
+                    }
+                };
                 if !total.is_finite() { return Err(Refusal::Overflow); }
-                Ok(Cell::Float(F64(if average { total / *count as f64 } else { total })))
+                Ok(Cell::Float(F64(total)))
             }
         }
     }
@@ -295,7 +295,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
                 bytes = bytes.saturating_add(std::mem::size_of_val(state) as u64);
                 match state {
                     Accumulator::Count(_) => {}
-                    Accumulator::Numeric { .. } => bytes = bytes.saturating_add(std::mem::size_of::<ExactSum>() as u64),
+                    Accumulator::Numeric(sum) => bytes = bytes.saturating_add(sum.retained_bytes() as u64),
                     Accumulator::Extreme(values) => for v in values.keys() {
                         bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));
                     },

@@ -1667,7 +1667,7 @@ fn aggregate_page(
     }
     let mut groups = match &query.shape {
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
-            Some(AggregateFold::new(def, group_by, measures)),
+            Some(AggregateFold::new(group_by, measures)),
         Shape::Count | Shape::CompleteCount => None,
         _ => unreachable!(),
     };
@@ -1772,7 +1772,7 @@ fn aggregate_page(
                         }
                     }
                     if let Some(groups) = &mut groups {
-                        groups.push_section(&selected_rows).ok_or_else(invalid_count)?;
+                        groups.push_section(&selected_rows);
                     }
                     if resume.is_some() { break; }
                 }
@@ -3001,7 +3001,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
             // Floating sums are exact until finish, so row order cannot change them.
-            let mut groups = AggregateFold::new(def, group_by, measures);
+            let mut groups = AggregateFold::new(group_by, measures);
             for (row, _) in selected { groups.push(row); }
             Answer::Groups(groups.finish())
         }

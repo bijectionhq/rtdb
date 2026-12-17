@@ -11,6 +11,11 @@
 //! The state is a fixed-size two's complement fixed-point number whose least
 //! significant bit weighs 2^-1074, the smallest subnormal. Weighted inputs are
 //! added exactly. Nothing is allocated per input.
+//!
+//! [`LinearSum`] is the one state behind every count-weighted sum and average:
+//! typed reads, their section fragments, maintained groups and SQL aggregates.
+//! It is exact under any order, batching and retraction, and a surface narrows
+//! its [`Total`] once, at the end, never per addition.
 
 /// Bits: the largest double reaches bit 2098, a weight adds 63, and 2^64
 /// additions add 64 more, plus a sign bit. 35 limbs hold 2240 bits.
@@ -159,6 +164,99 @@ fn any_below(limbs: &[u64; LIMBS], position: usize) -> bool {
     limbs[..index].iter().any(|&limb| limb != 0) || (offset > 0 && limbs[index] & ((1 << offset) - 1) != 0)
 }
 
+/// One exact linear measure: the signed multiset of non-null integer and
+/// floating contributors to a sum or an average.
+///
+/// The integer part is an i128 that wraps. Wrapping is exact whenever the true
+/// sum fits, and the P-legal premise guarantees that it does: the absolute
+/// multiplicities folded into one state total below 2^63, so the integer part
+/// stays below 2^126 in magnitude (Phase 1J
+/// `RelationalMaintenance.int64_sum_exact`). Signed intermediate differences
+/// are therefore never refused. The floating part is an [`ExactSum`],
+/// allocated on the first floating contributor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinearSum {
+    contributors: i128,
+    floats: i128,
+    integer: i128,
+    fraction: Option<Box<ExactSum>>,
+}
+
+/// A linear measure's exact value before its surface narrows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Total {
+    /// No net non-null contributors: the sum and average are null, never zero.
+    Empty,
+    /// Only integer contributors remain: their exact sum.
+    Integer(i128),
+    /// At least one floating contributor remains: the exact sum of every
+    /// contributor, integers included, rounded once.
+    Float(f64),
+}
+
+impl LinearSum {
+    /// Add an integer contributor with a signed multiplicity.
+    pub fn add_integer(&mut self, value: i64, weight: i64) {
+        self.contributors = self.contributors.wrapping_add(i128::from(weight));
+        self.integer = self.integer.wrapping_add(i128::from(value) * i128::from(weight));
+    }
+
+    /// Add a floating contributor with a signed multiplicity.
+    pub fn add_float(&mut self, value: f64, weight: i64) {
+        self.contributors = self.contributors.wrapping_add(i128::from(weight));
+        self.floats = self.floats.wrapping_add(i128::from(weight));
+        self.fraction.get_or_insert_with(Default::default).add_float(value, weight);
+    }
+
+    /// Add another state, for example one partition's or one page's.
+    pub fn merge(&mut self, other: &Self) {
+        self.contributors = self.contributors.wrapping_add(other.contributors);
+        self.floats = self.floats.wrapping_add(other.floats);
+        self.integer = self.integer.wrapping_add(other.integer);
+        if let Some(other) = &other.fraction {
+            self.fraction.get_or_insert_with(Default::default).merge(other);
+        }
+    }
+
+    /// The net count of non-null contributors.
+    pub fn contributors(&self) -> i128 { self.contributors }
+
+    /// Whether the integer and the floating contributor counts are both
+    /// non-negative, as every admitted multiset's are.
+    pub fn is_multiset(&self) -> bool {
+        self.floats >= 0 && self.contributors >= self.floats
+    }
+
+    pub fn total(&self) -> Total {
+        if self.contributors == 0 { return Total::Empty; }
+        match &self.fraction {
+            // With no net floating contributor the retracted floats cancel exactly.
+            Some(fraction) if self.floats != 0 => {
+                let mut exact = (**fraction).clone();
+                exact.add_integer(self.integer);
+                Total::Float(exact.value())
+            }
+            _ => Total::Integer(self.integer),
+        }
+    }
+
+    /// The sum rounded once, divided by the contributor count: null when empty.
+    pub fn average(&self) -> Option<f64> {
+        let sum = match self.total() {
+            Total::Empty => return None,
+            // An integer conversion rounds to nearest with ties to even, as ExactSum does.
+            Total::Integer(sum) => sum as f64,
+            Total::Float(sum) => sum,
+        };
+        Some(sum / self.contributors as f64)
+    }
+
+    /// Heap bytes held beyond the inline state.
+    pub fn retained_bytes(&self) -> usize {
+        self.fraction.as_ref().map_or(0, |_| std::mem::size_of::<ExactSum>())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ExactSum;
@@ -219,5 +317,50 @@ mod tests {
         assert_eq!(sum(&[(f64::INFINITY, 1), (1.0, 1)]), f64::INFINITY);
         assert!(sum(&[(f64::INFINITY, 1), (f64::NEG_INFINITY, 1)]).is_nan());
         assert_eq!(sum(&[(f64::NAN, 1), (f64::NAN, -1), (2.0, 1)]), 2.0);
+    }
+
+    #[test]
+    fn linear_sums_are_null_only_without_contributors_and_never_refuse_intermediates() {
+        use super::{LinearSum, Total};
+        let mut sum = LinearSum::default();
+        assert_eq!(sum.total(), Total::Empty);
+        sum.add_integer(5, 1);
+        sum.add_integer(-5, 1);
+        assert_eq!(sum.total(), Total::Integer(0));
+        sum.add_integer(5, -1);
+        sum.add_integer(-5, -1);
+        assert_eq!(sum.total(), Total::Empty);
+        for order in [[i64::MAX, 1, -1], [1, i64::MAX, -1], [-1, 1, i64::MAX]] {
+            let mut sum = LinearSum::default();
+            for n in order { sum.add_integer(n, 1); }
+            assert_eq!(sum.total(), Total::Integer(i128::from(i64::MAX)));
+        }
+        let mut wide = LinearSum::default();
+        wide.add_integer(i64::MAX, 2);
+        assert_eq!(wide.total(), Total::Integer(2 * i128::from(i64::MAX)));
+        assert_eq!(wide.average(), Some(i64::MAX as f64));
+    }
+
+    #[test]
+    fn linear_sums_merge_like_one_fold_and_retract_floats_exactly() {
+        use super::{LinearSum, Total};
+        let mut whole = LinearSum::default();
+        let mut left = LinearSum::default();
+        let mut right = LinearSum::default();
+        for (i, (n, f)) in [(3, 0.1), (-7, 1e16), (11, -1e16)].into_iter().enumerate() {
+            whole.add_integer(n, 1);
+            whole.add_float(f, 1);
+            let part = if i % 2 == 0 { &mut left } else { &mut right };
+            part.add_integer(n, 1);
+            part.add_float(f, 1);
+        }
+        left.merge(&right);
+        assert_eq!(left, whole);
+        assert_eq!(whole.total(), Total::Float(7.1));
+        whole.add_float(0.1, -1);
+        whole.add_float(1e16, -1);
+        whole.add_float(-1e16, -1);
+        assert_eq!(whole.total(), Total::Integer(7));
+        assert_eq!(whole.average(), Some(7.0 / 3.0));
     }
 }

@@ -194,12 +194,12 @@ The reader folds each prefix once, weighted by the number of admitted valid slic
 At the work bound a group or count answer carries the fragment and a continuation at the first unread prefix.
 The aggregate is exact once all fragments are merged by group key.
 Counts add, extrema combine over their non-null values, and integer sums stay signed 128-bit until the final conversion.
-An integer sum uses a signed 128-bit accumulator and converts to the answer type once per group.
+Every group sum folds one `rtdb_value::exact_sum::LinearSum` (exact integer part, exact floating part, net non-null contributor count) in rows, section batches and fragments, and converts to the answer type once per group.
+A sum is null exactly when its net contributor count is zero.
 Floating group keys and extrema use the typed value order, with signed zeroes distinct and NaNs last.
 Floating comparisons run against decoded prefix values to account for the difference between typed NaN order and the physical key order.
 A query containing a floating sum uses admitted row resolution and the configured read memory budget.
-Each group skips nulls and adds values one at a time in ascending storage key and valid-start order, starting at negative zero, with null for an empty sum.
-Rounding occurs at each addition, so a floating sum cannot use a signed block summary, a prefix multiplied by its count, or mergeable fragments.
+A floating sum is the exact sum rounded once, so row order cannot change it, but a section fragment carries no exact floating state, so it keeps the row path.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
