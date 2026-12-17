@@ -1617,6 +1617,58 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 }
 
 #[tokio::test]
+async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_intervals() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::{
+        durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::{ReadKey, history::ForkFrom, prefetch},
+    };
+    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_value::{coord::TimedCut, time::Interval};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.valid_time = true;
+    let slice = |id: &[u8], from| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(500));
+        adapter::Mutation::Put { table, row }
+    };
+    let initial = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition), slice(b"a", 100), slice(b"b", 201), slice(b"z", 10),
+    ]);
+    let receipt = submit(&mut parent, epoch, initial).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
+    parent.flush_writer().park().await.unwrap();
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    let from = ForkFrom::Bitemporal {
+        position: Some(cut.basis.position()), system_time: None, valid_time: Timestamp(200),
+    };
+    let origin = parked.forks().cold_fork_point(CHILD, from).await.unwrap();
+    let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a", Some(b"c"))))]).unwrap();
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+
+    let child = cell.reader(CHILD).await;
+    let head = child.head();
+    let table = adapter_table().table_ref();
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let mut budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let rows = prefetch(&head, &child.buffers, &[range].into(), head.cut(), &mut budget).await.unwrap();
+    let intervals = rows.range(&table, &[], &[]).unwrap().iter().map(|(key, versions)| {
+        (key.clone(), versions[0].valid_time)
+    }).collect::<Vec<_>>();
+    assert_eq!(intervals, [(adapter_key(b"a"), Interval::from_micros(100, 201).unwrap())]);
+}
+
+#[tokio::test]
 async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::history::ForkFrom;

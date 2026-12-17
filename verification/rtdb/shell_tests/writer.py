@@ -707,6 +707,8 @@ class WriterShellTests(ShellCase):
             ("the opened fork projection binds the exact cut and filter to folded ancestry",
              "inherited != Some(Version(image.position)) ||", ""),
             ("a filtered fork materializes the version selected by its parent fold",
+             "origin.exact, fork.valid_time(), fork.birth_time", "origin.exact, None, fork.birth_time"),
+            ("a filtered fork materializes the version selected by its parent fold",
              "check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;",
              "check_filtered_cut(fork.parent, Some(Version(fork.at)), cut)?;"),
         ):

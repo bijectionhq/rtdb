@@ -203,15 +203,8 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// The child's fold metadata inherits the version chosen by History on the pinned parent root.
 /// History compares the selected data time and version to the root's own floors.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
+/// A valid-time limit clips inherited data before a child reads or materializes it.
 pub async fn open_fork(
-    database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
-    birth_time: Timestamp, catalogs: &Catalogs,
-) -> Result<HeadState> {
-    open_fork_bitemporal(database, registered, cap, exact, None, birth_time, catalogs).await
-}
-
-/// Opens a fork child's head in O(1) directly over the parent's registered root with an optional bitemporal `valid_time` cap.
-pub async fn open_fork_bitemporal(
     database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
     valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
 ) -> Result<HeadState> {
@@ -286,7 +279,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
                 (fork.as_of(), None, None)
             }
         };
-        return open_fork_bitemporal(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await;
+        return open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await;
     }
     open_projected_birth(database, fork, catalogs).await
 }
@@ -660,7 +653,7 @@ mod tests {
         let registered = RegisteredRetainedRoot::require(
             catalogs.store.as_ref(), PARENT, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
         ).await?;
-        open_fork(CHILD, registered, pin.cap, pin.exact, Timestamp(900), catalogs).await
+        open_fork(CHILD, registered, pin.cap, pin.exact, None, Timestamp(900), catalogs).await
     }
 
     #[tokio::test]

@@ -228,7 +228,7 @@ impl Forks<'_> {
         let fork = origin.fork(origin.cut(), window);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let head = open_fork(child, registered, fork.as_of(), origin.exact, fork.birth_time, &self.database.catalogs).await?;
+        let head = open_fork(child, registered, fork.as_of(), origin.exact, fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
         check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;
         self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, cut, staging).await
     }
