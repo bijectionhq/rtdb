@@ -1383,6 +1383,8 @@ fn s3_child_request_matches(page: &ListObjectsV2Output, bucket: &str, directory:
         && page.prefix().is_none_or(|prefix| prefix == directory)
         && page.delimiter().is_none_or(|delimiter| delimiter == "/")
         && page.continuation_token().is_none_or(|token| Some(token) == continuation)
+        && page.start_after().is_none_or(str::is_empty)
+        && page.next_continuation_token().is_none_or(|next| Some(next) != continuation)
 }
 
 fn s3_child_pagination(page: &ListObjectsV2Output, bound: bool) -> (ChildTail, bool) {
@@ -1400,6 +1402,7 @@ fn s3_child_return_count_matches(page: &ListObjectsV2Output) -> bool {
     let returned = page.contents().len() + page.common_prefixes().len();
     let declared = page.key_count().and_then(|count| usize::try_from(count).ok());
     declared == Some(returned)
+        && page.max_keys().is_none_or(|max| usize::try_from(max).is_ok_and(|n| n > 0 && returned <= n))
 }
 
 fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
@@ -1776,6 +1779,27 @@ mod tests {
         assert_eq!(entries[1].valid_id(), Some("marker-version"));
         assert_eq!(entries[1].size, Some(0));
         assert!(entries[1].is_latest && entries[1].is_delete_marker);
+    }
+
+    #[test]
+    fn child_coverage_rejects_an_unrequested_start_and_repeated_cursor() {
+        let page = ListObjectsV2Output::builder().key_count(0);
+        let skipped = page.clone().is_truncated(false).start_after("members/alice").build();
+        assert!(!s3_child_request_matches(&skipped, "bucket", "members/", None));
+        let repeats = page.is_truncated(true).next_continuation_token("cursor").build();
+        let bound = s3_child_request_matches(&repeats, "bucket", "members/", Some("cursor"));
+        assert!(matches!(s3_child_pagination(&repeats, bound), (ChildTail::Unknown, false)));
+    }
+
+    #[test]
+    fn child_coverage_requires_a_positive_maximum_covering_the_returned_names() {
+        let end = ListObjectsV2Output::builder().is_truncated(false);
+        assert!(!s3_child_return_count_matches(&end.clone().key_count(0).max_keys(0).build()));
+        let page = end.key_count(2)
+            .contents(aws_sdk_s3::types::Object::builder().key("members/live").build())
+            .common_prefixes(aws_sdk_s3::types::CommonPrefix::builder().prefix("members/nested/").build());
+        assert!(!s3_child_return_count_matches(&page.clone().max_keys(1).build()));
+        assert!(s3_child_return_count_matches(&page.max_keys(2).build()));
     }
 
     #[test]

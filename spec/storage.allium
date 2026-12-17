@@ -82,6 +82,8 @@
 -- Unclear continuation evidence leaves name coverage unknown.
 -- An echoed listing scope or request marker must agree with the authenticated request before it can establish coverage or advance the cursor.
 -- S3 direct-child coverage requires the stated return count to match the distinct objects and common prefixes supplied under the requested path.
+-- An unrequested start offset or a repeated continuation cannot establish coverage or advance the cursor.
+-- A supplied maximum must be positive and cover all returned objects and common prefixes.
 -- A usable S3 continuation can advance a census even when its truncation flag disagrees, with uncertainty retained through the final result.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
 -- Object version and hold evidence names the exact provider namespace, key and native version.
