@@ -46,13 +46,40 @@ pub fn fired_address(event: &proto::RowDueEvent) -> Result<DutyAddress, Status> 
 
 /// Append the returned guard and both deletes to the submit that records the duty's durable effects at custody.
 /// `wake` and `since` come from the same admitted duty read.
+/// The deletes depend on the unit-free wake alone and name no unit: a closed payload unit would refuse the completion,
+/// and the duty would stay armed for good.
 pub fn complete(address: &DutyAddress, wake: &Row, since: u64) -> Result<(proto::Guard, [proto::Mutation; 2]), Status> {
     let guard = address.completion_guard(wake, since).ok_or_else(|| invalid("a duty completion requires its observed wake row"))?;
     let mutations = address.row_ids().map(|id| proto::Mutation {
-        op: Some(proto::mutation::Op::Delete(proto::RowId {
-            table: Some(table_to_wire(address.table())), id: Bytes::from(id), place: Bytes::copy_from_slice(address.place()),
+        op: Some(proto::mutation::Op::DeleteRow(proto::Delete {
+            row: Some(proto::RowId {
+                table: Some(table_to_wire(address.table())), id: Bytes::from(id), place: Bytes::copy_from_slice(address.place()),
+            }),
+            units: Vec::new(),
         })),
         bound_debits: Vec::new(),
     });
     Ok((guard_to_wire(&guard)?, mutations))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_typed::model::TableName;
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn a_completion_deletes_both_rows_and_names_no_unit_a_closure_could_refuse() {
+        let table = TableName { schema: "app".into(), name: "duties".into() };
+        let address = DutyAddress::new(table, b"tenant".to_vec(), Uuid::from_u128(7)).unwrap();
+        let enrollment = address.enrollment(b"work".to_vec(), BTreeSet::from([b"subject".to_vec()]), 1_000).unwrap();
+        let (_, mutations) = complete(&address, &enrollment.rows[0], 3).unwrap();
+        let deletes = mutations.map(|mutation| match mutation.op {
+            Some(proto::mutation::Op::DeleteRow(delete)) => delete,
+            op => panic!("a completion only deletes: {op:?}"),
+        });
+        assert_eq!(deletes.each_ref().map(|delete| delete.row.as_ref().unwrap().id.to_vec()), address.row_ids());
+        assert!(deletes.iter().all(|delete| delete.units.is_empty()));
+    }
 }

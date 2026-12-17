@@ -344,6 +344,7 @@ rule FamilyReadAdmitsCommittedErase {
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
     -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
+    -- A duty completion's deletes depend on the wake and name no unit, so a closed payload unit never refuses the completion.
     -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
     -- A held answer is refused at delivery if it missed a family closure.
     -- HTTP/2 attaches the accepted connection's answer-egress fence, which guards its reply.

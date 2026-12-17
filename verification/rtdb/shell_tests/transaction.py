@@ -3776,6 +3776,8 @@ class TransactionShellTests(ShellCase):
              "[put(0), put(1), deadline]", ("[put(0), put(1)]", "[put(0), deadline]")),
             ("a duty completion deletes both rows under the observed wake guard (R63)",
              "let mutations = address.row_ids().map(", ("let mutations = [id].map(",)),
+            ("a duty completion deletes both rows under the observed wake guard (R63)",
+             "units: Vec::new(),", ("units: wake.units.iter().cloned().map(Bytes::from).collect(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

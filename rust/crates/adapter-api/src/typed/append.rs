@@ -79,7 +79,7 @@ fn mutations(
                 table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
                 ordered_bindings(&bound.bindings, mutation_index)?;
             }
-            Some(Op::Delete(row)) => table(row.table.as_ref())?,
+            Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
             Some(Op::Retract(retract)) => {
                 table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
             }

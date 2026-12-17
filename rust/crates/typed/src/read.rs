@@ -1248,7 +1248,7 @@ async fn answer_at<S: SectionSource>(
                 let committed = admitted.map(|(_, (row, origin))| (row, origin));
                 let additions = &staged_additions[number];
                 let answer = row_answer_with_staged(query, &defined.def, committed, additions.iter().copied(),
-                    &AdapterOrigin::Staged, query.predicate.spans_places());
+                    &AdapterOrigin::Staged, query.predicate.spans_places(), admission)?;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
                     telemetry.elapsed(clock, started);
                 }
