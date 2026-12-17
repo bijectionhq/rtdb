@@ -1235,11 +1235,13 @@ async fn answer_at<S: SectionSource>(
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
-        let mut every = false;
+        let every = selected.clone().any(|(number, query)| {
+            indexed[number].is_none() && !seeks.contains_key(&number) && query.predicate.every_place()
+        });
         let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
         let mut chosen = BTreeMap::new();
         let mut probed = Vec::new();
-        for (number, query) in selected.clone() {
+        for (number, query) in selected.clone().filter(|_| !every) {
             if let Some((members, _)) = &indexed[number] {
                 places.extend(members.iter().cloned());
                 continue;
@@ -1249,12 +1251,12 @@ async fn answer_at<S: SectionSource>(
             let at = predicate.places.iter().cloned()
                 .chain(members.iter().filter(|place| predicate.families.contains(family_of(place))).cloned());
             match seek {
-                None if predicate.every_place() => every = true,
                 None => places.extend(at),
                 // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
                 Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
                     let at: BTreeSet<_> = at.collect();
-                    let (key, entries) = narrowest_seek(captured, seek, &at, cut.system_time.0, admission).await?;
+                    let (key, entries, estimate) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
+                    if let Some(report) = work.get_mut(number) { report.ordered_candidate_estimate = estimate; }
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
                 }
@@ -1272,7 +1274,7 @@ async fn answer_at<S: SectionSource>(
         }
         let read_whole = |place: &[u8]| every || places.contains(place);
         let mut named = BTreeSet::new();
-        for (arity, entries) in probed.into_iter().filter(|_| !every) {
+        for (arity, entries) in probed {
             for entry in entries {
                 let row = rtdb_index::derive::entry_row(&entry, arity);
                 if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
@@ -1281,7 +1283,7 @@ async fn answer_at<S: SectionSource>(
             }
         }
         // A table read whole holds every row an entry could name.
-        for (_, (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
+        for (_, (key, ranges)) in entry_ranges {
             let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
             let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), reach, admission,
                 key.valid.map(|valid| (valid, cut.system_time.0))).await?;
@@ -2682,48 +2684,67 @@ struct IndexSeek {
     alternatives: Vec<EntryKey>,
 }
 
+/// One range start and one candidate resolution each cost one planning unit.
+/// A complete zero always wins. The second component favours fewer row fetches.
+fn seek_cost(entries: u64, ranges: usize) -> (u128, u64) {
+    if entries == 0 { return (0, 0); }
+    (u128::from(entries) + ranges as u128, entries)
+}
+
 /// Compare complete signed windows at this cut, including erasure and valid time.
 /// One more maximum-width prefix expansion bounds speculative range counts across
 /// all alternatives. Never rank a partial count as an estimate of the full window.
-async fn narrowest_seek<S: SectionSource>(
+async fn costed_seek<S: SectionSource>(
     captured: &S, seek: &IndexSeek, places: &BTreeSet<Vec<u8>>, now: i64, budget: &mut S::Budget,
-) -> Result<(EntryKey, Vec<Vec<u8>>)> {
+) -> Result<(EntryKey, Vec<Vec<u8>>, Option<u64>)> {
     let mut remaining = index::MAX_ORDERED_PREFIXES;
-    let mut narrowest: Option<(i128, &EntryKey, Held<S::Sections>, Vec<KeyRange>)> = None;
+    let mut winner: Option<(Option<u64>, &EntryKey, Held<S::Sections>, Vec<KeyRange>)> = None;
     let candidates = || std::iter::once(&seek.key).chain(&seek.alternatives);
     // Prefix emptiness and contradictory bounds are independent of the place.
     if let Some(empty) = candidates().find(|key| key.window.range_count() == 0) {
-        return Ok((empty.clone(), Vec::new()));
+        return Ok((empty.clone(), Vec::new(), Some(0)));
     }
     'candidate: for key in candidates() {
         if remaining == 0 { break; }
-        if narrowest.is_some() {
-            let cost = places.len().saturating_mul(key.window.range_count());
-            if cost > remaining { continue; }
-            remaining -= cost;
+        let width = places.len().saturating_mul(key.window.range_count());
+        if winner.is_some() {
+            if width > remaining { continue; }
+            remaining -= width;
         }
-        let ranges: Vec<_> = places.iter().flat_map(|place| key.window.ranges(place)).collect();
-        if ranges.len() > index::MAX_ORDERED_PREFIXES {
+        budget.charge(width.saturating_mul(size_of::<KeyRange>()) as u64)?;
+        let mut ranges = Vec::with_capacity(width);
+        for (lower, upper) in places.iter().flat_map(|place| key.window.ranges(place)) {
+            budget.charge((lower.capacity() + upper.capacity()) as u64)?;
+            ranges.push((lower, upper));
+        }
+        if width > index::MAX_ORDERED_PREFIXES {
             // The static seek alone exceeds the planning allowance. Execute it directly.
             let temporal = key.valid.map(|valid| (valid, now));
             let entries = index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?;
-            return Ok((key.clone(), entries));
+            return Ok((key.clone(), entries, None));
         }
         let held = Held::open(captured, &key.section, &ranges, Reach::Enclosing, budget).await?;
         let temporal = key.valid.map(|valid| (valid.section_window(), now));
         let reads = held.reads();
-        let mut count = 0;
+        let mut count = Some(0u64);
         for range in &ranges {
-            count += reads.at(range)?.count(range, temporal).0;
-            // Each complete range is nonnegative after merging all signed sections.
-            if narrowest.as_ref().is_some_and(|(least, _, _, best)| (count, ranges.len()) >= (*least, best.len())) {
+            let signed = reads.at(range)?.count(range, temporal).0;
+            count = count.and_then(|total| total.checked_add(u64::try_from(signed).ok()?));
+            // An unrepresentable summary cannot displace an incumbent or justify pruning.
+            let Some(subtotal) = count else {
+                if winner.is_some() { continue 'candidate; }
+                break;
+            };
+            if let Some((Some(best), _, _, previous)) = &winner
+                && seek_cost(subtotal, ranges.len()) >= seek_cost(*best, previous.len())
+            {
                 continue 'candidate;
             }
         }
-        narrowest = Some((count, key, held, ranges));
-        if count == 0 { break; }
+        winner = Some((count, key, held, ranges));
+        if matches!(count, None | Some(0)) { break; }
     }
-    let (_, key, held, ranges) = narrowest.expect("a seek has at least one candidate");
+    let (estimate, key, held, ranges) = winner.expect("a seek has at least one candidate");
     let reads = held.reads();
     let temporal = key.valid.map(|valid| (valid.section_window(), now));
     let mut entries = Vec::new();
@@ -2733,7 +2754,7 @@ async fn narrowest_seek<S: SectionSource>(
             entries.push(entry.to_vec());
         }
     }
-    Ok((key.clone(), entries))
+    Ok((key.clone(), entries, estimate))
 }
 
 /// The ordered window on the index over `arity` columns, at each of the query's places.

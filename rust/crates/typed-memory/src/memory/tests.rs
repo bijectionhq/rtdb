@@ -3069,7 +3069,7 @@ fn least_budget(db: &MemoryDatabase, query: &Query, scope: &ReaderScope) -> usiz
 }
 
 #[test]
-fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_the_cut() {
+fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed::filter::{Column, Compare, Filter};
     use rtdb_value::labels::LabelScope;
 
@@ -3108,6 +3108,11 @@ fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_
         let queries = [both("hot", "rare"), both("cold", "common")];
         let read = complete(db.read(&queries, None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
         read.result.answers.iter().map(|answer| answer.answer.clone()).zip(read.result.work.iter().map(|work| {
+            if matches!(scope, ReaderScope::Unrestricted) {
+                assert_eq!(work.ordered_candidate_estimate, Some(2));
+            } else {
+                assert_eq!(work.ordered_candidate_estimate, None);
+            }
             (work.index.clone(), work.rows_examined)
         })).collect::<Vec<_>>()
     };
@@ -3124,6 +3129,25 @@ fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_
     let Some(Filter::And(terms)) = &mut correlated.predicate.filter else { unreachable!() };
     terms[0] = Filter::In { column: Column::Field("a".into()), values: vec![Value::Utf8("cold".into()), Value::Utf8("absent".into())] };
     assert_eq!(choice(&db, correlated, None), (Answer::Count(0), "by_b".into()));
+    // Two entries across 42 ranges cost more than 40 entries in one range.
+    let mut scattered = both("cold", "common");
+    let Some(Filter::And(terms)) = &mut scattered.predicate.filter else { unreachable!() };
+    let mut values = vec![Value::Utf8("cold".into())];
+    values.extend((0..41).map(|id| Value::Utf8(format!("absent-{id}"))));
+    terms[0] = Filter::In { column: Column::Field("a".into()), values };
+    let report = complete(db.read(std::slice::from_ref(&scattered), None, &ReaderScope::Unrestricted,
+        1 << 20, Timestamp(3), Some(&clock))).unwrap();
+    assert_eq!(report.result.answers[0].answer, Answer::Count(2));
+    assert_eq!(report.result.work[0].index.as_deref(), Some("by_b"));
+    assert_eq!(report.result.work[0].ordered_candidate_estimate, Some(40));
+
+    let mut whole = both("cold", "common");
+    whole.predicate.places.clear();
+    let report = complete(db.read(&[scattered, whole], None, &ReaderScope::Unrestricted,
+        1 << 20, Timestamp(3), Some(&clock))).unwrap();
+    assert!(report.result.answers.iter().all(|answer| answer.answer == Answer::Count(2)));
+    assert!(report.result.work.iter().all(|work| work.index.is_none() && work.ordered_candidate_estimate.is_none()));
+
     let mut empty = both("absent", "common");
     let Some(Filter::And(terms)) = &mut empty.predicate.filter else { unreachable!() };
     terms.push(Filter::Compare { column: Column::Field("b".into()), op: Compare::Eq, value: Value::Utf8("rare".into()) });
@@ -3135,6 +3159,9 @@ fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_
         units: BTreeSet::from([b"unit/draft".to_vec()]),
         columns: BTreeMap::from([("a".into(), Value::Utf8("absent".into())), ("b".into(), Value::Utf8("common".into()))]),
     }], Vec::new()).unwrap();
+    let report = complete(db.read(std::slice::from_ref(&staged), None, &ReaderScope::Unrestricted,
+        1 << 20, Timestamp(3), Some(&clock))).unwrap();
+    assert_eq!(report.result.work[0].ordered_candidate_estimate, Some(0));
     assert_eq!(choice(&db, staged, None), (Answer::Count(1), "by_a".into()));
 
     let before = db.cut().basis.position();

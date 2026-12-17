@@ -148,7 +148,10 @@ rule ReadAtCut {
     -- Up to 1024 ranges on that first index allow comparison with up to 1024 additional ranges across complete alternatives in static order.
     -- Wider first seeks execute directly and alternatives exceeding the remaining allowance are skipped.
     -- Counts merge signed sections at the cut under the read's erasure mask and valid window over distinct places.
-    -- The lowest live count wins, breaking positive ties by fewer ranges and then static order.
+    -- Positive candidates minimize live entries plus range starts, breaking ties by fewer entries then static order.
+    -- A negative or unrepresentable merged range or an overflowing sum leaves the estimate unknown.
+    -- An unknown first estimate retains the static seek and an unknown alternative cannot displace the incumbent.
+    -- Comparison charges range slots and retained boundary bytes against read admission.
     -- A zero ends comparison and a losing subtotal over complete ranges may discard that candidate.
     -- Only a reader that sees every row of the table chooses by these counts; a scoped reader keeps the static order, so rows it cannot see never decide its plan or its work.
     -- The choice changes which entries name candidate rows, never the answer, which every row still decides under the whole filter.

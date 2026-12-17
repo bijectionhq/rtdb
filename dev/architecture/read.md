@@ -144,7 +144,14 @@ For a declared ordered index, the planner chooses the longest leading equality o
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
 An unrestricted scalar fallback compares the static seek with whole alternatives fitting one additional `MAX_ORDERED_PREFIXES` range allowance across distinct places.
 A static seek wider than that allowance runs directly.
-The planner compares live entries from signed summaries at this cut, then fewer ranges for positive ties, retaining declaration preference for otherwise equivalent costs.
+A scalar whole-table scan in the batch supersedes competing scalar seeks for the same table.
+Otherwise each positive seek costs one unit per range start plus one per live entry from signed summaries at this cut.
+Equal costs prefer fewer entries then static preference.
+For example, 40 entries in one range beat two entries spread across 42 requested ranges.
+This heuristic can increase row fetches.
+Range slots and retained boundary capacities consume read admission even for losing alternatives.
+An unknown first estimate keeps static selection and an unknown challenger cannot win.
+Only the winning unrestricted comparison supplies an operator estimate before staging, residuals or deduplication.
 It can stop at zero or discard a losing subtotal after merging all signs of a range.
 An empty committed window still leaves staged additions to evaluate.
 Section opens consume ordinary read admission, and one enclosing window can include unrelated prefixes.
