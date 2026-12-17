@@ -1040,3 +1040,11 @@ The choice uses only this request's admitted reads.
 It consults no statistic, so an absent or stale estimate cannot steer it and a scoped reader learns nothing its reads did not return.
 Every access returns a probe's run in right index order, so pairs, their order, positions, refusals and the probes the read set covers are unchanged.
 All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.
+
+### Maintained relational delta execution
+
+`rtdb_typed::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps, staged `TuplePredicate` filters and one bounded `Groups` accumulator into incrementally maintained group output.
+Both sides of every join step stay indexed by join key so reverse lookups from child relations and newly arriving keys match in logarithmic time without rescanning untouched relations.
+`DeltaJoin` tracks unkeyed (null-key) rows per side so invalid retractions refuse `InvalidMultiplicity` without emitting deltas, and `DeltaJoin::apply_batch` consolidates per-side deltas before applying left changes ahead of right changes.
+`MaintainedRelation::snapshot_groups` and `MaintainedRelation::page` serve the live groups through `group_page::order_groups` so incremental output matches fresh snapshot folding at every cut.
+Exceeding `group_limit`, `max_bytes`, fanout or arithmetic bounds refuses atomically and poisons the instance so callers discard and rebaseline cleanly.

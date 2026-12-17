@@ -1717,11 +1717,14 @@ entity ReadWithEpoch {
 
 -- A passive maintained read consumes consolidated signed images from one admitted baseline.
 -- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.
--- Missing and null join keys never match.
+-- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
+-- Standard join keys never match null or absent components; null-safe keys match present nulls and never fabricate matches for absent outer-joined partners.
 -- Only first and last matches switch outer padding and semi or anti membership.
--- Groups retract their prior answer and publish the final answer once per changed key.
+-- Multiway maintained relations compose up to seven join steps over bidirectional indexes, staging post-join tuple predicates once their referenced relations are composed.
+-- Groups retract their prior answer and publish the final answer once per changed key, enforcing group and byte ceilings before publishing.
+-- Maintained group snapshots and ordered pages use the same group ordering and tie-breaking as fresh snapshot reductions.
 -- Null inputs retain the group but do not enter a numeric measure.
--- Integer overflow at publication, invalid multiplicity or refused fanout invalidates the entire step.
+-- Integer overflow at publication, invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.
 -- A negative net integer, floating, NaN or infinity contributor count is an invalid multiplicity; a signed intermediate sum is not.

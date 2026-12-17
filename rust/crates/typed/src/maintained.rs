@@ -2,18 +2,30 @@
 //! Apply consolidated changes under exclusive access. Discard the whole
 //! circuit on error, including any output already produced in this step.
 
+pub mod relational;
+
 use std::collections::BTreeMap;
 
 use rtdb_value::exact_sum::{LinearSum, Total};
 
+pub use relational::{
+    JoinKeyMode, JoinKeyPair, JoinStepSpec, MaintainedRelation, PartnerScope, RelationBatch,
+    RelationMeasure, RelationSpec,
+};
+
 use crate::model::F64;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     InvalidMultiplicity,
     Overflow,
     InvalidMeasure,
     Fanout,
+    GroupBound,
+    MemoryBound,
+    KeyOutOfScope,
+    InvalidPlan,
+    Poisoned,
 }
 
 impl std::fmt::Display for Refusal {
@@ -44,7 +56,20 @@ fn adjust<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -> Result<()
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+fn consolidate_entry<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -> Result<(), Refusal> {
+    if delta == 0 {
+        return Ok(());
+    }
+    let next = bag.get(&value).copied().unwrap_or(0).checked_add(delta).ok_or(Refusal::Overflow)?;
+    if next == 0 {
+        bag.remove(&value);
+    } else {
+        bag.insert(value, next);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Join {
     Inner,
     Left,
@@ -54,10 +79,19 @@ pub enum Join {
     Anti,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
+}
+
+impl Side {
+    fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
 }
 
 impl Join {
@@ -78,15 +112,80 @@ pub struct DeltaJoin<K, R> {
     kind: Join,
     left: Index<K, R>,
     right: Index<K, R>,
+    unkeyed: [BTreeMap<R, i64>; 2],
 }
 
 impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
     pub fn new(kind: Join) -> Self {
-        Self { kind, left: BTreeMap::new(), right: BTreeMap::new() }
+        Self { kind, left: BTreeMap::new(), right: BTreeMap::new(), unkeyed: [BTreeMap::new(), BTreeMap::new()] }
     }
 
     pub fn indexes(&self) -> [&Index<K, R>; 2] {
         [&self.left, &self.right]
+    }
+
+    /// Rows with a non-matching (`None`) key tracked per side for exact multiplicity
+    /// validation and retained-byte accounting.
+    pub fn unkeyed(&self) -> [&BTreeMap<R, i64>; 2] {
+        [&self.unkeyed[0], &self.unkeyed[1]]
+    }
+
+    /// Reverse-lookup rows indexed on `side` under `key`.
+    pub fn matches(&self, side: Side, key: &K) -> Option<&BTreeMap<R, i64>> {
+        match side {
+            Side::Left => self.left.get(key),
+            Side::Right => self.right.get(key),
+        }
+    }
+
+    pub fn key_count(&self, side: Side) -> usize {
+        match side {
+            Side::Left => self.left.len(),
+            Side::Right => self.right.len(),
+        }
+    }
+
+    pub fn retained_bytes(&self, key_bytes: impl Fn(&K) -> u64, row_bytes: impl Fn(&R) -> u64) -> u64 {
+        let mut bytes = std::mem::size_of_val(self) as u64;
+        for index in [&self.left, &self.right] {
+            for (key, rows) in index {
+                bytes = bytes.saturating_add(64).saturating_add(key_bytes(key));
+                for row in rows.keys() {
+                    bytes = bytes.saturating_add(72).saturating_add(row_bytes(row));
+                }
+            }
+        }
+        for bag in &self.unkeyed {
+            for row in bag.keys() {
+                bytes = bytes.saturating_add(72).saturating_add(row_bytes(row));
+            }
+        }
+        bytes
+    }
+
+    /// Consolidate both sides of a batch (dropping net-zero terms) and apply left
+    /// changes before right changes so the cross term occurs exactly once.
+    pub fn apply_batch(
+        &mut self,
+        left: impl IntoIterator<Item = (Option<K>, R, i64)>,
+        right: impl IntoIterator<Item = (Option<K>, R, i64)>,
+        mut emit: impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
+        let mut left_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        for (key, row, delta) in left {
+            consolidate_entry(&mut left_consolidated, (key, row), delta)?;
+        }
+        let mut right_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        for (key, row, delta) in right {
+            consolidate_entry(&mut right_consolidated, (key, row), delta)?;
+        }
+        for ((key, row), delta) in left_consolidated {
+            self.change(Side::Left, key, &row, delta, &mut emit)?;
+        }
+        for ((key, row), delta) in right_consolidated {
+            self.change(Side::Right, key, &row, delta, &mut emit)?;
+        }
+        Ok(())
     }
 
     /// Apply left changes before right changes so the cross term occurs once.
@@ -99,24 +198,39 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         delta: i64,
         mut emit: impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
+        if delta == 0 {
+            return Ok(());
+        }
         let kind = self.kind;
+        let Some(key) = key else {
+            adjust(&mut self.unkeyed[side.index()], row.clone(), delta)?;
+            if kind.single(side, false) {
+                match side {
+                    Side::Left => emit(Some(row), None, delta)?,
+                    Side::Right => emit(None, Some(row), delta)?,
+                }
+            }
+            return Ok(());
+        };
         let (own, opposite, other) = match side {
             Side::Left => (&mut self.left, &self.right, Side::Right),
             Side::Right => (&mut self.right, &self.left, Side::Left),
         };
-        let matches = key.as_ref().and_then(|k| opposite.get(k));
+        let before = own.contains_key(&key);
+        let rows = own.entry(key.clone()).or_default();
+        let adjusted = adjust(rows, row.clone(), delta);
+        let after = !rows.is_empty();
+        if !after {
+            own.remove(&key);
+        }
+        adjusted?;
+        let matches = opposite.get(&key);
         if kind.single(side, matches.is_some()) {
             match side {
                 Side::Left => emit(Some(row), None, delta)?,
                 Side::Right => emit(None, Some(row), delta)?,
             }
         }
-        let Some(key) = key else { return Ok(()) };
-        let rows = own.entry(key.clone()).or_default();
-        let before = !rows.is_empty();
-        adjust(rows, row.clone(), delta)?;
-        let after = !rows.is_empty();
-        if !after { own.remove(&key); }
         let transition = i64::from(kind.single(other, after)) - i64::from(kind.single(other, before));
         let pairs = !matches!(kind, Join::Semi | Join::Anti);
         if let Some(matches) = matches.filter(|_| pairs || transition != 0) {
@@ -129,9 +243,10 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                     }
                 }
                 if transition != 0 {
+                    let weight = transition.checked_mul(count).ok_or(Refusal::Overflow)?;
                     match other {
-                        Side::Left => emit(Some(peer), None, transition * count)?,
-                        Side::Right => emit(None, Some(peer), transition * count)?,
+                        Side::Left => emit(Some(peer), None, weight)?,
+                        Side::Right => emit(None, Some(peer), weight)?,
                     }
                 }
             }
@@ -140,7 +255,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reduction {
     Count,
     Sum,
@@ -236,11 +351,34 @@ pub struct Groups<K, V> {
     reductions: Vec<Reduction>,
     groups: BTreeMap<K, Group<V>>,
     touched: std::collections::BTreeSet<K>,
+    limit: Option<usize>,
 }
 
 impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     pub fn new(reductions: Vec<Reduction>) -> Self {
-        Self { reductions, groups: BTreeMap::new(), touched: Default::default() }
+        Self { reductions, groups: BTreeMap::new(), touched: Default::default(), limit: None }
+    }
+
+    pub fn with_limit(reductions: Vec<Reduction>, limit: usize) -> Result<Self, Refusal> {
+        if limit == 0 {
+            return Err(Refusal::InvalidPlan);
+        }
+        Ok(Self { reductions, groups: BTreeMap::new(), touched: Default::default(), limit: Some(limit) })
+    }
+
+    pub fn len(&self) -> usize {
+        self.groups.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    /// Currently published live groups in key order, ready for snapshot or page rendering.
+    pub fn live_groups(&self) -> impl Iterator<Item = (&K, &[Cell<V>])> {
+        self.groups.iter().filter_map(|(key, group)| {
+            group.published.as_deref().map(|cells| (key, cells))
+        })
     }
 
     fn touch(&mut self, key: K) -> &mut Group<V> {
@@ -254,6 +392,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
     pub fn change(&mut self, key: K, values: &[Cell<V>], delta: i64) -> Result<(), Refusal> {
         if values.len() != self.reductions.len() { return Err(Refusal::InvalidMeasure); }
+        if delta == 0 { return Ok(()); }
         let group = self.touch(key);
         advance(&mut group.rows, delta)?;
         for (measure, value) in group.measures.iter_mut().zip(values) {
@@ -268,15 +407,34 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         mut emit: impl FnMut(&K, &[Cell<V>], i64),
     ) -> Result<(), Refusal> {
         if let Some(key) = &global { self.touch(key.clone()); }
-        for key in std::mem::take(&mut self.touched) {
-            let group = self.groups.get_mut(&key).expect("Touched group exists");
+        let touched = std::mem::take(&mut self.touched);
+        let mut updates: Vec<(K, Option<Vec<Cell<V>>>, bool)> = Vec::with_capacity(touched.len());
+        let mut removals = 0usize;
+        for key in touched {
+            let group = self.groups.get(&key).expect("Touched group exists");
             let remove = group.rows == 0 && global.as_ref() != Some(&key);
+            if remove {
+                removals += 1;
+            }
             let next = if remove {
                 None
             } else {
-                Some(group.measures.iter().zip(&self.reductions)
-                    .map(|(state, op)| state.answer(*op)).collect::<Result<Vec<_>, _>>()?)
+                Some(
+                    group
+                        .measures
+                        .iter()
+                        .zip(&self.reductions)
+                        .map(|(state, op)| state.answer(*op))
+                        .collect::<Result<Vec<_>, _>>()?,
+                )
             };
+            updates.push((key, next, remove));
+        }
+        if let Some(limit) = self.limit && self.groups.len().saturating_sub(removals) > limit {
+            return Err(Refusal::GroupBound);
+        }
+        for (key, next, remove) in updates {
+            let group = self.groups.get_mut(&key).expect("Touched group exists");
             if group.published != next {
                 if let Some(old) = &group.published { emit(&key, old, -1); }
                 if let Some(new) = &next { emit(&key, new, 1); }
@@ -426,5 +584,54 @@ mod tests {
         groups.finish(None, |_, cells, _| assert_eq!(cells, &[Cell::Integer(i64::MAX)])).unwrap();
         groups.change((), &[Cell::Integer(-1)], -1).unwrap();
         assert_eq!(groups.finish(None, |_, _, _| panic!()), Err(Refusal::Overflow));
+    }
+
+    #[test]
+    fn unkeyed_rows_enforce_multiplicity_and_batch_consolidates_cross_terms() {
+        let mut join = DeltaJoin::<i32, char>::new(Join::Left);
+        assert_eq!(
+            join.change(Side::Left, None, &'a', -1, |_, _, _| panic!("invalid retraction must not emit")),
+            Err(Refusal::InvalidMultiplicity),
+        );
+        let mut emitted = Vec::new();
+        join.apply_batch(
+            [(None, 'a', 1), (Some(1), 'b', 1), (Some(1), 'b', -1), (Some(2), 'c', 1)],
+            [(Some(2), 'x', 1)],
+            |left, right, weight| {
+                emitted.push((left.copied(), right.copied(), weight));
+                Ok(())
+            },
+        ).unwrap();
+        let mut net = std::collections::BTreeMap::new();
+        for (l, r, w) in emitted {
+            *net.entry((l, r)).or_insert(0) += w;
+        }
+        net.retain(|_, w| *w != 0);
+        assert_eq!(net, std::collections::BTreeMap::from([((Some('a'), None), 1), ((Some('c'), Some('x')), 1)]));
+        assert_eq!(join.matches(Side::Left, &2).and_then(|m| m.get(&'c')), Some(&1));
+        assert_eq!(join.matches(Side::Right, &2).and_then(|m| m.get(&'x')), Some(&1));
+        assert_eq!(join.unkeyed()[0].get(&'a'), Some(&1));
+        assert!(join.retained_bytes(|_| 4, |_| 1) > 0);
+    }
+
+    #[test]
+    fn bounded_groups_allow_replacement_at_limit_and_refuse_above_it() {
+        let mut groups = Groups::<u8, i32>::with_limit(vec![Reduction::Count], 2).unwrap();
+        groups.change(1, &[Cell::Integer(1)], 1).unwrap();
+        groups.change(2, &[Cell::Integer(1)], 1).unwrap();
+        groups.finish(None, |_, _, _| {}).unwrap();
+        assert_eq!(groups.len(), 2);
+
+        // Replacing group 1 with group 3 stays within the limit of 2 live groups.
+        groups.change(1, &[Cell::Integer(1)], -1).unwrap();
+        groups.change(3, &[Cell::Integer(1)], 1).unwrap();
+        groups.finish(None, |_, _, _| {}).unwrap();
+        assert_eq!(groups.len(), 2);
+        let live: Vec<u8> = groups.live_groups().map(|(k, _)| *k).collect();
+        assert_eq!(live, vec![2, 3]);
+
+        // Adding a third live group refuses atomically before emitting.
+        groups.change(4, &[Cell::Integer(1)], 1).unwrap();
+        assert_eq!(groups.finish(None, |_, _, _| panic!("over-bound must not emit")), Err(Refusal::GroupBound));
     }
 }
