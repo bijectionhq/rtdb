@@ -3515,7 +3515,7 @@ async fn eval_index_only_count(
     access: RowAccess<'_>,
     can_record: bool,
     started: Option<std::time::Instant>,
-    now_clock: &dyn Fn() -> std::time::Instant,
+    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<QueryWork>)> {
     use rtdb_index::{
@@ -3810,9 +3810,9 @@ async fn eval_late_materialize_exists(
     let mut batch_iids = Vec::<Iid>::new();
     let mut batch_cap = 1usize;
 
-    let mut entry_iters: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_>> = ranges
+    let mut entry_iters: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_>> = ranges
         .iter()
-        .map(|range| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_> {
+        .map(|range| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> {
             match temporal {
                 Some((win, now)) => Box::new(read.entries_valid_slices(range, ScanDirection::Forward, win, now)),
                 None => Box::new(read.entries(range, ScanDirection::Forward)),
@@ -3926,7 +3926,7 @@ async fn eval_late_materialize_count(
     access: RowAccess<'_>,
     require_audit_proof: bool,
     started: Option<std::time::Instant>,
-    now_clock: &dyn Fn() -> std::time::Instant,
+    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<QueryWork>)> {
     use rtdb_index::{
@@ -4000,7 +4000,7 @@ async fn eval_late_materialize_count(
 
         let mut by_iid: BTreeMap<Iid, Vec<&rtdb_index::section::SignedEntry>> = BTreeMap::new();
         for range in &ranges {
-            let iter: Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_> = match temporal {
+            let iter: Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> = match temporal {
                 Some((win, now)) => Box::new(read.entries_valid_slices(range, ScanDirection::Forward, win, now)),
                 None => Box::new(read.entries(range, ScanDirection::Forward)),
             };
@@ -4232,7 +4232,7 @@ async fn eval_index_only_rows(
     can_record: bool,
     prefer_columnar: bool,
     started: Option<std::time::Instant>,
-    now_clock: &dyn Fn() -> std::time::Instant,
+    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<read::ColumnarRows>, Option<QueryWork>)> {
     use std::collections::BinaryHeap;
@@ -4341,11 +4341,11 @@ async fn eval_index_only_rows(
         total_pruned += p;
     }
 
-    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_>> = windows
+    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_>> = windows
         .into_iter()
         .zip(&views)
         .flat_map(|(window, view)| {
-            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_> {
+            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> {
                 match temporal {
                     Some((win, now)) => Box::new(view.entries_valid_slices(&bound.range, direction, win, now)),
                     None => Box::new(view.entries(&bound.range, direction)),
@@ -4559,7 +4559,7 @@ async fn eval_late_materialize_rows(
     prefer_columnar: bool,
     require_audit_proof: bool,
     started: Option<std::time::Instant>,
-    now_clock: &dyn Fn() -> std::time::Instant,
+    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<read::ColumnarRows>, Option<QueryWork>)> {
     use std::collections::BinaryHeap;
@@ -4699,11 +4699,11 @@ async fn eval_late_materialize_rows(
         total_pruned += p;
     }
 
-    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_>> = windows
+    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_>> = windows
         .into_iter()
         .zip(&views)
         .flat_map(|(window, view)| {
-            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + '_> {
+            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> {
                 match temporal {
                     Some((win, now)) => Box::new(view.entries_valid_slices(&bound.range, direction, win, now)),
                     None => Box::new(view.entries(&bound.range, direction)),
