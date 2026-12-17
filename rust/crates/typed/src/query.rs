@@ -540,7 +540,7 @@ impl<'a> AggregateFold<'a> {
 
     fn with_sums(keys: &'a [String], measures: &'a [Measure], floating: impl Fn(&str) -> bool) -> Self {
         let empty: Vec<_> = measures.iter().map(|measure| match measure {
-            Measure::Count => MeasureFold::Count(0),
+            Measure::Count => MeasureFold::Count(Some(0)),
             Measure::Sum(column) if floating(column) => MeasureFold::FloatSum(None),
             Measure::Sum(_) => MeasureFold::IntegerSum(None),
             Measure::Min(_) => MeasureFold::Min(None),
@@ -587,7 +587,7 @@ impl<'a> AggregateFold<'a> {
             for (measure, slot) in self.measures.iter().zip(slots) {
                 match (measure, slot) {
                     (Measure::Count, MeasureFold::Count(total)) => {
-                        *total = run.iter().try_fold(*total, |sum, (_, weight)| sum.checked_add(*weight))?;
+                        *total = Some(run.iter().try_fold((*total)?, |sum, (_, weight)| sum.checked_add(*weight))?);
                     }
                     (Measure::Sum(name), MeasureFold::IntegerSum(total)) => {
                         if let [(fields, weight)] = run {
@@ -643,7 +643,8 @@ impl<'a> AggregateFold<'a> {
 
 #[derive(Clone)]
 enum MeasureFold {
-    Count(i64),
+    /// None once a checked addition overflowed.
+    Count(Option<i64>),
     IntegerSum(Option<i128>),
     /// Signed non-null contributors and their exact sum. See [`ExactSum`].
     FloatSum(Option<Box<(i64, ExactSum)>>),
@@ -654,12 +655,13 @@ enum MeasureFold {
 impl MeasureFold {
     /// Weights are signed live row counts, so their total absolute value
     /// stays below 2^63 and an i128 integer subtotal cannot overflow
-    /// (Phase 1J `RelationalMaintenance.int64_sum_exact`). Saturation keeps
-    /// the fold total instead of aborting if that bound were ever broken: a
-    /// saturated count or sum finishes out of range rather than wrapping.
+    /// (Phase 1J `RelationalMaintenance.int64_sum_exact`). If that bound were
+    /// ever broken the fold stays total instead of aborting: an overflowed
+    /// count finishes null, never a plausible integer, and a saturated sum
+    /// finishes out of range. Neither is a silent wrong answer.
     fn push(&mut self, value: Option<&Value>, count: i64) {
         match (self, value) {
-            (Self::Count(total), _) => *total = total.saturating_add(count),
+            (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::IntegerSum(sum), Some(Value::Int64(value))) => {
                 // A saturated subtotal is outside Int64 and finishes as null.
                 *sum = Some(sum.unwrap_or_default().saturating_add(i128::from(*value) * i128::from(count)));
@@ -678,7 +680,7 @@ impl MeasureFold {
 
     fn finish(self) -> Value {
         match self {
-            Self::Count(count) => Value::Int64(count),
+            Self::Count(count) => count.map_or(Value::Null, Value::Int64),
             Self::IntegerSum(sum) => sum.and_then(|sum| i64::try_from(sum).ok()).map_or(Value::Null, Value::Int64),
             Self::FloatSum(sum) => sum.filter(|state| state.0 != 0).map_or(Value::Null, |state| Value::Float64(F64(state.1.value()))),
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
