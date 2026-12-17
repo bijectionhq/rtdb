@@ -398,6 +398,8 @@ rule CommitTransaction {
 -- The hosted write and terminal Publish compare retained receipts before admitting that ticket for fresh ordering.
 -- A surviving retained receipt replays without spending a turn or assigning a new position, including after restore.
 -- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.
+-- An in-place restore rewinds receipt rows above its cap with every other row, so a keyed retry carrying no ticket (every SQL session commit) whose receipt was undone is decided afresh on the surviving line: at most once holds per key over the surviving history only.
+-- Open: an APPLIED reported for a commit a later in-place restore undid is not preserved; a ticketless retry of it may answer NOT_APPLIED or apply again, where the outcome law asks for MAY_HAVE_APPLIED for an undone record.
 -- Reading an undone cut and redeeming a reservation grant keep their own effect and admission rules.
 -- The deciding writer's failed guard evidence binds database, caller, read scope, incarnation, predecessor and conflicting attempt.
 -- The journal consumes that identity in the same record as the ordered grant and its charged lease.
