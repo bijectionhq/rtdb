@@ -80,6 +80,66 @@ pub fn join_strategy(inputs: JoinInputs, scratch_bytes: usize) -> JoinStrategy {
     best.1
 }
 
+/// How an equality join reads its right relation for one batch of distinct
+/// probes. Every access yields the same pairs in the same left-major,
+/// right-ascending order, observes every probe (absent ones included) and
+/// leaves the same predicate in the read set, so the choice never enters a
+/// cursor, a seal or an answer. Admission and disclosure are the caller's:
+/// it decides the facts in [`JoinAccessInputs`], this chooses the read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JoinAccess {
+    /// One grouped read counting matches per probe at the held cut. It
+    /// settles every probe in one window and needs no right row, so only a
+    /// join that emits no right row (semi, anti) may use it.
+    Existence,
+    /// One unique point lookup per probe. A relation that discloses rows one
+    /// at a time admits each point by itself; a unique index holds at most
+    /// one row per probe, so the probes are complete.
+    Points,
+    /// One ordered membership range over the probes, truncated at the
+    /// window. A truncated window settles every probe below its last key.
+    Batch,
+}
+
+/// Exact facts about one join's right side, decided by the caller's
+/// admission over the frame that reads it. No estimate enters: a fact the
+/// caller cannot establish exactly is stated as its conservative value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JoinAccessInputs {
+    /// The join emits right rows (inner, left), not only whether a probe
+    /// matched (semi, anti).
+    pub rows: bool,
+    /// The right relation discloses rows only one at a time.
+    pub per_row: bool,
+    /// The probed index is unique and its only unbound field is the join key.
+    pub unique_point: bool,
+    /// The reading transaction staged writes to the right relation. A
+    /// grouped read measures committed facts only, so it would miss them.
+    pub staged: bool,
+    /// The store may measure the join key per group for this reader: the
+    /// relation is an ordinary committed table and the key is readable in
+    /// the clear by the frame.
+    pub measurable: bool,
+}
+
+/// Choose the right side's access. Per-row disclosure with a unique point
+/// reads points. A semi or anti join over a measurable, unstaged relation
+/// reads grouped existence, which keeps one entry per matched probe however
+/// hot the key, so fanout never changes its work. Everything else reads the
+/// batched range, whose staged overlay and truncation rules are the
+/// operator's. Changing fanout, staging or authority between two calls may
+/// change the choice; it never changes pairs, order or refusals.
+pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
+    let JoinAccessInputs { rows, per_row, unique_point, staged, measurable } = inputs;
+    if per_row && unique_point {
+        JoinAccess::Points
+    } else if !rows && !per_row && !staged && measurable {
+        JoinAccess::Existence
+    } else {
+        JoinAccess::Batch
+    }
+}
+
 /// The right ordinals equal to one left key, ascending.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Run<'a> {
@@ -188,7 +248,10 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JOIN_SCRATCH_BYTES, JoinInputs, JoinMatches, JoinStrategy, join_strategy, sorted_workspace};
+    use super::{
+        JOIN_SCRATCH_BYTES, JoinAccess, JoinAccessInputs, JoinInputs, JoinMatches, JoinStrategy, join_access, join_strategy,
+        sorted_workspace,
+    };
 
     fn pairs(left: &[Option<&str>], right: &[Option<&str>], bytes: usize) -> (JoinStrategy, Vec<(usize, usize)>) {
         let plan = JoinMatches::new(left, right, bytes);
@@ -249,5 +312,25 @@ mod tests {
         left.swap(0, 2);
         assert!(JoinInputs::of(&left, &[Some("a"), None]).left_ordered);
         assert!(!JoinInputs::of(&left, &[Some("a"), None]).right_ordered);
+    }
+
+    #[test]
+    fn access_reads_existence_only_for_unstaged_measurable_semi_and_anti() {
+        let semi = JoinAccessInputs { rows: false, per_row: false, unique_point: false, staged: false, measurable: true };
+        assert_eq!(join_access(semi), JoinAccess::Existence);
+        // A staged right write must be read with its overlay.
+        assert_eq!(join_access(JoinAccessInputs { staged: true, ..semi }), JoinAccess::Batch);
+        // A key the reader cannot measure in the clear is never counted.
+        assert_eq!(join_access(JoinAccessInputs { measurable: false, ..semi }), JoinAccess::Batch);
+        // Rows are needed: inner and left never use existence.
+        assert_eq!(join_access(JoinAccessInputs { rows: true, ..semi }), JoinAccess::Batch);
+        // Per-row disclosure reads points on a unique key, whatever the mode or staging.
+        let point = JoinAccessInputs { per_row: true, unique_point: true, ..semi };
+        for staged in [false, true] {
+            for rows in [false, true] {
+                assert_eq!(join_access(JoinAccessInputs { staged, rows, ..point }), JoinAccess::Points);
+            }
+        }
+        assert_eq!(join_access(JoinAccessInputs { unique_point: false, ..point }), JoinAccess::Batch);
     }
 }
