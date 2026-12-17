@@ -477,7 +477,7 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
     tries.files().iter().filter(|file| file.tainted).map(|file| file.admitted).min()
 }
 
-/// Pure planner for ordinary compaction merges (L0->L1 roll-up and 4-way level splits).
+/// Ordinary roll-up, current level splits and historical consolidation.
 pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().filter(|file| masked || !file.tainted)
@@ -511,6 +511,37 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
             absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
         });
+    }
+    // A skipped tainted file could stand between two candidates in scan precedence.
+    if jobs.is_empty() && files.len() == tries.files().len()
+        && files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4
+    {
+        files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
+        for run in files.windows(4) {
+            let last = &run[3].trie.key;
+            let Some(date) = last.recency() else { continue };
+            if !run.iter().all(|file| file.meta.class == FileClass::Historical
+                && file.trie.key.level() == last.level() && file.trie.key.part() == last.part()
+                && file.trie.key.recency() == Some(date))
+            {
+                continue;
+            }
+            // Avoid folding a growing output into every small flush.
+            let smallest = run.iter().map(|file| file.trie.data_file_size).min().expect("Four files");
+            if run.iter().any(|file| file.trie.data_file_size > smallest.saturating_mul(2)) {
+                continue;
+            }
+            // Reuse the last scan position in a fresh epoch. No outside source changes sides
+            // of a same-time tie, and the maximum through position survives a resumed scan.
+            let epoch = last.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            jobs.push(CompactionJob {
+                table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
+                output: last.clone().with_epoch(epoch), recency_mode: RecencyMode::Preserve,
+                absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+            });
+            break;
+        }
     }
     Ok(jobs)
 }

@@ -23,6 +23,19 @@ An exact cut at the horizon can still see a version superseded later at the same
 The rewrite keeps erase markers until all older inputs have been rewritten.
 Row removal settles deadlines before history collection, which reclaims superseded versions and preserves the settled head's deadline roots.
 
+## Historical fragmentation
+
+When no L0 roll-up or current split is planned, ordinary compaction can offer one four-file historical merge per table.
+For example, consecutive L1 files through 11, 12, 13 and 14 in the same date and IID partition with data lengths 10, 12, 20 and 15 MiB can replace those four inputs at 14 in the next naming epoch.
+A 21 MiB file in place of the 20 MiB file breaks this size window.
+The size rule limits repeated rewriting of larger runs alongside small additions.
+A different partition, date, level or current file intervening in scan precedence breaks the window even if four matching files exist elsewhere in that order.
+A missing erase witness that excluded any input disables this selection.
+Keeping the last scan position preserves the maximum through position and avoids moving the group across an outside source on a time tie.
+The existing preserve merge carries row recency or its conservative partition ceiling.
+The date alone grants no permission to prune, expire rows or release input objects.
+The normal complete-input horizon gate, ledger checks, catalog publication and independent lineage collection still apply.
+
 ## Layout and representation independence
 
 Stage 1 merges input pages by ascending IID and descending system time with bitemporal resolution under bounded memory and sealed disk spill; Stage 2 normalises page sizes (~1024 rows) and writes data before metadata.

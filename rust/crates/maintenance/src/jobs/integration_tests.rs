@@ -144,6 +144,65 @@ async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
     assert_eq!(jobs[0].horizon(), None);
 }
 
+fn historical_file(seq: u64, day: u32) -> publication::File {
+    let mut historical = file(seq, 1, &[]);
+    let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, day).unwrap();
+    historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Version(seq)).unwrap().to_string());
+    historical
+}
+
+#[tokio::test]
+async fn historical_consolidation_replans_until_published_without_certifying_a_partial_horizon() {
+    let table = TableRef::new("public", "foo");
+    let before = catalog(vec![historical_file(3, 2), historical_file(1, 2), historical_file(4, 2),
+        historical_file(2, 2), file(5, 1, &[])]);
+    let jobs = available_jobs_erasing(&before, None, Some(Timestamp(25))).await.unwrap();
+    let [job] = jobs.as_slice() else { panic!("expected one historical merge") };
+    assert_eq!(job.names().collect::<Vec<_>>(), [name(1), name(2), name(3), name(4)]);
+    assert_eq!(job.recency_mode(), RecencyMode::Preserve);
+    assert_eq!(job.horizon(), None);
+    assert_eq!(job.output(), &job.inputs()[3].trie().key.clone().with_epoch(1));
+    assert_eq!(available_jobs(&before).await.unwrap()[0].key(), job.key());
+
+    let mut output = file(6, 1, &[]);
+    output.trie_key = Some(job.output().to_string());
+    let publication = Publication {
+        table_oid: before.table_catalog().entry(&table).unwrap().oid,
+        base: rtdb_value::coord::Lsn(before.at().0), inputs: job.names().collect(), tail: None,
+        outputs: vec![ObjectRef::try_from(&output).unwrap()], drop_markers_below: None,
+        absorbs_erase: None, horizon: None,
+    };
+    let record = PublishRecord::new(&publication, vec![output]).unwrap();
+    let (taints, _) = Taint::erased(Version(7), Timestamp(0),
+        vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+    let raced = before.step(Version(7), &taints[0]).unwrap();
+    assert_eq!(raced.decide(Version(8), &record), BoundedCatalogDecision::Table(Decision::ErasedSincePlan(Version(7))));
+
+    let after = before.step(Version(7), &CatalogEvent::Publish(record.clone())).unwrap();
+    assert_eq!(after.decide(Version(8), &record), BoundedCatalogDecision::Table(Decision::AlreadyApplied));
+    assert_eq!(after.pruned_through(&table), None);
+    assert!(available_jobs(&after).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn historical_consolidation_respects_intervening_sources_size_and_erase_fences() {
+    let mut files: Vec<_> = (1..=5).map(|seq| historical_file(seq, 2)).collect();
+    files[2] = historical_file(3, 3);
+    assert!(available_jobs(&catalog(files.clone())).await.unwrap().is_empty());
+    files[2] = file(3, 1, &[]);
+    assert!(available_jobs(&catalog(files.clone())).await.unwrap().is_empty());
+    files[2] = historical_file(3, 2);
+    files[2].data.as_mut().unwrap().length = Some(21);
+    assert!(available_jobs(&catalog(files.clone())).await.unwrap().is_empty());
+    files[2].data.as_mut().unwrap().length = Some(20);
+    let before = catalog(files);
+    assert_eq!(available_jobs(&before).await.unwrap().len(), 1);
+    let (taints, _) = Taint::erased(Version(7), Timestamp(0),
+        vec![(TableRef::new("public", "foo"), rtdb_value::id::Iid([0; 16]), 0)]);
+    let erased = before.step(Version(7), &taints[0]).unwrap();
+    assert!(available_jobs(&erased).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
     let mut historical = file(1, 1, &[]);
