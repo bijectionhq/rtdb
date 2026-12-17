@@ -219,16 +219,19 @@ fn terminal_unsettled() -> Anomaly {
 /// A seal Logkeeper could not settle is never answered as a refusal (API-v1 §5.3). The sends of the envelope are kept
 /// together by Logkeeper's `SealSends` (SPEC §9.4): a definite refusal is the answer only while no send was unknown.
 /// After an unknown send, a refusal of a resend speaks for that resend only (the delayed original may be the head, 13
-/// N-M), so the head is read again and settled by `Next::settle_unknown`:
+/// N-M). A retried act (a drop, decision, split or loss whose earlier call ended unknown) sends the same `envelope`
+/// again in a new call, so a `HeadMoved` or `Ended` is read for that earlier send too (13 F13-2); every other refusal
+/// with no send in doubt is this call's answer. The head is settled by `Next::settle_unknown`:
 /// - `Resend` and `Stale` (a read below `expected`, 13 N-N) decide nothing, and the same envelope is sent again;
-/// - `Landed`: the End at exactly `expected + 1` records the ending, and it is this seal's only if its selected
-///   Terminal control is `envelope`, the RTDB meaning of the selection; otherwise another envelope won there;
-/// - `Reprepare` and `Moved` prove that this End never landed (an End admits no later write), answered `HeadMoved`
-///   with the observed head.
+/// - an End at exactly `expected + 1`, `Landed` or `Moved`, is this act's only if its selected Terminal control is
+///   `envelope`, the RTDB meaning of the selection; otherwise another act won there. `Moved` is read too because the
+///   act's earlier call may have sealed another ending under the same envelope: a declared loss recomputes the durable
+///   point its ending names (13 F13-11). The committed head, not `next`, then says what the act sealed;
+/// - any other `Moved`, and `Reprepare`, prove that this act never landed over `expected` (an End admits no later
+///   write), answered `HeadMoved` with the observed head.
 ///
-/// The selection is read only for that one candidate. A head or selection that cannot be read, a `Superseded` answer
-/// (never given for an End) and sends exhausted without a settlement leave the outcome unknown: [`seal_unsettled`] or
-/// [`terminal_unsettled`], never a refusal.
+/// A head or selection that cannot be read, a `Superseded` answer (never given for an End) and sends exhausted without
+/// a settlement leave the outcome unknown: [`seal_unsettled`] or [`terminal_unsettled`], never a refusal.
 pub(in crate::lifecycle) async fn seal_end(
     log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
@@ -239,19 +242,20 @@ pub(in crate::lifecycle) async fn seal_end(
             Ok(Ok(Sealed::Hot { .. })) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
             }
+            Ok(Err(refusal @ (Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError::Definite(refusal),
             Ok(Err(refusal)) => return Ok(Err(refusal)),
             Err(unsettled) => unsettled,
         };
         let observed = log.observe_head().await.map_err(|_| seal_unsettled(db))?;
         rtdb_log::checked_head(log, &observed.head.value)?;
-        // The candidate is judged first with its selection granted: the law answers `Landed` only for the End at
-        // `expected + 1` that records this ending, and the selection then decides it.
+        let ended_next = matches!(&observed.head.value, Head::End { .. })
+            && expected.0.checked_add(1) == Some(observed.head.version.0);
         match next.settle_unknown(expected, &observed.head, observed.last_seal, true) {
             SealSettlement::Resend | SealSettlement::Stale => {
                 tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
                     "An End seal's outcome is unsettled and the head read decides nothing; sealing again");
             }
-            SealSettlement::Landed => {
+            SealSettlement::Landed | SealSettlement::Moved if ended_next => {
                 let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
                 let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                     .await.map_err(|_| terminal_unsettled())?;
@@ -261,7 +265,7 @@ pub(in crate::lifecycle) async fn seal_end(
             SealSettlement::Reprepare | SealSettlement::Moved => {
                 return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
             }
-            SealSettlement::Superseded => return Err(seal_unsettled(db)),
+            SealSettlement::Landed | SealSettlement::Superseded => return Err(seal_unsettled(db)),
         }
     }
     Err(seal_unsettled(db))
@@ -828,6 +832,108 @@ mod tests {
                     Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
             }
         }
+    }
+
+    /// A register store that answers the next put of one armed key `Ambiguous` without applying it, and applies it
+    /// just before the following put of that key: a delayed original that wins over its resend.
+    struct DelayedPut {
+        inner: logkeeper::MemoryRegisters,
+        armed: std::sync::Mutex<Option<String>>,
+        held: std::sync::Mutex<Option<(String, Bytes, logkeeper::Condition)>>,
+    }
+
+    impl logkeeper::Objects for DelayedPut {
+        fn get<'a>(
+            &'a self, key: &'a str,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::Objects::get(&self.inner, key)
+        }
+
+        fn put_if<'a>(
+            &'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+            Box::pin(async move {
+                if self.armed.lock().unwrap().take_if(|armed| armed.as_str() == key).is_some() {
+                    *self.held.lock().unwrap() = Some((key.to_owned(), bytes, condition));
+                    return Err(logkeeper::RegisterError::Ambiguous);
+                }
+                let delayed = self.held.lock().unwrap().take_if(|(held, ..)| held.as_str() == key);
+                if let Some((_, original, over)) = delayed {
+                    logkeeper::Objects::put_if(&self.inner, key, original, over).await?;
+                }
+                logkeeper::Objects::put_if(&self.inner, key, bytes, condition).await
+            })
+        }
+    }
+
+    /// A born, parked database over a [`DelayedPut`] store, with its next head put armed.
+    async fn delayed_end() -> (Arc<DelayedPut>, Db, DatabaseLog, HeadVersion) {
+        use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+        use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement};
+
+        let cell = CellId::new("cell").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+        let store = Arc::new(DelayedPut {
+            inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
+        });
+        let tier = LogTier::new(
+            KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+            store.clone(), cell.clone(), pool.clone(), 1_000,
+            logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(),
+            Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap();
+        let db = Db(uuid::Uuid::from_u128(21));
+        let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(tier.scoped_heads())
+            .database(db.0);
+        let born = log.create(Bytes::new()).await.unwrap();
+        *store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.db));
+        (store, db, log, born.version)
+    }
+
+    fn act(expected: HeadVersion, name: &str) -> Bytes {
+        Bytes::from(serde_json::json!({ "predecessor": expected.0, "act": name }).to_string())
+    }
+
+    /// 13 N-M: the End's reply is lost and the head still reads `expected`; the delayed original lands before the
+    /// resend, which is refused. The act landed, and is never answered as another seal's win.
+    #[tokio::test]
+    async fn an_end_whose_delayed_original_beats_its_resend_landed() {
+        let (store, db, log, expected) = delayed_end().await;
+        let next = rtdb_log::terminal::drop_seal(Lsn(0));
+        let head = seal_end(&log, db, expected, next, act(expected, "ours")).await.unwrap().unwrap();
+        assert!(store.held.lock().unwrap().is_none(), "the delayed original was applied");
+        assert_eq!(head.version.0, expected.0 + 1);
+        assert_eq!(log.observe_head().await.unwrap().head, head);
+    }
+
+    /// 13 F13-2 and F13-11: an act's first call ended unknown and its End lands late. The retried act is refused with
+    /// no send of its own in doubt, and names another ending under the same envelope, as a declared loss that
+    /// recomputed its durable point does. The committed End is the act's.
+    #[tokio::test]
+    async fn a_retried_act_finds_its_own_late_end() {
+        let (_store, db, log, expected) = delayed_end().await;
+        let envelope = act(expected, "ours");
+        let first = log.seal_terminal_at(expected, rtdb_log::terminal::drop_seal(Lsn(0)), envelope.clone()).await;
+        assert!(matches!(first, Err(WriteError::Unknown(_))));
+        let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode();
+        let recomputed = Next::End(rtdb_log::terminal::decision(Lsn(0), memo));
+        let head = seal_end(&log, db, expected, recomputed, envelope).await.unwrap().unwrap();
+        assert_eq!(head.version.0, expected.0 + 1);
+        assert!(matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()));
+    }
+
+    /// Control: the late End of another act at the same version, with the same ending, is not this act's.
+    #[tokio::test]
+    async fn another_acts_identical_late_end_is_a_moved_head() {
+        let (_store, db, log, expected) = delayed_end().await;
+        let next = rtdb_log::terminal::drop_seal(Lsn(0));
+        let other = log.seal_terminal_at(expected, next.clone(), act(expected, "theirs")).await;
+        assert!(matches!(other, Err(WriteError::Unknown(_))));
+        let refused = seal_end(&log, db, expected, next, act(expected, "ours")).await.unwrap();
+        assert!(matches!(refused, Err(Refusal::HeadMoved { current }) if current.version.0 == expected.0 + 1));
     }
 
     fn ended(cause: EndCause) -> Head {
