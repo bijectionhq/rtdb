@@ -2274,3 +2274,52 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Replay checks the base inventory before interpreting a tail admission. A placed opening checks the selected committed prefix before replaying placed history, including when ordinary replay first established placement above the opening checkpoint.
 - maps-to: S3-R9 R18, R87 X.24, `spec/catalog.allium` and `spec/shard.allium`.
 - mutation-controls: Scan before authenticated placement, skip tail schema admission, scan a shorter prefix at handoff, or bypass the writable opening check.
+
+## FencedLog and TerminalLog from Logkeeper `Ideal.Sys`
+
+- status: todo
+- files: `verification/rtdb/RTDB/Writer/Port.lean` (`FencedLog`, `TerminalLog`; structure unchanged), `verification/rtdb/RTDB/Log/Logkeeper.lean` (already builds the read `port` and `linearizableHead` from `Logkeeper.Ideal.Theorems` over a reachable `Sys`), `verification/rtdb/RTDB/Writer/Controls.lean` (`retryingLog`).
+- obligation: Build one `FencedLog` and one `TerminalLog` value from any reachable Logkeeper `Ideal.Sys`, so `Writer/Safety` (`one_effective_tenure`, `acks_survive_takeover`, `fresh_read_confirms`, `custody_transparent`) and every theorem taking `FencedLog` or `TerminalLog` (`Writer/Handoff`, `Multi/Activation.lossless_superseded_silent`, `Erase/Controls.disposal_receipt_after_terminal_rejected`) hold of Logkeeper rather than of an assumed port.
+  Map an RTDB tenure (`Claim.owner`, `Claim.epoch`) to a maximal chain of same-writer segments of one database (an in-place roll keeps the epoch, `Serve/Placement` `SameWriterRoll`) and `Claim.cover` to the recovered end the successor's genesis binds as `predecessor_end`.
+  Discharge `cover_bounds_earlier` from `t1a_acked_le_end` and `t1c_committed_le_end`; `after_cover` from the genesis `predecessor_end`; `epochs_unique` from the head register's single successful CAS per version and the roll rule; `definite_fence` from `t1c_no_count_after_fence`; `head_covers_acks` from `t2i_fresh_read_covers_acks` (reuse `linearizableHead`).
+  For `TerminalLog`, discharge `seal_exact` from the quiet fence (`Guard.quiet`) whose recovered end the `Cold` image or `End` binds, and `end_terminal` from `End` being absorbing (`NextOk` admits no transition out of `End`).
+  Keep the Logkeeper fault budget (`Assumptions.aLoss`, `aDomain`) and `CryptoModel` as explicit hypotheses; add no axiom.
+- maps-to: `spec/log.allium` `HeadSealIsTheOnlyAuthorityChange`, `SegmentLog.SingleWriterEpochAtOrderPoint`, `SegmentFenceRejectsStaleEpoch`; `spec/rtdb.allium` `SerialHistory` and `DurableAcknowledgement`; source `rust/crates/cell/src/decide.rs` (`place`, `wake`, `wake_refused`, `handed_off`), `rust/crates/log/src/database_scope.rs` (`seal_over_annex_changes`, `seal_roll`, `seal_hot_at`, `seal_park`, `seal_terminal_at`).
+- negative controls: `retryingLog` (a reseal that re-sends under the same epoch after a definite fence) must not be the image of any reachable `Sys`; a seal that installs `Hot` over a `Hot` predecessor without a fence certificate must break `cover_bounds_earlier`; a same-writer roll onto another database's segment must break `epochs_unique`; a fence admitted before one quiet window of silence must break `seal_exact` for `TerminalLog`.
+- note: closes SYNTHESIS §8 proof task 0 and 13-final A5 row 1; until it lands `SerialHistory`'s writer-tenure row rests on the assumed port.
+- Verify: `lake build RTDB.Writer.Port RTDB.Log.Logkeeper RTDB.Writer.Safety RTDB.Writer.Controls` from `verification/rtdb`.
+
+## One seal law over the head register (M29)
+
+- status: todo
+- files: new `verification/rtdb/RTDB/Log/Seal.lean` (inventory row in the same commit); re-expressed instances in `verification/rtdb/RTDB/Writer/Handoff.lean` (`handoff_fences`, `moved_head_refuses`), `verification/rtdb/RTDB/Writer/SeatRoll.lean` (`head_cas_requires_current_version_and_prepared_key`), `verification/rtdb/RTDB/Multi/Activation.lean` (`one_active_incarnation`), `verification/rtdb/RTDB/Serve/Placement.lean`, `verification/rtdb/RTDB/Serve/Terminal.lean`, `verification/rtdb/RTDB/Serve/TerminalSuccessor.lean`, `verification/rtdb/RTDB/Recovery/Successor.lean`.
+- obligation: State once, over the head register of one database, that every change of writer, segment, image, pool or ending is a single CAS at the exact predecessor version with: a certified predecessor end (quorum fence, or the same writer's in-place roll) for every transition out of `Hot` except a declared-loss `End`; the next genesis or `Cold` image binding that end and chain; `Cold → Hot` binding the image's end and chain; and `End` absorbing.
+  Prove each listed theorem as an instance of that one law and delete its separate statement of the same premise.
+  Add the unknown-outcome settlement as a lemma: after a lost seal reply, the head read after it is at the expected version (resend), or at the expected version plus one recording the ending with the sent envelope selected (landed), or anything else (`HeadMoved`); a `Hot` seal is never settled as landed.
+- maps-to: `spec/log.allium` `HeadSealIsTheOnlyAuthorityChange`, `UnknownSealSettledByTheHead`; source `rust/crates/cell/src/decide.rs` (`after_unknown_seal`, `wake`, `wake_refused`, `handed_off`, `loss`, `park_refused`), `rust/crates/cell/src/lifecycle/pool_heads.rs` (`seal_end`), `rust/crates/cell/src/lifecycle/seats/wake.rs` (`seal_hot`).
+- negative controls: `after_unknown_seal` answering `Landed` for an ending recorded at the expected version plus two must break the settlement lemma (`an_unknown_seal_is_settled_by_the_head_read_after_it`); `seal_end` accepting a landed End without comparing the selected Terminal control with the sent envelope must break it (shell `seal-evidence` "an unknown exact End only replays its own selected envelope"); answering `Retry` from a moved head must break it; dropping the fence certificate from a `Hot → Hot` seal must break `handoff_fences`.
+- Verify: `lake build RTDB.Log.Seal` and the re-expressed modules from `verification/rtdb`; the `seal-evidence` shell.
+
+## Head-lease linearizable read refinement
+
+- status: todo
+- distinct from: `Scoped delivery under the segment head lease`, which proves the final scope check of scoped delivery; this task proves read freshness of `confirm_leased`.
+- files: `verification/rtdb/RTDB/Serve/Lease.lean` (`quietFloorCoversLease`, `defaultRateError`), a new shell or Verus contract on `rust/crates/log/src/seat.rs` `Seat::has_head_lease`.
+- obligation: For every read confirmed by `rust/crates/writer/src/pipeline/fresh.rs` `confirm_leased` and every acknowledgement completed before the read was invoked, the confirmed head covers the acknowledged position, and two such reads in real-time order confirm non-decreasing heads.
+  Premises, named as hypotheses: L-clock (every monotonic clock within `CLOCK_RATE_DRIFT_PPM` = 1000 ppm of real time) and L-quiet (a keeper joins a fence only after one quiet window without an append from the segment's writer, Logkeeper `Refusal::NotSilent`, with intersecting fence and acknowledgement quorums).
+  Link the Lean bound to the integer check `elapsed + ceil(2 q d) + 1 ms < q` with `d` in ppm, from the local send of the latest quorum-acknowledged append on the current segment, ended by `fence_seen`, `unknown_seen` or `needs_reseal`.
+  The other lease callers (`pipeline/seat.rs` `observe_head`, `pipeline/writer.rs` `check_snapshot_scope`, `pipeline/suspension.rs`) need no freshness proof: a stale epoch's appends are fenced by keepers.
+- maps-to: `spec/log.allium` `HeadLeaseExcludesASuccessorFence`; `spec/read.allium` lease paragraph; `spec/rtdb.allium` `Clock` (owner 01: the clock is a safety premise of lease reads).
+- negative controls: `CLOCK_RATE_DRIFT_PPM = 0` must fail at the conservative deadline; a lease that runs from acknowledgement receipt instead of send must fail (`a_delayed_ack_cannot_restart_the_head_lease_at_receipt`); a lease kept after `fence_seen` must fail (`a_head_lease_requires_an_acknowledged_record_on_the_current_segment`).
+- Verify: `lake build RTDB.Serve.Lease` from `verification/rtdb` and the new shell or Verus contract.
+
+## Declared loss statement under attested silence
+
+- status: todo
+- files: `verification/rtdb/RTDB/Serve/Lease.lean` (`declared_successor_closes_acks`), `verification/rtdb/RTDB/System/Assumptions/DeclaredLoss.lean` (`no_quorum_after_declared_loss`, `a_partition_can_lose_then_recover_a_majority`), Logkeeper `loss_rpo`, `loss_freezes_appends`, `loss_no_commit_after`; a new composition module under `verification/rtdb/RTDB/Recovery/` with its inventory row in the same commit.
+- obligation: Compose one statement: after a declared loss with successor cut `k`, the successor is a new database whose history is the lost history's prefix through `k`; no position of the lost segment above `k` commits after the declaration; and every lease-confirmed read of the lost database precedes the successor's publication.
+  Make LossAttestationSound an explicit hypothesis (confirmed termination of at least two named members implies they never answer again, the `permanentlySilent` premise of `no_quorum_after_declared_loss`); it is an environment premise no RTDB proof discharges.
+  State that `declared_successor_closes_acks` protects lease-confirmed reads only: no acknowledgement path consults the head lease (callers of `has_head_lease` are read confirmation and scope shortcuts), so acknowledged writes above `k` are lost by design and `DurableAcknowledgement` holds until a declared loss ends the database.
+- maps-to: `spec/log.allium` `DeclaredLossRestsOnAttestedSilence`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; source `rust/crates/cell/src/decide.rs` (`LossEvidence::is_complete`, `QuietWindow`, `loss`, `sealed_by_quorum`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`declare_lost`).
+- negative controls: skipping the quiet wait must break the read clause; accepting evidence that names one keeper must break the attestation premise's use; accepting a partition as loss must reproduce `a_partition_can_lose_then_recover_a_majority`, showing the attestation is necessary.
+- Verify: `lake build` of the new composition module from `verification/rtdb`.

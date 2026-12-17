@@ -379,6 +379,62 @@ rule UnknownAppendResealsInPlace {
         retried implies recovered_end < first
 }
 
+rule HeadSealIsTheOnlyAuthorityChange {
+    -- One seal law (M29): a database's writer, segment, image, pool or ending changes only by one compare-and-set of its head register over the exact predecessor version, sent through Logkeeper's sole seal entry with a digest-bound SealEnvelope.
+    -- A seal from Hot to anything but a declared-loss End certifies the predecessor segment's end, by a quorum fence or, for an in-place roll, by the same writer sealing its own segment, and the next genesis or Cold image binds that end and chain.
+    -- Annex-only edits advance the version without changing authority and are not seals.
+    -- A seal from Cold to Hot binds the image's end and chain in the new genesis.
+    -- End is absorbing.
+    -- Wake, failover, handoff, in-place roll, park, Resume, Move, drop, terminal decision, split and declared loss are its instances: cell/src/decide.rs decides each from the head it read, and log/src/database_scope.rs sends each.
+    -- Premises: ObjectStore.conditional_cas_atomic for the register; LogContract.fenced_append_exclusive and prefix_durable for the fence; neither uses a clock.
+    -- A Cold predecessor has no writer to fence: its image already bounds every committed position.
+    when: HeadSealed(log, predecessor_version, sealed_version, from_hot, fenced, declared_loss, fenced_end)
+    requires: not log.terminal_sealed
+        and sealed_version == predecessor_version + 1
+        and (from_hot implies (fenced or declared_loss))
+        and (fenced implies fenced_end.value >= log.sealed_through.value)
+
+    ensures:
+        fenced implies log.sealed_through = fenced_end
+}
+
+rule UnknownSealSettledByTheHead {
+    -- Logkeeper API-v1 §5.3: a seal whose reply was lost may or may not have landed, so it is never answered as a refusal.
+    -- The act reads the head again: at the expected version nothing landed and the same seal is sent again, at most three times.
+    -- An End landed only if the head is at the expected version plus one, records the seal's ending, and selects the sent envelope as its Terminal control; an unreadable selection leaves the outcome unsettled and retryable.
+    -- Any other head answers HeadMoved with the observed head.
+    -- A Hot seal is never settled as landed: its capability was lost with the reply, and the next wake seals Hot again from the observed version, which fences the orphan segment.
+    -- cell/src/decide.rs after_unknown_seal decides; cell/src/lifecycle/pool_heads.rs seal_end is the one End settlement for drops, terminal decisions, splits and declared losses.
+    when: SealOutcomeUnknown(expected_version, observed_version, ends, records_ending, selects_envelope, retried, landed)
+    ensures:
+        retried == (observed_version == expected_version)
+        landed == (ends and observed_version == expected_version + 1 and records_ending and selects_envelope)
+}
+
+rule HeadLeaseExcludesASuccessorFence {
+    -- A serving writer may confirm a linearizable read at its applied head with no Logkeeper round only while it holds the head lease (log/src/seat.rs has_head_lease).
+    -- The lease runs from the local send of the latest quorum-acknowledged append on the current segment, never from the acknowledgement's receipt.
+    -- Premise L-quiet: a keeper joins a successor's fence of a segment only after it has seen no append from that segment's writer for one quiet window q (Logkeeper Refusal::NotSilent), and fence and acknowledgement quorums intersect.
+    -- Premise L-clock: every writer and keeper monotonic clock runs within CLOCK_RATE_DRIFT_PPM (1000 ppm) of real time; the margin ceil(2 q d) plus 1 ms timer precision covers the q (1 - d) / (1 + d) bound.
+    -- A fence seen, an unknown append or a pending reseal ends the lease at once.
+    -- The writer's scope and head-observation shortcuts under the lease bear no SerialHistory safety: keepers refuse a stale epoch's appends whatever the writer believes.
+    when: HeadLeaseJudged(seat, elapsed_ms, quiet_ms, drift_ms, fence_seen, unknown_seen, needs_reseal, leased)
+    requires: drift_ms * 1000000 >= quiet_ms * 2 * 1000
+    ensures:
+        leased == (elapsed_ms + drift_ms + 1 < quiet_ms and not fence_seen and not unknown_seen and not needs_reseal)
+}
+
+rule DeclaredLossRestsOnAttestedSilence {
+    -- A declared loss seals End without a quorum fence, so no fence excludes the lost writer's appends.
+    -- Its safety rests on the environment premise LossAttestationSound: the operator's confirmed termination of at least two named members of the segment implies that no quorum of it ever answers again.
+    -- The act waits one non-zero quiet window (cell/src/decide.rs QuietWindow) from receipt of the evidence before it takes the database's turn, which outlasts the old segment's head lease under L-clock.
+    -- If a fence quorum answers, Logkeeper refuses NotLost and nothing is declared; a head already sealed onward by a quorum of the named members refuses LOSS_REFUTED.
+    -- Acknowledged writes above the successor's durable point are lost by design: DurableAcknowledgement holds until a declared loss ends the database.
+    when: LossDeclarationAdmitted(log, named_members, confirmed, quiet_waited, quorum_answered, admitted)
+    ensures:
+        admitted == (confirmed and named_members >= 2 and quiet_waited and not quorum_answered and not log.terminal_sealed)
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     -- Hosted Handoff orders the decoded optional predecessor on its named database and only replies with the next epoch of the authenticated predecessor.
