@@ -304,7 +304,7 @@ fn document(
         )
     };
     let authentication = format!(
-        "!UserList {{users: {{{USER}: !BCrypt {hash:?}}}, rules: [{{method: PASSWORD}}], grants: {{{USER}: {{\"*\": {{access: READ_WRITE, labels: {{all: true}}}}}}}}}}"
+        "!UserList {{users: {{{USER}: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt {hash:?}}}}}, rules: [{{method: PASSWORD}}], grants: {{{USER}: {{\"*\": {{access: READ_WRITE, labels: {{all: true}}}}}}}}}}"
     );
     format!(
         "\

@@ -53,7 +53,7 @@ mod tests {
             "compactor: {threads: 2}",
             "pgwire: {maxConnections: 8}",
             "paging: {pageTokenTtl: PT5M}",
-            "authn: !UserList {users: {principal: !BCrypt fixture}}",
+            "authn: !UserList {users: {principal: {incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt fixture}}}",
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
             "modules: []",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",

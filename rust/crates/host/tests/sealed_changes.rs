@@ -68,7 +68,7 @@ async fn serve_directory(
     use rtdb_adapter_server::data::service::{DataRoutes, PoolData};
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
 
-    let password = PasswordHash::bcrypt("secret").unwrap();
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let auth = AuthConfig::UserList {
         users: grants.iter().map(|(name, _)| ((*name).into(), password.clone())).collect(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -95,7 +95,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let auth = Authenticator::open(
         AuthConfig::UserList {
-            users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+            users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(
                 "reader".into(),

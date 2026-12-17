@@ -570,7 +570,8 @@ class TrustShellTests(ShellCase):
             ("configured account admission consumes the proved account",
              "pub fn configured(&self, account: ProvedAccount)", "pub fn configured(&self, account: AccountIdentity)"),
             ("configured Named admission preserves the proof class",
-             "AccountIdentity::Local(name), AccountProof::Named, None", "AccountIdentity::Local(name), AccountProof::Proved, None"),
+             "AccountIdentity::Local { name, incarnation }, AccountProof::Named, None",
+             "AccountIdentity::Local { name, incarnation }, AccountProof::Proved, None"),
             ("the configured host fixture uses the verifier",
              'auth.verify_password(user, "fixture-password").await.unwrap()', 'auth.authenticate_trusted(user).unwrap()'),
         ):

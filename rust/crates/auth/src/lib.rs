@@ -292,11 +292,48 @@ pub enum AuthConfig {
     SingleRootUser { password: Secret },
     InsecureLocalRoot,
     /// A named user's exact database rule takes priority over its `*` default.
-    UserList { users: BTreeMap<String, PasswordHash>, rules: Vec<MethodRule>, grants: Grants },
+    UserList { users: BTreeMap<String, LocalAccount>, rules: Vec<MethodRule>, grants: Grants },
     OpenIdConnect(OidcConfig),
 }
 
 pub type Grants = BTreeMap<String, BTreeMap<String, PolicyGrant>>;
+
+/// The incarnation of a configured local account: the operator assigns a new one whenever a name is given to another
+/// person and keeps it across password changes, so a reassigned name never owns its predecessor's retry keys.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct AccountIncarnation([u8; 16]);
+
+impl AccountIncarnation {
+    /// The single root account's ([`ROOT_USERNAME`] under `SingleRootUser` or `InsecureLocalRoot`), which no
+    /// configuration gives to anyone else. No configured local account may use it.
+    pub const ROOT: Self = Self([0; 16]);
+
+    /// A configured local account's incarnation; the nil identifier is reserved for the root account.
+    pub fn new(id: [u8; 16]) -> Result<Self> {
+        if id == Self::ROOT.0 {
+            return Err(Anomaly::from_code(crate::errors::USER_NAME, "A local account incarnation must not be nil"));
+        }
+        Ok(Self(id))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+/// A configured local account: its password hash, which may change, and its incarnation, which changes only when the
+/// name is given to another person.
+#[derive(Clone, Debug)]
+pub struct LocalAccount {
+    pub password: PasswordHash,
+    pub incarnation: AccountIncarnation,
+}
+
+impl LocalAccount {
+    pub fn new(password: PasswordHash, incarnation: AccountIncarnation) -> Self {
+        Self { password, incarnation }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyGrant {
@@ -410,8 +447,10 @@ impl AccessPolicy {
 
 impl AuthConfig {
     /// The canonical digest of the configured access policy this configuration grants in `realm`: the sorted
-    /// configured grant ids of every configured account. Secrets, method rules and the node do not enter it, so every
-    /// node of a cell with the same grants computes the same digest.
+    /// configured grant ids of every configured account and the incarnation of every local account. Secrets, method
+    /// rules and the node do not enter it, so every node of a cell with the same grants and accounts computes the same
+    /// digest, and two nodes that disagree on an account's incarnation (and so on its receipt namespace) never both hold
+    /// the recorded revision.
     pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
         use rtdb_domain::tenant::TenantSelector;
 
@@ -422,10 +461,11 @@ impl AuthConfig {
             Self::SingleRootUser { .. } | Self::InsecureLocalRoot => {
                 ids.extend(AccessPolicy::superuser()?.grant_ids(&local(ROOT_USERNAME)));
             }
-            Self::UserList { grants, .. } => {
+            Self::UserList { users, grants, .. } => {
                 for (user, grants) in grants {
                     ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&local(user)));
                 }
+                ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
             }
             Self::OpenIdConnect(config) => {
                 for (subject, grants) in &config.grants {
@@ -508,7 +548,7 @@ enum Authentication {
     },
     InsecureLocalRoot,
     UserList {
-        users: BTreeMap<String, PasswordHash>,
+        users: BTreeMap<String, LocalAccount>,
         rules: Vec<MethodRule>,
         grants: Grants,
         passwords: password::PasswordAdmission,
@@ -564,7 +604,7 @@ impl Authenticator {
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
             AuthConfig::InsecureLocalRoot => Authentication::InsecureLocalRoot,
             AuthConfig::UserList { users, rules, grants } => {
-                let passwords = password::PasswordAdmission::new(users.values())?;
+                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password))?;
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
@@ -661,7 +701,7 @@ impl Authenticator {
     pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
         match self.authentication {
             Authentication::InsecureLocalRoot => self.configured_with_proof(
-                AccountIdentity::Local(UserName::new(ROOT_USERNAME)?), AccountProof::EmbeddedOwner, None,
+                AccountIdentity::root()?, AccountProof::EmbeddedOwner, None,
             ),
             _ => Err(authentication_required()),
         }
@@ -672,16 +712,27 @@ impl Authenticator {
     }
 
     pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> {
-        self.configured_with_proof(AccountIdentity::Local(name), AccountProof::Named, None)
+        let incarnation = self.local_incarnation(name.as_str());
+        self.configured_with_proof(AccountIdentity::Local { name, incarnation }, AccountProof::Named, None)
+    }
+
+    /// The incarnation the node's configuration gives the local account `name`, if it lists it.
+    fn local_incarnation(&self, name: &str) -> Option<AccountIncarnation> {
+        match &self.authentication {
+            Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot if name == ROOT_USERNAME =>
+                Some(AccountIncarnation::ROOT),
+            Authentication::UserList { users, .. } => users.get(name).map(|account| account.incarnation),
+            _ => None,
+        }
     }
 
     fn configured_with_proof(
         &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<oidc::Credentials>>,
     ) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
-            (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local(user))
+            (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local { name: user, .. })
                 if self.is_superuser(user.as_str()) => AccessPolicy::superuser()?,
-            (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
+            (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => {
                 AccessPolicy::for_account(grants.get(user.as_str()))
             }
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
@@ -785,16 +836,17 @@ impl Authenticator {
                 let expected = Sha256::digest(configured.expose().as_bytes());
                 let supplied = Sha256::digest(password.as_bytes());
                 if bool::from(expected.as_slice().ct_eq(supplied.as_slice())) && user == ROOT_USERNAME {
-                    Ok(ProvedAccount { identity: AccountIdentity::Local(UserName::new(user)?), refresh: None })
+                    Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None })
                 } else {
                     Err(password_failed(user))
                 }
             }
             Authentication::UserList { users, passwords, .. } => {
-                if let Some(hash) = users.get(user)
-                    && passwords.verify(hash, password).await?
+                if let Some(account) = users.get(user)
+                    && passwords.verify(&account.password, password).await?
                 {
-                    return Ok(ProvedAccount { identity: AccountIdentity::Local(UserName::new(user)?), refresh: None });
+                    let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
+                    return Ok(ProvedAccount { identity, refresh: None });
                 }
                 Err(password_failed(user))
             }
@@ -897,21 +949,30 @@ impl OidcSub {
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum AccountIdentity {
     Oidc { issuer: String, sub: OidcSub },
-    Local(UserName),
+    /// A local account of the node's configuration: its name, which grants and tenant audiences use, and its
+    /// incarnation, which separates the people a name was given to. A proved account always carries the incarnation
+    /// its configuration lists; only a name trusted without proof that the configuration does not list has none, and
+    /// it holds no grant.
+    Local { name: UserName, incarnation: Option<AccountIncarnation> },
 }
 
 impl AccountIdentity {
+    /// The single root account.
+    fn root() -> Result<Self> {
+        Ok(Self::Local { name: UserName::new(ROOT_USERNAME)?, incarnation: Some(AccountIncarnation::ROOT) })
+    }
+
     pub fn subject(&self) -> &str {
         match self {
             Self::Oidc { sub, .. } => sub.as_str(),
-            Self::Local(name) => name.as_str(),
+            Self::Local { name, .. } => name.as_str(),
         }
     }
 
     fn memory_bytes(&self) -> usize {
         match self {
             Self::Oidc { issuer, sub } => issuer.as_str().len().saturating_add(sub.0.capacity()),
-            Self::Local(name) => name.0.capacity(),
+            Self::Local { name, .. } => name.0.capacity(),
         }
     }
 }
@@ -970,17 +1031,21 @@ enum AccountProof {
 }
 
 impl Authority {
-    /// The namespace this authority's keyed writes are decided under: its stable actor's, the same tenant member
-    /// [`Principal::tenant_member`] names (a configured account named without proof is that account), or, for a
-    /// capability that names no stable member, its root and subject key. No right, label, grant or database enters it.
+    /// The namespace this authority's keyed writes are decided under: its stable actor's (a local account's name and
+    /// incarnation, an issuer-qualified OIDC subject, a capability's stable member key in its cell; a configured account
+    /// named without proof is that account), or, for a capability that names no stable member, its root and subject
+    /// key. No right, label, grant, credential or database enters it.
     fn receipt_namespace(&self) -> ReceiptNamespace {
         use receipt_namespace::Owner;
         let owner = match self {
             Self::Configured { account, .. }
-            | Self::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } =>
-                Owner::Actor(account_member(account)),
+            | Self::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => match account {
+                AccountIdentity::Local { name, incarnation } =>
+                    Owner::LocalAccount { name: name.as_str(), incarnation: incarnation.as_ref().map(AccountIncarnation::as_bytes) },
+                AccountIdentity::Oidc { issuer, sub } => Owner::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
+            },
             Self::Capability { bearer: ChainBearer::KeyOnly, capability } => match capability.tenant_member_key() {
-                Some(key_digest) => Owner::Actor(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: capability.cell(), key_digest }),
+                Some(key_digest) => Owner::CapabilityKey { cell: capability.cell(), key_digest },
                 None => Owner::Credential { root: capability.root(), subject_key: capability.subject_key() },
             },
         };
@@ -988,10 +1053,21 @@ impl Authority {
     }
 }
 
+/// The policy-digest entry binding local account `user` of `realm` to its incarnation.
+fn local_incarnation_id(realm: &rtdb_domain::names::CellName, user: &str, incarnation: AccountIncarnation) -> [u8; 32] {
+    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/local-account-incarnation/v1\0");
+    for text in [realm.as_str(), user] {
+        hash.update((text.len() as u64).to_be_bytes());
+        hash.update(text.as_bytes());
+    }
+    hash.update(incarnation.as_bytes());
+    hash.finalize().into()
+}
+
 fn account_member(account: &AccountIdentity) -> rtdb_domain::tenant::TenantMember<'_> {
     use rtdb_domain::tenant::TenantMember;
     match account {
-        AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
+        AccountIdentity::Local { name, .. } => TenantMember::Local(name.as_str()),
         AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
     }
 }
@@ -1376,7 +1452,7 @@ mod tests {
     fn the_configured_policy_digest_names_every_grant_and_nothing_else() {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let read = PolicyGrant::rights(RightSet::only(Right::Read));
-        let list = |grants: Grants, users: BTreeMap<String, PasswordHash>, rules: Vec<MethodRule>| AuthConfig::UserList { users, rules, grants };
+        let list = |grants: Grants, users: BTreeMap<String, LocalAccount>, rules: Vec<MethodRule>| AuthConfig::UserList { users, rules, grants };
         let grants = |rights: RightSet| -> Grants {
             [("alice".to_owned(), [("*".to_owned(), read.clone()), ("orders".to_owned(), PolicyGrant::rights(rights))].into())].into()
         };
@@ -1394,6 +1470,14 @@ mod tests {
         assert_eq!(AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap(),
             AuthConfig::SingleRootUser { password: Secret::new("one") }.policy_digest(&realm).unwrap(),
             "secrets do not enter the digest");
+        let alice = |password: &str, incarnation: u8| -> BTreeMap<String, LocalAccount> {
+            [("alice".to_owned(), LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+        };
+        let first = list(grants(RightSet::only(Right::Read)), alice("one", 1), Vec::new()).policy_digest(&realm).unwrap();
+        assert_eq!(first, list(grants(RightSet::only(Right::Read)), alice("two", 1), Vec::new()).policy_digest(&realm).unwrap(),
+            "a password change is no new revision");
+        assert_ne!(first, list(grants(RightSet::only(Right::Read)), alice("one", 2), Vec::new()).policy_digest(&realm).unwrap(),
+            "a reassigned account is a new revision, so nodes that disagree on an incarnation never share one");
     }
 
     #[derive(Debug)]
@@ -1484,7 +1568,10 @@ mod tests {
         let auth = Authenticator::open_in_cell(
             config.clone(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None, realm.clone(), recorded.clone(),
         ).await.unwrap();
-        let account = || ProvedAccount { identity: AccountIdentity::Local(UserName::new("alice").unwrap()), refresh: None };
+        let account = || ProvedAccount {
+            identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
+            refresh: None,
+        };
         let alice = auth.configured(account()).unwrap();
         alice.authorize_scoped("orders", Right::Write).unwrap();
         alice.revalidate(Timestamp(0)).await.unwrap();
@@ -1569,12 +1656,29 @@ mod tests {
     }
 
     async fn verified_user(user: &str, grants: BTreeMap<String, PolicyGrant>) -> Arc<Principal> {
+        verified_incarnation(user, 1, "fixture-password", grants).await
+    }
+
+    async fn verified_incarnation(user: &str, incarnation: u8, password: &str, grants: BTreeMap<String, PolicyGrant>) -> Arc<Principal> {
+        let account = LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap());
         let auth = Authenticator::open(AuthConfig::UserList {
-            users: [(user.to_owned(), PasswordHash::bcrypt("fixture-password").unwrap())].into(),
+            users: [(user.to_owned(), account)].into(),
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(user.to_owned(), grants)].into(),
         }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
-        auth.verify_password(user, "fixture-password").await.unwrap()
+        auth.verify_password(user, password).await.unwrap()
+    }
+
+    /// 13 N-L: a local name given to another person (a new incarnation) owns a new retry-key space, so it is never
+    /// answered its predecessor's receipts; a password change of the same person keeps the space.
+    #[tokio::test]
+    async fn a_reassigned_local_name_is_another_key_space_and_a_password_change_is_not() {
+        let grants = || BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))]);
+        let first = verified_incarnation("alice", 1, "one", grants()).await;
+        let rotated = verified_incarnation("alice", 1, "two", grants()).await;
+        let reassigned = verified_incarnation("alice", 2, "one", grants()).await;
+        assert_eq!(first.receipt_namespace(), rotated.receipt_namespace(), "a password change keeps the key space");
+        assert_ne!(first.receipt_namespace(), reassigned.receipt_namespace(), "a reassigned name is another key space");
     }
 
     /// 13 N12: one actor keeps one retry-key space across grant narrowing and widening and label changes, so a key
@@ -1914,7 +2018,10 @@ mod tests {
         assert!(first.account().is_none());
         assert!(first.is_keyed_only());
 
-        let account = ProvedAccount { identity: AccountIdentity::Local(UserName::new("alice").unwrap()), refresh: None };
+        let account = ProvedAccount {
+            identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
+            refresh: None,
+        };
         let with_account = authenticator
             .admit_capability_chain(
                 &chain_v1_reissued.encode_base64url().into_bytes(),

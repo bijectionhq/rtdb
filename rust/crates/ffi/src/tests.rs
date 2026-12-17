@@ -514,7 +514,7 @@ impl Native {
         let principal = region.run(move || async move {
             let password = "ffi-fixture-owner";
             let authenticator = Authenticator::open(AuthConfig::UserList {
-                users: [(ROOT_USERNAME.into(), PasswordHash::bcrypt(password)?)].into(),
+                users: [(ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password)?, rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
                 rules: vec![MethodRule::any(Method::Password)],
                 grants: [(ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
             }, memory, rtdb_effects::system::monotonic(), None).await?;

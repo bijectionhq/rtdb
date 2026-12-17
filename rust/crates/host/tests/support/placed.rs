@@ -44,7 +44,7 @@ pub async fn eraser() -> Arc<rtdb_auth::Principal> {
 
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::Erase);
     let config = AuthConfig::UserList {
-        users: [("rtdb".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("rtdb".into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
     };

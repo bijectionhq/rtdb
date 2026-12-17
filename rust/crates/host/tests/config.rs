@@ -197,7 +197,7 @@ fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() 
 
 #[test]
 fn a_user_list_grants_databases_per_user() {
-    let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  grants:\n    alice:\n      '*': {access: READ_WRITE, labels: {all: true}}\n      control: {access: DENY, labels: {}}\n      blog: {access: READ, labels: {read: [editor]}}").unwrap();
+    let config = decode("authn: !UserList\n  users:\n    alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}\n  grants:\n    alice:\n      '*': {access: READ_WRITE, labels: {all: true}}\n      control: {access: DENY, labels: {}}\n      blog: {access: READ, labels: {read: [editor]}}").unwrap();
     let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
     assert_eq!(grants["alice"]["*"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
     assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::scoped(RightSet::NONE, Default::default()));
@@ -210,7 +210,7 @@ fn a_user_list_grants_databases_per_user() {
 
 #[test]
 fn the_retired_reader_scope_grant_field_is_refused() {
-    let config = decode("authn: !UserList\n  users: {alice: !Argon2id encoded}\n  grants: {alice: {store: {access: READ_WRITE, labels: {all: true}, assertReaderScope: true}}}");
+    let config = decode("authn: !UserList\n  users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}\n  grants: {alice: {store: {access: READ_WRITE, labels: {all: true}, assertReaderScope: true}}}");
     assert!(config.is_err());
 }
 
@@ -281,9 +281,9 @@ fn a_collection_grace_is_no_longer_accepted() {
 
 #[test]
 fn startup_auth_rules_remain_ordered() {
-    let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  rules:\n    - user: alice\n      method: PASSWORD\n    - remoteAddress: 127.0.0.1\n      method: TRUST").unwrap();
+    let config = decode("authn: !UserList\n  users:\n    alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}\n  rules:\n    - user: alice\n      method: PASSWORD\n    - remoteAddress: 127.0.0.1\n      method: TRUST").unwrap();
     let AuthConfig::UserList { users, rules, .. } = config.auth else { panic!() };
-    assert_eq!(users["alice"].encoded(), "encoded");
+    assert_eq!(users["alice"].password.encoded(), "encoded");
     assert_eq!(rules[0].method, Method::Password);
     assert_eq!(rules[1].remote_address.as_ref().map(|block| block.as_str()), Some("127.0.0.1"));
 }
@@ -296,7 +296,7 @@ fn the_retired_unprovisioned_attachment_flag_is_rejected() {
 
 #[test]
 fn omitted_user_list_rules_match_no_login() {
-    let config = decode("authn: !UserList {users: {alice: !Argon2id encoded}}").unwrap();
+    let config = decode("authn: !UserList {users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}}").unwrap();
     let AuthConfig::UserList { rules, .. } = config.auth else { panic!() };
     assert!(rules.is_empty());
 }
@@ -596,7 +596,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
 #[test]
 fn configured_roles_compile_only_final_disjoint_memberships() {
     let source = "authn: !UserList
-  users: {alice: !Argon2id encoded, Bob: !BCrypt encoded}
+  users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}, Bob: {incarnation: 00000000-0000-0000-0000-000000000002, password: !BCrypt encoded}}
   roles:
     editor: {db: {access: READ_WRITE, labels: {all: true}}}
     reader: {db: {access: READ, labels: {read: [public]}}}

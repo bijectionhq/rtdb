@@ -505,7 +505,7 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
     use proto::{read_recovery_certificate_reply::Outcome, refusal::{GoneCause, Reason}};
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
-    let password = PasswordHash::bcrypt("secret").unwrap();
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let auth = AuthConfig::UserList {
         users: [("full".into(), password.clone()), ("public".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -562,7 +562,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
     let auth = AuthConfig::UserList {
-        users: [("rtdb".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("rtdb".into(), [("tenant".into(), PolicyGrant::rights(
             RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Write),
@@ -1233,7 +1233,7 @@ async fn start_feed_pin_fixture() -> Running {
 
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
     let users = ["rtdb", "other"];
-    let password = PasswordHash::bcrypt("feed-pin").unwrap();
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("feed-pin").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let auth = AuthConfig::UserList {
         users: users.into_iter().map(|user| (user.into(), password.clone())).collect(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -1504,7 +1504,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let (lifecycle, access, pool) = pool_desk::lifecycle();
     let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
     let auth = rtdb_auth::AuthConfig::UserList {
-        users: [("rtdb".into(), rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()))].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
         grants: [("rtdb".into(), [("*".into(), rtdb_auth::PolicyGrant::rights(
             rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Erase),
@@ -1565,7 +1565,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
 
     let (lifecycle, access, pool) = pool_desk::lifecycle();
     let auth = AuthConfig::UserList {
-        users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into())].into(),
     };
@@ -2242,7 +2242,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     async fn start_with_recorded_policy(recorded: bool) -> Running {
         use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
-        let password = PasswordHash::bcrypt("secret").unwrap();
+        let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
         let auth = AuthConfig::UserList {
             users: ["rtdb", "writer", "reader", "meter"].map(|user| (user.into(), password.clone())).into(),
             rules: vec![MethodRule::any(Method::Password)],

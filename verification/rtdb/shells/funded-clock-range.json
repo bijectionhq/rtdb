@@ -86,7 +86,7 @@
         "rust/crates/session/src/connection/write_retry.rs"
       ],
       "require": {
-        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+submitting\\.not_after\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?\\s*\\.with_visibility\\(resolved\\.visibility\\)\\s*\\.with_permit_provenance\\(admitted\\.cloned\\(\\)\\)\\?;\\s+let resolved_at = clocks\\.monotonic\\.now\\(\\);\\s*let outcome = submit\\(writer, submitting, request, clocks, cancellation\\)\\.await;\\s*tracing::debug!\\([^;]*\\);\\s*match outcome\\? \\{"
+        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+submitting\\.not_after\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?\\s*\\.with_receipt_namespace\\(\\*namespace\\)\\s*\\.with_visibility\\(resolved\\.visibility\\)\\s*\\.with_permit_provenance\\(admitted\\.cloned\\(\\)\\)\\?;\\s+let resolved_at = clocks\\.monotonic\\.now\\(\\);\\s*let outcome = submit\\(writer, submitting, request, clocks, cancellation\\)\\.await;\\s*tracing::debug!\\([^;]*\\);\\s*match outcome\\? \\{"
       }
     },
     {

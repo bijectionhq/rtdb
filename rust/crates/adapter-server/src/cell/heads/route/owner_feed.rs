@@ -537,7 +537,7 @@ mod tests {
         let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels);
         let auth = Authenticator::open(
             AuthConfig::UserList {
-                users: [("reader".into(), rtdb_auth::PasswordHash::bcrypt("secret").unwrap())].into(),
+                users: [("reader".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
                 rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
                 grants: [("reader".into(), [("orders".into(), grant)].into())].into(),
             },

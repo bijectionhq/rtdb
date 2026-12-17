@@ -247,7 +247,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let read = RightSet::only(Right::Read);
     let auth = AuthConfig::UserList {
         users: ["rtdb", "label-a", "empty-labels", "public-only"].into_iter()
-            .map(|name| (name.into(), PasswordHash::bcrypt("secret").unwrap())).collect(),
+            .map(|name| (name.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))).collect(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [
             ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL))].into()),
@@ -679,7 +679,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
     let native = support::Native { exact_replicas: Some(resolver.clone()) };
     let auth = AuthConfig::UserList {
-        users: [("rtdb".into(), rtdb_auth::PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
         grants: [("rtdb".into(), [("*".into(), rtdb_auth::PolicyGrant::rights(RightSet::ALL))].into())].into(),
     };
@@ -2223,7 +2223,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
     use rtdb_database::transaction::OrderedTransaction;
     use rtdb_value::error::{Kind, NotFoundKind};
 
-    let password = PasswordHash::bcrypt("secret").unwrap();
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let authentication = AuthConfig::UserList {
         users: [("alice".into(), password.clone()), ("bob".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -2290,7 +2290,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use tokio_util::sync::CancellationToken;
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
-    let password = PasswordHash::bcrypt("secret").unwrap();
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let authentication = AuthConfig::UserList {
         users: [("owner".into(), password.clone()), ("writer".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],

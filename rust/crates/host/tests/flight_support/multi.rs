@@ -169,7 +169,7 @@ impl Running {
             Some(password) => {
                 let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
                 AuthConfig::UserList {
-                    users: [(rtdb_auth::ROOT_USERNAME.into(), PasswordHash::bcrypt(password).unwrap())].into(),
+                    users: [(rtdb_auth::ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
                     rules: vec![MethodRule::any(Method::Password)],
                     grants: [(rtdb_auth::ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights).with_control().unwrap())].into())].into(),
                 }

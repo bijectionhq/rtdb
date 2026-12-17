@@ -1490,7 +1490,7 @@ mod tests {
 
     async fn configured_for_orders(user: &str, rights: RightSet, memory: &Arc<MemoryBudget>) -> Arc<Principal> {
         let auth = Authenticator::open(AuthConfig::UserList {
-            users: [(user.to_owned(), PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()))].into(),
+            users: [(user.to_owned(), rtdb_auth::LocalAccount::new(PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(user.to_owned(), [
                 ("*".to_owned(), PolicyGrant::rights(RightSet::NONE)),

@@ -72,6 +72,8 @@ No aggregate grants either right; local and OIDC accounts take them from their c
 In a cell, state the nodes' `authn` grants to the control process as `process.control.configuredAccess`, in the same shape.
 The control process records the policy's digest in the cell's grant-root stream, and a node whose own grants differ refuses every configured-grant read and write with `rtdb.multi/grant-roots`.
 Secrets, method rules and the node do not enter the digest; omission records the default `authn`, which configures no account.
+Each `!UserList` account is `{incarnation: <uuid>, password: !Argon2id|!BCrypt <hash>}`.
+Its incarnation enters the digest and the account's receipt namespace: keep it across password changes, and assign a new one whenever a name is given to another person, so the new holder is never answered the previous holder's retried writes.
 Cell Attach records the admitted audience when it publishes a prepared fork.
 A capability-key selector names the cell and the SHA-256 digest of the first delegated key's canonical SPKI.
 For a direct operator-root leaf, the selector uses the TLS-proved leaf key.
@@ -199,7 +201,7 @@ Deploy the changed configuration to apply a revocation.
 ----
 authn: !UserList
   users:
-    alice: !Argon2id <encoded-hash>
+    alice: {incarnation: <uuid>, password: !Argon2id <encoded-hash>}
   roles:
     editor: {shop: {access: READ_WRITE, labels: {all: true}}}
     reader: {shop: {access: READ, labels: {read: [public]}}}

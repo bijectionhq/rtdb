@@ -16,7 +16,7 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::Local\\(UserName::new\\(ROOT_USERNAME\\)\\?\\), AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None"
+        "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::root\\(\\)\\?, AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None"
       }
     },
     {

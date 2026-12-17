@@ -1283,7 +1283,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let pool = Pool::new("pool-a");
     let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)).with_control().unwrap();
     let auth = AuthConfig::UserList {
-        users: [("kernel".to_owned(), PasswordHash::bcrypt("kernel-secret").unwrap())].into(),
+        users: [("kernel".to_owned(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("kernel-secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("kernel".to_owned(), [("ledger".to_owned(), grant.clone()), ("other".to_owned(), grant)].into())].into(),
     };

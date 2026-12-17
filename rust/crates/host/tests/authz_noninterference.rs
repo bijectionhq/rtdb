@@ -68,7 +68,7 @@ enum Difference {
 }
 
 fn auth_config() -> AuthConfig {
-    let password = PasswordHash::BCrypt(PASSWORD_HASH.into());
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::BCrypt(PASSWORD_HASH.into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let read = RightSet::only(Right::Read);
     let write = read.with(Right::Write).with(Right::ReadProtected);
     let grant = |right| PolicyGrant::rights(right);

@@ -233,7 +233,7 @@ pub async fn footprint_reader(grants: &[&str]) -> Arc<Principal> {
 
 pub async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Arc<Principal> {
     let auth = Authenticator::open(AuthConfig::UserList {
-        users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), grant.clone())).collect())].into(),
     }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();

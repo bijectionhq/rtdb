@@ -129,7 +129,7 @@ fn stored_hashes_round_trip_reject_malformed_and_keep_the_algorithm_tag() {
 async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
     let hash = PasswordHash::argon2id("secret", &MemoryBudget::new(64 << 20)).unwrap();
     let memory = MemoryBudget::new(1 << 20);
-    let config = AuthConfig::UserList { users: BTreeMap::from([("alice".into(), hash)]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() };
+    let config = AuthConfig::UserList { users: BTreeMap::from([("alice".into(), LocalAccount::new(hash, AccountIncarnation::new([1; 16]).unwrap()))]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() };
     let auth = Authenticator::open(config, Arc::clone(&memory), rtdb_effects::system::monotonic(), None).await.unwrap();
     let (first, second, wrong) = tokio::join!(auth.verify_password("alice", "secret"), auth.verify_password("alice", "secret"), auth.verify_password("alice", "wrong"));
     assert_eq!(first.unwrap().user_id(), Some("alice"));
@@ -140,7 +140,7 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
 
 #[tokio::test]
 async fn configured_users_require_proof_and_reject_unsupported_oauth() {
-    let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), PasswordHash::bcrypt("secret").unwrap())]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
+    let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), AccountIncarnation::new([1; 16]).unwrap()))]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
     assert_eq!(alice.user_id(), Some("alice"));

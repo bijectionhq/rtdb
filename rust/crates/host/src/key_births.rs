@@ -55,7 +55,16 @@ impl ControlKeyBirths {
         ReceiptBirth::new(database, feed, not_after, position, namespace.into_bytes(), place)
     }
 
+    /// The live binding of `key` that this principal's incarnation made, retiring one past its horizon first. A live
+    /// binding of another incarnation of the name is refused as unknown here, before its database is compared, so no
+    /// caller can be routed to its receipt.
     async fn active(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
+        let birth = self.unretired(principal, key).await?;
+        if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
+        Ok(birth)
+    }
+
+    async fn unretired(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let Some(birth) = self.control.original_receipt_birth(actor, key).await? else { return Ok(None) };
         if birth.not_after().is_some() {
@@ -108,6 +117,15 @@ fn require_floor(birth: &ReceiptBirth, position: u64) -> Result<()> {
     Ok(())
 }
 
+/// Control keys a binding by the actor's name selector and records the namespace of the incarnation that bound it. A
+/// credential change keeps the namespace; a mismatch is a local name given to another person retrying its
+/// predecessor's key, or a corrupt binding. Either way the original outcome is not this principal's to learn and its
+/// absence is not proven: unknown, never a receipt and never absent.
+fn require_incarnation(birth: &ReceiptBirth, namespace: [u8; 32]) -> Result<()> {
+    if birth.namespace() != namespace { return Err(unknown()); }
+    Ok(())
+}
+
 /// A principal without a stable actor (a named development account) owns no key namespace Control can bind, so a
 /// name-only keyed request from it is refused before any effect rather than admitted unbound.
 fn unbindable() -> Anomaly {
@@ -133,11 +151,11 @@ impl KeyBirths for ControlKeyBirths {
         }
         let current = self.current(principal, database, not_after, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
+        // A concurrent bind can install another incarnation's birth after the read above.
+        require_incarnation(&original, current.namespace())?;
         if original.database() == database && original.feed_key() == current.feed_key()
         {
-            // The namespace is the actor's own, which also keys this binding: a mismatch is a corrupt binding, never
-            // a credential change.
-            if original.anchor() != current.anchor() || original.namespace() != current.namespace() {
+            if original.anchor() != current.anchor() {
                 return Err(unknown());
             }
             // A changed retry cutoff can reach the writer's retained fingerprint comparison only
@@ -164,6 +182,7 @@ impl KeyBirths for ControlKeyBirths {
     async fn original_receipt(&self, principal: &Principal, key: &[u8], original: DatabaseId) -> Result<OriginalReceipt> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let birth = self.control.original_receipt_birth(actor, key).await?.ok_or_else(unknown)?;
+        require_incarnation(&birth, principal.receipt_namespace().into_bytes())?;
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
         let directory = self.directory(birth.database()).await?;
@@ -209,6 +228,16 @@ mod tests {
         assert!(stale.prior_use_unknown());
         assert_eq!(stale.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         require_floor(&birth, 7)
+    }
+
+    #[test]
+    fn another_incarnations_binding_is_unknown_and_never_absent() -> Result<()> {
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], None, 7, [1; 32], rtdb_value::id::Place::Home)?;
+        require_incarnation(&birth, [1; 32])?;
+        let other = require_incarnation(&birth, [2; 32]).unwrap_err();
+        assert!(other.prior_use_unknown());
+        assert_eq!(other.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+        Ok(())
     }
 
     #[test]

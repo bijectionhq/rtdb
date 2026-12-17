@@ -65,6 +65,8 @@ Verified login results keep their renewable proof through configured admission, 
 A capability that carries an OIDC account revalidates the account proof as well as the chain.
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
+A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
+`AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
 The shared decoder reads optional `erase` and `export` booleans beside `access` and `labels` on each `!UserList` database grant.
 Each defaults to false and enters the policy digest through its own right bit.

@@ -84,7 +84,7 @@ fn authenticated_fixture() -> (support::Front, rtdb_auth::AuthConfig, serde_json
     let password_hash = bcrypt::hash(&password, 4).expect("hash the fixture password");
     let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Write).with(Right::Erase));
     let authentication = AuthConfig::UserList {
-        users: [("rtdb".into(), PasswordHash::BCrypt(password_hash))].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::BCrypt(password_hash), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("rtdb".into(), [("rtdb".into(), grant)].into())].into(),
     };

@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
-use rtdb_auth::{AddressBlock, AuthConfig, Grants, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
+use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccount, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::{Anomaly, Result};
@@ -33,18 +33,8 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
         "!UserList" => {
             let mut users = BTreeMap::new();
             for (name, value) in YamlFields::new(fields.require("users")?, "users")?.into_entries() {
-                let Yaml::Tagged(tagged) = value else {
-                    return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
-                };
-                let encoded = scalar_string(&tagged.value, "password hash")?;
-                let hash = if tagged.tag == "Argon2id" {
-                    PasswordHash::Argon2id(encoded)
-                } else if tagged.tag == "BCrypt" {
-                    PasswordHash::BCrypt(encoded)
-                } else {
-                    return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
-                };
-                users.insert(name, hash);
+                let account = local_account(YamlFields::new(value, format!("users.{name}"))?)?;
+                users.insert(name, account);
             }
             let grants = configured_roles(&mut fields, &users)?;
             AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants }
@@ -109,8 +99,30 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
     Ok(config)
 }
 
+/// A local account: `{incarnation: <uuid>, password: !Argon2id|!BCrypt <hash>}`. The operator assigns a new incarnation
+/// whenever a name is given to another person and keeps it across password changes.
+fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
+    let incarnation = uuid::Uuid::parse_str(&fields.required_string("incarnation")?)
+        .map_err(|_| invalid("A local account incarnation must be a UUID"))?;
+    let incarnation = AccountIncarnation::new(incarnation.into_bytes())
+        .map_err(|_| invalid("A local account incarnation must not be the nil UUID"))?;
+    let Yaml::Tagged(tagged) = fields.require("password")? else {
+        return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
+    };
+    let encoded = scalar_string(&tagged.value, "password hash")?;
+    let password = if tagged.tag == "Argon2id" {
+        PasswordHash::Argon2id(encoded)
+    } else if tagged.tag == "BCrypt" {
+        PasswordHash::BCrypt(encoded)
+    } else {
+        return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
+    };
+    fields.finish()?;
+    Ok(LocalAccount::new(password, incarnation))
+}
+
 /// Compile the operator's complete membership script before publishing any account policy.
-fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, PasswordHash>) -> Result<Grants> {
+fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>) -> Result<Grants> {
     use rtdb_sql_syntax::{ParseBudget, ast::Statement, parse_script};
     let mut grants = decode_grants(fields.take("grants"), GrantIssuer::Local)?;
     let roles = decode_grants(fields.take("roles"), GrantIssuer::Local)?;
@@ -304,7 +316,7 @@ mod grant_tests {
         let hash = PasswordHash::bcrypt("fixture").unwrap();
         let policy = |extra: &str| -> Yaml {
             serde_yaml::from_str(&format!(r#"!UserList
-users: {{kernel: !BCrypt '{}'}}
+users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt '{}'}}}}
 rules: [{{method: PASSWORD}}]
 grants:
   kernel:
