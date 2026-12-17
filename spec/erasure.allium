@@ -390,10 +390,12 @@ rule FamilyReadAdmitsCommittedErase {
 
 -- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment: the units of every row its transaction writes and of every row version its decision read.
 -- The read half covers the guards, bounds, selected branch and refusal causes the decision judged over rows.
+-- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add the units of every row version they counted (fold-persisted ReadSet count_units, the embedded unique_holders note), so a duplicate, fit or capacity verdict over a count is redacted when an erase closes a counted row's unit.
+-- An erase by exact versions lowered from a unit closure names only versions that carry a closed unit (tx adapter_resolve erasure resolution_ops), so a receipt that read or wrote one of them already depends on that unit, and no exact-version erase of such a version leaves a dependent receipt body.
 -- The leader binds the set from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units), and the transaction record carries it as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
 -- The set over-approximates: every read version counts, not only the one a predicate selected, so an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
 -- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
--- The embedded host keeps the same dependency set beside each retained receipt, the units of every row its predecessor view handed the judge and of every row it wrote, and reads it under the family's closed units.
+-- The embedded host keeps the same dependency set beside each retained receipt, the units of every row its predecessor view handed the judge, every unique holder it counted included, and of every row it wrote, and reads it under the family's closed units.
 
 entity RedactedReceipt {
     -- A receipt row as a reader finds it once the admitted family closure closes a unit it depends on.
@@ -422,7 +424,11 @@ rule ReceiptsRedactWhatErasureCovers {
     -- The captured mask redacts a receipt row by its attachment exactly as an attached application put: the payload-free tombstone keeps its slot, position and system time.
     -- A rewound receipt, one recorded above a restore's cap, is absent; a redacted receipt never is.
     -- Physical purge searches rtdb$receipts files by attachment as it searches held copies, and patches each reached receipt version to a payload-free tombstone in its original slot.
-    -- Open: a refusal that discloses an aggregate read through a count or clearance key depends on rows without attachments, so no receipt unit covers it (P3-08-aggregate-refusal-disclosure).
+    -- Redaction keeps prior-use occupancy: a key whose receipt is redacted for a counted row is still occupied and answers RetryUnverifiable, never absent.
+    -- Open: three dependencies are not enumerable rows, so no receipt unit covers them (P4-09-aggregate-dependencies):
+    -- a capacity disclosure of a bound over a total that does not keep erased contributions, whose free headroom and fit bit fold every spend in its scope group and which an erase refunds;
+    -- a total clearance support and a census or newly-occupied-place count, which count groups and places rather than row versions;
+    -- a router model version that an exact-version erase removes for a training unit it carries as a digest, which a unit-byte attachment cannot name, and a whole-subject erase by table and iid mark over a row without units.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true
@@ -430,11 +436,25 @@ rule ReceiptsRedactWhatErasureCovers {
 
 ---- Logical and physical completion
 
--- Logical completion is the commit of the erase at the family root and its admission by each member's mask: from then no admitted read, receipt answer included, returns a version or a receipt body the erase covers.
--- Physical completion is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
--- A status that reports family_masked reports logical completion only; only purged reports physical completion, and neither implies the other's evidence.
--- Log frames that carry erased payload are destroyed by covered segment drop, which punctures every frame record and tombstones the segment key in both regions (Logkeeper keyhome), not by the erase pass.
--- Open: no rule bounds the covered drop of a segment holding a pre-erase frame by the erase's legal deadline, and the Log surface settles on logged masking punctures, so purged does not yet imply that such frames are destroyed (P3-08-log-frame-destruction-deadline).
+-- Three claims are distinct, and no evidence for one establishes another.
+-- Logical erasure is the commit of the erase at the family root and its admission by each member's mask: from then no admitted read, receipt answer included, returns a version or a receipt body the erase covers.
+-- Physical destruction is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
+-- A deadline bound is a premise, not evidence: X20's legal deadline is met only under the external premises that the scheduler runs (deadline-driven removal) and that the object store and both key-home buckets, their object versions and backups included, delete what a settled tombstone names within the provider's stated window.
+-- A status that reports family_masked reports logical erasure only; only purged reports physical destruction, and neither implies the other's evidence.
+
+-- Each retained copy has one destruction owner and one evidence form.
+-- Pages, derived files, index sections, witness files and held copies: the erase pass's tombstone rewrite, evidenced by the content audit at the purge's ledger prefix.
+-- Receipt versions in rtdb$receipts: the same pass by attachment, evidenced as a payload-free tombstone in the original slot, which keeps the key occupied.
+-- Serving and recovery keyring copies: the punctured keyring revision, evidenced by the recovery region holding that revision or a later one (PunctureReachesEveryRegion).
+-- Checkpoint roots, fork-birth roots and restore regions: the same pass over every retained catalog K11 walks, fork edges and the root register included, so a root a child or restore still reads keeps its copy until a RewriteCondemned follow-up rewrites the reader's inherited file.
+-- Log frames: covered segment drop, which punctures every frame record and tombstones the segment key K_S in both key-home regions (Logkeeper keyhome), evidenced only by a Dropped disposition after the retirement settles; a Pending disposition is no evidence.
+-- A key-home replica takes the tombstone before the retirement is acknowledged, so it never reads back a retired key; provider-side retention of either key-home bucket, object versioning and backups included, is an external premise, and no evidence claims destruction past it.
+-- Staged parts and detached payloads: unit custody release, evidenced by both regions' key retirement (R37).
+-- Backups and uncatalogued copies outside the store: no component owns them; their destruction is an external premise.
+
+-- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase.
+-- That is logical evidence carried in the log, which readers and recovery honour, not destruction of a pre-erase frame.
+-- Open: no rule bounds the covered drop of a segment holding a pre-erase frame by the erase's legal deadline, so purged does not imply that such frames are destroyed; frame destruction needs a per-segment Dropped disposition for every segment based at or below the erase position, or a deadline-driven drop (P4-09-log-frame-destruction).
 
 ---- R106 bulk closures
 

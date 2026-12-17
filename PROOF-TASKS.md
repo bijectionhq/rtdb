@@ -2638,21 +2638,30 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - open: a key whose undone receipt row was physically reclaimed down to its put while its erase event stays above the cap is reported undone (occupied, never fresh); the `Restored` frame grows with the undone receipts (16 bytes each) and a restore that exceeds the frame limit is refused by the append, not truncated.
 - Verify: none yet (Lean home `RTDB.Writer.AnchoredReceipts` or a new `RTDB.Core.RestoreReceipts`).
 
-## P3-08-aggregate-refusal-disclosure
+## P4-09-count-dependencies
 
-- status: todo (design open, no production fix landed)
-- files: `rust/crates/fold-persisted/src/persisted/read_set.rs` (`counts`, `clearance` are not row reads), `rust/crates/tx/src/transact/outcome.rs` (`Refusal::CapacityExceeded` disclosure in a stored receipt).
-- obligation: a stored refusal whose disclosure derives from a count or clearance read discloses nothing about a row a later erase covers. Today no receipt unit covers an aggregate, so the stored disclosure survives the erase. Candidate laws: store no aggregate disclosure in the receipt body (live answer only), or bind such a receipt to the unit closure of its counted table.
-- maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers` Open line; `spec/rtdb.allium` `LogicalErasure`.
-- mutation-controls: a capacity refusal replayed after an erase that removed a counted row with the original counts.
+- status: todo
+- files: `rust/crates/fold-persisted/src/persisted/read_set/reader.rs` (`Reader::count`, every arm), `rust/crates/fold-persisted/src/persisted/read_set/cells.rs` (`CountedUnits`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadSet::count_units`, `read_units`, `merge`, `adopt`), `rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs` (the `Count` arm), `rust/crates/typed-memory/src/memory/predecessor.rs` (`PredecessorView::unique_holders`).
+- obligation: extend `deps(d)` of P3-08-receipt-dependency-redaction with the counted rows: for every count key `k` a decision `d` judged (`Keys`, `Present`, `LargestGroup`, `OrderedPrefix`; the unique-holder read is an `OrderedPrefix`), `units(rows counted by k at the decision's cut) ⊆ deps(d)`. Refinement map: the row versions `ordered_keys` counts are the entities of the entries `IndexRead::entries` / `entries_valid` yield in the same window, and the rows the scan arm counts are those whose `visible_at` cells match the range; both hosts take every put of each counted entity (an over-approximation). Cross-shard `adopt` takes the union, so a summed count depends on every shard's counted rows. Consequence: an erase closing a counted row's unit redacts every receipt whose duplicate, fit or capacity verdict counted it, and the redacted receipt keeps occupancy (T-Once). Parity: the embedded `unique_holders` and the persisted `OrderedPrefix` count note the same holders for the same section and window.
+- maps-to: `spec/erasure.allium` M23 paragraph "A count is a read of the rows it counts", `ReceiptsRedactWhatErasureCovers`; `spec/rtdb.allium` `LogicalErasure` receipt line.
+- mutation-controls: `Reader::count` returning no units for `OrderedPrefix` (a unique-holder count over an erased holder leaves its verdict); `adopt` keeping one shard's units (a cross-shard count leaks the other shard's rows); the embedded `unique_holders` not noting holders (embedded and persisted redact differently for the same history).
+- negative history: row r with unit u holds unique key k; a submission whose write of k makes a second holder is decided at cut c, then u is erased. Before: the receipt's body is kept and its retry answers the outcome judged against r. After: the retry answers `RetryUnverifiable(position)` and never executes.
 
-## P3-08-log-frame-destruction-deadline
+## P4-09-aggregate-dependencies
 
-- status: todo (owner guarantee missing)
-- files: `rust/crates/writer/src/pipeline/cut_evidence.rs` (`puncture_segment_records`, covered drop), `rust/crates/writer/src/pipeline/flush.rs` (`log_punctures`), `rust/crates/erasure/src/settlement.rs` (`MemberPurge.logs`); Logkeeper `keyhome/src/segment.rs` (segment-key tombstone, `L_KEY`).
-- obligation: for every erase `e` with legal deadline `t_e + B` and every log frame `f` carrying a version or receipt body `e` covers, `f` is punctured or its segment key tombstoned in both regions, and every holder's `L_KEY` lease lapsed, by `t_e + B`, before `purged(e)`. Today the Log surface settles on logged masking punctures, and frames are destroyed only by the routine covered drop, which no rule bounds by the deadline.
-- maps-to: `spec/erasure.allium` "Logical and physical completion" Open line; `spec/rtdb.allium` `PhysicalErasure`.
-- mutation-controls: `purged` reported while a pre-erase frame's segment key is live; a frame destroyed before its holders' key leases lapse counted as destroyed.
+- status: todo (design open; residual of P4-09-count-dependencies)
+- files: `rust/crates/typed/src/judge/bounds.rs` (escrowed bound judgment, erase refund), `rust/crates/typed/src/submit.rs` (`CapacityDisclosure`, `AddResult::effective_delta`), `rust/crates/tx/src/transact/outcome.rs` (stored capacity disclosure), `rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs` (`TotalClearance`, `CensusPage`, `NewlyOccupiedPlaces`), `rust/crates/tx/src/transact/decide/router.rs` (router-model `EraseVersions` by training-unit digest), `rust/crates/tx/src/transact/state.rs` (`router_reads`).
+- obligation: for every stored receipt body whose content depends on (a) a bound over a total that does not keep erased contributions (`full`, `first_crossing.headroom`, a clamped `effective_delta`), (b) a total clearance support or an occupancy count, or (c) a router model version erased for a training unit, or a whole-subject erase by table and iid mark over a row without units: either the body is redacted when the erase lands, or the body stores nothing the erase changes. Today none of (a)–(c) enters `deps`. Candidate laws: (a) store the capacity disclosure only for a bound with `keeps_erased`, the live answer alone carrying it otherwise; (c) a digest-form dependency column on the receipt row beside `_units` that the family mask checks against closed digests and lineage iid marks. Both are stored-receipt changes and go through the storage-format owner.
+- maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers` Open lines.
+- mutation-controls: a capacity refusal over a non-kept bound replayed after an erase refunded a counted row, with its original headroom.
+
+## P4-09-log-frame-destruction
+
+- status: todo (owner guarantee missing; deadline is an external premise until then)
+- files: `rust/crates/writer/src/pipeline/cut_evidence.rs` (`puncture_segment_records`, `drop_parked_history`, `DropDisposition`), `rust/crates/writer/src/pipeline/flush.rs` (`log_punctures`), `rust/crates/typed/src/purge.rs` (`PurgeFacts::evidence`, the `Log` surface line); Logkeeper `keyhome` segment-key tombstone and `L_KEY`.
+- obligation: separate three predicates over an erase `e` with legal deadline `t_e + B`: `logical(e)` (family mask admitted), `logged(e)` (every log database carries a masking `Punctured` section for `e`, today's `Log` line `Punctured`), and `framesDestroyed(e)` (every segment based at or below `position(e)` has a `Dropped` disposition: every frame punctured and `K_S` tombstoned in both key-home regions after every holder's `L_KEY` lease lapsed). Prove `logged(e) → logical(e)` for log readers and recovery, and that neither implies `framesDestroyed(e)`. The deadline law `framesDestroyed(e)` by `t_e + B` is not provable today: it needs a deadline-driven covered drop (reclamation, lane 10) and stays an external premise (`spec/rtdb.allium` `PhysicalErasure`) until then.
+- maps-to: `spec/erasure.allium` "Logical and physical completion"; `spec/rtdb.allium` `PhysicalErasure`.
+- mutation-controls: `purged` derived from `logged` alone while a pre-erase segment's `K_S` is live; a `Pending` drop disposition counted as destruction; a frame counted destroyed before its holders' key leases lapse.
 
 ## P4-04-durable-prefix-visibility The cuts of `DurablePrefixCuts` refine Logkeeper's synced positions, and an idle writer's commit becomes provable by every quorum
 

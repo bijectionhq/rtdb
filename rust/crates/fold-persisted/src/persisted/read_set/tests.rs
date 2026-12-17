@@ -451,3 +451,37 @@ fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
     assert!(!labels_meet(Some(&labels(&[])), &read));
     assert!(!labels_meet(None, &read));
 }
+
+/// P4-09-count-dependencies: the rows a count counted are dependencies of the decision's receipt, and a count summed across
+/// shards depends on every shard's counted rows. Negative control: a set whose count kept no units (the pre-fix behaviour)
+/// leaves the counted unit out of `read_units`, so an erase of the counted row would not redact the receipt.
+#[test]
+fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
+    let table = TableRef::new("public", "seats");
+    let range = CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) };
+    let units = |unit: &[u8]| StructFields::from([
+        ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
+    ]);
+    let counted = |unit: &[u8]| {
+        let mut counted = CountedUnits::default();
+        counted.extend_events(&table, &[put(1, 1, (0, i64::MAX), units(unit))]);
+        counted
+    };
+
+    let mut set = read_at(4);
+    set.counts.insert((table.clone(), range.clone()), 1);
+    assert!(set.read_units().is_empty(), "negative control: a count without units depends on no row");
+    set.count_units.insert((table.clone(), range.clone()), counted(b"u1"));
+    assert_eq!(set.read_units(), BTreeSet::from([b"u1".to_vec()]), "the counted row's unit is a dependency");
+
+    let mut other = read_at(4);
+    other.counts.insert((table.clone(), range.clone()), 1);
+    other.count_units.insert((table.clone(), range.clone()), counted(b"u2"));
+    set.adopt(other).unwrap();
+    assert_eq!(set.count(&ReadKey::Count { table: table.clone(), range: range.clone() }), Some(2));
+    assert_eq!(set.read_units(), BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]), "a summed count depends on every shard's rows");
+
+    let mut receipts = CountedUnits::default();
+    receipts.extend_events(&receipts_table(), &[put(2, 1, (0, i64::MAX), units(b"r"))]);
+    assert_eq!(receipts, CountedUnits::default(), "a receipt row adds no application unit");
+}

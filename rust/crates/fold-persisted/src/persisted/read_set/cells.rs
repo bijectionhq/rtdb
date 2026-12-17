@@ -14,6 +14,29 @@ pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<
 
 
 /// The raw unit ids an attachment cell lists: each binary entry of its list.
+/// The erasure units of the row versions one count counted: what a decision judging the count depends on, as it depends on
+/// the units of a row it read ([`ReadSet::read_units`]). Receipt rows carry no application units and add none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct CountedUnits(BTreeSet<Vec<u8>>);
+
+impl CountedUnits {
+    pub(super) fn extend_cells(&mut self, table: &TableRef, cells: &StructFields<Value>) {
+        if *table == receipts_table() { return; }
+        self.0.extend(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
+    }
+
+    /// Every put among `events`: an over-approximation of the counted version that never misses it.
+    pub(super) fn extend_events(&mut self, table: &TableRef, events: &[StoredEvent]) {
+        for event in events {
+            if let StoredOperation::Put(cells) = &event.operation { self.extend_cells(table, cells); }
+        }
+    }
+
+    pub(super) fn union(&mut self, other: CountedUnits) { self.0.extend(other.0); }
+
+    pub(super) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.0.iter() }
+}
+
 pub(super) fn attached_units(cell: &Value) -> Vec<Vec<u8>> {
     match cell {
         Value::List(list) => list.iter().filter_map(|unit| match unit.into_owned() {

@@ -51,6 +51,8 @@ pub struct ReadSet {
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
+    /// The erasure units of the rows each count counted ([`Self::read_units`]).
+    count_units: BTreeMap<(TableRef, CountRange), CountedUnits>,
     clearance: BTreeMap<(TableRef, CountRange), GroupSupport>,
     clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), ReceiptRead>,
@@ -73,7 +75,7 @@ pub struct ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), count_units: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
             markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
@@ -98,8 +100,9 @@ impl ReadSet {
     /// Every erasure unit attached to a row version this set read (`spec/erasure.allium`
     /// ReceiptsRedactWhatErasureCovers): what a decision over it, its guards, bounds, branch and refusal causes included,
     /// can depend on. It over-approximates: every read version counts, not only the one a predicate selected, so a later
-    /// erase of any of them redacts the receipt rather than leaving a body that discloses it. Receipt rows and counts
-    /// carry no row units of their own and are not rows of the read.
+    /// erase of any of them redacts the receipt rather than leaving a body that discloses it. A count's rows are rows of
+    /// the read: a count, a unique holder or a capacity it judged discloses them, so the units of every row version it
+    /// counted count too. Receipt rows carry no row units of their own and are not rows of the read.
     pub fn read_units(&self) -> BTreeSet<Vec<u8>> {
         let receipts = receipts_table();
         let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
@@ -112,6 +115,7 @@ impl ReadSet {
                 _ => None,
             }))
             .flatten()
+            .chain(self.count_units.values().flat_map(CountedUnits::units).cloned())
             .collect()
     }
 
@@ -161,6 +165,7 @@ impl ReadSet {
         self.ranges.extend(other.ranges);
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
+        self.count_units.extend(other.count_units);
         self.clearance.extend(other.clearance);
         self.clearance_seeds.extend(other.clearance_seeds);
         self.receipts.extend(other.receipts);
@@ -205,6 +210,9 @@ impl ReadSet {
             }
             let summed = self.counts.entry((table, range)).or_default();
             *summed = summed.saturating_add(count);
+        }
+        for (key, units) in other.count_units {
+            self.count_units.entry(key).or_default().union(units);
         }
         for (key, support) in other.clearance {
             let held = self.clearance.entry(key).or_default();

@@ -277,7 +277,20 @@ impl Predecessor for PredecessorView<'_> {
         let read = IndexRead::new(std::slice::from_ref(&section), self.db.head, &mask);
         let time = request.time.0;
         let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
-        Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
+        let count = rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64;
+        // The count discloses its holders as a read of them would: a duplicate, a fit or a scoped-evidence verdict over it
+        // depends on every holder, so the receipt depends on their units, as the persisted count's does.
+        let holders: BTreeSet<[u8; 16]> = match temporal {
+            None => read.entries(&range, ScanDirection::Forward).map(|entry| entry.version.iid).collect(),
+            Some((window, now)) => read.entries_valid(&range, ScanDirection::Forward, window, now).map(|entry| entry.version.iid).collect(),
+        };
+        if !holders.is_empty() {
+            let rows: Vec<_> = data.rows.values()
+                .flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
+                .filter(|(_, event)| holders.contains(&event.version.iid)).map(|(row, _)| row).collect();
+            self.note(&request.table, &rows);
+        }
+        Ok(count)
     }
     fn scoped_holder(&self, read: &rtdb_typed::submit::ScopedHolderRead)
         -> Result<Option<(rtdb_typed::submit::ScopedHolder, Row)>, Refusal>

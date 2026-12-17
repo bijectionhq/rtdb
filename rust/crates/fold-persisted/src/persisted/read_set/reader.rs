@@ -1165,7 +1165,12 @@ impl<'a> Reader<'a> {
     }
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
-    pub(super) async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
+    ///
+    /// Beside the count it adds to `units` the erasure units of every row version the count counted ([`CountedUnits`]), which
+    /// a decision's receipt depends on like the units of a row it read (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers):
+    /// a count difference, a unique holder or a capacity it judged discloses the rows it counted. A count over occupied places
+    /// counts places, not row versions, and adds none.
+    pub(super) async fn count(&self, table: &TableRef, range: &CountRange, units: &mut CountedUnits) -> Result<u64> {
         if let CountRange::CensusPage { generation, since, range } = range {
             let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
             crate::index::visit_occupancy_runs(
@@ -1190,7 +1195,27 @@ impl<'a> Reader<'a> {
             let sections = repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),
                 Repair { memory: &self.memory, derivation: &NoIndexes }).await?;
             let temporal = valid_time.then(|| (ValidSlice { from: at.0, to: at.0.saturating_add(1) }, at.0));
-            return Ok(rtdb_index::derive::ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal).count() as u64);
+            let count = rtdb_index::derive::ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal).count() as u64;
+            // The holders are the entities of the entries `ordered_keys` counts: the same window, every version of each.
+            let holders: BTreeSet<Iid> = {
+                let read = sections.read();
+                match temporal {
+                    None => read.entries(&range, ScanDirection::Forward).map(|entry| Iid(entry.version.iid)).collect(),
+                    Some((window, now)) => read.entries_valid(&range, ScanDirection::Forward, window, now)
+                        .map(|entry| Iid(entry.version.iid)).collect(),
+                }
+            };
+            drop(sections);
+            for iid in holders {
+                let memory = &self.memory;
+                let mut held = Vec::new();
+                let events = self.events(table, (iid, iid), &mut |event| {
+                    held.push(memory.reserve(event_bytes(event)?)?);
+                    Ok(())
+                }).await?;
+                units.extend_events(table, &events);
+            }
+            return Ok(count);
         }
         let mut scratch = self.memory.reserve(4096)?;
         let mut candidates = BTreeSet::<Iid>::new();
@@ -1214,6 +1239,8 @@ impl<'a> Reader<'a> {
                 Ok(())
             }).await?;
             let Some(cells) = visible_at(&events, valid_at).filter(|cells| range.matches(cells)) else { continue; };
+            // Every counted row is a dependency, in every group: the largest group's size is judged against all of them.
+            units.extend_cells(table, cells);
             match range.group(cells)? {
                 Some(key) => {
                     let group = groups.entry(key.to_vec()).or_default();

@@ -91,7 +91,9 @@ pub async fn prefetch(
                 set.clearance_seeds.insert((table.clone(), range.clone()), section);
             }
             ReadKey::Count { table, range } => {
-                set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
+                let mut units = CountedUnits::default();
+                set.counts.insert((table.clone(), range.clone()), reader.count(table, range, &mut units).await?);
+                set.count_units.insert((table.clone(), range.clone()), units);
             }
             ReadKey::Receipt { anchor, namespace, key } => {
                 let table = receipts_table();
