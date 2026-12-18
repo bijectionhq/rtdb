@@ -2834,6 +2834,35 @@ mod tests {
             prev = pos;
         }
         assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+
+        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
+        let (terminal, lost) = work(put(10, 10, "terminal"), epoch, basis);
+        let (sibling, mut received) = work(put(11, 11, "sibling"), epoch, basis);
+        let (input, mut receive) = mpsc::channel(1);
+        let mut sent = gate.sent.subscribe();
+        let split = async {
+            sent.wait_for(|count| *count == 5).await.unwrap();
+            input.send(Submission::Write(sibling)).await.unwrap();
+            sent.wait_for(|count| *count == 6).await.unwrap();
+            assert_eq!(&gate.group_sizes.lock().unwrap()[4..], &[1, 1]);
+            gate.releases.lock().unwrap().pop_back().unwrap().send(()).unwrap();
+            tokio::task::yield_now().await;
+            assert!(matches!(received.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+            gate.release_oldest();
+            drop(input);
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(
+                burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
+                    terminal, Turn::Foreground(None)),
+                split,
+            );
+        }).await.expect("two small appends can overlap after depth growth");
+        drop(lost);
+        assert_eq!(received.await.unwrap().unwrap().0.basis.position(), prev + 2);
+        let retried = database.apply_transaction(&put(10, 10, "terminal")).await.unwrap();
+        assert!(retried.replayed);
+        assert_eq!(retried.basis.position(), prev + 1);
     }
 
     #[tokio::test]

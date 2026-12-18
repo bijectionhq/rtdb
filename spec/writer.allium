@@ -129,6 +129,15 @@
 -- A required SketchesDropped group consumes a further position before the root.
 -- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
 -- Register edits, deadline reservations and certified object writes consume no frame.
+-- Compare two admitted orders by scoped request, selected operations and application time in order.
+-- Locate each decision by counting preceding controls and decisions in its own stream, then mapping that position through its own basis.
+-- Grouping alone changes no position, but each additional boundary, file or root does.
+-- Equal selected operations confer no equality of receipt versions, clock evidence, availability, signatures or permission to disclose.
+-- A write admitted above a nonempty cut belongs to the next live segment even when it precedes the cut's file publications.
+-- Absorb through the frozen transaction only after every required table has a covering tail.
+-- When a successor opens the resulting checkpoint, it skips the file effects already incorporated and retains later live decisions.
+-- Even an empty keyed fallback leaves its batch time and receipt to flush at the next boundary.
+-- A landed root with a missing reply consumes a position independently of whether it won registration.
 -- Only the original decision uses its admission sample and resolved read round to justify the grant.
 -- Recovery never infers those inputs from a retained receipt.
 -- A missing read, unrecorded refusal or failed admission contributes no journal decision.
@@ -564,6 +573,10 @@ rule GroupCommitQueuedWrites {
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- While in-flight groups already occupy the seat's current effective depth or its in-flight byte budget, the burst holds preparing and sending the next group while continuing to admit arrivals into the staged queue so they coalesce into one batch when capacity opens.
+    -- Both dispatch and claim compare occupied bytes before adding the next group, so one group can cross the budget.
+    -- A free slot alone cannot authorize overlap at byte equality.
+    -- An ordinary singleton sent behind another can name that predecessor in its signed span while advertising the earlier committed prefix.
+    -- A later completion never publishes over a missing oldest acknowledgement.
     -- Each claimed submit batch progresses independently of the ordering task under its existing seat and resident limits.
     -- The writer retains its prepared writes and admissions and observes completed batches oldest first.
     -- Dropping a pending batch cancels its child task without withdrawing the claim.

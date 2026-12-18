@@ -392,6 +392,37 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     #[test]
+    fn a_new_seat_learns_overlap_from_controls_but_stops_at_the_exact_byte_limit() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        effects.block_on(async move {
+            let capacity = AppendCapacity::new(NonZeroUsize::new(2).unwrap(), clock);
+            let seat = Arc::new(PipelineOccupancy::default());
+            for bytes in [1024, 2048, 1024] {
+                let control = capacity.claim(&seat, bytes).unwrap();
+                tokio::time::advance(Duration::from_millis(1)).await;
+                capacity.acknowledge(&control, 1, None);
+            }
+            assert_eq!(capacity.effective_depth(), 2);
+            assert_eq!(capacity.in_flight_byte_budget(), Some(MIN_INFLIGHT_BYTES));
+            let at_limit = capacity.claim(&seat, MIN_INFLIGHT_BYTES).unwrap();
+            assert!(!capacity.can_dispatch(1, MIN_INFLIGHT_BYTES));
+            assert!(capacity.claim(&seat, 1).is_none());
+            drop(at_limit);
+
+            let first = capacity.claim(&seat, MIN_INFLIGHT_BYTES - 1).unwrap();
+            assert!(capacity.can_dispatch(1, MIN_INFLIGHT_BYTES - 1));
+            let second = capacity.claim(&seat, 1024).unwrap();
+            assert!(second.overlapping);
+            assert!(capacity.claim(&seat, 1).is_none());
+            capacity.acknowledge(&first, 1, Some(NonZeroUsize::MIN));
+            capacity.acknowledge(&second, 1, Some(NonZeroUsize::MIN));
+            let totals = capacity.try_totals().unwrap();
+            assert_eq!((totals.groups, totals.overlapping_groups, totals.submits), (5, 1, 2));
+        });
+    }
+
+    #[test]
     fn append_capacity_smooths_round_times_and_expires_samples_by_completion_second() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();

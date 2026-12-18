@@ -4010,6 +4010,68 @@ fn boundary_of(segment: &SegmentRef) -> rtdb_value::coord::Lsn {
 }
 
 #[tokio::test]
+async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication() {
+    use rtdb_fold_persisted::sections::{FlushCut, RootPublish};
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let original = put(2, 1, "covered");
+    let receipt = first.apply_transaction(&original).await.unwrap();
+    let covered = first.state().head;
+    drop(first);
+
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let epoch = second.authority().unwrap();
+    let upload = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let mut sibling = put(3, 2, "unselected");
+    sibling.guards.push(rtdb_tx::transact::Guard::Version {
+        table: table(), id: EntityId::Integer(2), valid_at: None, expect: rtdb_tx::transact::Version::Present,
+    });
+    let fallback = second.apply_transaction(&sibling).await.unwrap();
+    assert!(matches!(&fallback.outcome, Outcome::Otherwise { failed } if failed.as_slice() == [0]));
+    let uploaded = upload.upload().await.unwrap();
+    let count = uploaded.publications.len() as u64;
+    assert!(count > 2);
+    let cut = second.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
+    assert_eq!(second.state().head.0, covered.0 + 2 + count);
+    let (publish, _, _) = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    assert_eq!(publish.through.0, covered.0);
+    assert_eq!(publish.frontier, receipt.basis.version());
+    let control = rtdb_history::Entry::single(&RootPublish(publish)).unwrap();
+    let end = second.writes().append_section_group(epoch, vec![control]).await.unwrap();
+    drop(second);
+
+    let (mut third, opened) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(opened.root.through, covered);
+    let segment = segment(&handle).await;
+    assert_eq!(boundary_of(&segment).0, end.0);
+    assert_eq!(first_cut(&third, &segment), Some(FlushCut::Boundary {
+        end: boundary_of(&segment), through_tx: Some(fallback.basis.version()),
+    }));
+    let epoch = third.authority().unwrap();
+    let next = third.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let files = next.upload().await.unwrap();
+    assert_eq!(files.frontier, third.state().stream.version(end).unwrap().0);
+    assert_eq!(files.publications.len(), 2);
+    for file in &files.publications {
+        assert_eq!(file.publication().tail, Some((receipt.basis.version(), fallback.basis.version())));
+    }
+    let at = third.flush_writer().finish_cut(epoch, files).await.unwrap().unwrap();
+    assert_eq!(at.0, end.0 + 4);
+    assert_eq!(super::visible_docs(&third).await, 1);
+    for (request, prior) in [(original, receipt), (sibling, fallback)] {
+        let replay = third.apply_transaction(&request).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis, prior.basis);
+        assert_eq!(replay.outcome, prior.outcome);
+    }
+    assert_eq!(third.state().head, at);
+}
+
+#[tokio::test]
 async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retires_the_predecessor_before_open_returns() {
     let cell = Cell::new();
     let log = Mem::new();

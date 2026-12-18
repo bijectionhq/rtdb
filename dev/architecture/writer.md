@@ -27,6 +27,33 @@ These are separate questions even when their answers refer to the same transacti
 A claim can be durable before its outcome reaches the writer, and a control frame can advance the log without a new row decision.
 The writer derives progress from the queues and folded prefix instead of maintaining parallel counters.
 
+### Comparing two physical histories
+
+`System.Multi.NativeHistory` places the same six scoped decisions on an imported stream with offset 40.
+The first placement groups authorization and a keyed fallback at positions 2–3, then terminal and another fallback at 12–13.
+Its boundary at 4 freezes through transaction 43, six file records precede the root at 11, and claim and mark occupy 14 and 15.
+
+In the second placement a new writer freezes only the authorization at boundary 3.
+The fallback lands at 4 while the cut is open.
+The batch, receipt, deadline, material, change and place files at 5–10 cover transaction 42.
+The root at 11 covers physical 2, even though its immediate row predecessor is now 44.
+Lose the return to RTDB after the append lands and before promotion.
+The next writer seals through 11 and appends boundary 12.
+Only the fallback's batch and receipt need new files at 13–14, with tails (42,44].
+The new root at 15 covers 11, with frontier 51 and transaction time from 44.
+Keep both predecessor segments available for recovery and pack their evidence before retirement.
+After retirement one branch can park at 15 under a fresh fence and Cold head.
+The continuing branch appends through 19 without that park.
+
+On the continuing seat a positive first saturated round can raise depth from one to two.
+With short steady rounds, spare intake, no deadline or deferred suffix and less than 256 KiB occupied, a second singleton can be sent while the first is outstanding.
+Choose both sends before the first quorum reply.
+The packet at 17 follows 16 and advertises commit 15.
+The actor observes 16 first even if the second result is ready.
+A caller missing the terminal or mark reply can retry only under its own receipt, retention and authorization rules.
+The application versions move from 42,43,52,53,54,55 to 42,44,56,57,58,59.
+Comparing a scoped request's operations across these placements never transports a packet opening, a grant or an exact receipt between them.
+
 ## Admission during publication
 
 The writer actor owns the submission queue and the single logged cut.
