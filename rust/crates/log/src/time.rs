@@ -137,6 +137,11 @@ impl Witnessed {
         self.bounds
     }
 
+    /// True-time wait covering a cached KeyHome lease on the slowest allowed boot clock.
+    pub fn key_lease_wait(self) -> Duration {
+        rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm)
+    }
+
     /// Whether this interval came from a live measured online round or offline verification.
     pub const fn origin(self) -> EvidenceOrigin {
         self.origin
@@ -171,6 +176,11 @@ impl WitnessedDeadline {
 
     pub const fn from_micros(micros: i64) -> Self {
         Self(Timestamp(micros))
+    }
+
+    /// Bounds leases started before this round. Sample after the last key retirement.
+    pub fn after_key_lease(now: Witnessed) -> Result<Self> {
+        Self::after(now, now.key_lease_wait())
     }
 
     /// Computes a deadline `duration` after the witnessed upper bound so the deadline cannot expire early.

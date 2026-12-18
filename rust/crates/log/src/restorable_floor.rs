@@ -180,14 +180,7 @@ fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) 
     annex.collection_candidate = if candidate == annex.collected_before {
         None
     } else {
-        // KeyHome caches segment keys for `L_KEY` on a local `BootClock` (rate error <= `now.clock_bounds().max_rate_ppm`).
-        // Inflate `L_KEY` by the witnessed round's actual rate bound plus timer precision on top of `now.upper()`
-        // so collection never races a slow-clock KeyHome lease eviction.
-        let wait = rtdb_value::lapse::rate_inflated(
-            logkeeper_contract::L_KEY,
-            now.clock_bounds().max_rate_ppm,
-        );
-        let until = crate::WitnessedDeadline::after(now, wait).map_err(|_| Refusal::Corrupted)?;
+        let until = crate::WitnessedDeadline::after_key_lease(now).map_err(|_| Refusal::Corrupted)?;
         Some((candidate, until))
     };
     Ok(true)

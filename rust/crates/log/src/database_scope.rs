@@ -1499,11 +1499,7 @@ impl DatabaseLog {
     /// on top of `observed.upper()`.
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;
-        let wait = rtdb_value::lapse::rate_inflated(
-            logkeeper_contract::L_KEY,
-            observed.clock_bounds().max_rate_ppm,
-        );
-        crate::WitnessedDeadline::after(observed, wait)
+        crate::WitnessedDeadline::after_key_lease(observed)
     }
 
     pub fn scope(&self) -> Scope {
