@@ -508,6 +508,9 @@ The `anchored-receipts`, `window-pending` and `group-commit` shells bind these p
 `Retained.original_turn` and `ordered_read` recover the input at the mapped grant, including the actual slot and all demanded reads.
 `System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
+`Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.
+`serialized_install` places the selected mutations between the actual earlier and later changes, and `owner_checkpoint` carries both projections across a cut.
+`non_idempotent_application` demonstrates that an illegal second record would double the accumulator.
 The model takes the actual resolver's demand set, window configuration, guard result and faithful owner decode as inputs.
 Its selected mutations exclude refusal housekeeping and the proof does not verify codecs, quorum evidence or the resolver implementation.
 

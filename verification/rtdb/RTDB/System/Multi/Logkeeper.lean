@@ -487,6 +487,24 @@ theorem serialized_mutations {E : Type} {orders : Retained.Orders A}
   exact ⟨t, original, issued, fresh, ordered_mutations (serialized_ordered run) writes
     (List.mem_append.mpr (.inr (List.mem_cons.mpr (.inl rfl))))⟩
 
+/-- Install the selected grant once in the full machine, between the
+    actual preceding and succeeding effects. The second conjunct excludes
+    any other contribution from this slot anywhere in that same run. -/
+theorem serialized_install {S E : Type} {orders : Retained.Orders A}
+    {s : Retained.State A} {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys))
+    (m : Core.Machine S (Retained.Tx A × E)) (writes : A → List E) :
+    (Retained.ownerMachine s m writes).run (xs ++ .tx tx :: ys) =
+      ((xs ++ .tx tx :: ys).foldl Retained.step s,
+       (Retained.replayMutations writes ys).foldl m.apply
+        ((Retained.mutations writes tx).foldl m.apply (m.run (Retained.replayMutations writes xs)))) ∧
+    (Retained.replayMutations writes (xs ++ .tx tx :: ys)).filter
+        (fun pair => decide (pair.1.request.slot = tx.request.slot)) = Retained.mutations writes tx := by
+  obtain ⟨_, _, _, _, selected⟩ := serialized_mutations run writes
+  refine ⟨?_, selected⟩
+  rw [Retained.owner_run, Retained.mutations_checkpoint]
+  simp [Core.Machine.run, List.foldl_append, Retained.replayMutations]
+
 def openSlot (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V))
     (slot : B × Nat) : Option (Core.Framed V) :=
   (openFrame slot.2 slot.1).bind fun pair =>

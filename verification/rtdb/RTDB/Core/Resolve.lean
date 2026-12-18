@@ -1816,3 +1816,59 @@ theorem application_controls :
 
 end WriterControls
 end RTDB.Core.Resolve.Retained
+
+namespace RTDB.Core.Resolve.Retained
+
+variable {A E S : Type}
+
+/-- The application part of adoption. Receipt occupancy is never a
+    condition for executing a decoded record. Control effects and
+    refusal housekeeping belong to their own projections. -/
+def applyArm (m : Machine S (Tx A × E)) (writes : A → List E) (state : S) : Event A → S
+  | .tx tx => (mutations writes tx).foldl m.apply state
+  | .erase _ | .restore .. | .floor _ => state
+
+theorem arms_in_order (m : Machine S (Tx A × E)) (writes : A → List E)
+    (state : S) (es : List (Event A)) :
+    es.foldl (applyArm m writes) state = (replayMutations writes es).foldl m.apply state := by
+  induction es generalizing state with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | tx tx =>
+      change es.foldl (applyArm m writes) ((mutations writes tx).foldl m.apply state) = _
+      rw [ih]
+      simp [replayMutations, List.foldl_append]
+    | erase _ | restore .. | floor _ => exact ih state
+
+/-- A single pass computes both projections. The application machine
+    can be non-idempotent and can inspect the complete transaction. -/
+def ownerMachine (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E) :
+    Machine (State A × S) (Event A) :=
+  Machine.product ⟨root, step⟩ ⟨m.init, applyArm m writes⟩
+
+theorem owner_run (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E)
+    (es : List (Event A)) :
+    (ownerMachine root m writes).run es =
+      (es.foldl step root, m.run (replayMutations writes es)) := by
+  rw [ownerMachine, product_fold]
+  exact Prod.ext rfl (arms_in_order m writes m.init es)
+
+theorem owner_checkpoint (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E)
+    (xs ys : List (Event A)) :
+    let machine := ownerMachine root m writes
+    ys.foldl machine.apply (machine.run xs) = machine.run (xs ++ ys) := by
+  simp [Machine.run, List.foldl_append]
+
+/-- A duplicate would change the actual accumulator even though the
+    receipt projection ignores it. The refusal contributes no increment. -/
+theorem non_idempotent_application :
+    let counter : Machine Nat (Tx Nat × Nat) := ⟨0, fun n pair => n + pair.2⟩
+    let machine := ownerMachine beforeFive counter (fun amount => [amount])
+    let refused := { fifth with decision := Decision.sourcesRetired }
+    (machine.run [.tx fifth]).2 = 42 ∧
+    (machine.run [.tx refused]).2 = 0 ∧
+    (machine.run [.tx fifth, .tx { fifth with pos := 7 }]).2 = 84 := by
+  decide
+
+end RTDB.Core.Resolve.Retained
