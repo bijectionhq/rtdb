@@ -900,7 +900,7 @@ impl SeatLifecycle<'_> {
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
         self.database.seat.phase.open_seat(super::seat::SeatOpened { epoch: writer_epoch.epoch, at: opened })?;
-        let prewarmed_root = self.database.seat.opening_root.take().map(|opening| opening.root);
+        let prewarmed_root = self.database.seat.opening_root.take();
         self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
@@ -993,7 +993,7 @@ impl SeatLifecycle<'_> {
             let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
             let prewarmed = match take_reusable_prewarmed(
                 &mut self.database.seat.phase,
-                prewarmed_root.as_ref(),
+                prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| &opening.root),
                 &cold,
                 opened,
                 through,
@@ -1288,9 +1288,14 @@ fn take_reusable_prewarmed(
     if prefix.head > opened && prefix.records.is_empty() {
         return None;
     }
-    let same_branch_root = match cold {
-        ColdRoot::Root(root) if prewarmed_root.is_some() && !prefix.records.is_empty() => {
-            prefix.contains_root_publish(&root.root_publish)
+    // A later writer publication cannot attest a writerless root's inherited obligations.
+    // Reopen across a change of debt, even when both catalogs have the same digest.
+    let same_branch_root = match (prewarmed_root, cold) {
+        (Some(previous), ColdRoot::Root(root)) if !prefix.records.is_empty() => {
+            previous.owed().is_empty() && root.owed.is_empty()
+                && root.depth == prefix.transactions.head().meta.fork_depth()
+                && root.through.0 == root.root_publish.through.0
+                && prefix.contains_root_publish(&root.root_publish)
         }
         _ => false,
     };
@@ -1339,6 +1344,43 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     assert_eq!(database.refresh().await.unwrap_err().code.name, "rtdb/log-regressed");
     assert_eq!(database.authority().err().unwrap().code.name, "rtdb/log-regressed");
     assert!(database.seat.phase.ready().is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() {
+    use super::{test_support::{Cell, DATABASE}, tests::put};
+    use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let mut reader = cell.reader(DATABASE).await;
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    reader.refresh().await.unwrap();
+    let root = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let selected = ColdRoot::Root(root.clone());
+    let through = reader.state().head;
+    let epoch = reader.state().epoch;
+    let prior = reader.seat.opening_root.take().unwrap();
+    let mut changed = root.clone();
+    changed.root_publish.writer_history_floor ^= 1;
+    assert!(!reader.state().contains_root_publish(&changed.root_publish));
+    changed = root.clone();
+    changed.root_publish.chain[0] ^= 1;
+    assert!(!reader.state().contains_root_publish(&changed.root_publish));
+    let reused = take_reusable_prewarmed(&mut reader.seat.phase, Some(&prior.root), &selected, root.through, through, epoch).unwrap();
+    reader.seat.phase.install(reused);
+    let mut owing = root.clone();
+    owing.owed.push(AppliedClosure {
+        issuer: Uuid::from_u128(17), position: 3,
+        erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 5, units: [[1; 32]].into() },
+    });
+    assert!(take_reusable_prewarmed(&mut reader.seat.phase, Some(&prior.root), &ColdRoot::Root(owing),
+        root.through, through, epoch).is_none());
+    let reopened = cell.reader(DATABASE).await;
+    assert!(!reopened.state().contains_root_publish(&root.root_publish));
 }
 
 #[cfg(test)]

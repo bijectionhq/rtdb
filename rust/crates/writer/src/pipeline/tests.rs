@@ -444,6 +444,48 @@ async fn jobs_and_leases_name_the_newest_published_root_not_the_one_the_database
 }
 
 #[tokio::test]
+async fn reopening_across_flush_controls_matches_the_uninterrupted_rows_and_receipts() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let original = put(1, 1, "authorized");
+    let terminal = put(2, 1, "closed");
+    cell.reach(100);
+    let early = writer.apply_transaction(&original).await.unwrap();
+    let publication = writer.flush_writer().flush().await.unwrap().unwrap();
+    cell.reach(200);
+    let late = writer.apply_transaction(&terminal).await.unwrap();
+    let mut reader = cell.reader(DATABASE).await;
+    let root = reader.state().root.as_ref().unwrap();
+    assert!(root.at < publication && publication < reader.state().head);
+    assert_eq!(reader.state().head, writer.state().head);
+    assert_eq!(reader.head().snapshot().tx_basis(), writer.head().snapshot().tx_basis());
+    let table = table();
+    let head = writer.head();
+    let iid = head.snapshot().iids(&table).of(&EntityId::Integer(1));
+    let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let uninterrupted = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let opened = reader.head();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let recovered = rtdb_fold_persisted::persisted::prefetch(&opened, &reader.buffers, &keys, opened.cut(), &mut admission).await.unwrap();
+    assert_eq!(recovered.point(&table, iid).unwrap().len(), 2);
+    assert_eq!(recovered.point(&table, iid).unwrap(), uninterrupted.point(&table, iid).unwrap());
+    for (request, receipt) in [(&original, early), (&terminal, late)] {
+        let observed = reader.writes().tx_status(&request.key).await.unwrap();
+        assert_eq!((observed.basis, observed.system_time), (receipt.basis, receipt.system_time));
+        let retry = writer.apply_transaction(request).await.unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.basis, observed.basis);
+    }
+    assert_eq!(reader.state().head, writer.state().head);
+}
+
+#[tokio::test]
 async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

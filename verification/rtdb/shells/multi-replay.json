@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/replay.rs"],
+      "require": {
+        "a synthetic opening cannot stand for an applied publication": "pub fn contains_root_publish\\(&self, root_publish: &RootPublish\\) -> bool \\{\\s+let applied = \\|root: &RootPublished\\| \\{\\s+root\\.at\\.0 > root_publish\\.through\\.0 && root\\.at <= self\\.head && &root\\.root_publish == root_publish\\s+\\};\\s+self\\.root_publishes\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(older, newest\\)\\| \\{\\s+applied\\(newest\\) \\|\\| older\\.as_ref\\(\\)\\.is_some_and\\(applied\\)\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/seat.rs"],
+      "require": {
+        "a warmed prefix must match masking and the won branch": "(?s)let prewarmed = match take_reusable_prewarmed\\(\\s*&mut self\\.database\\.seat\\.phase,\\s*prewarmed_root\\.as_ref\\(\\)\\.filter\\(\\|opening\\| opening\\.last_masking == root\\.last_masking\\)\\.map\\(\\|opening\\| &opening\\.root\\),\\s*&cold,\\s*opened,\\s*through,\\s*writer_epoch\\.epoch,\\s*\\) \\{\\s*Some\\(prefix\\) if prefix\\.head == opened \\|\\| prefix\\.verify_branch_prefix\\(&self\\.database\\.db_log\\)\\.await\\? => Some\\(prefix\\),",
+        "reuse across openings requires the publication and no inherited debt": "(?s)fn take_reusable_prewarmed\\(.*?let root_matches = prewarmed_root == Some\\(cold\\);.*?let same_branch_root = match \\(prewarmed_root, cold\\) \\{\\s*\\(Some\\(previous\\), ColdRoot::Root\\(root\\)\\) if !prefix\\.records\\.is_empty\\(\\) => \\{\\s*previous\\.owed\\(\\)\\.is_empty\\(\\) && root\\.owed\\.is_empty\\(\\)\\s*&& root\\.depth == prefix\\.transactions\\.head\\(\\)\\.meta\\.fork_depth\\(\\)\\s*&& root\\.through\\.0 == root\\.root_publish\\.through\\.0\\s*&& prefix\\.contains_root_publish\\(&root\\.root_publish\\)\\s*\\}\\s*_ => false,\\s*\\};\\s*if root_matches \\|\\| same_branch_root \\{\\s*Some\\(prefix\\)\\s*\\} else \\{\\s*None\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/replay.rs"
       ],

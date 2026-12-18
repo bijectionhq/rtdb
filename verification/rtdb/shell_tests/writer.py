@@ -1911,6 +1911,21 @@ class WriterShellTests(ShellCase):
              "pub trait ReadPipeline: FloorFrameRead { fn core(&self) -> &mut WriterCore;"),
         )
 
+    def test_prewarmer_cannot_infer_publication_or_transfer_debt(self):
+        publication = "a synthetic opening cannot stand for an applied publication"
+        branch = "a warmed prefix must match masking and the won branch"
+        debt = "reuse across openings requires the publication and no inherited debt"
+        for law, original, mutant in (
+            (publication, "root.at.0 > root_publish.through.0", "root.at.0 >= root_publish.through.0"),
+            (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
+            (branch, "opening.last_masking == root.last_masking", "true"),
+            (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
+            (debt, "previous.owed().is_empty() && root.owed.is_empty()", "root.owed.is_empty()"),
+            (debt, "previous.owed().is_empty() && root.owed.is_empty()", "previous.owed().is_empty()"),
+            (debt, "prefix.contains_root_publish(&root.root_publish)", "true"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (mutant,))
+
     def test_root_install_refuses_metadata_beyond_the_published_version(self):
         self.check_rejected_replacements(
             "multi-replay", "root metadata stops at the position its publication covers",

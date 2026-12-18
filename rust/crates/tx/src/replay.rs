@@ -625,13 +625,15 @@ impl Committed {
         Ok(true)
     }
 
-    /// Whether this pre-warmed prefix has already opened on or applied `root_publish` (exact `(through, root)` match).
+    /// Evidence of a journalled publication for promotion from a different opening.
+    /// The synthetic publication installed at the opening cut has no such record.
     pub fn contains_root_publish(&self, root_publish: &RootPublish) -> bool {
-        self.root.as_ref().is_some_and(|root| root.names_root_of(root_publish))
-            || self.root_publishes.as_ref().is_some_and(|(older, newest)| {
-                newest.names_root_of(root_publish)
-                    || older.as_ref().is_some_and(|older| older.names_root_of(root_publish))
-            })
+        let applied = |root: &RootPublished| {
+            root.at.0 > root_publish.through.0 && root.at <= self.head && &root.root_publish == root_publish
+        };
+        self.root_publishes.as_ref().is_some_and(|(older, newest)| {
+            applied(newest) || older.as_ref().is_some_and(applied)
+        })
     }
 
     /// Whether this pre-warmed prefix's committed tip frame matches `db_log` at `self.head` (non-trimmed and exact
