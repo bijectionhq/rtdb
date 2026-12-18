@@ -1043,20 +1043,26 @@ impl<'a> CollectionRecords<'a> {
     /// the first one published there stays, a later one's root stays pending, and each is answered the root the register
     /// publishes there, or its own while there is none. Refuses `rtdb/writer-fenced` as [`Self::write_root_register`] does.
     pub async fn add_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot, published: bool) -> Result<RegisteredRoot> {
+        self.edit_roots(database, epoch, |current| current.with_root(epoch, root, published)).await
+    }
+
+    async fn edit_roots<T>(
+        &self, database: Uuid, epoch: u64, edit: impl Fn(&RootRegister) -> (RootRegister, T),
+    ) -> Result<T> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
             let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            let (next, held) = current.with_root(epoch, root, published);
-            if next == current { return Ok(held); }
+            let (next, answer) = edit(&current);
+            if next == current { return Ok(answer); }
             let encoded = next.encode()?;
             let applied = match &observed {
                 None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
                 Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
             };
-            if applied { return Ok(held); }
+            if applied { return Ok(answer); }
         }
     }
 
