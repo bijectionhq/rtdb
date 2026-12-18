@@ -226,11 +226,8 @@ impl EraseSite {
         self.masking_marks.as_ref()
     }
 
-    pub async fn arm_erase_collection(&self) -> Result<()> {
-        if let Some(reporter) = &self.retirement_due {
-            reporter.arm_erase_collection(self.database).await?;
-        }
-        Ok(())
+    pub fn erase_dues(&self) -> Option<&dyn crate::due::DueReporter> {
+        self.retirement_due.as_deref()
     }
 }
 

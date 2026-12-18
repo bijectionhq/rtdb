@@ -989,10 +989,30 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
 -- An archive records the historical observation and closes admission for its position.
 -- A pass that observed its absence after publishing the intent can still land until the registered generation is fenced.
--- Hosted status schedules collection before archive publication and again after it, then reads current settlement for the live reply.
--- A status retry that sees an occupied archive schedules collection even when a newer intent has reopened settlement.
+-- A proposed receipt reserves the first complete observation but remains invisible to admission and retirement.
+-- Hosted status arms ReviewArchive for this issuer and position before making the proposal visible, then reads current settlement for the live reply.
+-- The exact invitation can complete the same conditional publication if it fires early or the publisher stops.
+-- Without a reporter status only observes settlement and does not publish an archive.
+-- Ordinary Collect remains independently responsible for cleanup and ordered retirement.
+-- A swap intent, puncturing work record, coverage or regional lease record can reopen review after the first timer has finished.
+-- Before writing such a fact, a hosted pass seals an inert proposal under its progress prefix and arms PublishProgress for its issuer, position and exact proposal digest.
+-- The issuing pass or an early or restarted visit writes the inner fact create-only at its canonical digest.
+-- Only this inner fact contributes to evidence, and a swap still requires the subsequent admission checks.
+-- Proposals left before an arm convey no authority and leave with the issuer's progress during disposal.
+-- A progress visit reads the archive after materialization, so absence places this fact before a future archive and presence requires current review.
+-- A stale claim cannot clear a successor, and repeat delivery of a published fact cannot add work to its counts.
+-- Exact dispatch uses the existing timer subject, shard and renewing claim, with no ledger enumeration or writer wake.
+-- One visit opens at most one proposal and reviews one cut, folding its own finite progress and at most one image review per distinct covered or lost member.
+-- Each review still requires complete evidence of its applicable roots, claims, leases and keyrings.
+-- Recheck the digest, covered cohort, loss links, regional settlement and each applicable image proof before releasing the review.
+-- An absent head or ended log alone supplies no discharge.
+-- An exact retirement record or settled issuer disposal past the witnessed key deadline ends the corresponding live work.
+-- Otherwise missing masks, held images and unavailable evidence leave the invitation outstanding.
+-- After the last change, progress requires useful visits of this shard and item, successful storage and closure, complete fresh listings, advancing witnessed lower bounds and release of every applicable hold.
+-- Repeated interruption or a permanently unavailable provider supplies no completion bound.
 -- Erase retries on archived positions resume closure and image review before starting any new work and issue no further swaps for that position.
--- The due remains live while an eligibility boundary holds the first candidate.
+-- Ordered retirement stops at the first held candidate and keeps Collect live there.
+-- Later exact visits remain independent of this prefix even when ledger removal is disabled.
 
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
 -- A parent's open fork pins protect their objects during its final retirement.

@@ -42,6 +42,12 @@ pub trait ParkedFloorReader: Send + Sync {
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
 }
 
+/// Schedules publication of one sealed progress proposal under the issuer's existing timers.
+#[async_trait::async_trait]
+pub trait ProgressDues: Send + Sync {
+    async fn arm_progress(&self, issuer: Uuid, position: u64, digest: [u8; 32]) -> Result<()>;
+}
+
 /// Domain options consumed by the erasure, collection, and disposal executors.
 #[derive(Clone)]
 pub struct ErasureOptions {
@@ -69,6 +75,7 @@ pub struct ErasureStorage {
     units: UnitStore,
     reclaim_registers: Registers,
     masking_marks: Option<MaskingMarks>,
+    pub(crate) progress_dues: Option<Arc<dyn ProgressDues>>,
     retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
@@ -100,6 +107,7 @@ impl ErasureStorage {
             units,
             reclaim_registers,
             masking_marks: None,
+            progress_dues: None,
             retirement_windows: None,
             incidents,
             parked_floor,
@@ -127,6 +135,11 @@ impl ErasureStorage {
         self.frame_facts
     }
 
+    pub fn with_progress_dues(mut self, dues: Arc<dyn ProgressDues>) -> Self {
+        self.progress_dues = Some(dues);
+        self
+    }
+
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {
         self.masking_marks = marks;
         self
@@ -139,6 +152,10 @@ impl ErasureStorage {
 
     pub(crate) fn retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::EnabledRetirement> {
         self.retirement_windows
+    }
+
+    pub(crate) fn masking_marks(&self) -> Option<&MaskingMarks> {
+        self.masking_marks.as_ref()
     }
 
     pub(crate) fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {

@@ -449,16 +449,19 @@ impl<'a> ErasureAudit<'a> {
 }
 
 pub(super) async fn record_coverage(
-    marking: &UnitStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>, retired: &BTreeMap<Uuid, u64>,
+    intent: &super::swap::PunctureIntent<'_>, members: &[Member], reached: &BTreeSet<Uuid>, retired: &BTreeMap<Uuid, u64>,
 ) -> Result<()> {
-    let progress = EraseProgressRecords::new(marking, domain);
+    let progress = EraseProgressRecords::new(intent.marking, intent.domain);
+    let (issuer, position) = (intent.issuer, intent.position);
     // The disposal receipt discharges the departed member and supplies its own terminal log position.
     for (database, through) in retired {
-        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *database.as_bytes(), through: *through }).await?;
-        progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;
+        progress.write_reviewed(intent.storage, intent.marks, issuer, position,
+            &EraseProgress::Covered { db: *database.as_bytes(), through: *through }).await?;
+        progress.write(issuer, position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;
     }
     for member in members.iter().filter(|member| reached.contains(&member.database)) {
-        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through.0 }).await?;
+        progress.write_reviewed(intent.storage, intent.marks, issuer, position,
+            &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through.0 }).await?;
     }
     Ok(())
 }

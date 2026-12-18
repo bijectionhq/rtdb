@@ -47,6 +47,14 @@ impl ArchivedPurge {
     }
 }
 
+/// A proposal reserves the first complete observation but does not close admission.
+/// Only the publisher after a durable arm, or the invitation itself, makes it visible.
+#[derive(Serialize, Deserialize)]
+enum Receipt {
+    Prepared(ArchivedPurge),
+    Published(ArchivedPurge),
+}
+
 /// Passive access to receipts. The first complete receipt wins, including its original observation time and counts.
 pub struct PurgeArchive<'a> {
     registers: &'a RegisterStore,
@@ -64,22 +72,39 @@ impl<'a> PurgeArchive<'a> {
     }
 
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<ArchivedPurge>> {
-        let Some(record) = read::<ArchivedPurge>(self.registers, &self.key(issuer, position)?).await? else {
+        let Some(record) = read::<Receipt>(self.registers, &self.key(issuer, position)?).await? else {
             return Ok(None);
         };
-        record.value.check(issuer, position)?;
-        Ok(Some(record.value))
+        let Receipt::Published(receipt) = record.value else { return Ok(None) };
+        receipt.check(issuer, position)?;
+        Ok(Some(receipt))
     }
 
-    pub async fn archive(&self, issuer: Uuid, position: u64, receipt: ArchivedPurge) -> Result<ArchivedPurge> {
+    pub async fn prepare(&self, issuer: Uuid, position: u64, receipt: ArchivedPurge) -> Result<()> {
         receipt.check(issuer, position)?;
         let key = self.key(issuer, position)?;
-        if cas(self.registers, &key, None, &receipt).await?.applied().is_some() {
-            return Ok(receipt);
+        // Losing create is safe: publish opens and checks the winner at this same key.
+        let _ = cas(self.registers, &key, None, &Receipt::Prepared(receipt)).await?;
+        Ok(())
+    }
+
+    pub async fn publish(&self, issuer: Uuid, position: u64) -> Result<ArchivedPurge> {
+        let key = self.key(issuer, position)?;
+        let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
+        let record = read::<Receipt>(self.registers, &key).await?.ok_or_else(missing)?;
+        match record.value {
+            Receipt::Published(receipt) => {
+                receipt.check(issuer, position)?;
+                Ok(receipt)
+            }
+            Receipt::Prepared(receipt) => {
+                receipt.check(issuer, position)?;
+                if cas(self.registers, &key, Some(&record.tag), &Receipt::Published(receipt.clone())).await?.applied().is_some() {
+                    return Ok(receipt);
+                }
+                self.read(issuer, position).await?.ok_or_else(missing)
+            }
         }
-        self.read(issuer, position).await?.ok_or_else(|| {
-            Anomaly::from_code(PURGE_ARCHIVE, "A previously archived purge receipt disappeared")
-        })
     }
 }
 
@@ -120,12 +145,15 @@ mod tests {
         original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::DisposedEnd(12));
         let archive = PurgeArchive::new(registers.objects(), "domain");
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
-        assert!(archive.archive(issuer, 9, original.clone()).await.is_err());
-        assert_eq!(archive.archive(issuer, 8, original.clone()).await.unwrap(), original);
+        assert!(archive.prepare(issuer, 9, original.clone()).await.is_err());
+        archive.prepare(issuer, 8, original.clone()).await.unwrap();
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
         let reopened = PurgeArchive::new(registers.objects(), "domain");
-        assert_eq!(reopened.archive(issuer, 8, later).await.unwrap(), original);
+        reopened.prepare(issuer, 8, later).await.unwrap();
+        assert_eq!(reopened.publish(issuer, 8).await.unwrap(), original);
+        assert_eq!(archive.publish(issuer, 8).await.unwrap(), original);
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
     }
 
@@ -136,7 +164,7 @@ mod tests {
         let mut pending = receipt(issuer, 8);
         pending.evidence.surfaces[0].state = SurfaceState::Pending;
         let archive = PurgeArchive::new(registers.objects(), "domain");
-        assert!(archive.archive(issuer, 8, pending).await.is_err());
+        assert!(archive.prepare(issuer, 8, pending).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
     }
 }

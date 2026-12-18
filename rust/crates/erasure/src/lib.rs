@@ -9,8 +9,8 @@ mod storage;
 
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation};
 pub use passes::collector::Collector;
-pub use passes::erasure::{DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, images::{ImageStanding, ImagesHeld}};
-pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
+pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, images::{ImageStanding, ImagesHeld}};
+pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader, ProgressDues};
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

@@ -41,6 +41,8 @@ use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;
+    /// Resume one archive or sealed progress publication without waking a writer.
+    async fn resume_archive(&self, issuer: Db, position: u64, proposal: Option<[u8; 32]>) -> Result<FireOutcome>;
     /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
@@ -290,6 +292,25 @@ impl PoolDueWork for NodePoolDueWork {
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)
+    }
+
+    async fn resume_archive(&self, issuer: Db, position: u64, proposal: Option<[u8; 32]>) -> Result<FireOutcome> {
+        let opener = self.databases.opener();
+        let collection = self.databases.collection();
+        let storage = collection.erasure(opener);
+        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&self.log.database(issuer.0)));
+        use rtdb_erasure::ArchiveVisit;
+        let visit = collector.resume_archive(issuer.0, position, proposal).await?;
+        if visit == ArchiveVisit::Pending || (visit == ArchiveVisit::Reviewed && collection.erase_retirement_windows().is_some()) {
+            let reporter = opener.due_reporter().ok_or_else(|| {
+                Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
+            })?;
+            reporter.arm_erase_collection(issuer.0).await?;
+        }
+        Ok(match visit {
+            ArchiveVisit::Pending => FireOutcome::NotYet,
+            ArchiveVisit::Done | ArchiveVisit::Reviewed => FireOutcome::Done,
+        })
     }
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
@@ -648,9 +669,13 @@ impl NodeDueExecutor {
     /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
     /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran.
     async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
-        if let rtdb_cell_due::due::AfterErasePurpose::DestroyFrames { member, .. } = after.purpose {
-            require_base_erase_follow_up(issuer, after)?;
-            return self.work.destroy_frames(issuer, after.position, Db(member)).await;
+        use rtdb_cell_due::due::AfterErasePurpose;
+        require_base_erase_follow_up(issuer, after)?;
+        match after.purpose {
+            AfterErasePurpose::ReviewArchive => return self.work.resume_archive(issuer, after.position, None).await,
+            AfterErasePurpose::PublishProgress { digest } => return self.work.resume_archive(issuer, after.position, Some(digest)).await,
+            AfterErasePurpose::DestroyFrames { member, .. } => return self.work.destroy_frames(issuer, after.position, Db(member)).await,
+            AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. } => {}
         }
         if !self.work.after_erase_owed(issuer, after).await? {
             return Ok(FireOutcome::Done);

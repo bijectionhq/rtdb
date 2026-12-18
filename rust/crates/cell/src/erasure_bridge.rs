@@ -99,7 +99,7 @@ impl DomainCollection {
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `floor`.
     pub fn erasure_for(&self, floor: &ParkedFloor) -> ErasureStorage {
-        ErasureStorage::new(
+        let storage = ErasureStorage::new(
             self.domain.clone(),
             Arc::clone(&self.store),
             Arc::clone(&self.keys),
@@ -112,7 +112,11 @@ impl DomainCollection {
             self.objects.clone(),
         ).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_frame_facts(floor.frame_facts())
-            .with_head_codec(floor.head_codec())
+            .with_head_codec(floor.head_codec());
+        match floor.due_reporter() {
+            Some(reporter) => storage.with_progress_dues(Arc::new(ProgressDues(Arc::clone(reporter)))),
+            None => storage,
+        }
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
@@ -201,6 +205,15 @@ impl DomainReclaim for DomainCollection {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
         })
+    }
+}
+
+struct ProgressDues(Arc<dyn rtdb_writer::due::DueReporter>);
+
+#[async_trait::async_trait]
+impl rtdb_erasure::ProgressDues for ProgressDues {
+    async fn arm_progress(&self, issuer: Uuid, position: u64, digest: [u8; 32]) -> Result<()> {
+        self.0.arm_after_erase(issuer, rtdb_writer::due::AfterErase::publish_progress(issuer, position, digest)).await
     }
 }
 

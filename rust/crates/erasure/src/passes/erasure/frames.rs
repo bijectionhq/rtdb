@@ -210,6 +210,14 @@ impl Collector {
 
     /// Writes one progress fact about the erase at `position` under the issuer's publication keyring.
     pub(super) async fn record(&self, issuer: Uuid, position: u64, fact: &EraseProgress) -> Result<()> {
+        let (marks, marking) = self.progress_writer(issuer).await?;
+        EraseProgressRecords::new(marking.as_ref(), self.storage.domain_name())
+            .write_reviewed(&self.storage, &marks, issuer, position, fact).await?;
+        marks.publish().await?;
+        Ok(())
+    }
+
+    pub(super) async fn progress_writer(&self, issuer: Uuid) -> Result<(Arc<PublicationKeys>, Arc<UnitStore>)> {
         let plan = ErasePlan::over(&self.storage);
         let lineage = match plan.member(issuer).await? {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
@@ -228,10 +236,7 @@ impl Collector {
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));
-        EraseProgressRecords::new(marking.as_ref(), self.storage.domain_name())
-            .write(issuer, position, fact).await?;
-        marks.publish().await?;
-        Ok(())
+        Ok((marks, marking))
     }
 
     /// Raises the incident of frames still held within the deadline margin, and answers the error the review fails with.

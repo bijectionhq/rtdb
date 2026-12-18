@@ -33,8 +33,20 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "the hosted archive precedes arming collection on every settled status retry": "(?s)marks\\.purge_archive\\(\\)\\.read\\(site\\.database, erased\\.position\\(\\)\\)\\.await\\?\\.is_some\\(\\).*?site\\.arm_erase_collection\\(\\)\\.await\\?;\\s*\\}\\s*if records\\.archive_settled\\(erased\\.position\\(\\), &state\\)\\.await\\? \\{\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;\\s*return records\\.state\\(",
-        "only a settled receipt is archived, and its archive is stored before it is reported": "if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*archive\\.archive\\(self\\.issuer, position, receipt\\)\\.await\\?;\\s*Ok\\(true\\)"
+        "hosted status binds exact review and rereads live settlement": "(?s)AfterErase::review_archive\\(site\\.database, position\\);\\s*if records\\.archive_settled\\(position, &state, dues\\.arm_after_erase\\(site\\.database, review\\)\\)\\.await\\? \\{.*?dues\\.arm_erase_collection\\(site\\.database\\)\\.await\\?;\\s*return records\\.state\\(",
+        "only a settled receipt is archived after durable review registration": "if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*archive\\.prepare\\(self\\.issuer, position, receipt\\)\\.await\\?;\\s*arm\\.await\\?;\\s*archive\\.publish\\(self\\.issuer, position\\)\\.await\\?;\\s*Ok\\(true\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/progress.rs"],
+      "require": {
+        "late progress seals its proposal and arms its digest before writing the fact": "(?s)async fn write_reviewed\\(.*?fact\\.changes_review\\(\\).*?erase_ledger::put_unit\\(self\\.store, self\\.record_key\\(issuer, position, &digest\\)\\?, Bytes::from\\(bytes\\)\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;\\s*dues\\.arm_progress\\(issuer, position, digest\\)\\.await\\?;\\s*\\}\\s*self\\.write\\(issuer, position, fact\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
+      "require": {
+        "an early invitation completes publication before checking the archive": "(?s)async fn resume_archive\\(.*?marks\\.committed_entry\\(store, issuer, position\\).*?records\\.unpublished\\(issuer, position, digest\\)\\.await\\?.*?\\.write\\(issuer, position, &fact\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;.*?archive\\.read\\(issuer, position\\)\\.await\\?\\.is_none\\(\\).*?archive\\.publish\\(issuer, position\\)\\.await\\?;.*?self\\.settle_archived\\(issuer, position\\)\\.await\\?"
       }
     },
     {
@@ -50,13 +62,13 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "(?s)let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*if archived\\.is_some\\(\\) && !collector\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*result\\.pending \\+= 1;\\s*advance = None;\\s*continue;\\s*\\}\\s*let Some\\(enabled\\) = advance else \\{ continue \\};.*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\).*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "(?s)let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*if archived\\.is_some\\(\\) && !collector\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\}.*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\).*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
       "require": {
-        "archived retries resume closure and review without another rebuild": "(?s)archive\\.read\\(issuer, position\\)\\.await\\?\\.is_some\\(\\).*?if !self\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*behind\\.push\\(\\(position, entry\\.erase_by\\)\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?if !self\\.settle_recovery\\(issuer, position\\)\\.await\\? \\{\\s*return Ok\\(false\\);.*?if !evidence\\.reader_leases_expired\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0\\).*?frames::lost_databases\\(.*?for &member in evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?self\\.review_member_images\\(member, issuer, position\\)\\.await\\?;.*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == evidence\\.keyrings_digest\\(\\) && current\\.recovery_settled\\(\\).*?current\\.covered\\.keys\\(\\)\\.chain\\(&lost\\)\\.all\\(\\|member\\| current\\.images_retired\\(\\*member\\)\\)"
+        "archived retries resume closure and review without another rebuild": "(?s)archive\\.read\\(issuer, position\\)\\.await\\?\\.is_some\\(\\).*?if !self\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*behind\\.push\\(\\(position, entry\\.erase_by\\)\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?if !self\\.settle_recovery\\(issuer, position\\)\\.await\\? \\{\\s*return Ok\\(false\\);.*?let lower = self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0;\\s*if !evidence\\.reader_leases_expired\\(lower\\).*?frames::lost_databases\\(.*?evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?for &member in &members.*?self\\.review_member_images\\(member, issuer, position\\)\\.await\\?;.*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*let current_lost = frames::lost_databases\\(store, issuer, current\\.covered\\.keys\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == evidence\\.keyrings_digest\\(\\) && current\\.recovery_settled\\(\\)\\s*&& current\\.reader_leases_expired\\(lower\\) && current\\.covered == evidence\\.covered && current_lost == lost\\s*&& members\\.iter\\(\\)\\.all\\(\\|member\\| current\\.images_retired\\(\\*member\\)\\)"
       }
     },
     {

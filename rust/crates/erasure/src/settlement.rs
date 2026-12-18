@@ -128,9 +128,10 @@ impl<'a> ErasureRecords<'a> {
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 
-    /// Archives the receipt of a purged erase at `position` once it is settled, so that retirement may collect the erase's
-    /// ledger entry; true when this call archived it.
-    pub async fn archive_settled(&self, position: u64, state: &ErasureState) -> Result<bool> {
+    /// Either the armed worker or this caller can complete publication of the exact proposal.
+    pub async fn archive_settled(
+        &self, position: u64, state: &ErasureState, arm: impl Future<Output = Result<()>>,
+    ) -> Result<bool> {
         let (ErasureState::Purged { erased, observed, target, erase_by, evidence }, Some(archive)) = (state, self.purge_archive()) else {
             return Ok(false);
         };
@@ -138,7 +139,9 @@ impl<'a> ErasureRecords<'a> {
         if !receipt.is_settled() {
             return Ok(false);
         }
-        archive.archive(self.issuer, position, receipt).await?;
+        archive.prepare(self.issuer, position, receipt).await?;
+        arm.await?;
+        archive.publish(self.issuer, position).await?;
         Ok(true)
     }
 

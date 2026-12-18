@@ -34,13 +34,21 @@ It reads the retained-root register before the open fork edges to catch roots tr
 The single-log progress codec accepts only the current fact kinds and fields after verifying the named digest.
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
-The create-only record preserves the evidence and its original observation time across repeated requests.
-Hosted status arms collection before and after archive publication and rereads live settlement before returning.
+The first complete proposal reserves the evidence and its original observation time across repeated requests.
+The same register advances once from prepared to published after an issuer and position specific AfterErase invitation is armed.
+An early fire may publish that proposal itself.
+Hosted status rereads live settlement before returning.
+A reader without a reporter observes settlement without publishing.
 The archive preserves a historical observation and bars further swap admission at that position.
-Every sender that observed absence after registration is discoverable in a subsequent collection pass.
+Each hosted swap intent, puncturing work record, coverage and recovery deadline first seals a proposal in the same progress family.
+The proposal is inert until its exact digest invitation or its publisher materializes the fact at its normal create-only name.
+A fire materializes before looking for the archive, so a change that follows the last review carries its own durable visit.
+The shared subject index handles claims, backoff and moves, while the existing shard summaries and queue supply restart discovery.
+No restart pass lists receipts, issuers or ledgers.
+An exact visit reads one committed cut and reviews its current digest and covered and lost members, even behind a blocked retirement prefix or with removal disabled.
+Pending reviews keep their own invitation and request ordinary cleanup.
 Erase retries skip rebuilding that position and join the same closure and image review as collection.
-Collection drives the review even behind a blocked retirement prefix and with removal disabled.
-An unresolved review keeps collection due until the fresh recovery digest and covered and lost members' image observations agree.
+Ordered retirement independently stops at the first held candidate.
 Each retirement commits the issuer, erase cut, family mask and sorted closed-unit digests to a SHA-256 chain.
 A create-only record and a compare-and-swap on the issuer's retirement head precede deletion of the ledger entry and its selector pages.
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.

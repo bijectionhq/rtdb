@@ -569,6 +569,57 @@ async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
 }
 
 #[tokio::test]
+async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_restart() {
+    use crate::due::AfterErase;
+    let (registers, first) = runner(Arc::new(MockExecutor::default()));
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(97));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let timers = registers.timers();
+    reporter.arm_erase_collection(issuer.0).await.unwrap();
+    let collect = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, issuer);
+    let work = timers.due(&pool, &collect.prefix(), 0, 1).await.unwrap().pop().unwrap();
+    first.fire_work(&work, false).await.unwrap();
+    assert!(timers.markers_of(&pool, collect.subject()).await.unwrap().is_empty());
+
+    let archive = AfterErase::review_archive(issuer.0, 8);
+    let marker = DueMarker::after_erase(pool.clone(), issuer, &archive);
+    reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+    let old = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
+    let claim = timers.retime(&old, 10, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+    drop(first);
+    let late = AfterErase::publish_progress(issuer.0, 8, [3; 32]);
+    let changed = AfterErase::publish_progress(issuer.0, 8, [4; 32]);
+    for after in [&late, &changed, &late] {
+        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+    }
+    drop(reporter);
+    let exec = Arc::new(MockExecutor::default());
+    let restarted = DueRunner::new(DueRunnerParts {
+        pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
+        monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
+        config: DueRunnerConfig::default(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+    });
+    let mut recovered = Vec::new();
+    for bucket in DueBucket::roots() {
+        recovered.extend(timers.rebuild(&pool, &bucket).await.unwrap());
+    }
+    assert_eq!(recovered.len(), 3);
+    assert!(recovered.contains(&claim.work));
+    restarted.fire_work(&old, false).await.unwrap();
+    assert!(exec.fired.lock().is_empty());
+    for work in recovered {
+        restarted.fire_work(&work, false).await.unwrap();
+    }
+    for after in [archive, late, changed] {
+        let purpose = DuePurpose::AfterErase(after);
+        assert!(purpose.is_pool_level());
+        assert!(exec.fired.lock().contains(&purpose));
+    }
+    assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_after_it() {
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());

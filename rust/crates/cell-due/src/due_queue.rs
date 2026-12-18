@@ -200,6 +200,11 @@ impl DueMarker {
     pub fn after_erase(pool: Pool, target: Db, after: &crate::due::AfterErase) -> Self {
         use crate::due::AfterErasePurpose;
         let (at, id) = match &after.purpose {
+            AfterErasePurpose::ReviewArchive => (0, format!("{target}.{:016x}-a", after.position)),
+            AfterErasePurpose::PublishProgress { digest } => {
+                let key = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                (0, format!("{target}.{:016x}-e-{key}", after.position))
+            }
             AfterErasePurpose::RouterRetirement => (0, format!("{target}.{:016x}-r-u-0000000000000000", after.position)),
             AfterErasePurpose::RewriteCondemned { issuer, due, .. } => (
                 pacing_millis(due.0), format!("{target}.{:016x}-c-{}", after.position, issuer.simple()),
@@ -218,7 +223,9 @@ impl DueMarker {
 
     fn is_after_erase(&self) -> bool {
         self.kind == DueKind::AfterErase && self.id.split_once('.').is_some_and(|(_, token)| {
-            token.strip_suffix("-r-u-0000000000000000").is_some_and(|position| hex_token(position, 16))
+            token.strip_suffix("-a").is_some_and(|position| hex_token(position, 16))
+                || token.split_once("-e-").is_some_and(|(position, key)| hex_token(position, 16) && hex_token(key, 64))
+                || token.strip_suffix("-r-u-0000000000000000").is_some_and(|position| hex_token(position, 16))
                 || token.split_once("-c-").or_else(|| token.split_once("-l-"))
                     .is_some_and(|(position, database)| hex_token(position, 16) && hex_token(database, 32))
         })

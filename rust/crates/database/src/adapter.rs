@@ -189,16 +189,12 @@ impl DatabaseHandle {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
         let state = records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await?;
-        // Keep collection scheduled across a crash publishing the archive.
-        // A retry can already see reopened debt instead of the original receipt.
-        if let Some(marks) = site.masking_marks()
-            && (matches!(&state, rtdb_typed::purge::ErasureState::Purged { .. })
-                || marks.purge_archive().read(site.database, erased.position()).await?.is_some())
-        {
-            site.arm_erase_collection().await?;
-        }
-        if records.archive_settled(erased.position(), &state).await? {
-            site.arm_erase_collection().await?;
+        let position = erased.position();
+        let Some(dues) = site.erase_dues() else { return Ok(state) };
+        let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
+        if records.archive_settled(position, &state, dues.arm_after_erase(site.database, review)).await? {
+            // Ordered ledger removal has its own invitation, independent of exact review.
+            dues.arm_erase_collection(site.database).await?;
             return records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await;
         }
         Ok(state)

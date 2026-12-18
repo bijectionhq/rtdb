@@ -280,9 +280,11 @@ rule EraseImageRetirement {
     -- A later registration could only obtain a post-expiry admission sample and cannot send.
     -- Final retirement defers these claims to orphan collection.
     -- Disposal keeps progress through claim reconciliation and closes all remaining targets before sweeping the issuer.
-    -- For each archived position collection drives closure, both regional observations, the reader wait and current image review for covered and lost databases.
+    -- An exact archive or progress invitation drives closure, both regional observations, the reader wait and current image review for covered and lost databases.
     -- This work continues behind an older held position and when ledger removal is disabled.
-    -- A pending review retains the collection due and blocks removal of that position and its suffix.
+    -- A pending review keeps its invitation and arms ordinary cleanup.
+    -- Ordered removal independently reviews the prefix and stops at the first held candidate.
+    -- When removal is disabled collection skips the retirement scan.
     -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
     -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
