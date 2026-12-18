@@ -1,4 +1,5 @@
 import RTDB.Log.Port
+import Logkeeper.Composition
 import Logkeeper.Ideal.Theorems
 
 set_option autoImplicit false
@@ -7,6 +8,8 @@ set_option warningAsError true
 namespace RTDB.Log.Logkeeper
 
 open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure)
+open _root_.Logkeeper.Composition (AppendOp OperationAckBinding)
 
 variable {K W R D X : Type} {H : D → R → D} {d0 : D} {s : Sys K W R X}
 
@@ -119,6 +122,30 @@ theorem page_records [DecidableEq K]
   intro i leftBound rightBound
   simpa [Page.records, VerifiedPage.page, VerifiedPage.view, view] using
     (page_record_committed injective reachable response i rightBound).1
+
+/-- A later verified page covering an acknowledged operation returns the record
+from the submitted prefix, even if a different writer now owns the head.
+The operation fixes the digest and the original segment. A declared loss of
+that segment is outside this guarantee. -/
+theorem acknowledged_record_on_successor_page
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    {tenure : WriterFaithfulTenure before} {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
+    (response : VerifiedPage H d0 later) {floor : Nat} (retained : floor ≤ response.after)
+    (i : Nat) (inside : i < response.records.length) (slot : response.after + i + 1 = op.pos) :
+    (response.page retained).records[i]? = some (sent op.pos) := by
+  have reached := run.reachable ack.trace.reachable
+  obtain ⟨_, installed⟩ := ack.installed injective
+  have kept := effective_is_history injective ack.trace.reachable installed
+    (ack.committed injective) ack.pos_pos run unlost
+  have returned := (page_record_committed injective reached response i inside).1
+  rw [slot] at returned
+  have same := ack.content_unique injective digest op.pos ack.pos_pos (Nat.le_refl _)
+  rw [page_records injective reached response retained, List.getElem?_eq_getElem inside]
+  exact congrArg some (returned.symm.trans (kept.trans same.symm))
 
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
