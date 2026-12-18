@@ -586,7 +586,9 @@ impl Properties {
     /// joins (`Maintenance::DeltaMaintained`) are refused with
     /// [`FastPathRefusal::UnsupportedRankOrder`].
     pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
-        if self.approximation.is_recall_bounded() {
+        if self.approximation.is_recall_bounded()
+            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true })
+        {
             return Err(FastPathRefusal::NotExact);
         }
         if !self.disclosure.clear_fields_only {
@@ -3235,6 +3237,17 @@ mod tests {
             assert_eq!(joined.order, Order::LeftMajorRightIndex);
             assert_eq!(joined.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
             assert_eq!(joined.can_use_ranked_top_k_maintenance(), Ok(()));
+        }
+
+        // A cursor across a frozen fusion does not make its legs exact.
+        let mut frozen = Properties::ranked(
+            RankOrder::FusedScore, Approximation::DepthTruncated, Disclosure::PUBLIC, true, Some(20),
+        ).unwrap();
+        frozen.dependency.maintenance = Maintenance::RankedLookahead { calibrated: true };
+        let joined = compose_join(&frozen, &right_public, join_spec).unwrap();
+        for props in [frozen, joined] {
+            assert!(matches!(props.continuation, Continuation::OrderedSeek { .. }));
+            assert_eq!(props.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
         }
 
         // Adverse 1: approximate left vector ranking joined with a public right index is refused
