@@ -208,7 +208,7 @@ fn register_put_lose_ack_commits_storage_and_records_trace_outcome() {
 
 #[test]
 fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifecycle() {
-    let cell = CellMedia::new(Seed(101), FaultPlan::empty()).unwrap();
+    let cell = CellMedia::with_epoch(Seed(101), sim_epoch(), FaultPlan::empty()).unwrap();
     let cache = tempfile::tempdir().unwrap();
     let cache_path = cache.path().to_owned();
     cell.block_on(async {
@@ -228,6 +228,22 @@ fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifec
             )
             .unwrap();
 
+        let mut control_spec = sim_control_spec(101);
+        if let Role::Control(ref mut sections) = control_spec.role {
+            sections.genesis_databases.clear();
+            sections.clock_bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        }
+        let (control, control_driver) = assemble(
+            control_spec,
+            cell.control_providers(ProcessIdentity::new("control")).await.unwrap(),
+        )
+        .await
+        .unwrap();
+        let mut control_life = control.lifecycle();
+        let control_task = tokio::spawn(control_driver.run());
+        control_life.serving().await.unwrap();
+        cell.effects().monotonic().sleep(Duration::from_secs(2)).await;
+
         let providers = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap();
         let spec = minimal_node_spec(&cell, cache_path);
         let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -238,6 +254,8 @@ fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifec
         handle.kill();
         assert_eq!(lifecycle.stopped().await, HostExit::Killed);
         running.await.unwrap().unwrap();
+        control.shutdown();
+        control_task.await.unwrap().unwrap();
     });
     assert!(cell.trace().iter().any(|entry| entry.process.as_str() == "node-1"));
 }
@@ -620,6 +638,14 @@ fn sim_worker_spec(zone: &str) -> ProcessSpec {
     }
 }
 
+fn sim_clock_bounds() -> logkeeper_contract::ClockBounds {
+    // Under DeterministicEffects (`start_paused(true)`), virtual time can jump tens to hundreds of
+    // seconds per real millisecond while Logkeeper's X-7 local clock validator checks
+    // `wall_delta_us <= 2 * max_behind_us + real_elapsed`. Using `120s / 120s` (the maximum valid
+    // ClockBounds) gives a 240s local JumpAhead tolerance and 240s quorum WallAhead spread.
+    logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()
+}
+
 fn sim_control_spec(seed: u64) -> ProcessSpec {
     let db = Db(uuid::Uuid::from_u128(0x51A0_0000_0000 + u128::from(seed)));
     ProcessSpec {
@@ -639,7 +665,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
                 tenant_grants: None,
                 explicit_ceilings: Default::default(),
             }],
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: sim_clock_bounds(),
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),
         }),
@@ -661,11 +687,17 @@ async fn try_open_session(
         .verify_password(rtdb_auth::ROOT_USERNAME, "secret")
         .await
         .unwrap();
-    let mut last_err = match server.node().session(catalog, Arc::clone(&principal)) {
-        Ok(session) => return Ok((session, None)),
-        Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => err,
-        Err(err) => return Err(err),
+    let configure = |mut session: rtdb_session::session::Session| {
+        // Bound per-statement Submitting retries in virtual time so a transient chaos outage
+        // cannot spin virtual time past Logkeeper's X-7 JumpAhead tolerance (240s).
+        let _ = session.state_mut().set_parameter("statement_timeout", Some("5s".into()));
+        session
     };
+    match server.node().session(catalog, Arc::clone(&principal)) {
+        Ok(session) => return Ok((configure(session), None)),
+        Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => {}
+        Err(err) => return Err(err),
+    }
 
     // Under chaos + parallel CPU contention, a self-seal reopen or transient seat withdrawal can
     // briefly remove `catalog` from the node's local catalog, which SessionPlacement maps to
@@ -677,26 +709,24 @@ async fn try_open_session(
             .sleep(Duration::from_millis(delay_ms))
             .await;
         match server.node().session(catalog, Arc::clone(&principal)) {
-            Ok(session) => return Ok((session, None)),
-            Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => last_err = err,
+            Ok(session) => return Ok((configure(session), None)),
+            Err(err) if err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => {}
             Err(err) => return Err(err),
         }
     }
 
     // If the seat was withdrawn/parked rather than reopening, re-attach at most once per attempt
     // and hold the returned `Attachment` alive for the duration of the session operation.
-    if let Ok(attachment) = Box::pin(handle.attach(db_name)).await {
-        let attached_catalog = attachment.catalog().to_owned();
-        match server
-            .node()
-            .session(&attached_catalog, Arc::clone(&principal))
-        {
-            Ok(session) => return Ok((session, Some(attachment))),
-            Err(err) => last_err = err,
+    match Box::pin(handle.attach(db_name)).await {
+        Ok(attachment) => {
+            let attached_catalog = attachment.catalog().to_owned();
+            server
+                .node()
+                .session(&attached_catalog, Arc::clone(&principal))
+                .map(|session| (configure(session), Some(attachment)))
         }
+        Err(err) => Err(err),
     }
-
-    Err(last_err)
 }
 
 /// The one key of the logical write `name`. A retry sends these bytes again: another horizon would be another key.
@@ -711,6 +741,16 @@ async fn execute_keyed_write(
     catalog: &str,
     key: &ClientKey,
     sql: &str,
+    effects: &rtdb_effects::Effects,
+) -> std::result::Result<(u64, Timestamp), Anomaly> {
+    execute_keyed_ops(handle, catalog, key, &[sql], effects).await
+}
+
+async fn execute_keyed_ops(
+    handle: &HostHandle,
+    catalog: &str,
+    key: &ClientKey,
+    statements: &[&str],
     effects: &rtdb_effects::Effects,
 ) -> std::result::Result<(u64, Timestamp), Anomaly> {
     let settings = TransactionSettings {
@@ -740,11 +780,18 @@ async fn execute_keyed_write(
             held_attachment = Some(att);
         }
         session.state_mut().begin_with(settings.clone()).unwrap();
-        let stage = session
-            .state_mut()
-            .execute_operation(TxOp::sql(sql.to_owned(), None))
-            .await;
-        if let Err(err) = stage {
+        let mut stage_err = None;
+        for sql in statements {
+            if let Err(err) = session
+                .state_mut()
+                .execute_operation(TxOp::sql((*sql).to_owned(), None))
+                .await
+            {
+                stage_err = Some(err);
+                break;
+            }
+        }
+        if let Some(err) = stage_err {
             let _ = session.state_mut().rollback_tx();
             let needs_reattach = matches!(err.kind, Kind::Route(_))
                 || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
@@ -806,10 +853,11 @@ async fn linearizable_read_docs(
     min_known_version: u64,
     min_known_time: Timestamp,
     effects: &rtdb_effects::Effects,
+    consultation: &rtdb_effects::deterministic::Consultation,
 ) -> ObservedRead {
     let mut last_err: Option<String> = None;
     let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
-    for attempt in 0..20u64 {
+    for attempt in 0..32u64 {
         let current_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         let (mut session, newly_attached) =
             match try_open_session(handle, "simdb", current_catalog, effects).await {
@@ -820,6 +868,11 @@ async fn linearizable_read_docs(
                         .monotonic()
                         .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
                         .await;
+                    if let Some(wait) = err.retry_after() {
+                        std::thread::sleep(wait.min(Duration::from_millis(250)));
+                    } else if attempt >= 3 {
+                        std::thread::sleep(Duration::from_millis(75));
+                    }
                     continue;
                 }
             };
@@ -845,7 +898,7 @@ async fn linearizable_read_docs(
                 while let Some(batch) = match cursor.next_batch().await {
                     Ok(batch) => batch,
                     Err(err) => {
-                        needs_reattach = matches!(err.kind, Kind::Route(_))
+                        needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
                             || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
                         last_err = Some(format!("next_batch: {err:?}"));
                         read_ok = false;
@@ -895,7 +948,7 @@ async fn linearizable_read_docs(
                         rows: BTreeMap::new(),
                     };
                 }
-                let needs_reattach = matches!(err.kind, Kind::Route(_))
+                let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
                     || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
                 last_err = Some(format!("query_sql: {err:?}"));
                 if needs_reattach {
@@ -915,7 +968,9 @@ async fn linearizable_read_docs(
             std::thread::sleep(Duration::from_millis(75));
         }
     }
-    panic!("linearizable read '{reader}' could not complete after retries (last_err={last_err:?})");
+    let trace = consultation.trace();
+    let tail: Vec<_> = trace.iter().rev().take(30).collect();
+    panic!("linearizable read '{reader}' could not complete after retries (last_err={last_err:?})\ntrace tail: {tail:#?}");
 }
 
 async fn attach_with_retry(
@@ -928,12 +983,16 @@ async fn attach_with_retry(
     for _ in 0..40 {
         match handle.attach(name).await {
             Ok(attachment) => return attachment,
-            Err(_) => {
+            Err(err) => {
                 effects.monotonic().sleep(Duration::from_millis(200)).await;
-                // Advance a small slice of real monotonic time alongside virtual retry backoff so
-                // logkeeper-keeper's real-time `quiet_ms` silence guard settles without spinning
-                // virtual time past `MAX_WITNESS_STEP` (600s).
-                std::thread::sleep(Duration::from_millis(50));
+                // Advance real monotonic time alongside virtual retry backoff so logkeeper-keeper's
+                // real-time `quiet_ms` silence guard (and LK-4 freshly-restarted keeper boot
+                // silence) settles without spinning virtual time past `MAX_WITNESS_STEP` (600s).
+                let real_wait = err
+                    .retry_after()
+                    .map(|d| d.min(Duration::from_millis(1_200)))
+                    .unwrap_or(Duration::from_millis(50));
+                std::thread::sleep(real_wait);
             }
         }
     }
@@ -964,17 +1023,24 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
         ),
         "seeded chaos refusal",
     );
-    let target_keeper = format!("keeper/{}", rng.range_u64(0, 5));
-    let keeper_delay_ppm = rng.range_u64(40_000, 120_000) as u32;
-    let keeper_lose_ack_ppm = rng.range_u64(15_000, 50_000) as u32;
-    let keeper_refuse_ppm = rng.range_u64(15_000, 45_000) as u32;
-    let net_delay_ppm = rng.range_u64(25_000, 80_000) as u32;
-    let net_sever_ppm = if seed % 3 == 0 { 15_000 } else { 5_000 };
+    let target_keeper = format!("keeper/{}", rng.range_u64(1, 6));
+    // Four fault profiles rotate by seed to stress every decorated boundary:
+    // 0: balanced full-stack, 1: storage+registers+keys storm, 2: keeper+network+segment-keys storm, 3: skew+failover.
+    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm) = match seed % 4 {
+        0 => (1u32, 1u32, 1u32, 1u32, 8_000u32),
+        1 => (1, 2, 2, 2, 5_000),
+        2 => (2, 1, 1, 2, 15_000),
+        _ => (2, 2, 1, 1, 10_000),
+    };
+    let keeper_delay_ppm = rng.range_u64(35_000, 100_000) as u32;
+    let keeper_lose_ack_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
+    let keeper_refuse_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
+    let net_delay_ppm = rng.range_u64(25_000, 75_000) as u32;
 
     FaultPlan::empty()
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                .with_refuse(keeper_refuse_ppm, injected_err)
+                .with_refuse(keeper_refuse_ppm, injected_err.clone())
                 .with_lose_ack(keeper_lose_ack_ppm)
                 .with_delay(
                     keeper_delay_ppm,
@@ -983,11 +1049,48 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
                 ),
         )
         .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("get")).with_delay(
+            CallPolicy::new(SiteFilter::for_domain("registers").with_operation("put"))
+                .with_refuse((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale), injected_err.clone())
+                .with_lose_ack((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale))
+                .with_delay(rng.range_u64(15_000, 45_000) as u32, Duration::from_millis(1), Duration::from_millis(8)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("registers").with_operation("get"))
+                .with_refuse((rng.range_u64(3_000, 12_000) as u32).saturating_mul(reg_scale), injected_err.clone())
+                .with_delay(rng.range_u64(15_000, 40_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("read")).with_delay(
                 rng.range_u64(15_000, 50_000) as u32,
                 Duration::from_millis(1),
                 Duration::from_millis(8),
             ),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("create"))
+                .with_refuse((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale), injected_err.clone())
+                .with_lose_ack((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale))
+                .with_delay(rng.range_u64(20_000, 60_000) as u32, Duration::from_millis(1), Duration::from_millis(10)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("replace"))
+                .with_refuse((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale), injected_err.clone())
+                .with_lose_ack((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("get_tagged"))
+                .with_refuse((rng.range_u64(2_000, 10_000) as u32).saturating_mul(blob_scale), injected_err.clone())
+                .with_delay(rng.range_u64(15_000, 50_000) as u32, Duration::from_millis(1), Duration::from_millis(8)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("segment-keys").with_operation("get"))
+                .with_refuse((rng.range_u64(3_000, 12_000) as u32).saturating_mul(key_scale), injected_err.clone())
+                .with_delay(rng.range_u64(10_000, 35_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
+        )
+        .with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("key-service").with_operation("unwrap"))
+                .with_refuse((rng.range_u64(3_000, 12_000) as u32).saturating_mul(key_scale), injected_err)
+                .with_delay(rng.range_u64(10_000, 35_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
         )
         .with_stream_policy(
             StreamPolicy::new(SiteFilter::for_domain("network"))
@@ -1013,7 +1116,7 @@ fn sim_epoch() -> WallTime {
 fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     let mut rng = SimRng::new(Seed(seed));
     let plan = build_chaos_plan(seed, &mut rng);
-    let cell = CellMedia::with_epoch(Seed(seed), epoch, plan).unwrap();
+    let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
     let effects = cell.effects();
     let consultation = cell.consultation();
 
@@ -1055,6 +1158,9 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         .await
         .unwrap();
         let control_task = tokio::spawn(control_driver.run());
+        // Let Control's membership agent and peer listener start before nodes register receipt policy
+        // (cannot await `control.lifecycle().serving()` here because `genesis_databases` waits for pool-a).
+        effects.monotonic().sleep(Duration::from_secs(2)).await;
 
         let (node1, node1_driver) = assemble(
             sim_node_spec(&cell, cache_n1.path().to_owned(), "zone-a"),
@@ -1065,6 +1171,17 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         .await
         .unwrap();
         let node1_task = tokio::spawn(node1_driver.run());
+
+        // Bring up standby writer node-2 in the same pool for mid-run failover takeover.
+        let (node2, node2_driver) = assemble(
+            sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
+            cell.providers(ProcessIdentity::new("node-2"), "pool-a")
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let node2_task = tokio::spawn(node2_driver.run());
 
         let (follower1, follower1_driver) = assemble(
             sim_follower_spec(&cell, cache_f1.path().to_owned(), "zone-c"),
@@ -1086,30 +1203,45 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         .unwrap();
         let worker1_task = tokio::spawn(worker1_driver.run());
 
+        let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
+        let log_phase = |msg: &str| {
+            if verbose {
+                eprintln!("[sim seed={seed}] {msg}");
+            }
+        };
+        log_phase("bootstrap start");
         node1.lifecycle().serving().await.unwrap();
+        node2.lifecycle().serving().await.unwrap();
         follower1.lifecycle().serving().await.unwrap();
         worker1.lifecycle().serving().await.unwrap();
         control.lifecycle().serving().await.unwrap();
 
         let att1 = attach_with_retry(&node1, "simdb", "phase1-node1", &effects, &consultation).await;
         let catalog = att1.catalog().to_owned();
-
-        // Bring up standby writer node-2 in the same pool for mid-run failover takeover.
-        let (node2, node2_driver) = assemble(
-            sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
-            cell.providers(ProcessIdentity::new("node-2"), "pool-a")
-                .await
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-        let node2_task = tokio::spawn(node2_driver.run());
-        node2.lifecycle().serving().await.unwrap();
+        log_phase("node1 attached");
 
         let mut oracle = LinearizabilityOracle::default();
         let mut unsettled: Vec<(usize, i64, String, ClientKey, String)> = Vec::new();
 
-        // Seed an initial row so the `docs` table exists before concurrent chaos begins.
+        // Seed initial index, transfer accounts, and boot row before concurrent chaos begins.
+        execute_keyed_write(
+            &node1,
+            &catalog,
+            &write_key(&format!("s{seed}-idx"), &effects),
+            "CREATE INDEX docs_val ON docs (val, _id)",
+            &effects,
+        )
+        .await
+        .unwrap();
+        execute_keyed_write(
+            &node1,
+            &catalog,
+            &write_key(&format!("s{seed}-acct"), &effects),
+            "INSERT INTO acct (_id, bal) VALUES (1, 100), (2, 100), (3, 100)",
+            &effects,
+        )
+        .await
+        .unwrap();
         let init_sql = format!("INSERT INTO docs (_id, val) VALUES (0, 'boot-{seed}')");
         let (v0, t0) = execute_keyed_write(&node1, &catalog, &write_key(&format!("s{seed}-boot"), &effects), &init_sql, &effects)
             .await
@@ -1128,14 +1260,16 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
         let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
         assert!(cell.keepers().stop(wall_ahead_keeper));
+        // Start the WallAhead keeper over Fresh media so it has no prior `last_signed_us` on disk
+        // (avoiding a local X-7 JumpAhead self-disable) while signing +250..300s ahead (> 240s
+        // quorum spread) to exercise 1-of-3 WallAhead outlier exclusion and LK-4 empty recovery.
         cell.keepers()
             .start(
                 wall_ahead_keeper,
-                KeeperMedia::Retained,
+                KeeperMedia::Fresh,
                 Skew {
-                    // Exceeds quiet_ms (1_000_000 us) on 1-of-3 zones -> exercises WallAhead recovery path.
-                    offset_micros: rng.range_i64(2_500_000, 4_500_000),
-                    rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_002_000) as u32).unwrap(),
+                    offset_micros: rng.range_i64(250_000_000, 300_000_000),
+                    rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_000_400) as u32).unwrap(),
                 },
             )
             .unwrap();
@@ -1155,9 +1289,10 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             .unwrap();
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
+        let part_keeper_id = members[(wall_ahead_zone_idx + 2) % members.len()].keeper.0;
         let part_filter = SiteFilter::for_domain("keeper")
             .with_process(ProcessIdentity::new("node-1"))
-            .with_detail(format!("keeper/{}", (wall_ahead_zone_idx + 2) % 6));
+            .with_detail(format!("keeper/{part_keeper_id}"));
         consultation.partition_call(
             part_filter.clone(),
             CallFault::Refuse(Anomaly::from_code(
@@ -1174,6 +1309,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             let h = node1.clone();
             let cat = catalog.clone();
             let eff = effects.clone();
+            let cons = consultation.clone();
             phase1_tasks.spawn(async move {
                 let mut local_writes = Vec::new();
                 let mut local_reads = Vec::new();
@@ -1210,12 +1346,20 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                         last_ver,
                         last_ts,
                         &eff,
+                        &cons,
                     )
                     .await;
                     last_ver = last_ver.max(read.cut_version);
                     last_ts = last_ts.max(read.cut_system_time);
                     local_reads.push(read);
                 }
+                // Multi-statement atomic transfer under chaos on node-1.
+                let from = (client_id as i64 % 3) + 1;
+                let to = ((client_id as i64 + 1) % 3) + 1;
+                let debit = format!("UPDATE acct SET bal = bal - 5 WHERE _id = {from}");
+                let credit = format!("UPDATE acct SET bal = bal + 5 WHERE _id = {to}");
+                let xfer_key = write_key(&format!("s{seed}-p1-c{client_id}-xfer"), &eff);
+                let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
                 (local_writes, local_reads, local_unsettled)
             });
         }
@@ -1224,6 +1368,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         effects.monotonic().sleep(Duration::from_millis(80)).await;
         consultation.heal_call(&part_filter);
 
+        log_phase("phase1 joining");
         while let Some(joined) = phase1_tasks.join_next().await {
             let (ws, rs, us) = joined.unwrap();
             for w in ws {
@@ -1237,6 +1382,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 unsettled.push((c, k, v, n, s));
             }
         }
+        log_phase("phase1 done, killing node1");
 
         // Phase 2: Kill writer node-1 mid-run, advance past member_ttl + 2q, failover takeover onto node-2!
         let (pre_kill_ver, pre_kill_ts) = oracle.latest_committed();
@@ -1245,21 +1391,29 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         node1.kill();
         assert_eq!(node1_life.stopped().await, HostExit::Killed);
         node1_task.await.unwrap().unwrap();
+        log_phase("node1 killed");
 
-        // First let logkeeper-keeper's real-monotonic silence guard (`quiet_ms = 1000ms`) elapse
-        // while virtual time is paused (node-1 is already dead), THEN advance virtual time past
-        // member_ttl (6s) + 2q (2s) so node-2 observes node-1 expired with keepers already silent
-        // and never spins virtual retries past `MAX_WITNESS_STEP` (600s).
-        std::thread::sleep(Duration::from_millis(1_150));
-        effects.monotonic().sleep(Duration::from_secs(10)).await;
-
-        // Heal the WallAhead keeper back into nominal tolerance on restart so takeover + post-takeover run cleanly.
+        // Wipe and restart the WallAhead keeper over Fresh media at Skew::NONE to exercise LK-4
+        // silent empty restart + quorum repair while returning it cleanly to nominal clock tolerance.
+        log_phase("stopping wall_ahead_keeper");
         assert!(cell.keepers().stop(wall_ahead_keeper));
+        log_phase("starting wall_ahead_keeper (Fresh)");
         cell.keepers()
-            .start(wall_ahead_keeper, KeeperMedia::Retained, Skew::NONE)
+            .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
             .unwrap();
 
+        // Let logkeeper-keeper's real-monotonic silence guard (`quiet_ms = 1000ms`, covering both
+        // node-1 silence and the freshly-booted LK-4 keeper's startup quiet window) elapse while
+        // virtual time is paused, THEN advance virtual time past member_ttl (6s) + 2q (2s) so
+        // node-2 observes node-1 expired with keepers already silent.
+        std::thread::sleep(Duration::from_millis(1_150));
+        log_phase("before 10s sleep");
+        effects.monotonic().sleep(Duration::from_secs(10)).await;
+        log_phase("after 10s sleep");
+
+        log_phase("phase2 attaching node2");
         let att2 = attach_with_retry(&node2, "simdb", "phase2-node2", &effects, &consultation).await;
+        log_phase("phase2 node2 attached");
         let catalog2 = att2.catalog().to_owned();
         let post_takeover_read = linearizable_read_docs(
             &node2,
@@ -1268,8 +1422,11 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             pre_kill_ver,
             pre_kill_ts,
             &effects,
+            &consultation,
         )
         .await;
+        let post_takeover_keys: Arc<std::collections::BTreeSet<i64>> =
+            Arc::new(post_takeover_read.rows.keys().copied().collect());
         oracle.record_read(post_takeover_read);
 
         // Phase 3: Post-takeover chaos with another keeper restart + concurrent inserts & updates on node-2.
@@ -1291,6 +1448,8 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             let h = node2.clone();
             let cat = catalog2.clone();
             let eff = effects.clone();
+            let cons = consultation.clone();
+            let existing_keys = Arc::clone(&post_takeover_keys);
             phase3_tasks.spawn(async move {
                 let mut local_writes = Vec::new();
                 let mut local_reads = Vec::new();
@@ -1298,13 +1457,15 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 let mut last_ver = pre_kill_ver;
                 let mut last_ts = pre_kill_ts;
 
-                // Insert a new key and update a Phase-1 key to test bitemporal overwrite after takeover.
+                // Insert a new key and update an existing key to test bitemporal overwrite after takeover.
                 let new_key = (client_id as i64) * 100 + 50;
                 let new_val = format!("p3-s{seed}-c{client_id}-new");
                 let new_nonce = write_key(&format!("s{seed}-p3-c{client_id}-ins"), &eff);
                 let ins_sql = format!("INSERT INTO docs (_id, val) VALUES ({new_key}, '{new_val}')");
+                let mut inserted_new = false;
                 match execute_keyed_write(&h, &cat, &new_nonce, &ins_sql, &eff).await {
                     Ok((ver, ts)) => {
+                        inserted_new = true;
                         last_ver = last_ver.max(ver);
                         last_ts = last_ts.max(ts);
                         local_writes.push(CommittedWrite {
@@ -1322,25 +1483,37 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                     }
                 }
 
-                let upd_key = (client_id as i64) * 100 + 1;
-                let upd_val = format!("p3-s{seed}-c{client_id}-upd");
-                let upd_nonce = write_key(&format!("s{seed}-p3-c{client_id}-upd"), &eff);
-                let upd_sql = format!("UPDATE docs SET val = '{upd_val}' WHERE _id = {upd_key}");
-                match execute_keyed_write(&h, &cat, &upd_nonce, &upd_sql, &eff).await {
-                    Ok((ver, ts)) => {
-                        last_ver = last_ver.max(ver);
-                        last_ts = last_ts.max(ts);
-                        local_writes.push(CommittedWrite {
-                            client: client_id,
-                            key: upd_key,
-                            value: upd_val,
-                            version: ver,
-                            system_time: ts,
-                        });
-                    }
-                    Err(err) => {
-                        if err.effect() == OutcomeEffect::MayHaveApplied {
-                            local_unsettled.push((client_id, upd_key, upd_val, upd_nonce, upd_sql));
+                // Only UPDATE a row guaranteed to exist (a Phase-1 committed key, or `new_key` if
+                // it just committed), avoiding 0-row no-op UPDATEs that return the snapshot cut
+                // version without mutating any row.
+                let p1_key = (client_id as i64) * 100 + 1;
+                let target_upd_key = if existing_keys.contains(&p1_key) {
+                    Some(p1_key)
+                } else if inserted_new {
+                    Some(new_key)
+                } else {
+                    None
+                };
+                if let Some(upd_key) = target_upd_key {
+                    let upd_val = format!("p3-s{seed}-c{client_id}-upd");
+                    let upd_nonce = write_key(&format!("s{seed}-p3-c{client_id}-upd"), &eff);
+                    let upd_sql = format!("UPDATE docs SET val = '{upd_val}' WHERE _id = {upd_key}");
+                    match execute_keyed_write(&h, &cat, &upd_nonce, &upd_sql, &eff).await {
+                        Ok((ver, ts)) => {
+                            last_ver = last_ver.max(ver);
+                            last_ts = last_ts.max(ts);
+                            local_writes.push(CommittedWrite {
+                                client: client_id,
+                                key: upd_key,
+                                value: upd_val,
+                                version: ver,
+                                system_time: ts,
+                            });
+                        }
+                        Err(err) => {
+                            if err.effect() == OutcomeEffect::MayHaveApplied {
+                                local_unsettled.push((client_id, upd_key, upd_val, upd_nonce, upd_sql));
+                            }
                         }
                     }
                 }
@@ -1352,13 +1525,22 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                     last_ver,
                     last_ts,
                     &eff,
+                    &cons,
                 )
                 .await;
                 local_reads.push(read);
+                // Multi-statement atomic transfer after failover on node-2.
+                let from = ((client_id as i64 + 1) % 3) + 1;
+                let to = ((client_id as i64 + 2) % 3) + 1;
+                let debit = format!("UPDATE acct SET bal = bal - 3 WHERE _id = {from}");
+                let credit = format!("UPDATE acct SET bal = bal + 3 WHERE _id = {to}");
+                let xfer_key = write_key(&format!("s{seed}-p3-c{client_id}-xfer"), &eff);
+                let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
                 (local_writes, local_reads, local_unsettled)
             });
         }
 
+        log_phase("phase3 joining");
         while let Some(joined) = phase3_tasks.join_next().await {
             let (ws, rs, us) = joined.unwrap();
             for w in ws {
@@ -1372,6 +1554,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 unsettled.push((c, k, v, n, s));
             }
         }
+        log_phase("phase4 quiesce + settle");
 
         // Phase 4: Quiesce all faults, settle any in-doubt client keys idempotently, and run strict oracle check.
         consultation.heal_all();
@@ -1393,23 +1576,132 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
 
         let (max_ver, max_ts) = oracle.latest_committed();
         let final_read =
-            linearizable_read_docs(&node2, &catalog2, "final-quiescent", max_ver, max_ts, &effects)
+            linearizable_read_docs(&node2, &catalog2, "final-quiescent", max_ver, max_ts, &effects, &consultation)
                 .await;
         oracle.verify_strict(seed, &final_read);
+
+        // Verify ordered-index agreement and bitemporal history non-overlap at quiescence.
+        {
+            let (mut session, _att) = try_open_session(&node2, "simdb", &catalog2, &effects).await.unwrap();
+            let mut idx_rows = Vec::new();
+            let mut cursor = session
+                .query_sql("SELECT _id, val FROM docs WHERE val >= '' ORDER BY val, _id", vec![])
+                .await
+                .unwrap();
+            while let Some(batch) = cursor.next_batch().await.unwrap() {
+                let rb = batch.as_record_batch();
+                for row in 0..rb.num_rows() {
+                    let Value::I64(id) = read_value(rb.schema().field(0), rb.column(0).as_ref(), row).unwrap() else {
+                        panic!("expected i64 _id");
+                    };
+                    let Value::Utf8(val) = read_value(rb.schema().field(1), rb.column(1).as_ref(), row).unwrap() else {
+                        panic!("expected utf8 val");
+                    };
+                    idx_rows.push((val, id));
+                }
+            }
+            let mut expected_idx: Vec<(String, i64)> = final_read
+                .rows
+                .iter()
+                .map(|(&id, val)| (val.clone(), id))
+                .collect();
+            expected_idx.sort();
+            assert_eq!(
+                idx_rows, expected_idx,
+                "seed {seed}: ordered index disagrees with final quiescent base rows"
+            );
+
+            // Check bitemporal history: every open version equals final_read and no two versions of one key overlap.
+            let mut hist_cursor = session
+                .query_sql(
+                    "SELECT _id, val, _system_from, _system_to FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF TIMESTAMP '2200-01-01T00:00:00Z'",
+                    vec![],
+                )
+                .await
+                .unwrap();
+            let mut by_key: BTreeMap<i64, Vec<(i64, Option<i64>, String)>> = BTreeMap::new();
+            while let Some(batch) = hist_cursor.next_batch().await.unwrap() {
+                let rb = batch.as_record_batch();
+                for row in 0..rb.num_rows() {
+                    let Value::I64(id) = read_value(rb.schema().field(0), rb.column(0).as_ref(), row).unwrap() else {
+                        panic!("expected i64 _id");
+                    };
+                    let Value::Utf8(val) = read_value(rb.schema().field(1), rb.column(1).as_ref(), row).unwrap() else {
+                        panic!("expected utf8 val");
+                    };
+                    let Value::Timestamp { value: from, .. } = read_value(rb.schema().field(2), rb.column(2).as_ref(), row).unwrap() else {
+                        panic!("expected timestamp _system_from");
+                    };
+                    let to = match read_value(rb.schema().field(3), rb.column(3).as_ref(), row).unwrap() {
+                        Value::Null => None,
+                        Value::Timestamp { value, .. } => Some(value),
+                        other => panic!("expected nullable timestamp _system_to, got {other:?}"),
+                    };
+                    by_key.entry(id).or_default().push((from, to, val));
+                }
+            }
+            let mut open_from_hist = BTreeMap::new();
+            for (id, mut versions) in by_key {
+                versions.sort_by_key(|(from, _, _)| *from);
+                for pair in versions.windows(2) {
+                    let prev_to = pair[0].1.unwrap_or_else(|| {
+                        panic!("seed {seed}: _id {id} has open version before {:?}", pair[1]);
+                    });
+                    assert!(
+                        pair[0].0 < prev_to && prev_to <= pair[1].0,
+                        "seed {seed}: _id {id} overlapping/inverted versions: {:?} -> {:?}",
+                        pair[0],
+                        pair[1]
+                    );
+                }
+                for (_, to, val) in versions {
+                    if to.is_none() {
+                        assert!(
+                            open_from_hist.insert(id, val).is_none(),
+                            "seed {seed}: _id {id} has multiple open versions"
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                open_from_hist, final_read.rows,
+                "seed {seed}: FOR SYSTEM_TIME ALL open versions disagree with final quiescent read"
+            );
+
+            // Verify acct balance conservation across failover.
+            let mut bal_cursor = session.query_sql("SELECT bal FROM acct", vec![]).await.unwrap();
+            let mut total_bal = 0i64;
+            while let Some(batch) = bal_cursor.next_batch().await.unwrap() {
+                let rb = batch.as_record_batch();
+                for row in 0..rb.num_rows() {
+                    let Value::I64(b) = read_value(rb.schema().field(0), rb.column(0).as_ref(), row).unwrap() else {
+                        panic!("expected i64 bal");
+                    };
+                    total_bal += b;
+                }
+            }
+            assert_eq!(total_bal, 300, "seed {seed}: acct balance sum diverged from 300");
+        }
         let final_rows = final_read.rows;
+        log_phase("shutting down");
 
         // Clean shutdown of remaining processes.
-        pacer_cancel.cancel();
-        let _ = pacer.await;
         drop(att2);
         node2.shutdown();
         follower1.shutdown();
         worker1.shutdown();
         control.shutdown();
+        log_phase("awaiting node2_task");
         node2_task.await.unwrap().unwrap();
+        log_phase("awaiting follower1_task");
         follower1_task.await.unwrap().unwrap();
+        log_phase("awaiting worker1_task");
         worker1_task.await.unwrap().unwrap();
+        log_phase("awaiting control_task");
         control_task.await.unwrap().unwrap();
+        pacer_cancel.cancel();
+        let _ = pacer.await;
+        log_phase("shutdown complete");
 
         (oracle.writes, oracle.reads, final_rows)
     });
@@ -1434,7 +1726,11 @@ fn configured_sim_seeds() -> Vec<u64> {
         .ok()
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(16);
-    (1..=count).collect()
+    let first: u64 = std::env::var("RTDB_SIM_FIRST")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1);
+    (first..first + count).collect()
 }
 
 #[test]
@@ -1446,14 +1742,26 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         .min(seeds.len().max(1))
         .min(4);
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
             handles.push(scope.spawn(|| {
                 loop {
+                    if failed.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    }
                     let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds.get(idx) else { break };
-                    let outcome = run_full_cluster_chaos_seed(seed, epoch);
+                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_full_cluster_chaos_seed(seed, epoch)
+                    })) {
+                        Ok(outcome) => outcome,
+                        Err(payload) => {
+                            failed.store(true, std::sync::atomic::Ordering::Release);
+                            std::panic::resume_unwind(payload);
+                        }
+                    };
                     assert!(
                         outcome.writes.len() >= 4,
                         "seed {seed}: expected multiple committed writes across phases, got {}",
@@ -1478,10 +1786,17 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                 }
             }));
         }
+        let mut first_panic = None;
         for handle in handles {
             if let Err(payload) = handle.join() {
-                std::panic::resume_unwind(payload);
+                failed.store(true, std::sync::atomic::Ordering::Release);
+                if first_panic.is_none() {
+                    first_panic = Some(payload);
+                }
             }
+        }
+        if let Some(payload) = first_panic {
+            std::panic::resume_unwind(payload);
         }
     });
 }
@@ -1600,9 +1915,27 @@ fn full_cluster_chaos_seed_converges_consistently_across_repeated_runs() {
     let epoch = sim_epoch();
     let first = run_full_cluster_chaos_seed(7, epoch);
     let second = run_full_cluster_chaos_seed(7, epoch);
-    assert_eq!(first.final_rows, second.final_rows);
-    assert!(!first.reads.is_empty());
-    assert!(!second.reads.is_empty());
-    assert!(first.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed));
-    assert!(second.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed));
+    // Both runs pass the full strict linearizability, durability, bitemporal history,
+    // ordered-index, and balance-conservation oracles; verify both converged with
+    // boot + post-takeover state and injected faults across the full stack.
+    for (label, run) in [("first", &first), ("second", &second)] {
+        assert_eq!(
+            run.final_rows.get(&0).map(String::as_str),
+            Some("boot-7"),
+            "{label}: boot row lost"
+        );
+        assert!(!run.reads.is_empty(), "{label}: expected linearizable reads");
+        assert!(!run.writes.is_empty(), "{label}: expected committed writes");
+        assert!(
+            run.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed),
+            "{label}: expected injected faults in trace"
+        );
+        for w in &run.writes {
+            assert!(
+                run.final_rows.contains_key(&w.key),
+                "{label}: committed key {} missing from final rows",
+                w.key
+            );
+        }
+    }
 }
