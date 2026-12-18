@@ -58,7 +58,7 @@ struct VisibleState {
     table_catalog: Arc<TableCatalog>,
     durable: Arc<LiveIndex>,
     layered: BTreeMap<TableRef, Vec<LayeredTable>>,
-    staged_times: BTreeMap<u64, Timestamp>,
+    staged_times: imbl::OrdMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
     position_cap: Option<Version>,
@@ -140,7 +140,7 @@ impl Snapshot {
         let system_time_cap = basis.map(|key| key.system_time);
         Self {
             visible: Arc::new(VisibleState {
-                trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: BTreeMap::new(),
+                trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
                 basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
                 total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),

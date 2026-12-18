@@ -285,10 +285,9 @@ pub struct SpeculativeHead {
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
-    /// Cached incremental speculative head `(durable_pos, in_flight_applied, head)` so repeated
-    /// `publish_snapshot` calls during a burst append only the newly staged delta instead of rebuilding
-    /// `LiveTable`s over the entire in-flight suffix on every arrival wave.
-    speculative_cache: std::sync::Mutex<Option<(u64, usize, HeadState)>>,
+    /// Complete snapshots at the ends of the binary decomposition of the in-flight prefix.
+    /// Each layer shares its predecessors and is merged only at the next power-of-two boundary.
+    speculative_cache: std::sync::Mutex<Vec<(usize, HeadState)>>,
 }
 
 impl SpeculativeHead {
@@ -302,14 +301,12 @@ impl SpeculativeHead {
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
             deadline_index: None,
-            speculative_cache: std::sync::Mutex::new(None),
+            speculative_cache: std::sync::Mutex::new(Vec::new()),
         })
     }
 
-    fn invalidate_speculative_cache(&self) {
-        if let Ok(mut guard) = self.speculative_cache.lock() {
-            *guard = None;
-        }
+    fn invalidate_speculative_cache(&mut self) {
+        self.speculative_cache.get_mut().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     pub(crate) fn with_deadline_index(
@@ -463,38 +460,24 @@ impl SpeculativeHead {
 
     fn speculative(&self) -> Result<HeadState> {
         let Some(last) = self.in_flight.back() else { return self.durable_read() };
-        let durable_pos = self.durable.cut().basis.position();
-        let in_flight_len = self.in_flight.len();
-        if let Ok(guard) = self.speculative_cache.lock()
-            && let Some((cached_pos, cached_len, cached_head)) = guard.as_ref()
-            && *cached_pos == durable_pos
-            && *cached_len <= in_flight_len
-        {
-            if *cached_len == in_flight_len {
-                return Ok(cached_head.clone());
-            }
-            if cached_head.snapshot().max_layers() < 8 {
-                let delta: Vec<Arc<StagedWrite>> = self.in_flight.iter().skip(*cached_len)
-                    .map(|decision| Arc::clone(&decision.write))
-                    .collect();
-                let next_snapshot = cached_head.snapshot().with_staged(&delta)?;
-                let next_head = HeadState::new(next_snapshot, Arc::clone(cached_head.catalog()), Arc::clone(&last.meta))
-                    .with_applied_version(cached_head.applied_version());
-                drop(guard);
-                if let Ok(mut guard) = self.speculative_cache.lock() {
-                    *guard = Some((durable_pos, in_flight_len, next_head.clone()));
-                }
-                return Ok(next_head);
-            }
+        let len = self.in_flight.len();
+        let mut prefixes = self.speculative_cache.lock().unwrap_or_else(|e| e.into_inner());
+        // A prefix ending at p can be extended until the least significant set bit of p carries.
+        // This also handles a burst that skips intermediate lengths.
+        while let Some(&(p, _)) = prefixes.last() {
+            if p <= len && len - p < (p & p.wrapping_neg()) { break; }
+            prefixes.pop();
         }
-        let root = self.root();
-        let staged = self.in_flight.iter().map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
+        let (start, root) = match prefixes.last() {
+            Some((p, head)) if *p == len => return Ok(head.clone()),
+            Some((p, head)) => (*p, head.clone()),
+            None => (0, self.root()),
+        };
+        let staged = self.in_flight.range(start..).map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
         let head = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
             .with_applied_version(root.applied_version());
-        if let Ok(mut guard) = self.speculative_cache.lock() {
-            *guard = Some((durable_pos, in_flight_len, head.clone()));
-        }
+        prefixes.push((len, head.clone()));
         Ok(head)
     }
 
@@ -875,6 +858,9 @@ impl SpeculativeHead {
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
+        if self.in_flight.front().is_some_and(|entry| entry.position <= through) {
+            self.invalidate_speculative_cache();
+        }
         let mut released = Vec::new();
         while let Some(entry) = self.in_flight.front().filter(|entry| entry.position <= through) {
             let receipt = self.durable.adopt_staged(
@@ -883,9 +869,6 @@ impl SpeculativeHead {
             self.conflicts.retire_deciding(&entry.key);
             self.in_flight.pop_front();
             released.push(receipt);
-        }
-        if !released.is_empty() {
-            self.invalidate_speculative_cache();
         }
         Ok(released)
     }
@@ -1525,6 +1508,29 @@ mod tests {
             .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, u64::MAX)
             .unwrap();
         assert!(matches!(pub_decision, SpeculationDecision::Publication(PublicationDecision::InputNotLive(name)) if name == input));
+    }
+
+    #[tokio::test]
+    async fn hot_row_prefixes_coalesce_without_losing_decisions() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        head.max_in_flight = 32;
+        let base = head.durable.cut().basis.position();
+        for n in 1..=32u64 {
+            let frame = Frame::at(Version(base + n));
+            let decision = decide_at(&mut head, &store, frame, &literal_put(n as u8, 1)).await?;
+            assert!(matches!(decision, Decision::Append { .. }));
+            let current = head.speculative()?;
+            assert_eq!(current.cut().basis.position(), base + n);
+            assert_eq!(current.snapshot().max_layers(), n.count_ones() as usize);
+            assert_eq!(current.snapshot().tx_basis(), Some(head.in_flight.back().unwrap().write.tx_key()));
+        }
+        assert_eq!(head.acknowledge(base + 17)?.len(), 17);
+        assert_eq!(head.speculative()?.cut().basis.position(), base + 32);
+        assert_eq!(head.end_generation_and_withdraw_from(base + 25).len(), 8);
+        assert_eq!(head.speculative()?.cut().basis.position(), base + 24);
+        assert_eq!(head.acknowledge(base + 24)?.len(), 7);
+        Ok(())
     }
 
     #[tokio::test]
