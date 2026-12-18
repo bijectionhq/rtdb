@@ -2084,5 +2084,10 @@ mod tests {
             log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Corrupted)
         );
+
+        // Concurrent trim past the requested open end (`floor > end`) returns HISTORY_WINDOW instead of an empty prefix (C15-10).
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));
+        let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.unwrap_err();
+        assert_eq!(trimmed.code, crate::errors::HISTORY_WINDOW);
     }
 }

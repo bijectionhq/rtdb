@@ -86,6 +86,12 @@ impl Forks<'_> {
             let (floor, _) = history.restore_floor(log, &observed).await?;
             let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(time)).await?;
             let position = selected.cut().position();
+            // Hold a read pin on the chosen restore basis across the flush so compaction,
+            // floor raises, and segment trimming honour `position` (C15-10).
+            let _restore_pin = self.database.read_pins.pin(
+                Version(position),
+                selected.recorded_time().unwrap_or(Timestamp::MIN),
+            );
             self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
             rtdb_erase_ledger::retirement::require_lineage_basis(
                 self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
@@ -94,6 +100,22 @@ impl Forks<'_> {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
             };
+            // Re-check head retention and basis openability after flushing (C15-10): if a concurrent
+            // trim or floor raise advanced past `position`, refuse before appending `Restored`.
+            {
+                let seat_log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+                let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
+                let history = self.database.fork_history();
+                let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;
+                if rechecked_floor.position > position {
+                    return Err(Anomaly::from_code(
+                        rtdb_fold_persisted::errors::CUT_RETIRED,
+                        "A concurrent floor raise or trim advanced past the selected restore basis",
+                    ));
+                }
+                history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
+                self.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
+            }
             let (through, root) = point.registered.identity();
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
@@ -125,9 +147,10 @@ impl Forks<'_> {
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             if let Some(opening) = restore_opening
                 && let Some(seat) = self.database.db_log.seat()
-                && let Some(segment) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?
+                && let Some((segment, segment_end)) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?.into_segment_or_loss()?
             {
-                let batch = seat.log.acknowledged_frame_batch(&segment, at_lsn).await?
+                let batch = seat.log.acknowledged_frame_batch(&segment, at_lsn, segment_end).await?
+                    .into_option_or_loss()?
                     .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
                 let seal = batch.witness.seal.ok_or_else(invalid_restore)?;
                 let index = at_lsn.0.checked_sub(seal.previous_last.0 + 1).ok_or_else(invalid_restore)? as usize;
@@ -350,6 +373,19 @@ impl Forks<'_> {
                 }
                 let (time, proof) = exact?;
                 let proof = proof.ok_or_else(invalid_restore)?;
+                if log.scoped_heads.is_none() {
+                    let current = log.head().await.map_err(log_anomaly)?;
+                    if current.version != working.version {
+                        return Err(head_moved());
+                    }
+                    let current_floor = RestorableFloor::from_head(&current).map_err(log_anomaly)?;
+                    if current_floor.position > to.position {
+                        return Err(Anomaly::from_code(
+                            rtdb_fold_persisted::errors::CUT_RETIRED,
+                            "A concurrent floor raise or trim advanced past the selected restore basis",
+                        ));
+                    }
+                }
                 let cap = match (&proof, time) {
                     (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(Version(to.position)).await?,
                     _ => time,
@@ -1197,9 +1233,12 @@ impl ForkHistory<'_> {
         if at > self.database.state().head {
             return Err(birth_evidence_missing());
         }
-        let segment = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?
+        let (segment, segment_end) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?
+            .into_segment_or_loss()?
             .ok_or_else(birth_evidence_missing)?;
-        let batch = log.retained_frame_batch(&segment, at).await?.ok_or_else(birth_evidence_missing)?;
+        let batch = log.retained_frame_batch(&segment, at, segment_end).await?
+            .into_option_or_loss()?
+            .ok_or_else(birth_evidence_missing)?;
         SealedBirth::from_batch(batch)
     }
 

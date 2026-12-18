@@ -149,7 +149,7 @@ impl WriteView<'_> {
             return Ok(None);
         }
         let stand = seat.stand();
-        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
+        let Some((holding, holding_end)) = stand.segment_holding(at) else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
         let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
         let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
@@ -157,9 +157,12 @@ impl WriteView<'_> {
             Err(Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
             Err(error) => return failed(error),
         }
-        match seat.log.segments.seal_holding(holding, at).await {
-            Ok(seal) => sealed(seal),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(self.kept_cut(at).await?.map(|cut| cut.witness)),
+        match seat.log.seal_holding_on(holding, at, holding_end).await {
+            Ok(rtdb_log::HistoryRead::Held(seal)) => sealed(seal),
+            Ok(rtdb_log::HistoryRead::Released(_) | rtdb_log::HistoryRead::Uncommitted) => {
+                Ok(self.kept_cut(at).await?.map(|cut| cut.witness))
+            }
+            Ok(rtdb_log::HistoryRead::Lost(loss)) => Err(loss.into_anomaly()),
             Err(error) => failed(error),
         }
     }

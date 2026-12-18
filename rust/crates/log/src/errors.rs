@@ -21,6 +21,8 @@ pub const FORK_DISPOSITION: Code = Code::new("rtdb.multi/fork-disposition", Kind
 pub const FRESH_SETTLED_HOT: Code = Code::new("rtdb/fresh-settled-hot", Kind::Fault(FaultKind::Internal));
 pub const FRESH_UNCOMMITTED_ROUND: Code = Code::new("rtdb/fresh-uncommitted-round", Kind::Fault(FaultKind::Internal));
 pub const HEAD_MOVED: Code = Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// Authentic quorum-authenticated history loss (wiped keepers, uncovered tombstone, or broken empty predecessor).
+pub const HISTORY_LOST: Code = Code::new("rtdb/history-lost", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_KEEPERS: Code = Code::new("rtdb.log/invalid-keepers", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEEPER_MEDIA: Code = Code::new("rtdb.log/keeper-media", Kind::Fault(FaultKind::Internal));

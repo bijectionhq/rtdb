@@ -1248,7 +1248,7 @@ impl ScopedHeadRegisters {
         let view = register_input.map(|input| log.with_register_input(current.db.clone(), input.clone()))
             .transpose().map_err(unreadable)?;
         annex.row_deadlines = decided_row_deadline_roots(
-            view.as_ref().unwrap_or(log.as_ref()), &current.head, Some(through), &annex, self.replication,
+            view.as_ref().unwrap_or(log.as_ref()), None, &current.db, &current.head, Some(through), &annex, self.replication,
         ).await.map_err(unreadable)?;
         annex.row_deadline_append = None;
         next.annex = self.encode_annex(&next.db, &mut annex).await?;

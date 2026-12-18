@@ -152,6 +152,22 @@ impl Stand {
         once(&self.segment).chain(self.tail.iter().rev())
     }
 
+    /// The segment in this stand covering `at`, paired with its certified sealed end
+    /// (`None` for the active segment, `Some(successor.predecessor_end())` for fenced tail segments).
+    pub fn segment_holding(&self, at: Lsn) -> Option<(&SegmentRef, Option<Lsn>)> {
+        if at >= self.segment.genesis.base {
+            return Some((&self.segment, None));
+        }
+        let mut successor_end = self.segment.genesis.predecessor_end();
+        for segment in self.tail.iter().rev() {
+            if at >= segment.genesis.base {
+                return Some((segment, Some(successor_end)));
+            }
+            successor_end = segment.genesis.predecessor_end();
+        }
+        None
+    }
+
     /// The oldest position the seat reads: only the writer drops a segment, and only under a checkpoint through its end.
     pub fn floor(&self) -> Lsn {
         self.tail.first().unwrap_or(&self.segment).genesis.base

@@ -34,6 +34,126 @@ pub enum HeldSegment {
     Undescribed,
 }
 
+/// Authentic keeper or key-home evidence explaining why a required history range is explicitly lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryLossEvidence {
+    /// A quorum of the segment's genesis members answered `NotFound` (wiped or uncreated) without a covering
+    /// checkpoint or drop tombstone.
+    QuorumMissing { segment: SegmentId },
+    /// An empty predecessor segment (`end < base`) returned quorum tombstones (`Punctured`), which keeper expiry
+    /// can produce without any covering checkpoint, severing the predecessor chain above the requested position.
+    BrokenEmptyPredecessor { segment: SegmentId },
+    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is NOT
+    /// positively tombstoned in the key home.
+    UncoveredTombstone { segment: SegmentId },
+}
+
+/// Explicit, typed history loss derived strictly from quorum-authenticated keeper and key-home evidence
+/// (never from transient outages or minority misses).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryLoss {
+    pub from: Lsn,
+    pub to: Lsn,
+    pub evidence: HistoryLossEvidence,
+}
+
+impl HistoryLoss {
+    pub fn into_anomaly(self) -> Anomaly {
+        Anomaly::from_code(
+            crate::errors::HISTORY_LOST,
+            format!("History in [{}..={}] is explicitly lost ({:?})", self.from.0, self.to.0, self.evidence),
+        )
+        .with_context("from", self.from.0.into())
+        .with_context("to", self.to.0.into())
+    }
+}
+
+/// Authentic evidence proving a history position is covered by a verified checkpoint or root and legitimately
+/// released from keepers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryRelease {
+    /// The position lies at or below a verified root or checkpoint boundary named by the head or genesis predecessor.
+    BeforeChain { through: Lsn },
+    /// Keepers reported a valid minimum `Trimmed { base }` (`base > at`), admitted only under a verified checkpoint
+    /// covering `base - 1`.
+    Trimmed { through: Lsn },
+    /// A non-empty fenced segment (`base <= end`) holds quorum keeper tombstones AND a positively tombstoned
+    /// wrapping key `K_S` in the key home, proving `admit_drop` verified a covering checkpoint through `end`.
+    Dropped { segment: SegmentId, through: Lsn },
+}
+
+/// What a checked head's predecessor chain establishes for one requested position `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryHolding {
+    /// Directly held by this verified segment (`segment.genesis.base <= at`). `end` is `Some(end)` for a fenced or
+    /// sealed segment and `None` for the active `Hot` segment.
+    Segment { segment: SegmentRef, end: Option<Lsn> },
+    /// Released from keepers under authentic checkpoint, trim, or positive drop evidence.
+    Released(HistoryRelease),
+    /// Explicit, typed history loss derived from quorum-authenticated keeper and key-home evidence.
+    Lost(HistoryLoss),
+}
+
+impl HistoryHolding {
+    pub fn segment(&self) -> Option<&SegmentRef> {
+        match self {
+            Self::Segment { segment, .. } => Some(segment),
+            Self::Released(_) | Self::Lost(_) => None,
+        }
+    }
+
+    pub fn into_segment(self) -> Option<(SegmentRef, Option<Lsn>)> {
+        match self {
+            Self::Segment { segment, end } => Some((segment, end)),
+            Self::Released(_) | Self::Lost(_) => None,
+        }
+    }
+
+    /// Returns `Ok(Some(..))` if held by a segment, `Ok(None)` ONLY if legitimately released under authentic
+    /// checkpoint/trim/drop evidence, and `Err(HISTORY_LOST)` on explicit typed loss.
+    pub fn into_segment_or_loss(self) -> Result<Option<(SegmentRef, Option<Lsn>)>> {
+        match self {
+            Self::Segment { segment, end } => Ok(Some((segment, end))),
+            Self::Released(_) => Ok(None),
+            Self::Lost(loss) => Err(loss.into_anomaly()),
+        }
+    }
+}
+
+/// Result of reading a batch seal or frame batch at `at` from a checked head's history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryRead<T> {
+    /// Authentic seal or batch verified directly from keepers.
+    Held(T),
+    /// Position lies above the segment's committed/sealed end (not yet committed or past end).
+    Uncommitted,
+    /// Released from keepers under authentic checkpoint, trim, or positive drop evidence.
+    Released(HistoryRelease),
+    /// Explicit, typed history loss derived from quorum-authenticated keeper and key-home evidence.
+    Lost(HistoryLoss),
+}
+
+impl<T> HistoryRead<T> {
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> HistoryRead<U> {
+        match self {
+            Self::Held(value) => HistoryRead::Held(f(value)),
+            Self::Uncommitted => HistoryRead::Uncommitted,
+            Self::Released(release) => HistoryRead::Released(release),
+            Self::Lost(loss) => HistoryRead::Lost(loss),
+        }
+    }
+
+    /// Returns `Ok(Some(v))` if held, `Ok(None)` ONLY if uncommitted or legitimately released, and
+    /// `Err(HISTORY_LOST)` on explicit typed loss.
+    pub fn into_option_or_loss(self) -> Result<Option<T>> {
+        match self {
+            Self::Held(value) => Ok(Some(value)),
+            Self::Uncommitted | Self::Released(_) => Ok(None),
+            Self::Lost(loss) => Err(loss.into_anomaly()),
+        }
+    }
+}
+
 /// Judges segment keys by what both regions hold of them, never by whether a keeper answers for the segment.
 pub trait SegmentKeyReconciliation: Send + Sync {
     /// Follows only a tombstone already present at the exact segment-key object.
@@ -501,7 +621,7 @@ impl DatabaseLog {
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), &observed.head.value, Some(*through), &annex, self.verifier.replication(),
+                        self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, &observed.head.value, Some(*through), &annex, self.verifier.replication(),
                     ).await?;
                     annex.row_deadline_append = None;
                 }
@@ -693,7 +813,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&observed.head).await?;
         if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
             let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments.as_ref(), &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
+                self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
             ).await?;
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
@@ -999,25 +1119,145 @@ impl DatabaseLog {
         }
     }
 
-    /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch
-    /// (`SegmentReads::seal_holding`): in the segment the head names, or the one its checkpoint was taken on, or a predecessor of
-    /// either. `None` once no keeper holds that batch: its segment was dropped or trimmed below `at`, or `at` is above the
-    /// committed history or below its first segment.
-    pub async fn seal_holding(&self, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
-        let Some(segment) = self.segment_holding(at).await? else { return Ok(None) };
+    /// The writer's seal of the batch holding `at`, with its segment's genesis, classified by authentic keeper and
+    /// key-home evidence (`Held`, `Uncommitted`, `Released`, or explicit `Lost`). Transient keeper or key-home
+    /// outages always return `Err`, never silent absence.
+    pub async fn seal_holding(&self, at: Lsn) -> ReadResult<HistoryRead<(SegmentGenesis, BatchSeal)>> {
+        let (segment, end) = match self.segment_holding(at).await? {
+            HistoryHolding::Segment { segment, end } => (segment, end),
+            HistoryHolding::Released(release) => return Ok(HistoryRead::Released(release)),
+            HistoryHolding::Lost(loss) => return Ok(HistoryRead::Lost(loss)),
+        };
         match self.segments.seal_holding(&segment, at).await {
-            Ok(seal) => Ok(Some((segment.genesis, seal))),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Ok(seal) => Ok(HistoryRead::Held((segment.genesis, seal))),
+            Err(refusal) => self.classify_segment_read_refusal(&segment, at, end, refusal).await,
+        }
+    }
+
+    /// Same as [`Self::seal_holding`], evaluated against the checked `observed` head without collapsing outages
+    /// (`Unreachable`) or explicit loss (`NotFound` / uncovered `Punctured`) into release.
+    pub async fn seal_holding_from(&self, observed: &HeadObservation, at: Lsn) -> ReadResult<HistoryRead<(SegmentGenesis, BatchSeal)>> {
+        let (segment, end) = match self.segment_holding_from(&observed.head.value, at).await? {
+            HistoryHolding::Segment { segment, end } => (segment, end),
+            HistoryHolding::Released(release) => return Ok(HistoryRead::Released(release)),
+            HistoryHolding::Lost(loss) => return Ok(HistoryRead::Lost(loss)),
+        };
+        match observed.read_seal(self.segments.as_ref(), self.scoped_heads.as_deref(), &segment, at).await {
+            Ok(seal) => Ok(HistoryRead::Held((segment.genesis, seal))),
+            Err(refusal) => self.classify_segment_read_refusal(&segment, at, end, refusal).await,
+        }
+    }
+
+    /// Reads the writer's seal of the batch holding `at` on a known `segment`, classifying keeper refusals into
+    /// authentic release, uncommitted position, explicit typed loss, or fail-closed error.
+    pub async fn seal_holding_on(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+    ) -> ReadResult<HistoryRead<BatchSeal>> {
+        match self.segments.seal_holding(segment, at).await {
+            Ok(seal) => Ok(HistoryRead::Held(seal)),
+            Err(refusal) => self.classify_segment_read_refusal(segment, at, segment_end, refusal).await,
+        }
+    }
+
+    /// Describes the segment named by a parked/ended `checkpoint`, preserving authentic release (`Dropped` with
+    /// tombstoned `K_S` or valid `Trimmed`) vs explicit typed loss (`QuorumMissing`, `UncoveredTombstone`,
+    /// `BrokenEmptyPredecessor`) and propagating outages fail-closed.
+    pub async fn checkpoint_genesis(
+        &self, checkpoint: &Checkpoint, at: Lsn,
+    ) -> ReadResult<HistoryRead<SegmentRef>> {
+        let header = checkpoint.genesis();
+        match self.segments.genesis(header.id(), &header.members).await {
+            Ok(segment) => Ok(HistoryRead::Held(segment)),
+            Err(Refusal::Trimmed { base }) => {
+                if base <= at {
+                    return Err(Refusal::Corrupted);
+                }
+                Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
+            }
+            Err(Refusal::Punctured) => {
+                if !is_non_empty_extent(header.base, checkpoint.through) {
+                    return Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: checkpoint.through.max(at),
+                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: header.id() },
+                    }));
+                }
+                if key_punctured_for(self.segment_keys.as_ref(), &header.db, header.id()).await? {
+                    Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: header.id(), through: checkpoint.through }))
+                } else {
+                    Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: checkpoint.through.max(at),
+                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: header.id() },
+                    }))
+                }
+            }
+            Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
+                from: at,
+                to: checkpoint.through.max(at),
+                evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
+            })),
             Err(refusal) => Err(refusal),
         }
     }
 
-    pub async fn seal_holding_from(&self, observed: &HeadObservation, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
-        let Some(segment) = self.segment_holding_from(&observed.head.value, at).await? else { return Ok(None) };
-        match observed.read_seal(self.segments.as_ref(), self.scoped_heads.as_deref(), &segment, at).await {
-            Ok(seal) => Ok(Some((segment.genesis, seal))),
-            Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Unreachable) => Ok(None),
-            Err(error) => Err(error),
+    /// Classifies a keeper read/seal refusal on a located `segment` into authentic release, uncommitted position,
+    /// explicit typed loss, or a fail-closed error (`Unreachable`, `Corrupted`, `Punctured` on active segment, etc.).
+    pub(crate) async fn classify_segment_read_refusal<T>(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: Refusal,
+    ) -> ReadResult<HistoryRead<T>> {
+        match refusal {
+            Refusal::Trimmed { base } => {
+                if base <= at {
+                    return Err(Refusal::Corrupted);
+                }
+                Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
+            }
+            Refusal::Punctured => {
+                let Some(end) = segment_end else {
+                    // An active hot segment's deleted/unavailable key or tombstone is never a covered release.
+                    return Err(Refusal::Punctured);
+                };
+                if !is_non_empty_extent(segment.genesis.base, end) {
+                    return Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: end.max(at),
+                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: segment.id },
+                    }));
+                }
+                if key_punctured_for(self.segment_keys.as_ref(), segment.db(), segment.id).await? {
+                    Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: segment.id, through: end }))
+                } else {
+                    Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: end.max(at),
+                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: segment.id },
+                    }))
+                }
+            }
+            Refusal::NotFound => {
+                if let Some(end) = segment_end {
+                    if at > end {
+                        return Ok(HistoryRead::Uncommitted);
+                    }
+                    return Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: end,
+                        evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+                    }));
+                }
+                // Active segment: distinguish `at > committed` (not yet committed) from wiped/missing keepers.
+                match self.segments.query(segment).await {
+                    Ok(query) if at > query.commit => Ok(HistoryRead::Uncommitted),
+                    Ok(_) | Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
+                        from: at,
+                        to: at,
+                        evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+                    })),
+                    Err(error) => Err(error),
+                }
+            }
+            error => Err(error),
         }
     }
 
@@ -1027,8 +1267,8 @@ impl DatabaseLog {
         observed.with_seal_read(self.scoped_heads.as_deref(), self.segments.latest_seal(&segment)).await
     }
 
-    /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
-    pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
+    /// Classifies what the current head's predecessor chain holds for `at`, including below the replay tail.
+    pub async fn segment_holding(&self, at: Lsn) -> ReadResult<HistoryHolding> {
         self.segment_holding_from(&self.head().await?.value, at).await
     }
 
@@ -1061,7 +1301,10 @@ impl DatabaseLog {
 
     /// Reopens one exact segment, including empty predecessors that share their successor's base.
     pub async fn segment_at_base(&self, id: SegmentId, base: Lsn) -> ReadResult<Option<SegmentRef>> {
-        let mut current = self.segment_holding(base).await?;
+        let mut current = match self.segment_holding(base).await? {
+            HistoryHolding::Segment { segment, .. } => Some(segment),
+            HistoryHolding::Released(_) | HistoryHolding::Lost(_) => None,
+        };
         while let Some(segment) = current {
             if segment.genesis.base != base {
                 break;
@@ -1069,13 +1312,18 @@ impl DatabaseLog {
             if segment.id == id {
                 return Ok(Some(segment));
             }
-            current = self.segments.predecessor(&segment).await?;
+            current = match self.segments.predecessor(&segment).await {
+                Ok(older) => older,
+                Err(Refusal::NotFound | Refusal::Punctured) => None,
+                Err(error) => return Err(error),
+            };
         }
         Ok(None)
     }
 
-    pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<Option<SegmentRef>> {
-        segment_holding_from(self.segments.as_ref(), head, at).await
+    /// Classifies what `head`'s predecessor chain holds for `at` using authentic keeper and key-home evidence.
+    pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<HistoryHolding> {
+        resolve_history_holding(self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, head, at).await
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
@@ -1094,32 +1342,136 @@ impl DatabaseLog {
     }
 }
 
-pub(crate) async fn segment_holding_from(
-    segments: &dyn SegmentReads, head: &Head, at: Lsn,
-) -> ReadResult<Option<SegmentRef>> {
-    let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
-    let mut segment = match head {
-        Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
-        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
+fn is_non_empty_extent(base: Lsn, end: Lsn) -> bool {
+    base.0 > 0 && base.0 <= end.0
+}
+
+pub(crate) async fn key_punctured_for(
+    keys: &dyn SegmentKeys, db: &DbRef, segment: SegmentId,
+) -> ReadResult<bool> {
+    use logkeeper_contract::SegmentKeyError;
+    match keys.get(db, segment).await {
+        Ok(_) | Err(SegmentKeyError::NotFound) => Ok(false),
+        Err(SegmentKeyError::Punctured) => Ok(true),
+        Err(SegmentKeyError::Busy(_)) => Err(Refusal::Busy),
+        Err(SegmentKeyError::Denied { operation, object }) => Err(Refusal::StorageDenied { operation, object }),
+        Err(SegmentKeyError::Corrupt(_)) => Err(Refusal::Corrupted),
+        Err(SegmentKeyError::Invalid(_)) => Err(Refusal::InvalidSegmentKey),
+        Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => Err(Refusal::Unreachable),
+    }
+}
+
+pub(crate) async fn resolve_history_holding(
+    segments: &dyn SegmentReads, segment_keys: Option<&dyn SegmentKeys>, db: &DbRef, head: &Head, at: Lsn,
+) -> ReadResult<HistoryHolding> {
+    let (mut segment, mut segment_end) = match head {
+        Head::Hot { genesis, .. } => (SegmentRef::new(genesis.clone()), None),
+        Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } => {
+            (SegmentRef::new((**last).clone()), Some(*end))
+        }
         parked => {
-            let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
+            let Some(checkpoint) = parked.checkpoint() else {
+                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: head.recorded() }));
+            };
             let header = checkpoint.genesis();
             match segments.genesis(header.id(), &header.members).await {
-                Ok(segment) => segment,
-                Err(refusal) if gone(&refusal) => return Ok(None),
+                Ok(segment) => (segment, Some(checkpoint.through)),
+                Err(Refusal::Trimmed { base }) => {
+                    if base <= at {
+                        return Err(Refusal::Corrupted);
+                    }
+                    return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
+                }
+                Err(Refusal::Punctured) => {
+                    if !is_non_empty_extent(header.base, checkpoint.through) {
+                        return Ok(HistoryHolding::Lost(HistoryLoss {
+                            from: at,
+                            to: checkpoint.through.max(at),
+                            evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: header.id() },
+                        }));
+                    }
+                    let tombstoned = match segment_keys {
+                        Some(keys) => key_punctured_for(keys, &header.db, header.id()).await?,
+                        None => true,
+                    };
+                    return Ok(if tombstoned {
+                        HistoryHolding::Released(HistoryRelease::Dropped { segment: header.id(), through: checkpoint.through })
+                    } else {
+                        HistoryHolding::Lost(HistoryLoss {
+                            from: at,
+                            to: checkpoint.through.max(at),
+                            evidence: HistoryLossEvidence::UncoveredTombstone { segment: header.id() },
+                        })
+                    });
+                }
+                Err(Refusal::NotFound) => {
+                    return Ok(HistoryHolding::Lost(HistoryLoss {
+                        from: at,
+                        to: checkpoint.through.max(at),
+                        evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
+                    }));
+                }
                 Err(refusal) => return Err(refusal),
             }
         }
     };
     while at < segment.genesis.base {
-        segment = match segments.predecessor(&segment).await {
-            Ok(Some(older)) => older,
-            Ok(None) => return Ok(None),
-            Err(refusal) if gone(&refusal) => return Ok(None),
-            Err(refusal) => return Err(refusal),
+        let (pred_id, pred_base, pred_end) = match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { id, base, end, .. } => (*id, *base, *end),
+            _ => {
+                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain {
+                    through: segment.genesis.predecessor_end(),
+                }));
+            }
         };
+        let key_db = if segment.db().same_database(db) { segment.db() } else { db };
+        match segments.predecessor(&segment).await {
+            Ok(Some(older)) => {
+                segment = older;
+                segment_end = Some(pred_end);
+            }
+            Ok(None) => {
+                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: pred_end }));
+            }
+            Err(Refusal::Trimmed { base }) => {
+                if base <= at {
+                    return Err(Refusal::Corrupted);
+                }
+                return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
+            }
+            Err(Refusal::Punctured) => {
+                if !is_non_empty_extent(pred_base, pred_end) {
+                    return Ok(HistoryHolding::Lost(HistoryLoss {
+                        from: at,
+                        to: pred_end.max(at),
+                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: pred_id },
+                    }));
+                }
+                let tombstoned = match segment_keys {
+                    Some(keys) => key_punctured_for(keys, key_db, pred_id).await?,
+                    None => true,
+                };
+                return Ok(if tombstoned {
+                    HistoryHolding::Released(HistoryRelease::Dropped { segment: pred_id, through: pred_end })
+                } else {
+                    HistoryHolding::Lost(HistoryLoss {
+                        from: at,
+                        to: pred_end.max(at),
+                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: pred_id },
+                    })
+                });
+            }
+            Err(Refusal::NotFound) => {
+                return Ok(HistoryHolding::Lost(HistoryLoss {
+                    from: at,
+                    to: pred_end.max(at),
+                    evidence: HistoryLossEvidence::QuorumMissing { segment: pred_id },
+                }));
+            }
+            Err(refusal) => return Err(refusal),
+        }
     }
-    Ok(Some(segment))
+    Ok(HistoryHolding::Segment { segment, end: segment_end })
 }
 
 /// The `Hot` head a fork child wakes to continues its parent checkpoint `parent` capped at `cap`: the chain its genesis
@@ -1150,5 +1502,129 @@ pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certifi
     match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
+    }
+}
+
+#[cfg(test)]
+mod history_holding_tests {
+    use super::*;
+    use std::time::Duration;
+    use logkeeper_contract::{CellId, NodeId, NoRoots, Record, SegmentKeys as _, Writer as _};
+    use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+
+    #[tokio::test]
+    async fn history_holding_and_seal_holding_separate_positive_drop_trim_outage_and_explicit_loss() {
+        let db = Uuid::from_u128(902);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let keys = world.lock().unwrap().segment_keys();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults = Arc::new(FaultLog::new(inner));
+        let db_log = PoolLog::over(
+            Arc::clone(&faults), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+
+        let cold = db_log.heads.birth(
+            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = first.value.segment().unwrap();
+        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+            .unwrap().await.unwrap();
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s2 = second.value.segment().unwrap();
+        let Sealed::Hot { head: third, writer: _w3 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        drop(w2);
+
+        // 1. Live non-empty predecessor s1 is directly held; active s3 above committed is Uncommitted.
+        assert_eq!(
+            db_log.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Segment { segment: s1.clone(), end: Some(Lsn(1)) })
+        );
+        assert_eq!(
+            db_log.seal_holding(Lsn(2)).await,
+            Ok(HistoryRead::Uncommitted)
+        );
+
+        // 2. Quorum wiped predecessor (NotFound) -> explicit Lost(QuorumMissing), NEVER Released.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+        assert_eq!(
+            db_log.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::QuorumMissing { segment: s1.id },
+            }))
+        );
+
+        // 3. Outage on seal_holding_from propagates Refusal::Unreachable (never collapsed to Ok(None)).
+        let observed = db_log.observe_head().await.unwrap();
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+        assert_eq!(
+            db_log.seal_holding_from(&observed, Lsn(1)).await,
+            Err(Refusal::Unreachable)
+        );
+
+        // 4. Empty expired predecessor s2 (base = 2, end = 1) returning Punctured -> BrokenEmptyPredecessor, NEVER Dropped.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            db_log.segment_holding_from(&third.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: s2.id },
+            }))
+        );
+
+        // 5. Non-empty s1 returning Punctured while K_{s1} is STILL LIVE -> UncoveredTombstone (never Dropped).
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            db_log.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::UncoveredTombstone { segment: s1.id },
+            }))
+        );
+
+        // 6. After K_{s1} is positively tombstoned in key home, Punctured on non-empty s1 -> Released(Dropped).
+        keys.delete(&db_log.db, s1.id).await.unwrap();
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            db_log.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
+        );
+
+        // 7. Valid Trimmed { base > at } -> Released(Trimmed), while non-advancing Trimmed { base <= at } -> Corrupted,
+        // and outage propagates Refusal::Unreachable.
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Trimmed { base: Lsn(2) }).await,
+            Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(1) }))
+        );
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Trimmed { base: Lsn(1) }).await,
+            Err(Refusal::Corrupted)
+        );
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Unreachable).await,
+            Err(Refusal::Unreachable)
+        );
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::NotFound).await,
+            Ok(HistoryRead::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::QuorumMissing { segment: s1.id },
+            }))
+        );
     }
 }

@@ -145,14 +145,17 @@ impl WriteView<'_> {
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, &lookup) {
-            (None, HomeFrameLookup::Parked(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (*log, segment)),
+            (None, HomeFrameLookup::Parked(log)) => log.segment_holding(at).await.map_err(log_error)?
+                .into_segment_or_loss()?
+                .map(|(segment, end)| (*log, segment, end)),
             (holding, _) => holding,
         };
-        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db)) {
+        if let Some((log, segment, segment_end)) = holding.filter(|(log, segment, _)| segment.genesis.db.same_database(&log.db)) {
             let frame = match lookup {
-                HomeFrameLookup::Acknowledged => log.acknowledged_frame_batch(&segment, at).await?
+                HomeFrameLookup::Acknowledged => log.acknowledged_frame_batch(&segment, at, segment_end).await?
+                    .into_option_or_loss()?
                     .map(|batch| batch.take(at)).transpose()?,
-                HomeFrameLookup::Retained | HomeFrameLookup::Parked(_) => segment_frame(log, &segment, at).await?,
+                HomeFrameLookup::Retained | HomeFrameLookup::Parked(_) => segment_frame(log, &segment, at, segment_end).await?,
             };
             if frame.is_some() {
                 return Ok(frame);
@@ -173,17 +176,19 @@ impl WriteView<'_> {
         archived_frame(self.database.store.as_ref(), &options.domain, options.database, at, self.database.db_log.replication()).await
     }
 
-    async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
+    async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef, Option<Lsn>)>> {
         if at > self.database.state().head {
             return Ok(None);
         }
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let stand = seat.stand();
-        let segment = match stand.newest_first().find(|segment| at >= segment.genesis.base) {
-            Some(segment) => Some(segment.clone()),
-            None => seat.log.segment_holding(at).await.map_err(log_error)?,
+        let segment = match stand.segment_holding(at) {
+            Some((segment, end)) => Some((segment.clone(), end)),
+            None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
         };
-        Ok(segment.filter(|segment| segment.genesis.db.same_database(&seat.log.db)).map(|segment| (&seat.log, segment)))
+        Ok(segment
+            .filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))
+            .map(|(segment, end)| (&seat.log, segment, end)))
     }
 
     fn birth_segment(&self, segment: &SegmentRef) -> bool {
@@ -479,16 +484,17 @@ impl ArchiveSource {
         let committed = at.0 > inherited_through;
         if let Some(seat) = db_log.seat() {
             let stand = seat.stand();
-            let segment = match stand.newest_first().find(|segment| at >= segment.genesis.base) {
-                Some(segment) => Some(segment.clone()),
-                None => seat.log.segment_holding(at).await.map_err(log_error)?,
+            let segment = match stand.segment_holding(at) {
+                Some((segment, end)) => Some((segment.clone(), end)),
+                None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
             };
-            if let Some(segment) = segment.filter(|segment| segment.genesis.db.same_database(&seat.log.db)) {
+            if let Some((segment, segment_end)) = segment.filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db)) {
                 let frame = if wait_acknowledged {
-                    seat.log.acknowledged_frame_batch(&segment, at).await?
+                    seat.log.acknowledged_frame_batch(&segment, at, segment_end).await?
+                        .into_option_or_loss()?
                         .map(|batch| batch.take(at)).transpose()?
                 } else {
-                    segment_frame(&seat.log, &segment, at).await?
+                    segment_frame(&seat.log, &segment, at, segment_end).await?
                 };
                 if let Some(frame) = frame {
                     frame.require_home_cut(cut, at, db_log.facts())?;
@@ -509,9 +515,9 @@ impl ArchiveSource {
 
     /// Reads the original Home frame from its live segment or retained seal pack.
     async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
-        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)?
+        if let Some((segment, segment_end)) = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
             && segment.genesis.db.same_database(&log.db)
-            && let Some(frame) = segment_frame(log, &segment, at).await?
+            && let Some(frame) = segment_frame(log, &segment, at, segment_end).await?
         {
             return Ok(Some(frame));
         }

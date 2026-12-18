@@ -30,7 +30,7 @@ impl SegmentLog {
             while let Some(record) = records.next().await {
                 let (lsn, bytes) = match record {
                     Ok(record) => record,
-                    Err(ScanError::Trimmed { floor }) if floor > from => {
+                    Err(ScanError::Trimmed { floor }) if floor > from && floor <= end => {
                         from = floor;
                         continue 'restart;
                     }

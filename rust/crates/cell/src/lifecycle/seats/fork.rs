@@ -571,7 +571,7 @@ impl Seats {
     pub(super) async fn cut_seal_at_observation(
         &self, db: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
     ) -> Result<Option<WriterSeal>> {
-        if let Some((genesis, seal)) = log.seal_holding_from(observed, at).await.map_err(log_error)? {
+        if let Some((genesis, seal)) = log.seal_holding_from(observed, at).await.map_err(log_error)?.into_option_or_loss()? {
             return Ok(Some(WriterSeal { genesis, seal: Some(seal) }));
         }
         if let Some(seal) = self.parked_seal_at(db, &observed.head.value, at).await? {
@@ -600,7 +600,7 @@ impl Seats {
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries.
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
-        let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
+        let CheckpointEvidence::Committed { genesis: _, batch_seal } = &checkpoint.evidence else { return Ok(None) };
         if let Some(ParkedSeal::Exact { sealed, .. }) = self.records.parked_seal(&self.cell, db).await? {
             let kept = WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL, "A kept parked seal does not decode"))?;
@@ -611,11 +611,10 @@ impl Seats {
         if !batch_seal.holds(at) {
             return Ok(None);
         }
-        match self.log(db).segments.genesis(header.id(), &header.members).await {
-            Ok(segment) => Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
-            Err(refusal) => Err(log_error(refusal)),
-        }
+        let Some(segment) = self.log(db).checkpoint_genesis(checkpoint, at).await.map_err(log_error)?.into_option_or_loss()? else {
+            return Ok(None);
+        };
+        Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) }))
     }
 
     async fn open_fork_runtime(

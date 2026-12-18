@@ -1290,7 +1290,9 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
         seen_by_lookup: parking_lot::Mutex::new(None), seen_by_other_task: parking_lot::Mutex::new(None),
     });
     log.segments = reads.clone();
-    let (_, seal) = log.seal_holding_from(&stale, Lsn(1)).await.unwrap().unwrap();
+    let crate::HistoryRead::Held((_, seal)) = log.seal_holding_from(&stale, Lsn(1)).await.unwrap() else {
+        panic!("expected held seal");
+    };
     assert_eq!(seal.last, Lsn(1));
     assert_eq!(reads.seen_by_lookup.lock().clone().unwrap().version, stale.head.version);
     assert_eq!(reads.seen_by_other_task.lock().clone().unwrap().version, current.version);

@@ -88,6 +88,8 @@
 -- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
 -- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
 -- Missing required register data is a permanent integrity failure.
+-- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame_batch`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing`, `UncoveredTombstone`, or `BrokenEmptyPredecessor`), or fail-closed `Err` on outages and corrupted/non-advancing trims.
+-- A retained-prefix open refuses `rtdb/history-window` when concurrent trim advances the floor past the requested end rather than returning an empty prefix.
 -- A client encountering an HTTP 403 while reading hints in an unprovisioned zone receives the typed storage denial.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.
 -- A keeper's Malformed on quorum and segment paths counts as unavailable.

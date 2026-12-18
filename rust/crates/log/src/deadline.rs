@@ -176,18 +176,25 @@ impl DatabaseLog {
             Head::Cold(_) | Head::End { .. } => Some(head.recorded()),
             Head::Hot { .. } => None,
         };
-        decided_row_deadline_roots(self.segments.as_ref(), head, through, annex, self.verifier.replication()).await
+        decided_row_deadline_roots(
+            self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, head, through, annex, self.verifier.replication(),
+        ).await
     }
 }
 
 pub(crate) async fn decided_row_deadline_roots(
-    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
+    segments: &dyn SegmentReads, segment_keys: Option<&dyn logkeeper_contract::SegmentKeys>, db: &logkeeper_contract::DbRef,
+    head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     if through.is_some_and(|end| end < append.at) {
         return Ok(annex.row_deadlines);
     }
-    let segment = crate::database_scope::segment_holding_from(segments, head, append.at).await?.ok_or(Refusal::Busy)?;
+    let segment = match crate::database_scope::resolve_history_holding(segments, segment_keys, db, head, append.at).await? {
+        crate::HistoryHolding::Segment { segment, .. } => segment,
+        crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
+        crate::HistoryHolding::Lost(_) => return Err(Refusal::NotFound),
+    };
     let batch = segments.plain_batch(&segment, append.at).await?;
     let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
     let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;

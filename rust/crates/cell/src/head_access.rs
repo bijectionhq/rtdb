@@ -166,12 +166,13 @@ impl SealedDatabase {
             return Ok(Some(verified));
         }
         match self.log.seal_holding(Lsn(position)).await {
-            Ok(Some((genesis, seal))) => {
+            Ok(rtdb_log::HistoryRead::Held((genesis, seal))) => {
                 if let Some(witness) = verified_exact(&self.log, WriterSeal { genesis, seal: Some(seal) }, position) {
                     return Ok(Some(witness));
                 }
             }
-            Ok(None) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => {}
+            Ok(rtdb_log::HistoryRead::Released(_) | rtdb_log::HistoryRead::Uncommitted) => {}
+            Ok(rtdb_log::HistoryRead::Lost(loss)) => return Err(loss.into_anomaly()),
             Err(error) => return Err(keeper_refusal(error)),
         }
         if position == self.end

@@ -775,7 +775,8 @@ impl SeatLifecycle<'_> {
         }
         let through = *end;
         let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
-        let segment = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
+        let (segment, _) = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
+            .into_segment_or_loss()?
             .ok_or_else(incomplete)?;
         let (image, tail) = crate::recovery::walk_through(&log, store, &segment, Some(through)).await?;
         let database = &mut *self.database;

@@ -192,42 +192,78 @@ impl FrameBatchError {
 }
 
 impl crate::DatabaseLog {
+    async fn step_predecessor_for_birth(
+        &self, current: &SegmentRef,
+    ) -> Result<Option<(SegmentRef, Lsn)>> {
+        use logkeeper_contract::{Predecessor, Refusal};
+        use crate::{HistoryLoss, HistoryLossEvidence};
+
+        let Predecessor::Segment { id, base, end, .. } = &current.genesis.predecessor else {
+            return Ok(None);
+        };
+        match self.segments.predecessor(current).await {
+            Ok(Some(older)) => Ok(Some((older, *end))),
+            Ok(None) => Ok(None),
+            Err(Refusal::Trimmed { base: trim_base }) => {
+                if trim_base <= *base {
+                    return Err(crate::log_anomaly(Refusal::Corrupted));
+                }
+                Ok(None)
+            }
+            Err(Refusal::Punctured) => {
+                if base.0 > 0
+                    && base.0 <= end.0
+                    && crate::database_scope::key_punctured_for(self.segment_keys.as_ref(), current.db(), *id)
+                        .await
+                        .map_err(crate::log_anomaly)?
+                {
+                    return Ok(None);
+                }
+                let evidence = if base.0 > 0 && base.0 <= end.0 {
+                    HistoryLossEvidence::UncoveredTombstone { segment: *id }
+                } else {
+                    HistoryLossEvidence::BrokenEmptyPredecessor { segment: *id }
+                };
+                Err(HistoryLoss { from: *base, to: (*end).max(*base), evidence }.into_anomaly())
+            }
+            Err(Refusal::NotFound) => Err(HistoryLoss {
+                from: *base,
+                to: (*end).max(*base),
+                evidence: HistoryLossEvidence::QuorumMissing { segment: *id },
+            }.into_anomaly()),
+            Err(error) => Err(crate::log_anomaly(error)),
+        }
+    }
+
     pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
-        use logkeeper_contract::{Predecessor, Refusal, RootBasis};
+        use logkeeper_contract::{Predecessor, RootBasis};
         use crate::sealed_frame::SealedBirth;
 
         if let Some(registers) = &self.scoped_heads {
             return registers.birth(&self.db).await.map_err(crate::log_anomaly);
         }
-        let mut segment = head.segment();
-        while let Some(current) = segment {
+        let mut segment = head.segment().map(|seg| (seg, None::<Lsn>));
+        while let Some((current, segment_end)) = segment {
             match &current.genesis.predecessor {
                 Predecessor::Root { basis: RootBasis::Fork { .. }, .. } => {
                     return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
                 }
                 Predecessor::Empty => {
-                    return match self.segments.plain_batch(&current, current.genesis.base).await {
-                        Ok(_) => match self.frame_batch(&current, current.genesis.base).await {
-                            Ok(batch) => Ok(SealedBirth::from_batch(batch).ok()),
-                            Err(_) => Ok(None),
-                        },
-                        Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => Ok(None),
-                        Err(error) => Err(crate::log_anomaly(error)),
+                    return match self.retained_frame_batch(&current, current.genesis.base, segment_end).await? {
+                        crate::HistoryRead::Held(batch) => Ok(SealedBirth::from_batch(batch).ok()),
+                        crate::HistoryRead::Uncommitted | crate::HistoryRead::Released(_) => Ok(None),
+                        crate::HistoryRead::Lost(loss) => Err(loss.into_anomaly()),
                     };
                 }
                 _ => {}
             }
-            segment = match self.segments.predecessor(&current).await {
-                Ok(older) => older,
-                Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
-                Err(error) => return Err(crate::log_anomaly(error)),
-            };
+            segment = self.step_predecessor_for_birth(&current).await?.map(|(older, end)| (older, Some(end)));
         }
         Ok(None)
     }
 
     pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
-        use logkeeper_contract::{Predecessor, Refusal, RootBasis};
+        use logkeeper_contract::{Predecessor, RootBasis};
         use crate::sealed_frame::SealedBirth;
 
         if let Some(registers) = &self.scoped_heads {
@@ -238,11 +274,7 @@ impl crate::DatabaseLog {
             if matches!(&current.genesis.predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. }) {
                 return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
             }
-            segment = match self.segments.predecessor(&current).await {
-                Ok(older) => older,
-                Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
-                Err(error) => return Err(crate::log_anomaly(error)),
-            };
+            segment = self.step_predecessor_for_birth(&current).await?.map(|(older, _)| older);
         }
         Ok(None)
     }
@@ -257,8 +289,18 @@ impl crate::DatabaseLog {
         let at = segment.genesis.base;
         let page = match self.segments.read(&segment, at, 1).await {
             Ok(page) => page,
-            Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(None),
-            Err(error) => return Err(crate::log_anomaly(error)),
+            Err(refusal) => {
+                // The birth segment may be the active hot segment or a fenced older segment.
+                let segment_end = match self.head().await {
+                    Ok(head) if head.value.segment().is_some_and(|hot| hot.id == segment.id) => None,
+                    Ok(_) => Some(at),
+                    Err(error) => return Err(crate::log_anomaly(error)),
+                };
+                return self.classify_segment_read_refusal::<(crate::sealed_frame::SealedBirth, Bytes)>(&segment, at, segment_end, refusal)
+                    .await
+                    .map_err(crate::log_anomaly)?
+                    .into_option_or_loss();
+            }
         };
         let (_, record) = page.records.first().filter(|(position, _)| *position == at).ok_or_else(invalid)?;
         let frame = StoredFrame::decode(&record.bytes)?;
@@ -275,17 +317,21 @@ impl crate::DatabaseLog {
     /// Opens an acknowledged append's original batch after its commit reaches the reader's quorum.
     /// The append acknowledgement can precede the writer's commit beacon.
     pub async fn acknowledged_frame_batch(
-        &self, segment: &SegmentRef, at: Lsn,
-    ) -> Result<Option<crate::sealed_frame::SealedFrames>> {
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
         use logkeeper_contract::Refusal;
 
         let mut backoff = crate::retry::Backoff::new();
         loop {
             match self.open_frame_batch(segment, at).await {
-                Ok(batch) => return Ok(Some(batch)),
-                Err(FrameBatchError::Keeper(Refusal::NotFound)) if backoff.pause().await => {}
-                Err(FrameBatchError::Keeper(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured)) => return Ok(None),
-                Err(error) => return Err(error.anomaly()),
+                Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
+                Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause().await => {}
+                Err(FrameBatchError::Keeper(refusal)) => {
+                    return self.classify_segment_read_refusal(segment, at, segment_end, refusal)
+                        .await
+                        .map_err(crate::log_anomaly);
+                }
+                Err(FrameBatchError::Opening(error)) => return Err(error),
             }
         }
     }
@@ -293,22 +339,28 @@ impl crate::DatabaseLog {
     /// Opens a frame using only the segment chain and keeper bound selected by `observed`.
     pub async fn observed_frame_batch(
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
-    ) -> Result<Option<crate::sealed_frame::SealedFrames>> {
+    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
         observed.with_seal_read(self.scoped_heads.as_deref(), async {
-            let Some(segment) = self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? else {
-                return Ok(None);
-            };
-            self.retained_frame_batch(&segment, at).await
+            match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
+                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_batch(&segment, at, end).await,
+                crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
+                crate::HistoryHolding::Lost(loss) => Ok(crate::HistoryRead::Lost(loss)),
+            }
         }).await
     }
 
-    /// Reads the original frame batch while the segment still retains it.
-    pub async fn retained_frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<Option<crate::sealed_frame::SealedFrames>> {
-        use logkeeper_contract::Refusal;
+    /// Reads the original frame batch while the segment still retains it, preserving authentic release vs explicit loss.
+    pub async fn retained_frame_batch(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
         match self.open_frame_batch(segment, at).await {
-            Ok(batch) => Ok(Some(batch)),
-            Err(FrameBatchError::Keeper(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured)) => Ok(None),
-            Err(error) => Err(error.anomaly()),
+            Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
+            Err(FrameBatchError::Keeper(refusal)) => {
+                self.classify_segment_read_refusal(segment, at, segment_end, refusal)
+                    .await
+                    .map_err(crate::log_anomaly)
+            }
+            Err(FrameBatchError::Opening(error)) => Err(error),
         }
     }
 
