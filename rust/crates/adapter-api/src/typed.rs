@@ -24,6 +24,7 @@ pub mod changes;
 pub mod duty;
 pub mod fences;
 pub mod purge;
+pub mod work;
 mod retention;
 mod answer;
 mod encode;

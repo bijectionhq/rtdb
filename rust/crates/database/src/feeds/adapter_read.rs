@@ -469,6 +469,7 @@ async fn read_typed_at_mode_inner(
         let mut fallback_indices = Vec::new();
         let mut fallback_queries = Vec::new();
         let mut recorded_plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>> = vec![None; queries.len()];
+        let fast_loop: Result<()> = async {
         for (index, query) in queries.iter().enumerate() {
             let mut handled = false;
             if let Some(defined) = definitions.get(&query.predicate.table)
@@ -638,7 +639,11 @@ async fn read_typed_at_mode_inner(
                     let resume = columnar.resume.clone();
                     let query_work = started.map(|started| QueryWork {
                         choice: None,
-                        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+                        plan: Some(fast_path_plan_receipt(
+                            &defined.def,
+                            visibility.is_some(),
+                            access,
+                            scope == &ReaderScope::Unrestricted,
                             rtdb_typed::planning::PlanDomain::Scan,
                             rtdb_typed::planning::PhysicalStrategy::PrimaryColumnarScan,
                             rtdb_typed::planning::SelectionBasis::DeclarativePreference,
@@ -688,6 +693,12 @@ async fn read_typed_at_mode_inner(
                 fallback_queries.push(query.clone());
             }
         }
+        Ok(())
+        }.await;
+        if let Err(error) = fast_loop {
+            record_partial_adapter_work(work, queries.len(), &fast_results, &[], &[]);
+            return Err(error);
+        }
         if let Some(sink) = &shared_index_stats
             && let Ok(mut guard) = sink.lock()
         {
@@ -697,9 +708,16 @@ async fn read_typed_at_mode_inner(
             read::ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Vec::new() }
         } else {
             source.populate_table_zone_maps(&fallback_queries, &definitions);
-            read::TypedPages::plan(&fallback_queries).evaluate(
-                &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
-            ).await?
+            let fb_report = read::ReadReport::from(work.enabled());
+            match read::TypedPages::plan(&fallback_queries).evaluate(
+                &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, &fb_report,
+            ).await {
+                Ok(result) => result,
+                Err(error) => {
+                    record_partial_adapter_work(work, queries.len(), &fast_results, &fallback_indices, &fb_report.refused());
+                    return Err(error);
+                }
+            }
         };
         let mut answers = Vec::with_capacity(queries.len());
         let mut merged_work = Vec::new();
@@ -711,7 +729,6 @@ async fn read_typed_at_mode_inner(
                 fuse_inputs.insert(*orig_idx, inputs);
             }
         }
-        let had_fast_results = !fast_results.is_empty();
         for index in 0..queries.len() {
             if let Some((answer, qwork)) = fast_results.remove(&index) {
                 answers.push(answer);
@@ -725,7 +742,7 @@ async fn read_typed_at_mode_inner(
                 }
             }
         }
-        if had_fast_results && work.enabled() {
+        if work.enabled() {
             read::record_work(work, &merged_work);
         }
         (read::ReadResult { answers, fuse_inputs, work: merged_work.clone() }, merged_work)
@@ -3695,6 +3712,58 @@ fn entry_visibility_admitted(
     access.admits(row.visibility_label(col))
 }
 
+fn record_partial_adapter_work(
+    work: &read::ReadReport,
+    query_count: usize,
+    fast_results: &BTreeMap<usize, (TypedAnswer, Option<QueryWork>)>,
+    fallback_indices: &[usize],
+    fallback_work: &[QueryWork],
+) {
+    if !work.enabled() {
+        return;
+    }
+    let mut partial = vec![QueryWork::empty(); query_count];
+    for (&index, (_, qwork)) in fast_results {
+        if let Some(qwork) = qwork
+            && let Some(slot) = partial.get_mut(index)
+        {
+            *slot = qwork.clone();
+        }
+    }
+    for (fb_pos, &orig_idx) in fallback_indices.iter().enumerate() {
+        if let Some(qwork) = fallback_work.get(fb_pos)
+            && let Some(slot) = partial.get_mut(orig_idx)
+        {
+            *slot = qwork.clone();
+        }
+    }
+    read::record_work(work, &partial);
+}
+
+fn fast_path_plan_receipt(
+    def: &rtdb_typed::model::TableDef,
+    has_visibility: bool,
+    access: RowAccess<'_>,
+    unrestricted_scope: bool,
+    domain: rtdb_typed::planning::PlanDomain,
+    chosen: rtdb_typed::planning::PhysicalStrategy,
+    basis: rtdb_typed::planning::SelectionBasis,
+) -> rtdb_typed::planning::PlanReceipt {
+    let disclosure = rtdb_typed::algebra::Disclosure {
+        per_row_admitted: access != RowAccess::All,
+        clear_fields_only: access != RowAccess::Hidden,
+        erasure_unit_sensitive: false,
+        expiry_enforced: def.expires,
+    };
+    let allow_cost = unrestricted_scope
+        && access == RowAccess::All
+        && !has_visibility
+        && def.place_by.is_none()
+        && !def.expires;
+    rtdb_typed::planning::PlanReceipt::new(domain, chosen, basis)
+        .sanitize_for_disclosure(&disclosure, allow_cost)
+}
+
 /// Executes [`rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount`] with zero base-table page reads.
 #[allow(clippy::too_many_arguments)]
 async fn eval_index_only_count(
@@ -3819,7 +3888,11 @@ async fn eval_index_only_count(
 
     let query_work = started.map(|started| QueryWork {
         choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+        plan: Some(fast_path_plan_receipt(
+            &defined.def,
+            visibility.is_some(),
+            access,
+            access == RowAccess::All,
             rtdb_typed::planning::PlanDomain::Group,
             rtdb_typed::planning::PhysicalStrategy::GroupIndexOnly,
             rtdb_typed::planning::SelectionBasis::DeclarativePreference,
@@ -3831,7 +3904,7 @@ async fn eval_index_only_count(
         secondary_index: None,
         index_entries: count,
         rows_examined: count,
-        rows_returned: 1,
+        rows_returned: 0,
         ranked_candidates: 0,
         sections_read: u64::from(count > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
@@ -4324,8 +4397,12 @@ async fn eval_late_materialize_count(
 
     let query_work = started.map(|started| QueryWork {
         choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
-            rtdb_typed::planning::PlanDomain::Group,
+        plan: Some(fast_path_plan_receipt(
+            &defined.def,
+            visibility.is_some(),
+            access,
+            access == RowAccess::All,
+            rtdb_typed::planning::PlanDomain::Scan,
             rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
             rtdb_typed::planning::SelectionBasis::DeclarativePreference,
         )),
@@ -4336,7 +4413,7 @@ async fn eval_late_materialize_count(
         secondary_index: None,
         index_entries: entries_scanned as u64,
         rows_examined,
-        rows_returned: 1,
+        rows_returned: 0,
         ranked_candidates: 0,
         sections_read: u64::from(entries_scanned > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
@@ -4470,7 +4547,11 @@ async fn eval_index_only_rows(
         });
         let qwork = started.map(|started| QueryWork {
             choice: None,
-            plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            plan: Some(fast_path_plan_receipt(
+                &defined.def,
+                visibility.is_some(),
+                access,
+                scope == &ReaderScope::Unrestricted,
                 rtdb_typed::planning::PlanDomain::Scan,
                 rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
                 rtdb_typed::planning::SelectionBasis::CompleteZero,
@@ -4736,7 +4817,11 @@ async fn eval_index_only_rows(
     };
     let qwork = started.map(|started| QueryWork {
         choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+        plan: Some(fast_path_plan_receipt(
+            &defined.def,
+            visibility.is_some(),
+            access,
+            scope == &ReaderScope::Unrestricted,
             rtdb_typed::planning::PlanDomain::Scan,
             rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
             rtdb_typed::planning::SelectionBasis::DeclarativePreference,
@@ -4836,7 +4921,11 @@ async fn eval_late_materialize_rows(
         });
         let qwork = started.map(|started| QueryWork {
             choice: None,
-            plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            plan: Some(fast_path_plan_receipt(
+                &defined.def,
+                visibility.is_some(),
+                access,
+                scope == &ReaderScope::Unrestricted,
                 rtdb_typed::planning::PlanDomain::Scan,
                 rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
                 rtdb_typed::planning::SelectionBasis::CompleteZero,
@@ -5308,7 +5397,11 @@ async fn eval_late_materialize_rows(
     };
     let qwork = started.map(|started| QueryWork {
         choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+        plan: Some(fast_path_plan_receipt(
+            &defined.def,
+            visibility.is_some(),
+            access,
+            scope == &ReaderScope::Unrestricted,
             rtdb_typed::planning::PlanDomain::Scan,
             rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
             rtdb_typed::planning::SelectionBasis::DeclarativePreference,

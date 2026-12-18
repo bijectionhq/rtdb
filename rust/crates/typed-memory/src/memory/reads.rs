@@ -225,7 +225,7 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
-        let report = read::ReadReport::default();
+        let report = read::ReadReport::from(clock.is_some());
         if at.is_none() && queries.iter().any(|query| matches!(query.shape, Shape::CountContributors(_))) {
             return Err(report.refusal(AnswerReadToken::invalid()));
         }

@@ -151,6 +151,70 @@ impl PhysicalStrategy {
             AccessPath::Total => Self::GroupIndexOnly,
         }
     }
+
+    /// Canonical operator domain owning this physical strategy.
+    pub const fn domain(self) -> PlanDomain {
+        match self {
+            Self::NoAccess
+            | Self::PrimaryKeySeek
+            | Self::OrderedIndexSeek
+            | Self::UnitsSeek
+            | Self::PrimaryColumnarScan
+            | Self::PlaceScan
+            | Self::WholeTableScan => PlanDomain::Scan,
+            Self::JoinExistence
+            | Self::JoinPoints
+            | Self::JoinRuns
+            | Self::JoinBatch
+            | Self::ProbeBatch
+            | Self::ProbeRun => PlanDomain::JoinAccess,
+            Self::JoinNested
+            | Self::JoinSeek
+            | Self::JoinMerge
+            | Self::JoinSorted => PlanDomain::JoinProbe,
+            Self::JoinOrderCosted | Self::JoinOrderStatic => PlanDomain::JoinOrder,
+            Self::GroupIndexOnly
+            | Self::GroupMaintainedDelta
+            | Self::GroupRetainedPages
+            | Self::GroupOrderedSeek
+            | Self::GroupMaterializedFold => PlanDomain::Group,
+            Self::RankVectorApproximate
+            | Self::RankVectorExact
+            | Self::RankSpatialRegion
+            | Self::RankSpatialDistance
+            | Self::RankTextBm25
+            | Self::RankFused => PlanDomain::Rank,
+            Self::WindowStreamingIndex
+            | Self::WindowTopKPerPartition
+            | Self::WindowMaterializedSort => PlanDomain::Window,
+        }
+    }
+
+    /// Whether `self` may legally appear as a rejected alternative under `domain`.
+    ///
+    /// Single-table aggregate planning (`plan_scan`) legitimately spans `Scan` and
+    /// `Group`: an aggregate scan that falls back to `PlaceScan`/`WholeTableScan`
+    /// rejects `GroupIndexOnly`, and a covered `GroupIndexOnly` rejects
+    /// `PlaceScan`/`WholeTableScan`.
+    pub const fn is_rejected_compatible_with(self, domain: PlanDomain) -> bool {
+        if matches!(
+            (domain, self),
+            (PlanDomain::Scan, Self::GroupIndexOnly)
+                | (PlanDomain::Group, Self::PlaceScan | Self::WholeTableScan)
+        ) {
+            return true;
+        }
+        matches!(
+            (domain, self.domain()),
+            (PlanDomain::Scan, PlanDomain::Scan)
+                | (PlanDomain::JoinAccess, PlanDomain::JoinAccess)
+                | (PlanDomain::JoinProbe, PlanDomain::JoinProbe)
+                | (PlanDomain::JoinOrder, PlanDomain::JoinOrder)
+                | (PlanDomain::Group, PlanDomain::Group)
+                | (PlanDomain::Rank, PlanDomain::Rank)
+                | (PlanDomain::Window, PlanDomain::Window)
+        )
+    }
 }
 
 /// How the winning strategy was selected among legal candidates.
@@ -373,6 +437,36 @@ impl PlanReceipt {
             }
         }
         self
+    }
+
+    /// Validate structural, bound, domain-compatibility, uniqueness, and non-contradiction
+    /// invariants of a [`PlanReceipt`] (used by wire codecs and strict admission checks).
+    pub fn is_well_formed(&self) -> bool {
+        if self.rejected.len() > MAX_REJECTED_ALTERNATIVES {
+            return false;
+        }
+        if self.chosen.domain() != self.domain {
+            return false;
+        }
+        for (index, candidate) in self.rejected.iter().enumerate() {
+            if !candidate.strategy.is_rejected_compatible_with(self.domain) {
+                return false;
+            }
+            if candidate.strategy == self.chosen
+                && !(self.chosen == PhysicalStrategy::OrderedIndexSeek
+                    && matches!(
+                        candidate.reason,
+                        RejectionReason::HigherEstimatedCost
+                            | RejectionReason::SpeculationBudgetExhausted
+                    ))
+            {
+                return false;
+            }
+            if self.rejected[..index].contains(candidate) {
+                return false;
+            }
+        }
+        true
     }
 }
 

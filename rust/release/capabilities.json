@@ -78,6 +78,7 @@
     "typed.positioned-witness-events",
     "typed.primary-rows",
     "typed.purge-family-mask",
+    "typed.query-work-plan",
     "typed.range-completeness",
     "typed.reaction-debt",
     "typed.reaction-dues",

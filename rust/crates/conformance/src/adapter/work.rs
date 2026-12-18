@@ -38,7 +38,11 @@ impl Adapter {
             let Some(wire::read_reply::Outcome::Page(page)) = reply.outcome else { return Err("expected a read page".into()) };
             match (report_work, page.work.as_slice()) {
                 (true, [work]) if work.access() == AccessPath::PlaceSeek && work.rows_examined == 2
-                    && work.rows_returned == 0 && work.submit.is_none() => {}
+                    && work.rows_returned == 0 && work.submit.is_none()
+                    && work.plan.as_ref().and_then(|plan| typed::work::plan_receipt_from_wire(plan).ok()).is_some_and(|plan| {
+                        plan.domain == rtdb_typed::planning::PlanDomain::Scan
+                            && plan.chosen == rtdb_typed::planning::PhysicalStrategy::PlaceScan
+                    }) => {}
                 (false, []) => {}
                 (_, work) => return Err(format!("unexpected read work {work:?}").into()),
             }
@@ -51,7 +55,14 @@ impl Adapter {
             }
             let expected = if report_work { 2 } else { 0 };
             if refusal.work.len() != expected
-                || refusal.work.iter().any(|work| work.access() != AccessPath::NoAccess || work.rows_examined != 0 || work.rows_returned != 0)
+                || refusal.work.iter().any(|work| {
+                    work.access() != AccessPath::NoAccess
+                        || work.rows_examined != 0
+                        || work.rows_returned != 0
+                        || work.plan.is_some()
+                        || work.join.is_some()
+                        || work.submit.is_some()
+                })
             {
                 return Err(format!("unexpected refusal work {:?}", refusal.work).into());
             }
@@ -91,6 +102,7 @@ impl Adapter {
             }
             match (report_work, refusal.work.as_slice()) {
                 (true, [work]) if work.access == 0 && work.rows_examined == 0 && work.rows_returned == 0
+                    && work.plan.is_none()
                     && work.submit.as_ref().is_some_and(|submit| submit.guard_checks >= 1) => {}
                 (false, []) => {}
                 (_, work) => return Err(format!("unexpected submit work {work:?}").into()),

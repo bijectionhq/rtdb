@@ -74,7 +74,7 @@ impl HostedCase {
             Self::ReadRequestBytes => &["typed.read-request-bytes"],
             Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
             Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
-            Self::RefusalQueryWork => &["typed.refusal-query-work"],
+            Self::RefusalQueryWork => &["typed.refusal-query-work", "typed.query-work-plan"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
             Self::OrderedUnitBindingProposals => &["typed.ordered-unit-binding-proposals"],

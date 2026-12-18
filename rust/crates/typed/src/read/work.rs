@@ -103,13 +103,14 @@ pub struct ReadEvidence {
     pub registry_covers: BTreeMap<u32, Option<u64>>,
 }
 
-/// A typed read refusal with the cover observed before it refused.
+/// A typed read refusal with the cover and sanitized work observed before it refused.
 #[derive(Debug)]
 pub struct ReadRefusal {
     pub reason: Anomaly,
     pub cover: Option<u64>,
     pub placed: bool,
     pub registry_covers: BTreeMap<u32, Option<u64>>,
+    pub work: Vec<QueryWork>,
 }
 
 impl std::fmt::Display for ReadRefusal {
@@ -162,7 +163,8 @@ impl ReadReport {
 
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
         let ReadEvidence { cover, placed, registry_covers } = self.evidence();
-        ReadRefusal { reason, cover, placed, registry_covers }
+        let work = self.refused();
+        ReadRefusal { reason, cover, placed, registry_covers, work }
     }
 
     pub(super) fn record(&self, work: &[QueryWork]) {
@@ -183,6 +185,10 @@ impl ReadReport {
         for report in &mut work {
             report.choice = None;
             report.plan = None;
+            report.join = None;
+            report.exact_fallback = None;
+            report.index = None;
+            report.secondary_index = None;
             report.rows_returned = 0;
         }
         work
@@ -190,7 +196,7 @@ impl ReadReport {
 }
 
 impl QueryWork {
-    pub(super) fn empty() -> Self {
+    pub fn empty() -> Self {
         Self {
             choice: None,
             plan: None,
@@ -247,6 +253,9 @@ impl QueryWork {
             work.exact &= component.exact;
             work.exact_fallback = work.exact_fallback.or(component.exact_fallback);
         }
+        if !work.exact {
+            work.exact_fallback = None;
+        }
         work
     }
 
@@ -288,8 +297,14 @@ impl QueryWork {
                 | Answer::EmptyRange { .. } => 0,
         } as u64;
         match answer {
-            Answer::Nearest { served, .. } => self.exact = served.exact,
-            Answer::Fused { served, .. } => self.exact = served.iter().flatten().all(|report| report.exact),
+            Answer::Nearest { served, .. } => {
+                self.exact = served.exact;
+                if !self.exact { self.exact_fallback = None; }
+            }
+            Answer::Fused { served, .. } => {
+                self.exact = served.iter().flatten().all(|report| report.exact);
+                if !self.exact { self.exact_fallback = None; }
+            }
             _ => {}
         }
     }
@@ -345,6 +360,11 @@ mod tests {
 
         let report = ReadReport::from(true);
         let mut work = QueryWork::empty();
+        work.path(super::AccessPath::OrderedIndexSeek, Some("by_id"));
+        work.secondary_index = Some("by_right".into());
+        work.join = Some(JoinWork { left_rows_examined: 2, right_rows_examined: 3, right_probes: 1 });
+        work.exact_fallback = Some(ExactFallback::NoActiveRouter);
+        work.rows_returned = 4;
         work.set_plan(PlanReceipt::new(
             PlanDomain::Scan,
             PhysicalStrategy::OrderedIndexSeek,
@@ -355,6 +375,11 @@ mod tests {
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].plan, None);
         assert_eq!(refused[0].choice, None);
+        assert_eq!(refused[0].join, None);
+        assert_eq!(refused[0].exact_fallback, None);
+        assert_eq!(refused[0].index, None);
+        assert_eq!(refused[0].secondary_index, None);
+        assert_eq!(refused[0].rows_returned, 0);
 
         let fused = QueryWork::fused([QueryWork::empty(), QueryWork::empty()].into_iter());
         assert_eq!(
@@ -365,5 +390,13 @@ mod tests {
                 SelectionBasis::DeclarativePreference,
             ))
         );
+
+        let mut approx = QueryWork::empty();
+        approx.exact = false;
+        let mut fallback = QueryWork::empty();
+        fallback.exact_fallback = Some(ExactFallback::NoActiveRouter);
+        let mixed = QueryWork::fused([approx, fallback].into_iter());
+        assert!(!mixed.exact);
+        assert_eq!(mixed.exact_fallback, None);
     }
 }

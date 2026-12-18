@@ -765,14 +765,31 @@ async fn evaluate_pages<S: SectionSource>(
         let mut fuse_inputs = BTreeMap::new();
         let mut work = Vec::new();
         for (number, query) in queries.iter().enumerate() {
+            let item_report = ReadReport::from(clock.is_some());
             let result = if matches!(query.shape, Shape::SpatialJoin { .. }) {
-                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report).await?
+                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report).await
             } else if matches!(query.shape, Shape::NearestJoin { .. }) {
-                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report).await?
+                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report).await
             } else {
                 Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, report,
-                )).await?
+                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, &item_report,
+                )).await
+            };
+            let result = match result {
+                Ok(result) => result,
+                Err(error) => {
+                    if clock.is_some() {
+                        let partial = item_report.refused();
+                        if partial.is_empty() {
+                            work.push(QueryWork::empty());
+                        } else {
+                            work.extend(partial);
+                        }
+                        work.resize_with(queries.len(), QueryWork::empty);
+                        report.record(&work);
+                    }
+                    return Err(error);
+                }
             };
             answers.extend(result.answers);
             work.extend(result.work);
@@ -888,9 +905,21 @@ async fn join_answer<S: SectionSource>(
         return Err(invalid_predicate("No spatial projection"));
     };
     let mut parts = Vec::new();
-    let left = Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, report,
-    )).await?;
+    let sub_report = ReadReport::from(clock.is_some());
+    let left = match Box::pin(evaluate_pages(
+        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, &sub_report,
+    )).await {
+        Ok(left) => left,
+        Err(error) => {
+            if clock.is_some() {
+                parts.extend(sub_report.refused());
+                if !parts.is_empty() {
+                    report.record(&[QueryWork::joined(parts.into_iter())]);
+                }
+            }
+            return Err(error);
+        }
+    };
     let mut answer = left.answers.into_iter().next().expect("one left answer");
     parts.extend(left.work);
     let Answer::Ranked(mut page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
@@ -936,9 +965,21 @@ async fn join_answer<S: SectionSource>(
         let at = skip + number;
         let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32) {
             Some(probe) => {
-                let read = Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, report,
-                )).await?;
+                let sub_report = ReadReport::from(clock.is_some());
+                let read = match Box::pin(evaluate_pages(
+                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, &sub_report,
+                )).await {
+                    Ok(read) => read,
+                    Err(error) => {
+                        if clock.is_some() {
+                            parts.extend(sub_report.refused());
+                            if !parts.is_empty() {
+                                report.record(&[QueryWork::joined(parts.into_iter())]);
+                            }
+                        }
+                        return Err(error);
+                    }
+                };
                 parts.extend(read.work);
                 match read.answers.into_iter().next().map(|answer| answer.answer) {
                     Some(Answer::Ranked(mut page)) => {
@@ -1018,10 +1059,22 @@ async fn nearest_answer<S: SectionSource>(
         cursor.check(cut.basis, generation(&cursor.left))?;
     }
     let mut parts = Vec::new();
-    let read = Box::pin(evaluate_pages(
+    let sub_report = ReadReport::from(clock.is_some());
+    let read = match Box::pin(evaluate_pages(
         captured, admission, definitions, std::slice::from_ref(&query.nearest_left()), cut, scope, erasures, incarnation, clock,
-        report,
-    )).await?;
+        &sub_report,
+    )).await {
+        Ok(read) => read,
+        Err(error) => {
+            if clock.is_some() {
+                parts.extend(sub_report.refused());
+                if !parts.is_empty() {
+                    report.record(&[QueryWork::joined(parts.into_iter())]);
+                }
+            }
+            return Err(error);
+        }
+    };
     let mut answer = read.answers.into_iter().next().expect("one left answer");
     parts.extend(read.work);
     let mut page = match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
@@ -1033,10 +1086,22 @@ async fn nearest_answer<S: SectionSource>(
         let probe = query.nearest_right(row.columns.get(origin)).map_err(invalid_predicate)?;
         let right_page = match probe {
             Some(probe) => {
-                let read = Box::pin(evaluate_pages(
+                let sub_report = ReadReport::from(clock.is_some());
+                let read = match Box::pin(evaluate_pages(
                     captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock,
-                    report,
-                )).await?;
+                    &sub_report,
+                )).await {
+                    Ok(read) => read,
+                    Err(error) => {
+                        if clock.is_some() {
+                            parts.extend(sub_report.refused());
+                            if !parts.is_empty() {
+                                report.record(&[QueryWork::joined(parts.into_iter())]);
+                            }
+                        }
+                        return Err(error);
+                    }
+                };
                 parts.extend(read.work);
                 match read.answers.into_iter().next().map(|answer| answer.answer) {
                     Some(Answer::Ranked(page)) => page,
@@ -1146,6 +1211,14 @@ async fn answer_at<S: SectionSource>(
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
+                if let Some(telemetry) = work.get_mut(number) {
+                    telemetry.path(AccessPath::NoAccess, None);
+                    telemetry.set_plan(PlanReceipt::new(
+                        PlanDomain::Scan,
+                        PhysicalStrategy::NoAccess,
+                        SelectionBasis::OnlyLegalCandidate,
+                    ));
+                }
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
@@ -1361,7 +1434,7 @@ async fn answer_at<S: SectionSource>(
                                     has_primary_columnar_plan: false,
                                     has_secondary_ordered_seek: false,
                                     every_place: query.predicate.every_place(),
-                                    empty_places: places.is_empty(),
+                                    empty_places: false,
                                 });
                                 report.set_plan(scan.receipt);
                             }
@@ -1395,7 +1468,7 @@ async fn answer_at<S: SectionSource>(
                                     has_primary_columnar_plan: false,
                                     has_secondary_ordered_seek: false,
                                     every_place: query.predicate.every_place(),
-                                    empty_places: places.is_empty(),
+                                    empty_places: false,
                                 });
                                 report.set_plan(scan.receipt);
                             }
@@ -1441,6 +1514,14 @@ async fn answer_at<S: SectionSource>(
                             (answer, Some(footprint))
                         }
                         Shape::EmptyRange { index, after, lower, upper } => {
+                            if let Some(telemetry) = telemetry.as_deref_mut() {
+                                telemetry.path(AccessPath::OrderedIndexSeek, Some(index));
+                                telemetry.set_plan(PlanReceipt::new(
+                                    PlanDomain::Scan,
+                                    PhysicalStrategy::OrderedIndexSeek,
+                                    SelectionBasis::OnlyLegalCandidate,
+                                ));
+                            }
                             empty_range::answer(captured, defined, query, index, *after, lower, upper, cut, admission).await?
                         }
                         _ => unreachable!("only section queries reach section evaluation"),

@@ -319,6 +319,107 @@ message QueryWork {
     NO_ACTIVE_ROUTER = 2;
   }
   ExactFallback exact_fallback = 16;
+  // Disclosure-safe physical planning receipt for a completed non-Describe read.
+  // Absent on Describe reads, refused reads, and Submit work reports.
+  PlanReceipt plan = 17;
+}
+
+// Disclosure-safe physical planning receipt naming the chosen strategy,
+// selection basis, and bounded rejected alternatives (at most 8 entries).
+// Carries zero raw internal estimates, protected literals, or hidden counts.
+message PlanReceipt {
+  enum PlanDomain {
+    PLAN_DOMAIN_UNSPECIFIED = 0;
+    SCAN = 1;
+    JOIN_ACCESS = 2;
+    JOIN_PROBE = 3;
+    JOIN_ORDER = 4;
+    GROUP = 5;
+    RANK = 6;
+    WINDOW = 7;
+  }
+
+  enum PhysicalStrategy {
+    PHYSICAL_STRATEGY_UNSPECIFIED = 0;
+    NO_ACCESS = 1;
+    PRIMARY_KEY_SEEK = 2;
+    ORDERED_INDEX_SEEK = 3;
+    UNITS_SEEK = 4;
+    PRIMARY_COLUMNAR_SCAN = 5;
+    PLACE_SCAN = 6;
+    WHOLE_TABLE_SCAN = 7;
+    JOIN_EXISTENCE = 8;
+    JOIN_POINTS = 9;
+    JOIN_RUNS = 10;
+    JOIN_BATCH = 11;
+    PROBE_BATCH = 12;
+    PROBE_RUN = 13;
+    JOIN_NESTED = 14;
+    JOIN_SEEK = 15;
+    JOIN_MERGE = 16;
+    JOIN_SORTED = 17;
+    JOIN_ORDER_COSTED = 18;
+    JOIN_ORDER_STATIC = 19;
+    GROUP_INDEX_ONLY = 20;
+    GROUP_MAINTAINED_DELTA = 21;
+    GROUP_RETAINED_PAGES = 22;
+    GROUP_ORDERED_SEEK = 23;
+    GROUP_MATERIALIZED_FOLD = 24;
+    RANK_VECTOR_APPROXIMATE = 25;
+    RANK_VECTOR_EXACT = 26;
+    RANK_SPATIAL_REGION = 27;
+    RANK_SPATIAL_DISTANCE = 28;
+    RANK_TEXT_BM25 = 29;
+    RANK_FUSED = 30;
+    WINDOW_STREAMING_INDEX = 31;
+    WINDOW_TOP_K_PER_PARTITION = 32;
+    WINDOW_MATERIALIZED_SORT = 33;
+  }
+
+  enum SelectionBasis {
+    SELECTION_BASIS_UNSPECIFIED = 0;
+    ONLY_LEGAL_CANDIDATE = 1;
+    COMPLETE_ZERO = 2;
+    COST_ESTIMATED = 3;
+    DECLARATIVE_PREFERENCE = 4;
+    ADAPTIVE_RUNTIME = 5;
+    DETERMINISTIC_FALLBACK = 6;
+  }
+
+  enum RejectionReason {
+    REJECTION_REASON_UNSPECIFIED = 0;
+    DISALLOWED_BY_DISCLOSURE = 1;
+    REQUIRES_EXACT_ANSWER = 2;
+    CONTINUATION_FORBIDS_APPROXIMATE = 3;
+    STAGED_OVERLAY_PRESENT = 4;
+    EXPIRY_PROJECTION_REQUIRED = 5;
+    VALID_TIME_INCOMPATIBLE = 6;
+    ERASURE_UNIT_SENSITIVE = 7;
+    MISSING_INDEX = 8;
+    ORDER_NOT_SATISFIED = 9;
+    NON_UNIQUE_KEY = 10;
+    RESIDUAL_PREDICATE_PRESENT = 11;
+    OVERFLOW_REQUIRES_COMPLETE_FOLD = 12;
+    EAGER_BOUND_CHECK_REQUIRED = 13;
+    OVER_MEMORY_BOUND = 14;
+    NO_ACTIVE_ROUTER = 15;
+    NO_RETAINED_STATE = 16;
+    NOT_DELTA_ELIGIBLE = 17;
+    HIGHER_ESTIMATED_COST = 18;
+    SPECULATION_BUDGET_EXHAUSTED = 19;
+    STATISTICS_UNAVAILABLE = 20;
+    UNSUPPORTED_SHAPE = 21;
+  }
+
+  message RejectedCandidate {
+    PhysicalStrategy strategy = 1;
+    RejectionReason reason = 2;
+  }
+
+  PlanDomain domain = 1;
+  PhysicalStrategy chosen = 2;
+  SelectionBasis basis = 3;
+  repeated RejectedCandidate rejected = 4;
 }
 
 message JoinWork {

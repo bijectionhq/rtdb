@@ -2316,6 +2316,21 @@ mod tests {
             assert_eq!(work.served_by_replica, Some(false));
             assert_eq!(work.access, proto::query_work::AccessPath::PlaceSeek as i32);
             assert_eq!((work.rows_examined, work.rows_returned), (0, 0));
+            let decoded_plan = rtdb_adapter_api::typed::work::plan_receipt_from_wire(
+                work.plan.as_ref().expect("live read carries plan receipt"),
+            ).unwrap();
+            assert_eq!(
+                decoded_plan,
+                rtdb_typed::planning::PlanReceipt::with_rejected(
+                    rtdb_typed::planning::PlanDomain::Scan,
+                    rtdb_typed::planning::PhysicalStrategy::PlaceScan,
+                    rtdb_typed::planning::SelectionBasis::DeterministicFallback,
+                    [rtdb_typed::planning::RejectedCandidate::new(
+                        rtdb_typed::planning::PhysicalStrategy::GroupIndexOnly,
+                        rtdb_typed::planning::RejectionReason::MissingIndex,
+                    )],
+                )
+            );
         }
 
         #[tokio::test]
@@ -2794,6 +2809,11 @@ mod tests {
             let page = chunks.next().await.unwrap().unwrap();
             assert_eq!(page.cut.unwrap().position, basis.position());
             assert_eq!(page.work[0].served_by_replica, Some(true));
+            let replica_plan = rtdb_adapter_api::typed::work::plan_receipt_from_wire(
+                page.work[0].plan.as_ref().expect("replica read carries plan receipt"),
+            ).unwrap();
+            assert_eq!(replica_plan.domain, rtdb_typed::planning::PlanDomain::Scan);
+            assert_eq!(replica_plan.chosen, rtdb_typed::planning::PhysicalStrategy::PlaceScan);
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
             let ahead = rtdb_value::coord::Cut::new(basis.database_id(), applied.position() + 1);
             assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());

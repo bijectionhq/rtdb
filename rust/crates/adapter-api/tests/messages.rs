@@ -17,3 +17,35 @@ fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {
     assert_eq!(request.encode_to_vec(), encoded);
     assert_eq!(HeadsRequest::decode(encoded.as_slice()).unwrap(), request);
 }
+
+#[test]
+fn query_work_plan_receipt_round_trips_over_protobuf_wire_bytes() {
+    use rtdb_adapter_api::{
+        data::v1::{QueryWork, query_work},
+        typed::work::{plan_receipt_from_wire, plan_receipt_to_wire},
+    };
+    use rtdb_typed::planning::{
+        PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis,
+    };
+
+    let receipt = PlanReceipt::with_rejected(
+        PlanDomain::Scan,
+        PhysicalStrategy::PlaceScan,
+        SelectionBasis::DeterministicFallback,
+        [RejectedCandidate::new(
+            PhysicalStrategy::GroupIndexOnly,
+            RejectionReason::MissingIndex,
+        )],
+    );
+    let wire = QueryWork {
+        access: query_work::AccessPath::PlaceSeek as i32,
+        executor: query_work::Executor::TypedPages as i32,
+        exact: true,
+        plan: Some(plan_receipt_to_wire(&receipt)),
+        ..Default::default()
+    };
+    let encoded = wire.encode_to_vec();
+    let decoded = QueryWork::decode(encoded.as_slice()).unwrap();
+    assert_eq!(decoded, wire);
+    assert_eq!(plan_receipt_from_wire(decoded.plan.as_ref().unwrap()).unwrap(), receipt);
+}

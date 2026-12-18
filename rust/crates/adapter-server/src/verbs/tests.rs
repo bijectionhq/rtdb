@@ -2523,7 +2523,19 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
 fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     let (register_version, register_digest) = ungrouped_register();
     let answer = proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() };
-    let work = proto::QueryWork { access: proto::query_work::AccessPath::PlaceSeek as i32, ..Default::default() };
+    let place_plan = proto::PlanReceipt {
+        domain: proto::plan_receipt::PlanDomain::Scan as i32,
+        chosen: proto::plan_receipt::PhysicalStrategy::PlaceScan as i32,
+        basis: proto::plan_receipt::SelectionBasis::OnlyLegalCandidate as i32,
+        rejected: Vec::new(),
+    };
+    let work = proto::QueryWork {
+        access: proto::query_work::AccessPath::PlaceSeek as i32,
+        executor: proto::query_work::Executor::TypedPages as i32,
+        exact: true,
+        plan: Some(place_plan.clone()),
+        ..Default::default()
+    };
     let mut page = proto::ReadPage {
         answers: vec![answer.clone(), answer],
         register_version,
@@ -2534,13 +2546,52 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     assert!(data::read_page(&page, 2, true).is_err());
     page.work.push(work.clone());
     assert!(data::read_page(&page, 2, true).is_err());
-    page.work.push(work);
+    page.work.push(work.clone());
     assert!(data::read_page(&page, 2, true).is_ok());
     assert!(data::read_page(&page, 2, false).is_err());
     page.work[1].access = 0;
     assert!(data::read_page(&page, 2, true).is_err());
     page.work[1].access = i32::MAX;
     assert!(data::read_page(&page, 2, true).is_err());
+
+    // Non-Describe completed read must carry a valid, consistent PlanReceipt.
+    page.work[1] = work.clone();
+    page.work[1].plan = None;
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work[1].plan = Some(proto::PlanReceipt {
+        domain: proto::plan_receipt::PlanDomain::Group as i32,
+        ..place_plan.clone()
+    });
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work[1].plan = Some(proto::PlanReceipt {
+        chosen: proto::plan_receipt::PhysicalStrategy::WholeTableScan as i32,
+        ..place_plan.clone()
+    });
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work[1] = proto::QueryWork { submit: Some(proto::SubmitWork::default()), ..work.clone() };
+    assert!(data::read_page(&page, 2, true).is_err());
+
+    // Describe answers legitimately omit PlanReceipt and must reject a non-absent plan.
+    let described = proto::Answer {
+        answer: Some(proto::answer::Answer::Described(proto::Described::default())),
+        ..Default::default()
+    };
+    let mut describe_page = proto::ReadPage {
+        answers: vec![described],
+        register_version: page.register_version,
+        register_digest: page.register_digest,
+        work: vec![proto::QueryWork {
+            access: proto::query_work::AccessPath::NoAccess as i32,
+            executor: proto::query_work::Executor::TypedPages as i32,
+            exact: true,
+            plan: None,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(data::read_page(&describe_page, 1, true).is_ok());
+    describe_page.work[0].plan = Some(place_plan);
+    assert!(data::read_page(&describe_page, 1, true).is_err());
 }
 
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {

@@ -76,13 +76,19 @@ pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
 }
 
 pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work: bool) -> Result<(), Status> {
-    use proto::query_work::AccessPath;
     if page.answers.len() != query_count || page.answers.iter().any(|answer| answer.answer.is_none())
         || page.register_version == 0 || page.register_digest.len() != 32
         || page.work.len() != (if report_work { query_count } else { 0 })
-        || page.work.iter().any(|work| work.access == 0 || AccessPath::try_from(work.access).is_err())
     {
         return Err(internal("invalid adapter read page"));
+    }
+    if report_work {
+        for (work, answer) in page.work.iter().zip(&page.answers) {
+            let expect_plan = !matches!(answer.answer, Some(proto::answer::Answer::Described(_)));
+            if rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).is_err() {
+                return Err(internal("invalid adapter read page"));
+            }
+        }
     }
     Ok(())
 }

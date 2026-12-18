@@ -614,6 +614,7 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         exact: work.exact,
         member_roots: work.member_roots,
         submit: None,
+        plan: work.plan.as_ref().map(typed_wire::work::plan_receipt_to_wire),
     }
 }
 
