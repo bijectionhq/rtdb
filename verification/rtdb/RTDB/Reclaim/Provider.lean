@@ -899,29 +899,51 @@ def book : Attempts := fun domain child id =>
 -- Database 1 denotes CHILD. The previously checked successor 77 is
 -- historical here. A recorded loss uses no successor test in the swept arm.
 def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop none with
-  ending := ⟨1, 8, .lost 77⟩, tombstone := true, parent := some 42 }
+  ending := ⟨1, 9, .lost 77⟩, tombstone := true, successorRootedOrEnded := false, parent := some 42 }
 def first : Page := ⟨3, 1, [(2, 8)], some 77⟩
 def second : Page := ⟨3, 1, [(4, 11)], none⟩
 def restart : Page := ⟨3, 1, [(4, 14)], none⟩
-def finalPage : Page := ⟨3, 1, [(4, 17)], none⟩
+def sweptAttempt : Page := ⟨3, 1, [(4, 17)], none⟩
+def finalPage : Page := ⟨3, 1, [(4, 20)], none⟩
 def short : List Page := [{ first with next := none }]
+
+-- Loss 1 → 77 still counts as a live child. The initial plan can
+-- retire roots but cannot install a tombstone. On a subsequent Retired
+-- observation, Rust translates Sweep into the deferred tombstone plan.
+def loss : Kernel.Evidence :=
+  { e with tombstone := false, lineageHolds := true, successorRootedOrEnded := true,
+    hasForkStagingWriters := true, progressSwept := false, ledgerSwept := false }
+
+def retired (pages : List Page) : Kernel.Evidence :=
+  { loss with hasFinalRetirement := true, successorRootedOrEnded := false,
+    hasForkStagingWriters := observed book 3 1 pages }
+
+theorem retirement_with_live_successor :
+    Kernel.verdict { loss with successorRootedOrEnded := false } = .await (.successorUnrooted 77) ∧
+    Kernel.verdict loss = .retire ⟨1, true, none⟩ ∧
+    Kernel.verdict (retired [first, second]) = .await .forkStagingActive ∧
+    Kernel.verdict (retired [restart]) = .await .lineageHoldsRemain ∧
+    terminal book 3 [restart] (retired [restart]) = none ∧
+    Kernel.verdict { (retired [restart]) with lineageHolds := false } = .sweep := by
+  decide
 
 -- A terminal driver discards all navigation at process loss. The evidence
 -- function is the authoritative inventory read at the indicated position.
 def postScan (pages : List Page) (inventory : Nat → Kernel.Evidence)
-    (sample : Nat) : Option Kernel.Verdict :=
-  if (reads pages).all (fun r => decide (r.2 < sample)) then
+    (stop sample : Nat) : Option Kernel.Verdict :=
+  if decide (stop < sample) && (reads pages).all (fun r => decide (r.2 ≤ stop)) then
     terminal book 3 pages (inventory sample)
   else none
 
 def inventoryAt (t : Nat) : Kernel.Evidence :=
-  { e with remainingObjects := decide (2 ≤ t ∧ t < 16) }
+  { e with tombstone := decide (16 ≤ t), remainingObjects := decide (2 ≤ t ∧ t < 19) }
 
 theorem fresh_inventory :
-    postScan [first] inventoryAt 9 = none ∧
-    postScan [restart] inventoryAt 1 = none ∧
-    postScan [restart] inventoryAt 15 = some .sweep ∧
-    postScan [finalPage] inventoryAt 18 = some (.gone 1) := by
+    postScan [first] inventoryAt 8 18 = none ∧
+    postScan [⟨3, 1, [], none⟩] inventoryAt 20 19 = none ∧
+    postScan [sweptAttempt] inventoryAt 17 1 = none ∧
+    postScan [sweptAttempt] inventoryAt 17 18 = some .sweep ∧
+    postScan [finalPage] inventoryAt 20 21 = some (.gone 1) := by
   decide
 
 theorem changed_page :
@@ -957,35 +979,35 @@ theorem misplaced :
 
 theorem restarted_grant :
     ∀ d ∈ debtRow.uploads, d.atKey 3 1 4 ∧
-      ∃ trial ∈ d.trials, trial.1 ≤ 17 ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ 20 ∧
       trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
-  have listed : Covers book 3 1 [finalPage] 16 17 := by
+  have listed : Covers book 3 1 [finalPage] 19 20 := by
     intro id a row live
     by_cases current : id = 4
     · subst id
-      exact ⟨17, by decide, by decide, by decide⟩
-    have held := live 16 (by decide) (by decide)
+      exact ⟨20, by decide, by decide, by decide⟩
+    have held := live 19 (by decide) (by decide)
     by_cases c : id = 0
     · subst id
-      have eq : late = a := Option.some.inj row
+      have eq : late = a := by simpa [book] using row
       rw [← eq] at held
-      exact False.elim ((by decide : late.blocks 16 ≠ true) held)
+      exact False.elim ((by decide : late.blocks 19 ≠ true) held)
     by_cases b : id = 1
     · subst id
-      have eq : earlier = a := Option.some.inj row
+      have eq : earlier = a := by simpa [book] using row
       rw [← eq] at held
-      exact False.elim ((by decide : earlier.blocks 16 ≠ true) held)
+      exact False.elim ((by decide : earlier.blocks 19 ≠ true) held)
     by_cases prior : id = 2
     · subst id
-      have eq : (⟨1, 2, []⟩ : Attempt) = a := Option.some.inj row
+      have eq : (⟨1, 2, []⟩ : Attempt) = a := by simpa [book] using row
       rw [← eq] at held
       simp [Attempt.blocks] at held
     simp [book, c, b, prior, current] at row
-  have fresh : terminal book 3 [finalPage] (inventoryAt 18) = some (.gone 1) :=
-    fresh_inventory.2.2.2
+  have fresh : terminal book 3 [finalPage] (inventoryAt 21) = some (.gone 1) :=
+    fresh_inventory.2.2.2.2
   exact (grant_requires_payments (book := book) (domain := 3) (pages := [finalPage])
-    (start := 16) (stop := 17) (e := inventoryAt 18) (db := 1) (f := ⟨4,5,19⟩)
+    (start := 19) (stop := 20) (e := inventoryAt 21) (db := 1) (f := ⟨4,16,22⟩)
     (id := 4) (a := debtRow) (first := 3) (second := 3) (third := 3)
     (by decide) (by decide) listed fresh rfl keyed (by simp [passes])).2
 
@@ -1017,7 +1039,8 @@ theorem wrong_attempt (h wrong : Handle) (different :
   simp [removes, mismatch]
 
 theorem late_attempt :
-    ¬ passes ⟨4,5,12⟩ 9 10 11 12 ∧ ¬ passes ⟨4,5,12⟩ 14 15 16 17 := by
+    ¬ passes ⟨4,16,22⟩ 9 10 11 12 ∧ ¬ passes ⟨4,16,22⟩ 14 15 16 17 ∧
+    ¬ passes ⟨4,16,22⟩ 23 24 25 26 := by
   simp [passes]
 
 end Pages

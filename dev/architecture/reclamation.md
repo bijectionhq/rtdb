@@ -94,7 +94,10 @@ A failover or re-seating takes the same database over, so one head covers every 
 
 A clean pass records a candidate on the head and a later pass certifies it after its witnessed lease deadline.
 A loss release records final retirement before collection can proceed.
-The first release requires the named successor's own registered root or a checked drop of that successor.
+The first release requires the named successor's registered root, checked ending or admitted disposal.
+While that successor remains linked, retirement takes the lost database's roots without installing its tombstone.
+A later pass still waits for staging and lineage holds to clear before requesting the deferred tombstone.
+Discharging the last provider handle alone cannot authorize series destruction.
 A loss whose roots, retirement and lineage have been collected cannot start release again.
 
 ## Exact census and first moments

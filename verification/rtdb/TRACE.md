@@ -494,7 +494,8 @@ Only an unsent allocation can rely on allocation release alone.
 ForkObligation::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.
 ForkStaging::scan_until visits at most 128 keys per page and may require arbitrarily many pages.
 Fork.Debt.conservation and Fork.Pages.interrupted_family retain each unpaid sibling across interrupted scans and a lost successful reply.
-Fork.Pages.fresh_inventory requires a fresh observation after scanning.
+Fork.Pages.retirement_with_live_successor defers the tombstone while staging or lineage holds remain.
+Fork.Pages.fresh_inventory requires a fresh observation after scan completion, including an empty page.
 Fork.bounded_settlement charges one joint provider, readback and CAS window per remaining obligation in a fixed family.
 Permanent uncertainty has no such bound.
 Fork.resolve_turn, exact_removal and readback_payment require that receipt, provider evidence, a matching current slot and actual CAS landing.
