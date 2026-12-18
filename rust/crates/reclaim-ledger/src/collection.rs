@@ -1820,7 +1820,7 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let encoded = serde_json::to_vec(&cursor).map(Bytes::from).map_err(|_| malformed_retirement())?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
-        loop {
+        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let applied = match self.store.get_tagged(&key).await? {
                 None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
@@ -1830,6 +1830,7 @@ impl<'a> CollectionRecords<'a> {
                 return Ok(());
             }
         }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     pub async fn clear_key_sweep_cursor(&self, database: Uuid) -> Result<()> {
@@ -1931,7 +1932,7 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<()> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
-        loop {
+        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
             let current: RetiredKeyLeases = match &observed {
@@ -1952,6 +1953,7 @@ impl<'a> CollectionRecords<'a> {
                 return Ok(());
             }
         }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
@@ -2284,6 +2286,8 @@ impl<'a> CollectionRecords<'a> {
 }
 
 const MAX_RETIRED_KEY_LEASES: usize = 64;
+/// Contended navigation or custody records defer to the next pass.
+const MAX_KEY_SWEEP_CAS_ATTEMPTS: usize = 8;
 
 /// Stable scope that a persisted [`KeySweepCursor`] belongs to. A scope change resets the cursor
 /// to the beginning of the database's segment-key namespace.
@@ -3410,6 +3414,21 @@ mod tests {
             (rival_s2, row(10, 15, false, SegmentRetirementState::Pending)),
         ];
         assert!(!journal_tiles_predecessor_prefix(&overlapping, s2, 10, 15));
+    }
+
+    #[tokio::test]
+    async fn full_residual_custody_allows_retries_but_defers_new_sends() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(913);
+        for id in 1..=rtdb_log::MAX_KEY_DISCOVERY_PAGE {
+            records.register_segment_lease(db, SegmentId(id as u128), Lsn(3), Lsn(5)).await.unwrap();
+        }
+        let before = records.retired_key_leases(db).await.unwrap();
+        records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.unwrap();
+        let deferred = records.register_segment_lease(db, SegmentId(999), Lsn(3), Lsn(5)).await.unwrap_err();
+        assert_eq!(deferred.code, rtdb_log::log_error(Refusal::Busy).code);
+        assert_eq!(records.retired_key_leases(db).await.unwrap(), before);
     }
 
     #[tokio::test]

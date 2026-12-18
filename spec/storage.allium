@@ -456,6 +456,8 @@ entity PublicationReceipt {
 -- A fork descended from a regional replacement shares its founder and is a family member.
 -- A declared-loss successor of an imported root retains the imported root's lineage and role.
 -- Terminal disposal punctures staged payload custody while the birth record still identifies its lineage.
+-- Lease custody and sweep cursor updates defer with Busy after eight compare-and-set attempts.
+-- Full custody allows retries of registered identities and refuses new sends until a slot is released.
 -- RetiredKeyLeases keeps at most 64 pending residual segment identities per database alongside the scoped deadlines.
 -- An unresolved identity holds every erase and disposal until a fresh witnessed deadline taken after positive regional retirement replaces it in one compare-and-set.
 -- KeySweepCursor binds live progress to the writer epoch, checkpoint identity, root, cut and drop limit as well as head and barrier.
