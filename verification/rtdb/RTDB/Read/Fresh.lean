@@ -176,3 +176,69 @@ example : accept .principal false ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩
 example : accept .principal true ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩ = true := by decide
 
 end RTDB.Read.Fresh.WireClock
+
+namespace RTDB.Read.Fresh.WireClock
+
+/-- The signer identity includes both the authenticated cell and pool.
+A cut seal binds bounds but carries no challenge or elapsed sample. -/
+theorem unique_route (s t : Slot) (c d : Cut) (e : Envelope)
+    (first : accept (.capability (some s)) false c e = true)
+    (second : accept (.capability (some t)) false d e = true) :
+    s = t ∧ c = d := by
+  have same := ((capability_binding s c e).mp first).2.symm.trans
+    ((capability_binding t d e).mp second).2
+  simpa [statement] using same
+
+/-- Boot is the lifetime of the process-local RoundTimer, never a field recovered from a seal.
+Logkeeper checks the signed cell and challenge against the request in Clock::round.
+The clock scope is cell-wide even when the adapter seal is pool-specific. -/
+structure Challenge where
+  cell : Nat
+  nonce : Nat
+  boot : Nat
+  startNs : Nat
+
+inductive Evidence where
+  | offline (cut : Cut) (bounds : Envelope)
+  | measured (signedCell signedNonce boot endNs : Nat)
+
+/-- Admission to quorum verification, before the pure signed cluster test. -/
+def duration (q : Challenge) : Evidence → Option Nat
+  | .offline _ _ => none
+  | .measured cell nonce boot stop =>
+    if q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop then
+      some ((stop - q.startNs + 999) / 1000)
+    else none
+
+theorem online_origin (q : Challenge) (cell nonce boot stop us : Nat)
+    (accepted : duration q (.measured cell nonce boot stop) = some us) :
+    q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop ∧
+    stop - q.startNs ≤ us * 1000 ∧ us * 1000 < stop - q.startNs + 1000 := by
+  unfold duration at accepted
+  split at accepted
+  · rename_i h
+    cases accepted
+    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2, by omega, by omega⟩
+  · contradiction
+
+theorem timed_reply_is_offline (q : Challenge) (a : Authority) (o : Origin) (c : Cut)
+    (f : Option Fleet) (e : Envelope) (sent : emit a o c f = .timed o c e) :
+    accept a true c e = true ∧ duration q (.offline c e) = none :=
+  ⟨(timed_coverage a o c f e sent).2, rfl⟩
+
+/-- Strengthening recomputes each input of the order statistic from its signed time.
+The once-widened output is the input to DbHead.effective_retry_floor. -/
+def lowerInput (atUs : Int) (signed policy : Bounds) : Int :=
+  atUs - Int.ofNat (max signed.ahead policy.ahead)
+
+theorem strengthen_input (atUs : Int) (signed old requested : Bounds) :
+    lowerInput atUs signed (fleetBounds ⟨old, some requested⟩) =
+      min (lowerInput atUs signed old) (lowerInput atUs signed requested) := by
+  simp only [lowerInput, fleetBounds]
+  omega
+
+example : duration ⟨1, 3, 5, 0⟩ (.measured 1 3 6 1000) = none := by decide
+example : duration ⟨1, 3, 5, 0⟩ (.measured 1 2 5 1000) = none := by decide
+example : duration ⟨1, 3, 5, 0⟩ (.measured 2 3 5 1000) = none := by decide
+
+end RTDB.Read.Fresh.WireClock

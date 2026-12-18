@@ -153,6 +153,11 @@ pub struct ForkTimeWitness {
 impl ForkTimeWitness {
     /// Constructs a validated witness from a live [`rtdb_log::Witnessed`] round.
     pub fn from_witnessed(witnessed: rtdb_log::Witnessed) -> Result<Self> {
+        if !witnessed.is_online() {
+            return Err(Anomaly::from_code(
+                rtdb_log::errors::UNWITNESSED, "ForkTime requires a measured online round",
+            ));
+        }
         Self::from_verified(
             witnessed.lower().0,
             witnessed.upper().0,
@@ -162,7 +167,7 @@ impl ForkTimeWitness {
     }
 
     /// Constructs a validated witness from verified bounds components.
-    pub fn from_verified(
+    fn from_verified(
         lo_micros: i64,
         hi_micros: i64,
         policy_floor: ClockBounds,

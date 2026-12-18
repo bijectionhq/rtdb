@@ -464,3 +464,8 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 Control reclamation uses the rank sample in cell/src/control/reclamation.rs and the exact clock and navigation writes in cell-records/src/records/{receipt_clock,receipt_reclamation}.rs.
 RTDB.Cell.ReceiptRace.Clock.ordered_sample, delayed_helper, blocked_projection, crash_history and interrupted_window cover conditional publication, replay and reservation under X-2.
 The shell binding is authz-receipt-birth.json.
+
+RTDB.Read.Fresh.WireClock.unique_route and timed_reply_is_offline separate adapter-api evidence/clock_bounds.rs cut authentication from measured log/src/time.rs rounds.
+online_origin assumes process-local timer lifetime and Logkeeper src/log/clock.rs challenge binding.
+strengthen_input models the per-answer lower input of law/src/clock.rs, leaving the quorum and signed cluster checks to Logkeeper.
+The shell bindings are authz-receipt-birth.json and exact-before-fence.json.

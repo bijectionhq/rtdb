@@ -809,3 +809,9 @@ invariant DeclaredLossCoversSuffix {
 -- Each verified physical packet retains its sending seat, witness, stand, end and observed authority through settlement.
 -- Settlement requires the same database and live seat and either that opening or its retained owned successor covering the full packet.
 -- A historical observation, withdrawn seat, unknown sending stand or forgotten successor cannot settle a callback.
+
+-- Online cell, seated and idle stamp rounds require two ordered readings of the same process-local suspend-counting clock.
+-- Missing samples, regression and duration overflow refuse the round.
+-- Round duration in microseconds rounds upward before Logkeeper rate inflation.
+-- A restart destroys the in-flight timer and requires a fresh challenge.
+-- Logkeeper authenticates the response against the issued nonce and scope before RTDB strengthens the same signed answers under the requested floor.

@@ -13,6 +13,14 @@ from shell_tests.base import ShellCase
 class ControlPlaneShellTests(ShellCase):
     def test_fork_time_policy_reaches_the_witness(self):
         for law, original, replacement in (
+            ("offline evidence cannot enter ForkTime through the keeper producer",
+             "if !witnessed.is_online()", "if false"),
+            ("scope round brackets the network and strengthens the same verified answers",
+             "round.strengthen_policy(final_floor)", "Ok(round)"),
+            ("authority brackets the roster sample",
+             "records.active_authority_incarnation(cell).await? == authority", "true"),
+            ("navigation reserves before dispatch and finishes on its successor",
+             "observed_backlog = Some(reserved);", "drop(reserved);"),
             ("the receiver returns both bounds of the requested witness",
              "policy_floor: witness.policy_floor()", "policy_floor: witness.effective_bounds()"),
             ("node heads forward the requested minimum", "self.seats.fork_time(minimum)", "self.seats.fork_time(Default::default())"),

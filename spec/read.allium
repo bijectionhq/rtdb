@@ -1818,3 +1818,6 @@ entity ReadWithEpoch {
 -- The verifier checks cell and pool from the authenticated root set as well as activation, key, database, position, optional timestamp and all bounds.
 -- Only a configured principal on authenticated transport accepts an empty seal for timing.
 -- The seal does not distinguish reply verbs, which come from RPC dispatch.
+
+-- ClockBoundsEvidence binds the fleet envelope to the returned cut on the authenticated route.
+-- Even a valid timed reply supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.

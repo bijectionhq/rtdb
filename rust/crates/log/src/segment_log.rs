@@ -933,9 +933,9 @@ impl SegmentLog {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let stand = seat.stand();
         let segment = &stand.segment;
-        let timer = crate::time::RoundTimer::start();
+        let timer = crate::time::RoundTimer::start()?;
         let stamps = seat.log.fresh_stamps(segment).await?;
-        let round_duration_us = timer.elapsed_us();
+        let round_duration_us = timer.elapsed_us()?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
         let round = stamps.verify_online_round(

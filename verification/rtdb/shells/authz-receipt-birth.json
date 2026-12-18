@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/timing.rs"],
+      "require": {
+        "offline evidence cannot enter ForkTime through the keeper producer": "(?s)pub fn from_witnessed.*?if !witnessed\\.is_online\\(\\).*?return Err.*?Self::from_verified"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/time.rs"],
+      "require": {
+        "scope round brackets the network and strengthens the same verified answers": "(?s)pub async fn witness_scope_for_policy.*?RoundTimer::start\\(\\)\\?;.*?self\\.log\\.clock\\.witness.*?timer\\.elapsed_us\\(\\)\\?;.*?verify_online_round.*?round\\.strengthen_policy.*?self\\.advance_online"
+      }
+    },
+    {
       "paths": ["rust/crates/cell/src/lifecycle/acts/reads.rs"],
       "require": {
         "the receiver returns both bounds of the requested witness": "LifecycleRead::ForkTime \\{ minimum \\} => \\{\\s+let witness = self\\.heads\\.fork_time\\(minimum\\)\\.await\\?;\\s+LifecycleReadAnswer::ForkTime \\{\\s+lo_micros: witness\\.lo_micros\\(\\),\\s+hi_micros: witness\\.hi_micros\\(\\),\\s+policy_floor: witness\\.policy_floor\\(\\),\\s+effective_bounds: witness\\.effective_bounds\\(\\),\\s+\\}\\s+\\}"

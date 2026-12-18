@@ -27,30 +27,27 @@ use crate::seat::Stand;
 ///
 /// Uses `rtdb_effects::SystemEffects::through_suspend()` (`CLOCK_BOOTTIME` on Linux,
 /// `CLOCK_MONOTONIC` on Apple) so a host VM suspend/live-migration mid-round is
-/// included in `round_duration_us`, falling back to `std::time::Instant` on
-/// platforms without a boot clock (Phase 8 Lane 05, C15-08).
-pub(crate) struct RoundTimer {
-    boot_start: Option<Duration>,
-    instant_start: std::time::Instant,
-}
+/// included in the observed duration. This process-local sample cannot cross a restart.
+pub(crate) struct RoundTimer(Duration);
 
 impl RoundTimer {
-    pub(crate) fn start() -> Self {
+    pub(crate) fn start() -> Result<Self> {
         use rtdb_effects::Monotonic as _;
-        Self {
-            boot_start: rtdb_effects::system::SystemEffects::new().through_suspend(),
-            instant_start: std::time::Instant::now(),
-        }
+        rtdb_effects::system::SystemEffects::new().through_suspend()
+            .map(Self)
+            .ok_or_else(|| unwitnessed("no suspend-counting clock for keeper round"))
     }
 
-    pub(crate) fn elapsed_us(&self) -> u64 {
+    pub(crate) fn elapsed_us(self) -> Result<u64> {
         use rtdb_effects::Monotonic as _;
-        let instant_elapsed = self.instant_start.elapsed();
-        let elapsed = match (self.boot_start, rtdb_effects::system::SystemEffects::new().through_suspend()) {
-            (Some(start), Some(end)) => end.saturating_sub(start).max(instant_elapsed),
-            _ => instant_elapsed,
-        };
-        u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+        self.finish(rtdb_effects::system::SystemEffects::new().through_suspend())
+    }
+
+    fn finish(self, end: Option<Duration>) -> Result<u64> {
+        let elapsed = end.and_then(|sample| sample.checked_sub(self.0))
+            .ok_or_else(|| unwitnessed("keeper round lost its suspend-counting clock"))?;
+        u64::try_from(elapsed.as_nanos().div_ceil(1_000))
+            .map_err(|_| unwitnessed("keeper round duration overflow"))
     }
 }
 
@@ -330,9 +327,9 @@ impl crate::segment_log::SeatedLog {
         if stand.segment.db() != &self.log.db {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
-        let timer = RoundTimer::start();
+        let timer = RoundTimer::start()?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let round_duration_us = timer.elapsed_us();
+        let round_duration_us = timer.elapsed_us()?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
         let round = stamps.verify_online_round(
@@ -453,9 +450,9 @@ impl KeeperTime {
             return Err(unwitnessed("the requested clock policy floor is invalid"));
         }
         let requested_floor = self.log.policy_floor().join(minimum_policy);
-        let timer = RoundTimer::start();
+        let timer = RoundTimer::start()?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
-        let round_duration_us = timer.elapsed_us();
+        let round_duration_us = timer.elapsed_us()?;
         let round = witnessed.verify_online_round(
             &self.log.db.cell,
             self.log.verifier.as_ref(),
@@ -529,6 +526,16 @@ impl crate::DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_duration_requires_continuity_and_rounds_outward() {
+        let start = Duration::from_secs(8);
+        assert!(RoundTimer(start).finish(None).is_err());
+        assert!(RoundTimer(start).finish(Some(Duration::ZERO)).is_err());
+        assert!(RoundTimer(start).finish(Some(Duration::MAX)).is_err());
+        assert_eq!(RoundTimer(start).finish(Some(start)).unwrap(), 0);
+        assert_eq!(RoundTimer(start).finish(Some(start + Duration::from_nanos(1_001))).unwrap(), 2);
+    }
 
     #[tokio::test]
     async fn only_live_subscribers_count_when_membership_closes() {
