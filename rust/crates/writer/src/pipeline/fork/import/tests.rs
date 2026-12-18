@@ -221,6 +221,143 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
 }
 
 #[tokio::test]
+async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::pipeline::writer::{Planned, TransactionOrder};
+    use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
+    use rtdb_typed::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};
+    use rtdb_typed::submit::{self as adapter, Mutation, Submit};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    #[derive(Default)]
+    struct Timers(std::sync::Mutex<Vec<RowDeadlineDue>>);
+
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, due: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            self.0.lock().unwrap().push(due.clone());
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
+        database_id: LogId::of(DatabaseId::from(database)).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+        fence_lineage: None, guards: vec![], ops, alternative: None, within: None,
+    });
+    let table = TableName::new("sys", "kernel_funded").unwrap();
+    let source = Cell::new();
+    source.create(DATABASE).await;
+    let mut issuer = source.writer(DATABASE, 1).await;
+    let definition = typed(DATABASE, 1, vec![Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
+        indexes: vec![], valid_time: false, expires: false, place_by: Some(PlaceBy::place()), domain: None,
+    })]);
+    issuer.apply_transaction(&definition).await.unwrap();
+    issuer.flush_writer().flush().await.unwrap().unwrap();
+    let base = issuer.apply_transaction(&put(2, 1, "source")).await.unwrap();
+    let image = certified(&source, committed_cut(&source).await).await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut first = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(first.state().head, Lsn(1));
+    let offset = base.basis.position();
+    assert_eq!(first.state().version_at(Lsn(1)).unwrap(), Version(offset + 1));
+    let timers = Arc::new(Timers::default());
+    first.options.due_reporter = Some(timers.clone());
+    let material = |id: &[u8]| Mutation::Put {
+        table: table.clone(),
+        row: adapter::PutRow {
+            id: id.to_vec(), place: b"public".to_vec(), units: Default::default(), bound_debits: Default::default(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("value".into(), adapter::Term::Value(rtdb_typed::model::Value::Binary(id.to_vec())))].into(),
+        },
+    };
+    let authorization = typed(REPLACEMENT, 3, vec![
+        material(b"authorization"), material(b"recovery"),
+        Mutation::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress {
+                key: adapter::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"public", b"recovery").into() },
+                role: "recover".into(),
+            },
+            edit: rtdb_history::row_deadline::Edit::SetAtCommit { plus_micros: 10_000_000 },
+        }),
+    ]);
+    async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx::transact::Receipt> {
+        let mut sibling = put(key, 2, "unselected");
+        sibling.guards.push(rtdb_tx::transact::Guard::Version {
+            table: docs(), id: EntityId::Integer(2), valid_at: None, expect: rtdb_tx::transact::Version::Present,
+        });
+        let mut writes = Vec::new();
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let time = writer.head().cut().system_time.0;
+        for request in [decision, &sibling] {
+            cell.reach(time + 1 + writes.len() as i64);
+            let Planned::Append(write) = writer.writes().decide_one(
+                request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE,
+            ).await.unwrap() else { panic!("both keyed decisions append") };
+            writes.push(write);
+        }
+        let authority = writer.authority().unwrap();
+        writer.writes().commit_group(authority, writes).await.unwrap()
+    }
+    let receipts = pair(&cell, &mut first, &authorization, 4).await;
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(timers.0.lock().unwrap().len(), 1);
+    assert_eq!(receipts[0].basis.version(), Version(offset + 2));
+    assert_eq!(receipts[1].basis.version(), Version(offset + 3));
+    let frame = first.write_view().adapter_exact_seal(&receipts[0]).await.unwrap().unwrap();
+    frame.verify().unwrap();
+    assert_eq!(frame.position().unwrap(), Lsn(2));
+    let packet = frame.witness.seal.unwrap();
+    assert_eq!((packet.previous_last, packet.last), (Lsn(1), Lsn(3)));
+    drop(first);
+
+    let mut second = cell.writer(REPLACEMENT, 2).await;
+    assert_eq!(second.state().head, Lsn(4));
+    assert_eq!(second.flush_writer().flush().await.unwrap(), Some(Lsn(11)));
+    let state = second.state();
+    let entries: Vec<_> = state.retained_entries(Lsn(4), Lsn(11)).unwrap().map(|(_, sections)| sections).collect();
+    let frontier = receipts[1].basis.version();
+    assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
+        end: RootLsn(3), through_tx: Some(frontier),
+    }));
+    let names = [
+        TableRef::new("rtdb", "batches"), TableRef::new("rtdb", "receipts"), TableRef::new("rtdb", "row_deadlines"),
+        table.table_ref(), TableRef::new("sys", "kernel_funded$changes"), TableRef::new("sys", "kernel_funded$places"),
+    ];
+    let head = second.head();
+    for (entry, name) in entries[1..7].iter().zip(&names) {
+        let published = entry.decode_section::<CatalogPublish>().unwrap().unwrap().0;
+        assert_eq!(head.catalog().table_catalog().table_of(published.publication().table_oid), Some(name));
+        assert_eq!(published.publication().tail.unwrap().1, frontier);
+    }
+    let root = entries[7].decode_section::<RootPublish>().unwrap().unwrap().0;
+    assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(3), frontier, receipts[1].system_time));
+    assert_eq!(state.version_at(state.head).unwrap(), Version(offset + 11));
+    let retry = second.apply_transaction(&authorization).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, receipts[0].basis);
+    assert_eq!(second.state().head, Lsn(11));
+    let terminal = typed(REPLACEMENT, 5, vec![material(b"terminal")]);
+    let closed = pair(&cell, &mut second, &terminal, 6).await;
+    assert_eq!(closed[0].basis.version(), Version(offset + 12));
+    let live = second.write_view().adapter_exact_seal(&closed[0]).await.unwrap().unwrap();
+    live.verify().unwrap();
+    assert_eq!(live.position().unwrap(), Lsn(12));
+    let end = live.witness.seal.unwrap();
+    assert_eq!((end.previous_last, end.last), (Lsn(11), Lsn(13)));
+    let reader = cell.reader(REPLACEMENT).await;
+    assert_eq!(reader.head().cut().basis, closed[1].basis);
+    assert_eq!(rows_at(&reader, table.table_ref(), reader.head().cut()).await.len(), 3);
+}
+
+#[tokio::test]
 async fn the_suffix_fold_preserves_versions_and_times() {
     let (source_cell, image, receipts) = source().await;
     let cell = partner().await;
