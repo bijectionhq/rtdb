@@ -470,7 +470,7 @@ entity DisposalSettled {
 
 -- The collection custodian controls object retirement.
 -- A reference consults the referrer and any listing catalog at their current roots.
--- Physical erasure over cold archives walks only `ColdManifestSummary` entries whose `erase_settled_through < target_erase_cut`, skipping settled manifests in O(1) without reading object storage.
--- Compartment-aligned cold manifests whose unit key is confirmed retired across every region (`PunctureReachesEveryRegion`) retire in O(1) via `plan_compartment_retirement`, `retire_shred_plan_compartments`, and `DbHead::retire_compartment_runs` without rewriting S3 data.
--- Live cold erasure (`rtdb_writer::reclaim::run_cold_erasure_settlement`) attempts two-region compartment key retirement via `CompartmentKeyScope::retire_compartment_key`, gates O(1) manifest retirement on `CompartmentKeyScope::is_compartment_key_retired_in_all_regions` (keeping manifests live as `AwaitKeyRetirement` while any region lags), and settles shared cold Parquet runs via `settle_cold_manifest_erasure` (`publish_parquet_row_group_patch` + `DbHead::replace_cold_manifest`, or `ColdFullRewriteRequest` on `FullRewrite`).
+-- Every retained root and birth edge protects manifest objects, original file descriptors and their lineage-scoped successors.
+-- The live collector refuses missing or mismatched manifests before a negative reachability decision.
+-- An upload claim or a pending root still blocks collection through the ordinary publication protocol.
 -- Lineage reachability and garbage-collection decisions (`load_cold_manifest_inventory`, `ColdManifestInventory`, `reach_with_cold`, `decide_cold_object_removal`) account for every live `ColdManifest` object and every cold data, metadata, and `PageView` patch object it references across retained roots and fork birth edges, failing closed (`MissingColdEvidence::ColdManifestObjects`) whenever a referenced manifest's object list is absent.

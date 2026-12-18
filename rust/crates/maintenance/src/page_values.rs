@@ -193,6 +193,27 @@ pub struct PatchedMetadata {
     pub run_index: Option<RunIndexRef>,
 }
 
+/// Cold metadata has no Arrow directory. Preserve leaf indices and drop sketches.
+pub fn rewrite_parquet_metadata(
+    bytes: Bytes, leaves: &BTreeMap<usize, Vec<Value>>, memory: &Arc<MemoryBudget>,
+) -> Result<PatchedMetadata> {
+    let opened = MetadataFile::read_reserved(Cursor::new(bytes), None, memory)?;
+    let mut rebuilt = 0;
+    let nodes = opened.file.nodes().iter().map(|node| match node {
+        MetadataNode::Leaf { data_page_index, .. } if leaves.contains_key(data_page_index) => {
+            rebuilt += 1;
+            MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(leaves[data_page_index].clone()) }
+        }
+        _ => node.clone(),
+    }).collect();
+    if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
+    let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
+    let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
+    let written = file.write_to(&mut sink);
+    let (bytes, _) = sink.finish(written)?;
+    Ok(PatchedMetadata { bytes, run_index: None })
+}
+
 /// `bytes`, a trie's metadata published with `run_index`, with each leaf `blocks` names rebuilt from its patched block's
 /// statistics and that block's digest replaced in the page directory, and without the file's column sketches, which a
 /// register that cannot forget a value would carry; every other leaf and digest is carried as it was.

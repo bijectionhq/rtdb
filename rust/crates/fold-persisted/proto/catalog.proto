@@ -8,6 +8,8 @@ import "publication.proto";
 // `SchemaId` covers the publication schema.
 message CatalogPublish {
   optional rtdb.fold.catalog.Publication publication = 1;
+  // Required exactly for a cold transition. Commits to the retirement and replacement together.
+  optional bytes cold_commitment = 2;
 }
 
 // A catalog root covering every position through `through`.

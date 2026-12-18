@@ -568,6 +568,20 @@ impl BoundedCatalog {
         self.root.rename_stats(&self.schema);
     }
 
+    pub async fn verify_cold_manifest(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
+        let stored = rtdb_catalog::read_cold_manifest(&self.store.objects, &cold.summary.manifest_key, &self.cache.reads).await?;
+        if stored != cold.manifest {
+            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold upload differs from ordered manifest"));
+        }
+        Ok(())
+    }
+
+    pub fn retired_at(&self, record: &PublishRecord, at: Version) -> bool {
+        self.published_table(record).ok().and_then(|table| self.tables.table_cat(table, &self.store, &self.cache).ok())
+            .is_some_and(|cat| record.publication().inputs.iter().all(|input|
+                cat.life_of(input).is_some_and(|life| life.removed == Some(at))))
+    }
+
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Version, record: &PublishRecord) -> BoundedCatalogDecision {
         let publication = record.publication();
@@ -785,10 +799,15 @@ impl BoundedCatalog {
         Ok(Ok(next))
     }
 
-    /// The table a publication names by its oid, which the registry resolves; a publication carries no table name.
+    /// Resolve the oid and require a cold replacement to agree with the registry and catalog space.
     pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
         let oid = record.publication().table_oid;
         let table = self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
+        if let Some(cold) = record.cold_replacement()
+            && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
+        {
+            return Err(Decision::InvalidHeldEvidence(record.publication().inputs[0]).into());
+        }
         for file in record.files() {
             if file.descriptor().require_held_unit_evidence(table).is_err() {
                 return Err(Decision::InvalidHeldEvidence(file.meta().object.name).into());

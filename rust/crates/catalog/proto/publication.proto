@@ -164,7 +164,7 @@ message Publication {
     }
 
     reserved 1;
-    // The oid the table registry gave the table; a publication names no table.
+    // The oid the table registry gave the table. Cold replacements also bind the resolved table.
     optional uint32 table_oid = 11;
     optional uint64 base = 2;
     repeated ObjectName inputs = 3;
@@ -180,6 +180,18 @@ message Publication {
     optional int64 horizon = 10;
     // Alternative to horizon for a complete-table rewrite that certifies prefix pruning.
     optional int64 pruning_horizon = 13;
+    message ColdReplacement {
+        optional bytes database = 1;
+        optional string schema = 2;
+        optional string table = 3;
+        optional bytes root = 4;
+        optional uint64 through = 5;
+        optional uint64 frontier = 6;
+        optional string manifest_key = 7;
+        optional bytes manifest = 8;
+        optional PlannedMark planned = 9;
+    }
+    optional ColdReplacement cold_replacement = 14;
     reserved 12, 1000;
     reserved "filtered_custody", "ordered_index_erase";
 }

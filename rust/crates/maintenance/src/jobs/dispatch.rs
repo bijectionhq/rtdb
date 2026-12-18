@@ -159,6 +159,7 @@ impl JobDispatcher {
     ) -> Result<Option<Decision>> {
         let reply = self.dispatch_with_cancellation(request, cancellation).await;
         if cancellation.is_cancelled() { return Ok(None); }
+        if let Ok(Some(reply)) = &reply { reply.check_request(request)?; }
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
@@ -197,6 +198,7 @@ impl DomainJobs {
         run_requests(requests, cancellation, move |request, token| async move {
             let reply = self.build_reply(&request, &token).await?;
             if token.is_cancelled() { return Ok(None); }
+            reply.check_request(&request)?;
             let published = match reply {
                 JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger).await,
                 JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger).await,

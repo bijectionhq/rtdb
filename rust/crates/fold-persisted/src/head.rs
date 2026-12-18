@@ -52,7 +52,10 @@ pub struct IndexRows {
 }
 
 impl IndexRows {
-    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>) -> Self { Self { snapshot, catalog } }
+    pub fn new(mut snapshot: Snapshot, catalog: Arc<BoundedCatalog>) -> Self {
+        snapshot.cold_successors = Arc::clone(catalog.successors());
+        Self { snapshot, catalog }
+    }
 
     /// The live index over the resident files of [`IndexRows::catalog`].
     pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
@@ -82,6 +85,27 @@ impl HeadState {
         self.meta.cold_archive(table)
     }
 
+    /// Check the cap and archive premises against the actual predecessor, including after redecision.
+    pub fn check_cold_archive(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
+        if self.meta.cold_manifest_keys().contains(&cold.summary.manifest_key)
+            || self.meta.restores().last().is_some_and(|restore| restore.at > cold.frontier)
+        {
+            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold replacement predates restore or reuses a manifest"));
+        }
+        for entry in &cold.manifest.entries {
+            let source = entry.source.as_ref().ok_or_else(|| Anomaly::from_code(
+                rtdb_catalog::errors::COLD_MANIFEST, "Cold input lacks its predecessor"))?;
+            let inherited = source.producer != self.catalog().database_id();
+            let capped_at = if inherited { entry.trie_key.through() } else { source.admitted };
+            if self.meta.inherited_file_cap(&cold.table, capped_at).is_some()
+                || (self.meta.fork_edge().is_some() && source.admitted == Version(0))
+            {
+                return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold replacement would lose an inherited cap"));
+            }
+        }
+        Ok(())
+    }
+
     /// Replaces `table`'s [`rtdb_catalog::ColdArchiveRoot`] on this head and its snapshot view.
     pub fn with_cold_archive(
         &self,
@@ -90,24 +114,6 @@ impl HeadState {
     ) -> Result<Self> {
         let meta = Arc::new(self.meta.with_cold_archive(table, archive)?);
         Ok(self.clone().with_meta(meta))
-    }
-
-    /// Atomically offloads aged historical runs out of `table`'s hot [`TrieCatalog`] into an immutable
-    /// [`rtdb_catalog::ColdManifest`] and records its summary in `DbHead` and `Snapshot`.
-    pub fn offload_to_cold_manifest(
-        &self,
-        table: &TableRef,
-        runs: Vec<rtdb_catalog::ColdRunEntry>,
-        manifest_key: rtdb_blob::key::ObjectKey,
-    ) -> Result<(Self, rtdb_catalog::ColdManifest, rtdb_catalog::ColdManifestSummary)> {
-        let outcome = self.snapshot().trie_catalog().offload_to_cold_manifest(table, runs, manifest_key)?;
-        let archive = outcome.catalog.cold_archive(table).cloned().unwrap_or_default();
-        let meta = Arc::new(self.meta.with_cold_archive(table.clone(), archive)?);
-        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(outcome.catalog));
-        let next = Self::new(snapshot, Arc::clone(self.catalog()), meta)
-            .with_applied_version(self.applied_version)
-            .with_recorded_cut(self.recorded_cut);
-        Ok((next, outcome.manifest, outcome.summary))
     }
 
     /// Atomically replaces one [`rtdb_catalog::ColdManifestSummary`] in `table`'s cold archive.
@@ -681,6 +687,9 @@ impl HeadState {
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
     pub async fn apply_catalog_event(&self, at: Version, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
+        if let CatalogEvent::Publish(record) = event && let Some(cold) = record.cold_replacement() {
+            self.catalog().verify_cold_manifest(cold).await?;
+        }
         match self.with_staged_allocations()?.step_loaded(at, event, &PublishedSketches).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
@@ -812,7 +821,15 @@ impl HeadState {
         }
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
-        let next = Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta));
+        let meta = if let CatalogEvent::Publish(record) = event && let Some(cold) = record.cold_replacement() {
+            self.check_cold_archive(cold)?;
+            let mut archive = self.cold_archive(&cold.table).cloned().unwrap_or_default();
+            archive.push_summary(cold.summary.clone())?;
+            Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?)
+        } else {
+            Arc::clone(&self.meta)
+        };
+        let next = Self::new(snapshot, Arc::new(catalog), meta);
         debug_assert_eq!(next.meta.census_aggregate(), self.meta.census_aggregate());
         Ok(next)
     }

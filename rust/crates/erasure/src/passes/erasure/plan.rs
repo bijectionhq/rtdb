@@ -186,8 +186,8 @@ impl Erased<'_> {
                 for catalog in plan.retained_catalogs(member).await? {
                     for table in catalog.table_catalog().tables().keys() {
                         if tables.contains(table) { continue; }
-                        let tries = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
-                        let followed = catalog.tries(table).await?;
+                        let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+                        let followed = catalog.erasure_tries(table).await?;
                         if tries.files().iter().chain(followed.files()).map(|file| &file.descriptor).any(|file| {
                             file.sections.iter().any(|held| retired_router_section(held, &routers))
                         }) {
@@ -556,7 +556,7 @@ impl<'a> ErasePlan<'a> {
             .is_some_and(|birth| birth.fork().catalog_owner() != member.database);
         let catalog = member.catalog.with_successors(Arc::new(NoSuccessors));
         for table in catalog.tables() {
-            for file in catalog.tries(table).await?.files() {
+            for file in catalog.erasure_tries(table).await?.files() {
                 if !inherited_root && file.admitted != Version(0) {
                     continue;
                 }
@@ -679,7 +679,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
     for table in tables {
         let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
         reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
-        for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
+        for descriptor in catalog.erasure_tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
             for name in descriptor.object_names() {
                 reached.insert(ObjectKey::new(published_object_key(name)?)?);
             }

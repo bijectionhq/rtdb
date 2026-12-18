@@ -489,5 +489,9 @@ It refuses incomplete ownership coverage and projects a recorded answer under th
 ### Cold-manifest offload publication
 
 `WriterHandle` and `FlushWriter` accept `JobReply::ColdOffloaded` and implement `JobWriter::publish_cold_offload` through the same guarded `PublicationBasis` and `publish_derived` pipeline used for compaction publications.
-During preparation, `PublicationBasis::prepare_with_cold_offload` validates the `ColdManifestSummary`, verifies that its target table matches the `PublishRecord`, and adds the immutable `ColdManifest` object key to the log-tail collection claims.
-Once the catalog decision is `Applied` and the `CatalogPublish` removing the offloaded hot runs appends to the log, `publish_derived` atomically folds `DbHead::with_cold_archive` onto both `Committed` and `SpeculativeHead`, refreshes the exact mirror, and lets the subsequent catalog checkpoint persist both the shrunk `BoundedCatalog` and `ColdArchiveIndex` into `RootPublish`.
+Local and remote workers return one checked publication, encoded as `CatalogPublish` on the wire.
+After redecision the writer checks the planning root, the current caps and erase mark, and reads back the sealed manifest.
+It claims the manifest and the complete dependency set in the log tail before append.
+Acknowledgement and suffix recovery both use `HeadState::with_catalog_event` to install the summary and retire the inputs.
+A deferred checkpoint leaves this transition replayable.
+The host enables the job only through `domainStorage.coldTier.enabled`, which defaults to false.

@@ -458,6 +458,41 @@ impl BoundedCatalog {
         Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
     }
 
+    /// Physical erase walks include the original source of each offloaded file.
+    /// The caller selects original or lineage-followed views exactly as for hot leaves.
+    pub async fn erasure_tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
+        let hot = self.tries(table).await?;
+        let codec = self.head_codec();
+        let Some(head) = self.head_image_with(codec, &codec.inventory()?)? else { return Ok(hot) };
+        let Some(archive) = head.cold_archive(table) else { return Ok(hot) };
+        let mut all = Arc::try_unwrap(hot).map_err(|_| corrupt("Unexpected shared table projection"))?;
+        for summary in &archive.manifests {
+            let manifest = rtdb_catalog::read_cold_manifest(&self.store.objects, &summary.manifest_key, &self.cache.reads).await?;
+            if manifest.summary(summary.manifest_key.clone())? != *summary {
+                return Err(corrupt("Cold erasure source differs from root"));
+            }
+            for entry in manifest.entries {
+                let source = entry.source.ok_or_else(|| corrupt("Missing cold erasure source"))?;
+                let original = Arc::new(source.file()?);
+                let descriptor = self.successors.follow(&original).await?;
+                descriptor.require_held_unit_evidence(table)?;
+                all.files.push(super::CatalogFile {
+                    meta: rtdb_catalog::file_meta(&original)?,
+                    metadata_followed: descriptor.metadata != original.metadata,
+                    descriptor,
+                    first: entry.first.ok_or_else(|| corrupt("Missing cold first version"))?,
+                    admitted: if source.producer == self.root.database_id { source.admitted } else { Version(0) },
+                    producer: source.producer,
+                    source_catalog: source.source_catalog,
+                    capped_at: entry.trie_key.through(),
+                    serving_cells: None,
+                    tainted: true,
+                });
+            }
+        }
+        Ok(Arc::new(all))
+    }
+
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None, self.root.database_id))); };

@@ -15,6 +15,7 @@ message ColdArchiveIndex {
     uint64 erase_settled_through = 8;
     optional bytes compartment = 9;
     uint64 max_through = 10;
+    bytes manifest_sha256 = 11;
   }
   message TableArchive {
     string schema = 1;

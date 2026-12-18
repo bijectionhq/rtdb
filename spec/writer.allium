@@ -998,7 +998,10 @@ entity CensusFencedAppend {
 -- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
 -- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
 -- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
--- Committing a cold-manifest offload (`JobReply::ColdOffloaded` / `JobWriter::publish_cold_offload`) validates its `ColdManifestSummary` and target table, claims the immutable manifest object key in the log-tail collection ledger, appends the guarded `CatalogPublish` retiring the offloaded hot runs from `BoundedCatalog`, atomically installs the updated `ColdArchiveRoot` onto `DbHead` and `HeadState` across committed and speculative heads, and persists both in the guarded catalog checkpoint.
+-- A cold offload claims the immutable manifest and every referenced object at the proposed version before append.
+-- One CatalogPublish commits the retirement and canonical manifest together under the builder's exact ledger mark.
+-- The acknowledged and replayed heads derive the same archive summary even if the caller loses its reply or no checkpoint installs.
+-- A pending flush cut excludes a cold offload until the frozen image has been settled.
 
 value StructuralEpochs {
     catalog: Integer

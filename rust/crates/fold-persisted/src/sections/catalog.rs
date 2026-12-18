@@ -25,6 +25,11 @@ pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 32 + 8 + 64;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CatalogPublish(pub PublishRecord);
 
+fn cold_commitment(wire: &catalog_pb::Publication) -> Option<Vec<u8>> {
+    use sha2::{Digest as _, Sha256};
+    wire.cold_replacement.as_ref().map(|_| Sha256::digest(wire.encode_to_vec()).to_vec())
+}
+
 impl Schema for CatalogPublish {
     const NAME: &'static str = CATALOG_PUBLISH_NAME;
     const ID: SchemaId = CATALOG_PUBLISH_ID;
@@ -32,7 +37,7 @@ impl Schema for CatalogPublish {
     fn encode(&self) -> Result<Vec<u8>> {
         self.0.check_planned()?;
         let wire = catalog_pb::Publication::from(&self.0);
-        Ok(proto::CatalogPublish { publication: Some(wire) }.encode_to_vec())
+        Ok(proto::CatalogPublish { cold_commitment: cold_commitment(&wire), publication: Some(wire) }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -45,6 +50,9 @@ impl TryFrom<proto::CatalogPublish> for CatalogPublish {
 
     fn try_from(publish: proto::CatalogPublish) -> Result<Self> {
         let wire = publish.publication.ok_or_else(|| invalid("A catalog publish requires its publication"))?;
+        if cold_commitment(&wire) != publish.cold_commitment {
+            return Err(invalid("Cold publication commitment does not match the ordered replacement"));
+        }
         let record: PublishRecord = wire.try_into()?;
         record.check_planned()?;
         Ok(Self(record))
@@ -304,7 +312,7 @@ mod tests {
     fn catalog_sections_round_trip_and_refuse_malformed_wire() {
         let publish = CatalogPublish(publication());
         assert_eq!(CatalogPublish::try_decode(&publish.encode().unwrap()).unwrap(), publish);
-        assert!(CatalogPublish::try_decode(&proto::CatalogPublish { publication: None }.encode_to_vec()).is_err());
+        assert!(CatalogPublish::try_decode(&proto::CatalogPublish::default().encode_to_vec()).is_err());
 
         let root = RootPublish(KernelRootPublish {
             frontier: Version(8),
@@ -371,7 +379,7 @@ mod tests {
         assert!(CatalogPublish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
 
         let raw = proto::CatalogPublish {
-            publication: Some(catalog_pb::Publication::from(&unplanned)),
+            publication: Some(catalog_pb::Publication::from(&unplanned)), cold_commitment: None,
         }.encode_to_vec();
         assert!(CatalogPublish::try_decode(&raw).is_err(), "an erase could not tell such a file from one built after it");
 

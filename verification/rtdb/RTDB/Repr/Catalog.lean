@@ -564,6 +564,106 @@ theorem stale_has_witness (start : TableCat) (history : List (Pos × Record)) (n
     · exact ⟨[], position, record, rest, rfl, initiallyLive,
         losing_a_live_name_needs_a_removal start position record name initiallyLive stillLive⟩
 
+namespace Cold
+
+/-- A decoded replacement projects both its input names and its nonempty read dependencies
+from one manifest. The descriptor identifies data, metadata, overlays and custody. -/
+structure Replacement where
+  database : Nat
+  table : Nat
+  root : Nat
+  base : Pos
+  erase : Pos
+  ledger : List (Nat × Pos)
+  key : Name
+  first : File
+  rest : List File
+  deriving DecidableEq
+
+def Replacement.runs (r : Replacement) := r.first :: r.rest
+
+def Replacement.hot (r : Replacement) : Publication :=
+  ⟨r.base, r.runs.map File.name, none, [], none, none⟩
+
+/-- Digest identity is abstracted by equality of canonical descriptor lists under X-1. -/
+abbrev Summary := Name × List File
+
+structure Head where
+  hot : TableCat
+  archive : List Summary
+  deriving DecidableEq
+
+structure Basis where
+  database : Nat
+  table : Nat
+  root : Nat
+  erase : Pos
+  ledger : List (Nat × Pos)
+
+abbrev Objects := Name → Option (List File)
+
+def stepCold (basis : Basis) (objects : Objects) (h : Head) (atPos : Pos)
+    (r : Replacement) : Option Head :=
+  if r.database = basis.database ∧ r.table = basis.table ∧ r.root = basis.root ∧
+      r.erase = basis.erase ∧ r.ledger = basis.ledger ∧
+      objects r.key = some r.runs ∧ r.key ∉ h.archive.map Prod.fst ∧
+      r.runs.all (fun file => h.hot.live.contains file) = true ∧
+      decide h.hot atPos r.hot = .applied then
+    some ⟨applyPublication h.hot atPos r.hot, (r.key, r.runs) :: h.archive⟩
+  else none
+
+def seal (h : Head) : Checkpoint × List Summary := (checkpoint h.hot, h.archive)
+def reopen (image : Checkpoint × List Summary) : Head := ⟨restore image.1, image.2⟩
+
+theorem reopen_seal (h : Head) : reopen (seal h) = h := by
+  cases h
+  simp [seal, reopen, checkpoint_roundtrip]
+
+theorem replay_and_reopen (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Replacement)
+    (next : Head) (applied : stepCold b o h p r = some next) :
+    stepCold b o (reopen (seal h)) p r = some (reopen (seal next)) ∧
+    (r.key, r.runs) ∈ (reopen (seal next)).archive ∧
+    o r.key = some r.runs ∧ r.first ∉ next.hot.live := by
+  rw [reopen_seal, reopen_seal]
+  refine ⟨applied, ?_⟩
+  unfold stepCold at applied
+  split at applied
+  · rename_i guard
+    cases applied
+    exact ⟨by simp, guard.2.2.2.2.2.1, by simp [applyPublication, Replacement.hot, Replacement.runs]⟩
+  · contradiction
+
+theorem cannot_replace_twice (b : Basis) (o : Objects) (h : Head) (p q : Pos)
+    (winner rival : Replacement) (next : Head)
+    (applied : stepCold b o h p winner = some next)
+    (same : rival.first = winner.first) : stepCold b o next q rival = none := by
+  have gone := (replay_and_reopen b o h p winner next applied).2.2.2
+  simp [stepCold, Replacement.runs, same, gone]
+
+theorem missing_manifest (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Replacement)
+    (missing : o r.key = none) : stepCold b o h p r = none := by
+  simp [stepCold, missing]
+
+private def run : File := ⟨7, 101, 202, 1, 2, true⟩
+private def winner : Replacement := ⟨1, 9, 41, 2, 0, [(1, 0)], 71, run, []⟩
+private def initial : Head := ⟨{ live := [run], life := [⟨run, 2, none⟩] }, []⟩
+private def basis : Basis := ⟨1, 9, 41, 0, [(1, 0)]⟩
+private def uploads : Objects := fun k => if k = 71 ∨ k = 72 then some [run] else none
+
+example : (stepCold basis uploads initial 3 winner).map (fun h => (reopen (seal h)).archive) =
+    some [(71, [run])] := by decide
+
+example : stepCold basis uploads initial 3 { winner with erase := 1 } = none := by decide
+
+example : (stepCold basis uploads initial 3 winner).bind
+    (fun h => stepCold basis uploads h 4 { winner with key := 72 }) = none := by decide
+
+#print axioms replay_and_reopen
+#print axioms cannot_replace_twice
+#print axioms missing_manifest
+
+end Cold
+
 #print axioms publish_fn_sound
 #print axioms applied_requires_held_input
 #print axioms applied_has_no_stale_erase

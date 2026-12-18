@@ -111,6 +111,10 @@ pub async fn load_cold_tries(
     let mut tries = Vec::new();
     for (summary, _) in selected {
         let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
+        if manifest.summary(summary.manifest_key.clone())? != *summary {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
+                "The loaded cold manifest disagrees with its checkpoint"));
+        }
         if let Some(stats) = stats.as_deref_mut() {
             stats.manifests_loaded = stats.manifests_loaded.saturating_add(1);
         }
@@ -122,7 +126,17 @@ pub async fn load_cold_tries(
             if iid.is_some_and(|iid| !entry.matches_iid(iid)) {
                 continue;
             }
-            tries.push(entry.to_catalog_trie(entry_cap)?);
+            let trie = if let Some(source) = &entry.source {
+                let original = Arc::new(source.file()?);
+                let file = snapshot.cold_successors.follow(&original).await?;
+                let mut trie = CatalogTrie::published(&file)?.with_fork_cap(entry_cap);
+                if file.metadata != original.metadata { trie = trie.with_followed_metadata(); }
+                if let Some(first) = entry.first { trie = trie.with_first(first); }
+                trie
+            } else {
+                entry.to_catalog_trie(entry_cap)?
+            };
+            tries.push(trie);
             if let Some(stats) = stats.as_deref_mut() {
                 stats.cold_runs_selected = stats.cold_runs_selected.saturating_add(1);
             }
@@ -159,6 +173,7 @@ mod tests {
     fn cold_entry(day: u32, through: u64, min_sys: i64, max_sys: i64, min_rec: i64, max_rec: i64) -> ColdRunEntry {
         let trie_key = hist_key(day, through);
         ColdRunEntry {
+            source: None,
             data_key: ObjectKey::new(format!("tables/1/data/{trie_key}.parquet")).unwrap(),
             meta_key: ObjectKey::new(format!("tables/1/meta/{trie_key}.arrow")).unwrap(),
             trie_key,

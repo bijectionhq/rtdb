@@ -26,7 +26,10 @@ impl publication::File {
         let seal = data.sealed.as_ref().and_then(|sealed| sealed.seal()).ok_or_else(|| missing("compartment seal"))?;
         let key = rtdb_value::object::published_object_key(data.checked_name("compartment data")?)?;
         let expected = compartment_keyring_id(seal.lineage, cold_object_scope(unit, &key));
-        if seal.keyring != expected.keyring || seal.object != 0 || self.run_index.is_some() || self.unit_count != Some(1) {
+        let metadata = self.metadata.as_ref().and_then(|object| object.sealed.as_ref()).and_then(|s| s.seal())
+            .ok_or_else(|| missing("compartment metadata seal"))?;
+        if metadata.ring() != expected || metadata.object != 1
+            || seal.keyring != expected.keyring || seal.object != 0 || self.run_index.is_some() || self.unit_count != Some(1) {
             return Err(invalid_publication("Cold owner disagrees with data seal or unit evidence"));
         }
         Ok(Some(unit))
@@ -265,6 +268,7 @@ pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, Versi
 #[derive(Clone, Debug, PartialEq)]
 pub struct PublishRecord {
     wire: proto::Publication,
+    cold: Option<ColdReplacement>,
     publication: Publication,
     files: Vec<LiveFile>,
     derivations: Vec<Derivation>,
@@ -450,7 +454,93 @@ pub fn derived_retirement(table_oid: u32, base: Version, retirements: Vec<Retire
 /// The wire messages hold no floating-point field, so their equality is an equivalence.
 impl Eq for PublishRecord {}
 
+/// Evidence checked once on construction and on every wire decode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdReplacement {
+    pub database: [u8; 16],
+    pub table: rtdb_value::id::TableRef,
+    pub root: [u8; 32],
+    pub through: u64,
+    pub frontier: u64,
+    pub manifest: crate::ColdManifest,
+    pub summary: crate::ColdManifestSummary,
+}
+
+impl ColdReplacement {
+    fn check_entry(run: &crate::ColdRunEntry) -> Result<()> {
+        let source = run.source.as_ref().ok_or_else(|| missing("cold input descriptor"))?;
+        let descriptor = publication::File::decode_descriptor_body(&source.descriptor)?;
+        let trie = crate::CatalogTrie::published(&descriptor)?.with_first(run.first.ok_or_else(|| missing("cold first version"))?);
+        if trie.run_index.is_some() || trie.metadata_file.view.is_some() || trie.key.level() <= 0 {
+            return Err(invalid_publication("Cold input is not a graduated historical run"));
+        }
+        let ceiling = trie.key.recency().filter(|date| date.year() >= 0)
+            .and_then(|date| date.epoch_day().checked_mul(86_400_000_000)).map(Timestamp)
+            .ok_or_else(|| missing("cold recency partition"))?;
+        let (lo, hi) = trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
+            .and_then(|tm| tm.min_system_from.zip(tm.max_system_from)).filter(|(lo, hi)| lo <= hi)
+            .map_or((Timestamp(0), ceiling), |(lo, hi)| (Timestamp(lo), Timestamp(hi)));
+        let mut expected = crate::ColdRunEntry::from_catalog_trie(
+            &trie, lo, hi, lo.min(ceiling), ceiling, descriptor.cold_compartment()?, run.erase_settled_through,
+        )?;
+        expected.source = run.source.clone();
+        if &expected != run { return Err(invalid_publication("Cold run differs from its source descriptor")); }
+        Ok(())
+    }
+
+    fn decode(cold: &publication::ColdReplacement, p: &Publication) -> Result<Self> {
+        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold database"))?;
+        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold root"))?;
+        let through = cold.through.ok_or_else(|| missing("cold root position"))?;
+        let frontier = cold.frontier.ok_or_else(|| missing("cold frontier"))?;
+        let table = rtdb_value::id::TableRef::new(
+            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold schema"))?,
+            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold table"))?,
+        );
+        let planned = cold.planned.as_ref().ok_or_else(|| missing("cold erase basis"))?;
+        let mut previous: Option<&[u8]> = None;
+        let mut own = false;
+        for ledger in &planned.ledgers {
+            let issuer = ledger.issuer.as_deref().filter(|id| id.len() == 16).ok_or_else(|| missing("cold ledger issuer"))?;
+            if previous.is_some_and(|last| last >= issuer) {
+                return Err(invalid_publication("Cold ledger issuers must be strictly increasing"));
+            }
+            own |= issuer == database.as_slice();
+            previous = Some(issuer);
+        }
+        if !own { return Err(missing("database erase ledger")); }
+        let bytes = cold.manifest.as_deref().ok_or_else(|| missing("cold manifest"))?;
+        let manifest = crate::ColdManifest::decode(bytes)?;
+        for run in &manifest.entries { Self::check_entry(run)?; }
+        let key = rtdb_blob::key::ObjectKey::new(cold.manifest_key.clone().ok_or_else(|| missing("cold manifest key"))?)?;
+        key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+            .map_err(|_| invalid_publication("Cold manifest must name a publication object"))?;
+        let summary = manifest.summary(key)?;
+        let inputs = p.inputs.iter().copied().map(rtdb_value::object::published_object_key)
+            .collect::<Result<std::collections::BTreeSet<_>>>()?;
+        if p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
+            || p.drop_markers_below.is_some() || inputs.len() != p.inputs.len()
+            || manifest.entries.len() != inputs.len()
+            || manifest.referenced_objects()?.contains(&summary.manifest_key)
+            || manifest.entries.iter().map(|run| run.data_key.as_str().to_owned()).collect::<std::collections::BTreeSet<_>>() != inputs
+            || manifest.entries.iter().any(|run| run.erase_settled_through != summary.erase_settled_through
+                || run.erase_settled_through.0 > p.base.0)
+        {
+            return Err(invalid_publication("Cold replacement is not an exact retirement of its manifest inputs"));
+        }
+        Ok(Self { database, table, root, through, frontier, manifest, summary })
+    }
+}
+
 impl PublishRecord {
+    pub fn cold_replacement(&self) -> Option<&ColdReplacement> { self.cold.as_ref() }
+
+    pub fn with_cold_replacement(self, replacement: publication::ColdReplacement) -> Result<Self> {
+        let mut wire = self.wire;
+        wire.cold_replacement = Some(replacement);
+        Self::try_from(wire)
+    }
+
     /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
     pub fn new(publication: &Publication, outputs: Vec<publication::File>) -> Result<Self> {
         let Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
@@ -464,6 +554,7 @@ impl PublishRecord {
             absorbs_erase: absorbs_erase.map(|position| position.0),
             horizon: horizon.map(|horizon| horizon.0),
             pruning_horizon: None,
+            cold_replacement: None,
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -535,6 +626,9 @@ impl PublishRecord {
             ledgers: ledgers.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
         };
         let mut wire = self.wire;
+        if let Some(cold) = &wire.cold_replacement && cold.planned.as_ref() != Some(&planned) {
+            return Err(invalid_publication("Cold offload was built under another ledger mark"));
+        }
         for derivation in &mut wire.derivations {
             for artefact in &mut derivation.artefacts {
                 artefact.planned = Some(planned.clone());
@@ -620,7 +714,11 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
             return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
-        Ok(Self { wire, publication, files, derivations, retirements })
+        if wire.cold_replacement.is_some() && wire.encoded_len() > 1024 * 1024 {
+            return Err(invalid_publication("Cold publication exceeds the single-record budget"));
+        }
+        let cold = wire.cold_replacement.as_ref().map(|cold| ColdReplacement::decode(cold, &publication)).transpose()?;
+        Ok(Self { wire, cold, publication, files, derivations, retirements })
     }
 }
 

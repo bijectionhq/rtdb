@@ -1178,6 +1178,11 @@ impl Committed {
                 tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
+            CatalogEvent::Publish(record) if record.cold_replacement().is_some() => {
+                let cold = record.cold_replacement().expect("checked above");
+                catalog.retired_at(record, version) && self.transactions.head().cold_archive(&cold.table)
+                    .is_some_and(|archive| archive.manifests.contains(&cold.summary))
+            }
             _ => matches!(catalog.step(version, event),
                 Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
         })
@@ -1607,6 +1612,12 @@ impl Committed {
                 <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME => {
                     let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
+                        if let Some(cold) = publication.cold_replacement() {
+                            if self.cut.is_some() || cold.through >= lsn.0 {
+                                return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
+                            }
+                            self.transactions.head().catalog().verify_cold_manifest(cold).await?;
+                        }
                         if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                             return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
                         }

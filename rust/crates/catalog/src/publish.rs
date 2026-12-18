@@ -408,6 +408,21 @@ impl TableCat {
         Decision::Applied
     }
 
+    fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
+        let (Some(file), Some(life)) = (self.live_entry(&name), self.life_of(&name)) else { return false; };
+        if file.meta().class != FileClass::Historical || file.meta().level == 0
+            || self.owned_of(&name).is_some_and(|mask| mask.owned.is_some())
+            || cold.summary.erase_settled_through != self.last_erase.unwrap_or(Version(0))
+        {
+            return false;
+        }
+        let descriptor = file.descriptor().descriptor_body();
+        cold.manifest.entries.iter().any(|entry| entry.first == Some(life.first)
+            && entry.source.as_ref().is_some_and(|source| source.descriptor == descriptor
+                && source.source_catalog == life.source_catalog && source.producer == life.producer
+                && source.admitted == life.admitted_in(own)))
+    }
+
     fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord, fence: MergeFence<'_>) -> Decision {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
@@ -448,6 +463,12 @@ impl TableCat {
                 self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness))
             }) {
                 return Decision::TaintedInput { name, erase };
+            }
+        }
+        if let Some(cold) = record.cold_replacement() {
+            if cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
+            if let Some(name) = p.inputs.iter().find(|name| !self.matches_cold_input(**name, own, cold)) {
+                return Decision::InvalidHeldEvidence(*name);
             }
         }
         if let Some(prune) = p.drop_markers_below {

@@ -184,16 +184,20 @@ impl JobKind {
     }
 }
 
-/// A cold-manifest offload built against a pinned root: the immutable `ColdManifest` object is already
-/// sealed and stored in `UnitStore`, `summary` is its compact `ColdArchiveRoot` entry, `offloaded_tries`
-/// names the offloaded hot runs, and `publication` is the guarded catalog `PublishRecord` retiring those
-/// hot runs from `BoundedCatalog`.
+/// Only the ordered publication travels between builder and writer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColdOffloadRecord {
-    pub table: TableRef,
-    pub summary: rtdb_catalog::ColdManifestSummary,
-    pub offloaded_tries: Vec<rtdb_format::table_keys::TrieKey>,
     pub publication: PublishRecord,
+}
+
+impl ColdOffloadRecord {
+    pub fn check_root(&self, root: &JobRoot) -> Result<()> {
+        let cold = self.publication.cold_replacement().ok_or_else(|| malformed("Missing cold replacement"))?;
+        if (cold.through, cold.root, cold.frontier) != (root.through, root.digest, root.frontier()) {
+            return Err(malformed("Cold replacement names another planning root"));
+        }
+        Ok(())
+    }
 }
 
 /// A worker's answer to one request.
@@ -208,18 +212,33 @@ pub enum JobReply {
     NotOffered,
 }
 
-#[derive(Serialize, Deserialize)]
-struct WireColdOffload {
-    table: TableRef,
-    summary: rtdb_catalog::ColdManifestSummary,
-    offloaded_tries: Vec<String>,
-    publication: Vec<u8>,
+impl JobReply {
+    pub fn check_request(&self, request: &JobRequest) -> Result<()> {
+        match (self, &request.job) {
+            (Self::NotOffered, _) => Ok(()),
+            (Self::ColdOffloaded(offload), JobKind::ColdOffload { table }) => {
+                offload.check_root(&request.root)?;
+                if !offload.publication.cold_replacement().is_some_and(|cold|
+                    cold.database == request.database_id && cold.table == *table)
+                {
+                    return Err(malformed("Cold replacement names another database or table"));
+                }
+                offload.publication.clone().planned_under(&request.ledger.0)?;
+                Ok(())
+            }
+            (Self::Built(_), JobKind::ColdOffload { .. }) | (Self::ColdOffloaded(_), _) =>
+                Err(malformed("Cold offload reply kind does not match request")),
+            (Self::Built(record), _) if record.cold_replacement().is_some() =>
+                Err(malformed("Unexpected cold replacement")),
+            (Self::Built(_), _) => Ok(()),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 enum WireReply {
     Built(Vec<u8>),
-    ColdOffloaded(WireColdOffload),
+    ColdOffloaded(Vec<u8>),
     NotOffered,
     Failed(Anomaly),
 }
@@ -294,14 +313,9 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             Ok(JobReply::Built(record)) => WireReply::Built(
                 rtdb_fold_persisted::sections::CatalogPublish(record.planned_under(&request.ledger.0)?).encode()?,
             ),
-            Ok(JobReply::ColdOffloaded(offload)) => WireReply::ColdOffloaded(WireColdOffload {
-                table: offload.table,
-                summary: offload.summary,
-                offloaded_tries: offload.offloaded_tries.into_iter().map(|key| key.to_string()).collect(),
-                publication: rtdb_fold_persisted::sections::CatalogPublish(
-                    offload.publication.planned_under(&request.ledger.0)?,
-                ).encode()?,
-            }),
+            Ok(JobReply::ColdOffloaded(offload)) => WireReply::ColdOffloaded(
+                rtdb_fold_persisted::sections::CatalogPublish(offload.publication.planned_under(&request.ledger.0)?).encode()?,
+            ),
             Ok(JobReply::NotOffered) => WireReply::NotOffered,
             Err(error) => WireReply::Failed(error),
         };
@@ -315,29 +329,21 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
 pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, request: &JobRequest) -> Result<JobReply> {
     write_frame(stream, &serde_json::to_vec(request).map_err(malformed)?).await?;
     let bytes = read_frame(stream).await?.ok_or_else(|| lost("The worker closed the connection before replying"))?;
-    match serde_json::from_slice::<WireReply>(&bytes).map_err(malformed)? {
+    let reply = match serde_json::from_slice::<WireReply>(&bytes).map_err(malformed)? {
         WireReply::Built(bytes) => {
             let record = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes)
                 .map_err(|_| malformed("A job reply holds a record other than a Publish"))?.0;
             Ok(JobReply::Built(record))
         }
-        WireReply::ColdOffloaded(wire) => {
-            wire.summary.validate()?;
-            let offloaded_tries = wire.offloaded_tries.into_iter()
-                .map(|key| key.parse::<rtdb_format::table_keys::TrieKey>().map_err(malformed))
-                .collect::<Result<Vec<_>>>()?;
-            let publication = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&wire.publication)
-                .map_err(|_| malformed("A cold-offload reply holds a record other than a Publish"))?.0;
-            Ok(JobReply::ColdOffloaded(ColdOffloadRecord {
-                table: wire.table,
-                summary: wire.summary,
-                offloaded_tries,
-                publication,
-            }))
+        WireReply::ColdOffloaded(bytes) => {
+            let publication = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes)?.0;
+            Ok(JobReply::ColdOffloaded(ColdOffloadRecord { publication }))
         }
         WireReply::NotOffered => Ok(JobReply::NotOffered),
         WireReply::Failed(error) => Err(error),
-    }
+    }?;
+    reply.check_request(request)?;
+    Ok(reply)
 }
 
 async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u8>>> {
@@ -543,8 +549,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_cold_offload_request_and_reply_round_trip_over_the_job_connection() {
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_catalog::{ColdManifestSummary, publish::Publication};
+        use rtdb_catalog::{ColdManifest, ColdRunEntry, publish::Publication, proto::publication};
         use rtdb_format::table_keys::TrieKey;
         use rtdb_value::{calendar::CivilDate, coord::{Lsn, Version}, object::PhysicalObjectName};
 
@@ -552,7 +557,7 @@ use std::sync::Mutex;
         let cold_req = JobRequest::cold_offload(
             [1; 16],
             JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
-            LedgerMark::empty(),
+            LedgerMark(vec![([1; 16], None)]),
             table.clone(),
         );
         assert_eq!(cold_req.affinity(), request("a").affinity());
@@ -571,24 +576,34 @@ use std::sync::Mutex;
             horizon: None,
         }, Vec::new()).unwrap();
         let trie_key = TrieKey::new(1, Some(CivilDate::from_epoch_day(10).unwrap()), Vec::new(), Version(5)).unwrap();
-        let summary = ColdManifestSummary {
-            manifest_key: ObjectKey::new("~objects/00000000000040008000000000000009/00").unwrap(),
-            min_system_from: Timestamp(100),
-            max_system_from: Timestamp(200),
-            min_recency: Timestamp(100),
-            max_recency: Timestamp(864_000_000_000),
-            run_count: 1,
-            byte_len: 4096,
-            erase_settled_through: Version(0),
-            compartment: None,
-            max_through: Version(5),
+        let object = |sequence| publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            sha256: Some(vec![1; 32]), length: Some(4096), ..Default::default()
         };
-        let expected = ColdOffloadRecord {
-            table,
-            summary,
-            offloaded_tries: vec![trie_key],
-            publication,
+        let file = publication::File {
+            data: Some(object(1)), metadata: Some(object(2)), trie_key: Some(trie_key.to_string()), ..Default::default()
         };
+        let trie = rtdb_catalog::CatalogTrie::published(&file).unwrap().with_first(Version(1));
+        let mut run = ColdRunEntry::from_catalog_trie(&trie, Timestamp(0), Timestamp(864_000_000_000),
+            Timestamp(0), Timestamp(864_000_000_000), None, Version(0)).unwrap();
+        let space = rtdb_fold_persisted::catalog::database_id(uuid::Uuid::from_bytes([1; 16]));
+        run.source = Some(rtdb_catalog::ColdSource {
+            descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2),
+        });
+        let manifest = ColdManifest::new(vec![run]).unwrap();
+        let replacement = publication::ColdReplacement {
+            database: Some(vec![1; 16]), schema: Some(table.schema), table: Some(table.table),
+            through: Some(9), frontier: Some(9), root: Some(vec![2; 32]),
+            manifest_key: Some("~objects/00000000000040008000000000000009/00".into()),
+            manifest: Some(manifest.encode().unwrap()), planned: Some(publication::PlannedMark {
+                ledgers: vec![publication::PlannedLedger { issuer: Some(vec![1; 16]), newest: None }],
+            }),
+        };
+        let expected = ColdOffloadRecord { publication: publication.with_cold_replacement(replacement).unwrap() };
+        let mut wrong = cold_req.clone();
+        wrong.root.digest = [3; 32];
+        assert!(JobReply::ColdOffloaded(expected.clone()).check_request(&wrong).is_err());
+        assert!(JobReply::Built(expected.publication.clone()).check_request(&cold_req).is_err());
 
         struct ColdOffloadBuilder(ColdOffloadRecord);
         #[async_trait]

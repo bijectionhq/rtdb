@@ -268,4 +268,12 @@ theorem journal_cannot_skip {pred : Nat → Option Nat} {parent head : Nat}
   rw [← same_walk walk tile]
   exact needed
 
+/-- A cold key may still be cached by any member reading an older root. -/
+theorem every_reader_expired {primary secondary : Bool} {previous upper duration lower : Nat}
+    (readers : List Nat) (bounded : ∀ start ∈ readers, start ≤ upper)
+    (release : discharged lower (reopen primary secondary previous upper duration)) :
+    ∀ start ∈ readers, start + duration ≤ lower := by
+  intro start member
+  exact cached_key_expired (bounded start member) release
+
 end RTDB.Reclaim.Residual

@@ -128,6 +128,7 @@ impl VisibleState {
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
+    pub(crate) cold_successors: Arc<dyn rtdb_catalog::Successors>,
     visible: Arc<VisibleState>,
     mask_history: Option<Arc<DbHead>>,
     catalog_publication: Option<CatalogPublication>,
@@ -144,6 +145,7 @@ impl Snapshot {
                 basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
                 total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
+            cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None, catalog_publication: None, holds: ReadHolds::default(),
         }
     }

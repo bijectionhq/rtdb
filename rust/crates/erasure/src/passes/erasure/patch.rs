@@ -173,7 +173,8 @@ impl<'a> Patcher<'a> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
-        let decoder = footer_decoder(store, site.view, length).await?;
+        let prefix = store.read_object(site.view, ObjectRead::Range(0..length.min(6))).await?;
+        let parquet = rtdb_format::DataFormat::from_magic(&prefix) == Some(rtdb_format::DataFormat::Parquet);
         let metadata_length = match site.trie.metadata_file_size {
             Some(length) => length,
             None => store.head(site.metadata).await?.size,
@@ -186,46 +187,94 @@ impl<'a> Patcher<'a> {
         };
         if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
         let blooming = blooming_blocks(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
-        let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
-            .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
-        let mut blocks = BTreeMap::new();
-        let mut patched = Vec::new();
-        for block in 0..decoder.page_count() {
-            let range = decoder.page_range(block)?;
-            let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
-            if !site.reached.contains(&page) { continue; }
-            let leaf = match site.overlay.get(&page) {
-                Some(patch) => (patch.patch.clone(), patch.page),
-                None => (site.original.clone(), page),
-            };
-            if let Some((previous, values, digest)) = leaves.get(&leaf) {
-                if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
-                blocks.insert(block, (values.clone(), *digest));
-                continue;
+        let mut pages = Vec::new();
+        let mut data = None;
+        let rebuilt = if parquet {
+            use rtdb_format::parquet::{PARQUET_FILE, ParquetEventFile, ParquetWriteOptions, write_parquet_pages};
+            let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
+                .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
+            if !site.overlay.is_empty() || metadata_seal.ring() != site.seal.ring() {
+                return Err(corrupt("Parquet replacement requires one atomic data and metadata keyring"));
             }
-            let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
-            // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
-            let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
-                subjects.slot(site.table, iid, system_from, version, ordinal)
+            let allocation = store.whole_object_allocation(site.view, usize::try_from(length).map_err(corrupt)?)?;
+            let _input = memory.reserve(allocation.retained_bytes)?;
+            let bytes = {
+                let _scratch = memory.reserve(allocation.scratch_bytes)?;
+                store.read_object(site.view, ObjectRead::Whole).await?
             };
-            let Some(block) = patch_block_slots(&decoder, block, bytes, slot, blooming.contains(&block), site.seed, memory)? else { continue };
-            let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
-            let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
-            blocks.insert(block.block, (block.leaf.clone(), block.digest));
-            leaves.insert(leaf.clone(), (source, block.leaf.clone(), block.digest));
-            patched.push((leaf, seal, over, block));
-        }
-        let mut pages = Vec::with_capacity(patched.len());
-        if let Some(schema) = patched.first().map(|(_, _, _, block)| Arc::clone(&block.schema)) {
-            let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
-                .map(|(leaf, seal, over, block)| ((leaf, seal, over), (block.bytes, block.metadata_length, block.body_length))).unzip();
-            let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
-            let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
-            sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
-            for (((object, page), seal, over), patch_page) in leaves_of.into_iter().zip(patch_pages) {
-                pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
+            let mut reader = ParquetEventFile::from_bytes(bytes)?;
+            let mut changed = BTreeMap::new();
+            let mut batches = Vec::new();
+            let mut funding = Vec::new();
+            for index in 0..reader.page_count() {
+                let funded = reader.read_page_funded(index, memory)?;
+                let batch = funded.as_record_batch();
+                let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
+                let next = match rtdb_maintenance::page_values::slot_event_page(
+                    batch, slot, blooming.contains(&index), site.seed, memory,
+                )? {
+                    Some(redacted) => {
+                        changed.insert(index, redacted.leaf);
+                        redacted.batch
+                    }
+                    None => batch.clone(),
+                };
+                batches.push(next);
+                funding.push(funded);
             }
-        }
+            let bytes = write_parquet_pages(reader.full_schema().as_ref(), &batches, ParquetWriteOptions::indexed_cold())?;
+            let _output = memory.reserve(bytes.len())?;
+            let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+            let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, Bytes::from(bytes)).await?;
+            data = Some(publication::PhysicalObject {
+                sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
+            });
+            rtdb_maintenance::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
+        } else {
+            let decoder = footer_decoder(store, site.view, length).await?;
+            let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
+                .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
+            let mut blocks = BTreeMap::new();
+            let mut patched = Vec::new();
+            for block in 0..decoder.page_count() {
+                let range = decoder.page_range(block)?;
+                let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
+                if !site.reached.contains(&page) { continue; }
+                let leaf = match site.overlay.get(&page) {
+                    Some(patch) => (patch.patch.clone(), patch.page),
+                    None => (site.original.clone(), page),
+                };
+                if let Some((previous, values, digest)) = leaves.get(&leaf) {
+                    if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
+                    blocks.insert(block, (values.clone(), *digest));
+                    continue;
+                }
+                let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
+                // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
+                let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
+                    subjects.slot(site.table, iid, system_from, version, ordinal)
+                };
+                let Some(block) = patch_block_slots(&decoder, block, bytes, slot, blooming.contains(&block), site.seed, memory)? else { continue };
+                let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
+                let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
+                blocks.insert(block.block, (block.leaf.clone(), block.digest));
+                leaves.insert(leaf.clone(), (source, block.leaf.clone(), block.digest));
+                patched.push((leaf, seal, over, block));
+            }
+            pages.reserve(patched.len());
+            if let Some(schema) = patched.first().map(|(_, _, _, block)| Arc::clone(&block.schema)) {
+                let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
+                    .map(|(leaf, seal, over, block)| ((leaf, seal, over), (block.bytes, block.metadata_length, block.body_length))).unzip();
+                let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
+                let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
+                sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
+                for (((object, page), seal, over), patch_page) in leaves_of.into_iter().zip(patch_pages) {
+                    pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
+                }
+            }
+            patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?
+        };
         // Every index section beside the file is rewritten without the entries and retractions naming an erased version
         // (wave 46 I8: a retraction's key discloses the version's content), in this patch, so the replacement carries
         // the file's whole section set and the punctures take the sections it replaces with the data.
@@ -264,11 +313,11 @@ impl<'a> Patcher<'a> {
             });
             replaced_sections.push((key, seal));
         }
-        let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
-        let pager: &'static dyn Paging = if rebuilt.run_index.is_some() { &FIXED } else { &ARROW_FILE };
+        let pager: &'static dyn Paging = if parquet || rebuilt.run_index.is_some() { &FIXED } else { &ARROW_FILE };
         let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;
         let replacement = publication::File {
+            data,
             metadata: Some(publication::PhysicalObject {
                 sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(name.history_name().into()),
@@ -285,7 +334,7 @@ impl<'a> Patcher<'a> {
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
         let rewritten = replaced_sections.len();
         let derived = derived_objects(site.descriptor, self.storage.incidents())?.into_iter().filter(|(object, _)| object != site.metadata)
-            .chain(replaced_sections).collect();
+            .chain(replaced_sections).chain(parquet.then(|| (site.original.clone(), site.seal))).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;

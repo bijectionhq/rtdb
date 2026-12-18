@@ -1077,3 +1077,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- That model is `RTDB.Erase.FamilyHead`: one witness journal, the shared two-unit version, quorum-confirmed reads, one-head publication with inventory, decided-epoch reclamation, the retired-through floor and source closure.
 -- Witness and recovery activation require the final owner-phase Lean results for that model and concrete faults for an isolated region and a replicated write conflict on the deployed table.
 -- VERIFY-DEBT.md records the E2 and E4 activation criteria and the implementation evidence still owed.
+
+
+-- Cold Parquet rewrites preserve row addresses, slot erased versions and rebuild changed metadata leaves.
+-- The data puncture and metadata successor share a conditional keyring edit, subject to outside-subtree reach.
+-- A root or manifest alone never authorizes destruction.
+-- Regional settlement, durable lease accounting and the later witnessed expiry remain separate from the logical successor.

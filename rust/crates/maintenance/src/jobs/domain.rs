@@ -423,6 +423,9 @@ impl DomainJobs {
         let head = head_of(&catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, erased).await?;
         let mut requests = Vec::new();
         for table in catalog.tables() {
+            if table.schema.len().saturating_add(table.table.len()).saturating_add(ledger.0.len().saturating_mul(40)) > 256 * 1024 {
+                continue;
+            }
             if self.select_table_cold_offload(&head, table, policy, now, &hits).await?.is_some() {
                 requests.push(JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone()));
             }
@@ -448,8 +451,9 @@ impl DomainJobs {
         let tries = catalog.tries(table).await?;
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
-        let mut eligible_tries = Vec::new();
-        let mut input_by_key = std::collections::BTreeMap::new();
+        let mut remaining = 512 * 1024;
+        let mut runs = Vec::new();
+        let mut inputs = Vec::new();
         for file in tries.files() {
             // Only offload untainted, uncapped, unmasked, non-purging, already-graduated cold runs
             // (warm Arrow IPC compaction outputs retain `run_index: Some(...)` until cold graduation).
@@ -473,29 +477,21 @@ impl DomainJobs {
                 }
                 compartment_units.insert(trie.key.clone(), unit);
             }
-            input_by_key.insert(trie.key.clone(), file.meta.object.name);
-            eligible_tries.push(trie);
+            let Some(mut run) = select_offloadable_cold_runs(
+                &[&trie], &policy, now, &compartment_units, erase_settled_through,
+            )?.pop() else { continue };
+            run.source = Some(rtdb_catalog::ColdSource {
+                descriptor: file.descriptor.descriptor_body(),
+                source_catalog: file.source_catalog,
+                producer: file.producer,
+                admitted: file.admitted,
+            });
+            if !run.fits_offload(&mut remaining)? { continue; }
+            inputs.push(file.meta.object.name);
+            runs.push(run);
+            if runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
         }
-        if eligible_tries.is_empty() {
-            return Ok(None);
-        }
-        let trie_refs: Vec<&rtdb_catalog::CatalogTrie> = eligible_tries.iter().collect();
-        let runs = select_offloadable_cold_runs(
-            &trie_refs,
-            &policy,
-            now,
-            &compartment_units,
-            erase_settled_through,
-        )?;
-        if runs.is_empty() {
-            return Ok(None);
-        }
-        let mut inputs = Vec::with_capacity(runs.len());
-        for run in &runs {
-            let name = input_by_key.get(&run.trie_key).copied()
-                .ok_or_else(|| crate::invalid("Offloaded cold run is missing its catalog input name"))?;
-            inputs.push(name);
-        }
+        if runs.is_empty() { return Ok(None); }
         Ok(Some((runs, inputs)))
     }
 
@@ -544,16 +540,16 @@ impl DomainJobs {
     }
 
     /// Builds an immutable sealed `ColdManifest` for aged cold runs of `table`, stores it in `store`
-    /// via [`publish_cold_manifest_offload`], and returns the [`ColdOffloadRecord`] carrying the
-    /// compact `ColdManifestSummary`, offloaded `TrieKey`s, and guarded catalog `PublishRecord`.
+    /// via [`publish_cold_manifest_offload`], and binds the canonical result to the retiring publication.
     async fn build_cold_offload(
         &self,
         head: &HeadState,
         erased: Arc<LineageErasures>,
-        table: &TableRef,
+        request: &JobRequest,
         store: &Arc<UnitStore>,
         cancellation: &CancellationToken,
     ) -> Result<Option<ColdOffloadRecord>> {
+        let table = request.job.table();
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let Some(policy) = self.merge_config.cold_tier else { return Ok(None); };
         let Some(now) = self.cold_promotion_now(Some(&head.meta)) else { return Ok(None); };
@@ -567,7 +563,7 @@ impl DomainJobs {
         let mut names = FreshNames::new();
         let manifest_name = names.next();
         let manifest_key = rtdb_blob::key::ObjectKey::new(manifest_name.to_string()).map_err(crate::invalid)?;
-        let offloaded_tries = runs.iter().map(|run| run.trie_key.clone()).collect();
+
         let outcome = publish_cold_manifest_offload(
             store.as_ref(),
             head.snapshot().trie_catalog(),
@@ -589,12 +585,20 @@ impl DomainJobs {
             },
             Vec::new(),
         )?;
-        Ok(Some(ColdOffloadRecord {
-            table: table.clone(),
-            summary: outcome.summary,
-            offloaded_tries,
-            publication,
-        }))
+        use rtdb_catalog::proto::publication;
+        let publication = publication.with_cold_replacement(publication::ColdReplacement {
+            database: Some(request.database_id.to_vec()),
+            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
+            root: Some(request.root.digest.to_vec()), through: Some(request.root.through),
+            frontier: Some(request.root.frontier()), manifest_key: Some(outcome.summary.manifest_key.to_string()),
+            manifest: Some(outcome.manifest.encode()?),
+            planned: Some(publication::PlannedMark {
+                ledgers: request.ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
+                    issuer: Some(issuer.to_vec()), newest: *newest,
+                }).collect(),
+            }),
+        })?;
+        Ok(Some(ColdOffloadRecord { publication }))
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
@@ -760,7 +764,7 @@ impl DomainJobs {
                 .map_or(JobReply::NotOffered, JobReply::Built),
             JobKind::Sections { key, trie } => self.build_sections(&head, key, trie, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
-            JobKind::ColdOffload { table } => self.build_cold_offload(&head, erased, table, store, cancellation).await?
+            JobKind::ColdOffload { .. } => self.build_cold_offload(&head, erased, request, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::ColdOffloaded),
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1368,7 +1372,7 @@ mod tests {
         // Apply the graduated cold Parquet run to the catalog and publish a second root.
         let catalog2 = catalog.step(Version(2), &CatalogEvent::Publish(graduated)).unwrap();
         let checkpointed2 = catalog2.with_head_image_with(&head_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let (root_ref2, _) = write_root(&checkpointed2, &sealed1, Lsn(2), &store).await?;
+        let (root_ref2, sealed2) = write_root(&checkpointed2, &sealed1, Lsn(2), &store).await?;
         CollectionRecords::new(store.as_ref())
             .write_root_register(database, 1, [(2, root_ref2.digest)], [])
             .await?;
@@ -1383,16 +1387,57 @@ mod tests {
         let JobReply::ColdOffloaded(offloaded) = jobs.build_reply(&offloads[0], &cancel).await? else {
             panic!("expected cold offload reply")
         };
-        assert_eq!(offloaded.table, archive_table);
-        assert_eq!(offloaded.summary.run_count, 1);
-        assert_eq!(offloaded.offloaded_tries.len(), 1);
+        let cold = offloaded.publication.cold_replacement().unwrap();
+        assert_eq!(cold.table, archive_table);
+        assert_eq!(cold.summary.run_count, 1);
+        assert_eq!(cold.manifest.entries.len(), 1);
         assert_eq!(offloaded.publication.publication().inputs, vec![cold_data_name]);
         assert!(offloaded.publication.publication().outputs.is_empty());
 
         // The immutable ColdManifest is stored and decodable from UnitStore.
-        let manifest = read_cold_manifest(&store, &offloaded.summary.manifest_key, &memory).await?;
+        let manifest = read_cold_manifest(&store, &cold.summary.manifest_key, &memory).await?;
         assert_eq!(manifest.entries.len(), 1);
         assert_eq!(manifest.entries[0].data_key, cold_data_key);
+
+        use rtdb_fold_persisted::sections::CatalogPublish;
+        use rtdb_value::schema::Schema as _;
+        let bytes = CatalogPublish(offloaded.publication.clone()).encode()?;
+        let decoded = CatalogPublish::try_decode(&bytes)?.0;
+        assert_eq!(decoded, offloaded.publication);
+        let mut tampered = bytes.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert!(CatalogPublish::try_decode(&tampered).is_err());
+        assert!(decoded.clone().planned_under(&[(*database.as_bytes(), Some(99))]).is_err());
+        let prior = jobs.root_head(database, &checkpointed2).await?;
+        let event = CatalogEvent::Publish(decoded.clone());
+        let resident = prior.make_event_resident(&event).await?;
+        let after = resident.step(Version(3), &event)?;
+        assert_eq!(after.snapshot().cold_archive(&archive_table).unwrap().manifests, vec![cold.summary.clone()]);
+        assert!(after.step(Version(4), &event).is_err());
+        assert!(after.catalog().retired_at(&decoded, Version(3)));
+        assert!(!after.catalog().retired_at(&decoded, Version(4)));
+        let mut wire = decoded.wire().clone();
+        wire.inputs.clear();
+        assert!(PublishRecord::try_from(wire).is_err());
+        let mut wire = decoded.wire().clone();
+        wire.cold_replacement.as_mut().unwrap().planned = None;
+        assert!(PublishRecord::try_from(wire).is_err());
+        let mut wire = decoded.wire().clone();
+        wire.cold_replacement.as_mut().unwrap().table = Some(indexed_table.table.clone());
+        assert!(resident.step(Version(3), &CatalogEvent::Publish(PublishRecord::try_from(wire)?)).is_err());
+        let mut wire = decoded.wire().clone();
+        wire.cold_replacement.as_mut().unwrap().manifest_key = Some(published_object_key(name(999))?);
+        assert!(resident.catalog().verify_cold_manifest(PublishRecord::try_from(wire)?.cold_replacement().unwrap()).await.is_err());
+        let mut wire = decoded.wire().clone();
+        wire.cold_replacement.as_mut().unwrap().manifest.as_mut().unwrap().pop();
+        assert!(PublishRecord::try_from(wire).is_err());
+        let checkpoint = after.catalog().with_head_image_with(&after.meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
+        let (top, _) = write_root(&checkpoint, &sealed2, Lsn(3), &store).await?;
+        let opened = BoundedCatalog::install(top, Arc::clone(&store), rtdb_keys::memory::object_name_key(),
+            PageCache::new(Arc::clone(&memory)), &rtdb_fold_persisted::BaseHead).await?;
+        let reopened = jobs.root_head(database, &opened).await?;
+        assert_eq!(reopened.cold_archive(&archive_table), after.cold_archive(&archive_table));
+        assert!(reopened.catalog().tries(&archive_table).await?.files().is_empty());
 
         // Disabling cold tier policy suppresses both graduation and offload planning.
         let disabled = jobs.with_cold_tier_policy(None);

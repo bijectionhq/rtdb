@@ -1253,39 +1253,13 @@ impl WriterHandle {
         }).await
     }
 
-    async fn publish_cold_offload_leased(
-        &self,
-        upload_expires: u64,
-        offload: rtdb_maintenance::jobs::ColdOffloadRecord,
-        planned: rtdb_fold_core::erasure::LedgerMark,
-    ) -> Result<CatalogDecision> {
-        let commit = super::flush::ColdOffloadCommit {
-            table: offload.table,
-            summary: offload.summary,
-        };
-        let request = PublicationRequest::prepare(offload.publication, planned)?;
-        self.offer_publication_with_cold_offload(request, Some(commit), |mut prepared, reply| {
-            prepared.with_upload_expires(upload_expires);
-            Submission::Publication(prepared, reply)
-        }).await
-    }
-
     /// Keep the original, unwitnessed request across retries. A cut may change the
     /// catalog while this caller is preparing an entry or while it is queued.
     async fn offer_publication<T>(
         &self, request: PublicationRequest, submit: impl Fn(Box<PreparedPublication>, Reply<T>) -> Submission,
     ) -> Result<T> {
-        self.offer_publication_with_cold_offload(request, None, submit).await
-    }
-
-    async fn offer_publication_with_cold_offload<T>(
-        &self,
-        request: PublicationRequest,
-        cold_offload: Option<super::flush::ColdOffloadCommit>,
-        submit: impl Fn(Box<PreparedPublication>, Reply<T>) -> Submission,
-    ) -> Result<T> {
         loop {
-            let prepared = self.prefetch_publication(request.clone(), cold_offload.clone()).await?;
+            let prepared = self.prefetch_publication(request.clone()).await?;
             let result = self.request(|reply| submit(Box::new(prepared), reply)).await;
             match result {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved {
@@ -1297,11 +1271,11 @@ impl WriterHandle {
     }
 
     async fn prefetch_publication(
-        &self, request: PublicationRequest, cold_offload: Option<super::flush::ColdOffloadCommit>,
+        &self, request: PublicationRequest,
     ) -> Result<PreparedPublication> {
         let basis = self.request(|reply| Submission::Control(Box::new(ports::WriterControl::PublicationBasis(reply)))).await?;
         let started = self.monotonic.now();
-        let prepared = basis.prepare_with_cold_offload(request, cold_offload, &self.buffers).await;
+        let prepared = basis.prepare(request, &self.buffers).await;
         tracing::debug!(target: "rtdb::writer::commit", prefetch_ok = prepared.is_ok(),
             publication_prefetch_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64);
         prepared
@@ -1356,7 +1330,8 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         offload: rtdb_maintenance::jobs::ColdOffloadRecord,
         planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<CatalogDecision> {
-        WriterHandle::publish_cold_offload_leased(self, root.upload_expires, offload, planned).await
+        offload.check_root(root)?;
+        self.publish_job_leased(root.upload_expires, offload.publication, planned).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {

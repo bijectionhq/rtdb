@@ -426,6 +426,30 @@ where F: Future<Output = Result<bool>> + Send,
                 return Ok(false);
             }
         }
+        let catalog = BoundedCatalog::install(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec()).await?;
+        if let Some(head) = storage.open_head(&catalog)? {
+            for archive in head.cold_index().tables().values() {
+                for summary in &archive.manifests {
+                    let key = &summary.manifest_key;
+                    if !visit(key.clone()).await? { return Ok(false); }
+                    let manifest = rtdb_catalog::read_cold_manifest(storage.units(), key, &storage.options().memory).await?;
+                    if manifest.summary(key.clone())? != *summary {
+                        return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold reachability differs from root"));
+                    }
+                    for object in manifest.referenced_objects()? {
+                        if !visit(object).await? { return Ok(false); }
+                    }
+                    for entry in manifest.entries {
+                        let source = entry.source.ok_or_else(|| Anomaly::from_code(
+                            rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
+                        ))?;
+                        for object in super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &source.file()?, false).await? {
+                            if !visit(object).await? { return Ok(false); }
+                        }
+                    }
+                }
+            }
+        }
         let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {

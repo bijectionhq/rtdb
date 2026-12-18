@@ -1301,6 +1301,7 @@ mod tests {
         let shredded_tenant = UnitDigest::of(b"retired-compartment");
         let date = CivilDate::from_epoch_day(19_724).unwrap();
         let entry_settled = ColdRunEntry {
+            source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(10)).unwrap(),
             data_key: ObjectKey::new("tables/1/data/l02-r20240101-b01.parquet").unwrap(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240101-b01.arrow").unwrap(),
@@ -1319,6 +1320,7 @@ mod tests {
             iids: None,
         };
         let entry_shared = ColdRunEntry {
+            source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(20)).unwrap(),
             data_key: shared_key.clone(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240102-b02.arrow").unwrap(),
@@ -1337,6 +1339,7 @@ mod tests {
             iids: None,
         };
         let entry_shred = ColdRunEntry {
+            source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(30)).unwrap(),
             data_key: ObjectKey::new("tables/1/data/l02-r20240103-b03.parquet").unwrap(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240103-b03.arrow").unwrap(),

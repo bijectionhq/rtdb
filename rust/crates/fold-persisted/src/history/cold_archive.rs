@@ -127,6 +127,7 @@ impl Schema for ColdArchiveIndex {
                 .manifests
                 .iter()
                 .map(|summary| wire::Summary {
+                    manifest_sha256: summary.manifest_sha256.to_vec(),
                     manifest_key: summary.manifest_key.as_str().to_owned(),
                     min_system_from: summary.min_system_from.0,
                     max_system_from: summary.max_system_from.0,
@@ -175,6 +176,8 @@ impl Schema for ColdArchiveIndex {
                     })
                     .transpose()?;
                 root.push_summary(ColdManifestSummary {
+                    manifest_sha256: summary.manifest_sha256.try_into()
+                        .map_err(|_| invalid("A cold manifest digest must be 32 bytes"))?,
                     manifest_key,
                     min_system_from: Timestamp(summary.min_system_from),
                     max_system_from: Timestamp(summary.max_system_from),
@@ -206,6 +209,7 @@ mod tests {
         let table = TableRef::new("public", "ledger");
         let tenant = UnitDigest::of(b"tenant-01");
         let summary = ColdManifestSummary {
+            manifest_sha256: [7; 32],
             manifest_key: ObjectKey::new("tables/1/cold/m0001.rcm").unwrap(),
             min_system_from: Timestamp(100),
             max_system_from: Timestamp(500),

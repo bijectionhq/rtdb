@@ -7,9 +7,9 @@
 //! table retains only a compact [`ColdArchiveRoot`] of [`ColdManifestSummary`] records in
 //! `DbHead` / `TrieCatalog`.
 //!
-//! Wire form, `rtdb.cold-manifest.v1`:
+//! Wire form, `rtdb.cold-manifest.v2`:
 //! - 4-byte magic `RCM1`
-//! - 1-byte format version tag (`1`)
+//! - 1-byte format version tag (`2`)
 //! - LEB128 varint entry count (`1..=256`)
 //! - Strictly ascending entries ordered by `(trie_key, data_key)`.
 
@@ -46,13 +46,32 @@ use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 /// Maximum number of [`ColdRunEntry`] records stored in one immutable [`ColdManifest`].
 pub const MAX_COLD_MANIFEST_RUNS: usize = 256;
 
-/// Canonical wire version tag for `rtdb.cold-manifest.v1`.
-pub const COLD_MANIFEST_VERSION: u8 = 1;
+/// Canonical wire version tag for `rtdb.cold-manifest.v2`.
+pub const COLD_MANIFEST_VERSION: u8 = 2;
 
 const COLD_MANIFEST_MAGIC: &[u8; 4] = b"RCM1";
 
 fn corrupt(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::COLD_MANIFEST, format!("A cold manifest is malformed: {message}"))
+}
+
+/// Original file and version line required for lineage-scoped erasure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdSource {
+    pub descriptor: Vec<u8>,
+    pub source_catalog: rtdb_value::coord::SpaceId,
+    pub producer: rtdb_value::coord::SpaceId,
+    pub admitted: Version,
+}
+
+impl ColdSource {
+    pub fn file(&self) -> Result<crate::proto::publication::File> {
+        crate::proto::publication::File::decode_descriptor_body(&self.descriptor)
+    }
+
+    fn objects(&self) -> Result<Vec<ObjectKey>> {
+        self.file()?.object_names().map(|name| Ok(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?)).collect()
+    }
 }
 
 /// Per-run metadata stored inside an immutable [`ColdManifest`] object.
@@ -62,6 +81,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 /// overlays produced by Row-Group / page redaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdRunEntry {
+    pub source: Option<ColdSource>,
     pub trie_key: TrieKey,
     pub data_key: ObjectKey,
     pub meta_key: ObjectKey,
@@ -81,8 +101,28 @@ pub struct ColdRunEntry {
 }
 
 impl ColdRunEntry {
+    /// Charge before counting a run. Singleton framing overestimates the combined manifest
+    /// even when the count grows to two bytes. A refused run leaves room for later candidates.
+    pub fn fits_offload(&self, remaining: &mut usize) -> Result<bool> {
+        let bytes = ColdManifest::new(vec![self.clone()])?.encode()?.len();
+        let Some(left) = remaining.checked_sub(bytes) else { return Ok(false); };
+        *remaining = left;
+        Ok(true)
+    }
+
     /// Checks structural invariants of this cold run entry.
     pub fn validate(&self) -> Result<()> {
+        if let Some(source) = &self.source {
+            let file = source.file()?;
+            let trie = CatalogTrie::published(&file)?;
+            source.objects()?;
+            if self.first.is_none() || trie.key != self.trie_key || trie.metadata_key() != self.meta_key
+                || trie.data.view.as_ref().map_or(&trie.data.key, PageView::base) != &self.data_key
+                || file.cold_compartment()? != self.compartment_unit
+            {
+                return Err(corrupt("cold run differs from its erasure source"));
+            }
+        }
         if self.min_system_from > self.max_system_from {
             return Err(corrupt("min_system_from exceeds max_system_from"));
         }
@@ -134,8 +174,13 @@ impl ColdRunEntry {
     }
 
     /// Every physical object key referenced by this run: data, metadata, and any overlaid patch objects.
-    pub fn referenced_objects(&self) -> Vec<ObjectKey> {
+    pub fn referenced_objects(&self) -> Result<Vec<ObjectKey>> {
         let mut keys = Vec::with_capacity(2 + self.page_view.as_ref().map_or(0, |view| view.pages().len()));
+        if let Some(source) = &self.source {
+            for object in source.objects()? {
+                if object != self.data_key && object != self.meta_key { keys.push(object); }
+            }
+        }
         keys.push(self.data_key.clone());
         keys.push(self.meta_key.clone());
         if let Some(view) = &self.page_view {
@@ -146,7 +191,7 @@ impl ColdRunEntry {
                 }
             }
         }
-        keys
+        Ok(keys)
     }
 
     /// Replaces this run's in-place Row-Group/page redaction overlay, verifying its base matches `data_key`.
@@ -181,6 +226,7 @@ impl ColdRunEntry {
             None => trie.data.key.clone(),
         };
         let entry = Self {
+            source: None,
             trie_key: trie.key.clone(),
             data_key,
             meta_key: trie.metadata_file.key.clone(),
@@ -261,7 +307,7 @@ impl ColdManifest {
         Ok(Self { entries })
     }
 
-    /// Encodes this manifest in canonical `rtdb.cold-manifest.v1` wire form.
+    /// Encodes this manifest in canonical `rtdb.cold-manifest.v2` wire form.
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.entries.is_empty() || self.entries.len() > MAX_COLD_MANIFEST_RUNS {
             return Err(corrupt("cold manifest entry count is outside 1..=256"));
@@ -284,7 +330,7 @@ impl ColdManifest {
         Ok(out)
     }
 
-    /// Decodes a canonical `rtdb.cold-manifest.v1` payload, returning a typed [`Anomaly`]
+    /// Decodes a canonical `rtdb.cold-manifest.v2` payload, returning a typed [`Anomaly`]
     /// (`crate::errors::COLD_MANIFEST`) on any magic, version, ordering, invariant, or framing error.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut rest = bytes
@@ -312,7 +358,9 @@ impl ColdManifest {
         if !rest.is_empty() {
             return Err(corrupt("trailing bytes follow cold manifest"));
         }
-        Ok(Self { entries })
+        let decoded = Self { entries };
+        if decoded.encode()? != bytes { return Err(corrupt("noncanonical cold manifest")); }
+        Ok(decoded)
     }
 
     /// SHA-256 digest of the canonical encoded manifest bytes.
@@ -349,6 +397,7 @@ impl ColdManifest {
         let run_count = u32::try_from(self.entries.len())
             .map_err(|_| corrupt("cold manifest run count overflow"))?;
         Ok(ColdManifestSummary {
+            manifest_sha256: self.digest()?,
             manifest_key,
             min_system_from,
             max_system_from,
@@ -363,12 +412,12 @@ impl ColdManifest {
     }
 
     /// All physical object keys referenced by every run in this manifest (data, metadata, and overlay patches).
-    pub fn referenced_objects(&self) -> BTreeSet<ObjectKey> {
+    pub fn referenced_objects(&self) -> Result<BTreeSet<ObjectKey>> {
         let mut keys = BTreeSet::new();
         for entry in &self.entries {
-            keys.extend(entry.referenced_objects());
+            keys.extend(entry.referenced_objects()?);
         }
-        keys
+        Ok(keys)
     }
 
     /// Runs matching `[from, to]` (accounting for `cap`) and optional point `iid`.
@@ -440,6 +489,7 @@ impl ColdManifest {
 /// Compact per-manifest summary stored in [`ColdArchiveRoot`] inside `DbHead` / `TrieCatalog`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColdManifestSummary {
+    pub manifest_sha256: [u8; 32],
     pub manifest_key: ObjectKey,
     pub min_system_from: Timestamp,
     pub max_system_from: Timestamp,
@@ -756,6 +806,17 @@ fn encode_entry(out: &mut Vec<u8>, entry: &ColdRunEntry) -> Result<()> {
             out.extend_from_slice(&last);
         }
     }
+    match &entry.source {
+        None => out.push(0),
+        Some(source) => {
+            out.push(1);
+            out.extend_from_slice(&source.source_catalog.0);
+            out.extend_from_slice(&source.producer.0);
+            out.extend_from_slice(&source.admitted.0.to_le_bytes());
+            write_varint(out, source.descriptor.len() as u64);
+            out.extend_from_slice(&source.descriptor);
+        }
+    }
     Ok(())
 }
 
@@ -788,7 +849,21 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
         }
         tag => return Err(corrupt(format!("invalid iid range option tag {tag}"))),
     };
+    let source = match read_u8(rest)? {
+        0 => None,
+        1 => {
+            let source_catalog = rtdb_value::coord::SpaceId(read_fixed(rest)?);
+            let producer = rtdb_value::coord::SpaceId(read_fixed(rest)?);
+            let admitted = Version(read_u64(rest)?);
+            let len = usize::try_from(read_varint(rest)?).map_err(corrupt)?;
+            let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
+            *rest = tail;
+            Some(ColdSource { descriptor: body.to_vec(), source_catalog, producer, admitted })
+        }
+        _ => return Err(corrupt("invalid source tag")),
+    };
     Ok(ColdRunEntry {
+        source,
         trie_key,
         data_key,
         meta_key,
@@ -978,6 +1053,7 @@ mod tests {
         let meta_key = ObjectKey::new(format!("tables/1/meta/{trie_key}.arrow")).unwrap();
         let base = i64::from(day) * 1_000;
         ColdRunEntry {
+            source: None,
             trie_key,
             data_key,
             meta_key,
@@ -1022,6 +1098,41 @@ mod tests {
     }
 
     #[test]
+    fn oversized_overlay_leaves_the_single_record_budget_for_the_next_run() {
+        let small = entry(1, 10, true, None, 5);
+        let pages = (0..20_000u32).map(|page| {
+            let hash = Sha256::digest(page.to_le_bytes());
+            let patch = ObjectKey::new(format!("patch/{hash:x}")).unwrap();
+            (page, PatchPage { patch, page: 0 })
+        }).collect();
+        let large = small.clone().with_page_view(PageView::new(small.data_key.clone(), pages).unwrap()).unwrap();
+        let mut budget = 512 * 1024;
+        assert!(!large.fits_offload(&mut budget).unwrap());
+        assert_eq!(budget, 512 * 1024);
+        assert!(small.fits_offload(&mut budget).unwrap());
+        assert!(budget < 512 * 1024);
+    }
+
+    #[test]
+    fn cold_source_survives_restart_and_refuses_a_substituted_data_key() {
+        let file = hot_descriptor(&hist_key(1, 10), 1);
+        let trie = CatalogTrie::published(&file).unwrap().with_first(Version(2));
+        let mut run = ColdRunEntry::from_catalog_trie(
+            &trie, Timestamp(0), Timestamp(1), Timestamp(0), Timestamp(1), None, Version(0),
+        ).unwrap();
+        run.source = Some(ColdSource {
+            descriptor: file.descriptor_body(), source_catalog: rtdb_value::coord::SpaceId([1; 32]),
+            producer: rtdb_value::coord::SpaceId([2; 32]), admitted: Version(11),
+        });
+        let manifest = ColdManifest::new(vec![run.clone()]).unwrap();
+        assert_eq!(ColdManifest::decode(&manifest.encode().unwrap()).unwrap(), manifest);
+        let mut budget = manifest.encode().unwrap().len() - 1;
+        assert!(!run.fits_offload(&mut budget).unwrap());
+        run.data_key = run.meta_key.clone();
+        assert!(ColdManifest::new(vec![run]).is_err());
+    }
+
+    #[test]
     fn cold_manifest_round_trips_parquet_arrow_and_page_view_and_refuses_corrupt_wire() {
         let tenant = UnitDigest::of(b"tenant-alpha");
         let mut e1 = entry(1, 10, true, Some(tenant), 5);
@@ -1037,7 +1148,7 @@ mod tests {
         assert!(e1.is_parquet());
         assert!(!e1.is_arrow());
         assert!(e2.is_arrow());
-        assert!(e1.referenced_objects().contains(&patch));
+        assert!(e1.referenced_objects().unwrap().contains(&patch));
 
         let manifest = ColdManifest::new(vec![e2.clone(), e1.clone()]).unwrap();
         let encoded = manifest.encode().unwrap();

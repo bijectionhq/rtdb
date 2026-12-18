@@ -325,8 +325,8 @@ impl<'a> ErasureAudit<'a> {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     // An original only the subtree reads is read as it is stored, past its successors: a page of it
                     // holding an erased version must no longer open.
-                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
-                    let tries = catalog.tries(table).await?;
+                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+                    let tries = catalog.erasure_tries(table).await?;
                     let followed: BTreeMap<_, _> = tries.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for file in originals.files() {
                         let descriptor = &file.descriptor;

@@ -23,7 +23,7 @@ mod unit_set;
 
 pub use cold_manifest::{
     COLD_MANIFEST_VERSION, ColdArchiveRoot, ColdManifest, ColdManifestSummary, ColdOffloadOutcome,
-    ColdRunEntry, CompartmentRetirement, MAX_COLD_MANIFEST_RUNS, load_cold_manifest, put_cold_manifest,
+    ColdRunEntry, ColdSource, CompartmentRetirement, MAX_COLD_MANIFEST_RUNS, load_cold_manifest, put_cold_manifest,
     read_cold_manifest,
 };
 pub use page_view::{page_overlay, page_view};
@@ -31,7 +31,7 @@ pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, Era
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use publish_record::{
-    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, index_backfill,
+    ColdReplacement, Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, index_backfill,
     sealed_under,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};

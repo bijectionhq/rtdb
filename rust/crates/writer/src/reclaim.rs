@@ -164,23 +164,9 @@ pub fn cold_manifest_refs_for_table(head: &DbHead, table: &TableRef) -> Vec<Cold
         .unwrap_or_default()
 }
 
-/// Executes one live cold-manifest physical erasure pass over `head.cold_index()`:
-///
-/// 1. Projects each table's summaries from `head.cold_index()` into [`ColdManifestRef`]s and
-///    invokes [`plan_cold_erasure_settlement`] so already-settled manifests
-///    (`erase_settled_through >= target_erase_cut`) are skipped in O(affected manifests) with
-///    zero S3 reads.
-/// 2. For pure single-compartment manifests whose compartment unit is in `closed_units`, invokes
-///    [`CompartmentKeyScope::retire_compartment_key`] and confirms two-region retirement via
-///    [`CompartmentKeyScope::is_compartment_key_retired_in_all_regions`], then calls
-///    [`retire_shred_plan_compartments`] and [`DbHead::retire_compartment_runs`] to retire those
-///    manifests in O(1) without rewriting any S3 Parquet data (failing closed to
-///    `awaiting_key_retirement` whenever the recovery region has not yet acknowledged the tombstone).
-/// 3. For shared multi-subject cold Parquet runs needing erasure, invokes
-///    [`settle_cold_manifest_erasure`] (which calls
-///    [`rtdb_maintenance::unit_purge::publish_parquet_row_group_patch`]), replacing the manifest
-///    summary via [`DbHead::replace_cold_manifest`] on `Patched`/`Unchanged` outcomes and
-///    enqueuing [`ColdFullRewriteRequest`]s whenever `FullRewrite` is required.
+/// Exercise patch planning against a detached head. Production uses the
+/// lineage-scoped successor transaction in the erasure executor.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub async fn run_cold_erasure_settlement<E, P, M, R>(
     head: &DbHead,
@@ -223,10 +209,6 @@ where
     let mut retired_in_all_regions = BTreeSet::new();
     let mut awaiting_key_retirement = BTreeSet::new();
     for unit in candidate_compartments {
-        // Attempt two-region retirement; if the recovery region is temporarily out of reach this
-        // tombstones the primary and returns an error, and the subsequent fail-closed settle check
-        // keeps the compartment out of `retired_in_all_regions` until both regions hold the tombstone.
-        let _ = compartment_keys.retire_compartment_key(unit).await;
         if compartment_keys.is_compartment_key_retired_in_all_regions(unit).await? {
             retired_in_all_regions.insert(unit);
         } else {
@@ -399,35 +381,23 @@ pub async fn load_cold_manifest_inventory(
     birth_heads: &[(CatalogRoot, &DbHead)],
 ) -> Result<ColdManifestInventory> {
     let mut inventory = ColdManifestInventory::default();
-    let mut loaded_objects = BTreeMap::<ObjectKey, BTreeSet<ObjectKey>>::new();
-
-    for &(root, head) in root_heads {
-        for manifest_key in head.cold_manifest_keys() {
-            let objects = match loaded_objects.get(&manifest_key) {
-                Some(cached) => cached.clone(),
-                None => {
-                    let manifest = read_cold_manifest(store, &manifest_key, memory).await?;
-                    let referenced = manifest.referenced_objects();
-                    loaded_objects.insert(manifest_key.clone(), referenced.clone());
-                    referenced
+    for (heads, birth) in [(root_heads, false), (birth_heads, true)] {
+        for &(root, head) in heads {
+            for archive in head.cold_index().tables().values() {
+                for summary in &archive.manifests {
+                    let key = summary.manifest_key.clone();
+                    let manifest = read_cold_manifest(store, &key, memory).await?;
+                    if manifest.summary(key.clone())? != *summary {
+                        return Err(Anomaly::from_code(crate::errors::ROOT_MISSING, "Cold inventory differs from root"));
+                    }
+                    let objects = manifest.referenced_objects()?;
+                    if birth {
+                        inventory.register_birth_manifest(root, key, objects);
+                    } else {
+                        inventory.register_root_manifest(root, key, objects);
+                    }
                 }
-            };
-            inventory.register_root_manifest(root, manifest_key, objects);
-        }
-    }
-
-    for &(birth, head) in birth_heads {
-        for manifest_key in head.cold_manifest_keys() {
-            let objects = match loaded_objects.get(&manifest_key) {
-                Some(cached) => cached.clone(),
-                None => {
-                    let manifest = read_cold_manifest(store, &manifest_key, memory).await?;
-                    let referenced = manifest.referenced_objects();
-                    loaded_objects.insert(manifest_key.clone(), referenced.clone());
-                    referenced
-                }
-            };
-            inventory.register_birth_manifest(birth, manifest_key, objects);
+            }
         }
     }
 
@@ -674,7 +644,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_cold_erasure_pass_executes_o1_compartment_retirement_pageview_patch_and_full_rewrite_fallback() {
+    async fn detached_plan_observes_regional_retirement_and_exercises_patch_and_rewrite() {
         let clock = Arc::new(ManualLeaseClock::default());
         let serving = Arc::new(MemoryKeyBucket::new("serving"));
         let recovery = Arc::new(RecoveryRefusingBucket {
@@ -753,6 +723,7 @@ mod tests {
         // Settled manifest: intentionally NOT persisted in `store` so any spurious S3 read fails.
         let settled_manifest_key = ObjectKey::new("tables/1/cold/settled.rcm").unwrap();
         let settled_summary = ColdManifestSummary {
+            manifest_sha256: [7; 32],
             manifest_key: settled_manifest_key.clone(),
             min_system_from: Timestamp(10),
             max_system_from: Timestamp(20),
@@ -768,6 +739,7 @@ mod tests {
         // Pure single-compartment manifest: also NEVER read/rewritten during O(1) crypto-shredding.
         let comp_manifest_key = ObjectKey::new("tables/1/cold/compartment-a.rcm").unwrap();
         let comp_summary = ColdManifestSummary {
+            manifest_sha256: [7; 32],
             manifest_key: comp_manifest_key.clone(),
             min_system_from: Timestamp(100),
             max_system_from: Timestamp(200),
@@ -783,6 +755,7 @@ mod tests {
         // Shared multi-subject manifest backed by our real sealed 4-RG Parquet file.
         let shared_manifest_key = ObjectKey::new("tables/1/cold/shared-01.rcm").unwrap();
         let shared_entry = ColdRunEntry {
+            source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(60)).unwrap(),
             data_key: shared_data_key.clone(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240102-b02.arrow").unwrap(),
@@ -821,6 +794,7 @@ mod tests {
         // Pass 1: Recovery region offline -> compartment retirement fails closed (AwaitKeyRetirement),
         // settled manifest skipped in O(1), and shared Parquet manifest patched via PageView + replace_cold_manifest.
         recovery.refusing.store(true, Ordering::SeqCst);
+        assert!(scope.retire_compartment_key(tenant_shred).await.is_err());
         let closed_pass1 = BTreeSet::from([tenant_shred, unit_rg1]);
         let report1 = run_cold_erasure_settlement(
             &head,
@@ -885,6 +859,7 @@ mod tests {
         // Pass 2: Recovery region returns -> compartment key settles in both regions and compartment
         // manifest retires in O(1) with zero S3 data rewrites while the 2 settled manifests are skipped.
         recovery.refusing.store(false, Ordering::SeqCst);
+        scope.retire_compartment_key(tenant_shred).await.unwrap();
         let report2 = run_cold_erasure_settlement(
             &report1.head,
             &store,
@@ -981,6 +956,7 @@ mod tests {
         )
         .unwrap();
         let entry = ColdRunEntry {
+            source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(5)).unwrap(),
             data_key: parquet_data.clone(),
             meta_key: meta_arrow.clone(),

@@ -56,6 +56,13 @@ Readers refuse retired placed variants of format 27, format 28 and format 29 bef
 Aged historical `r<date>` runs (level > 0) offload out of the hot `TrieCatalog` into immutable copy-on-write `ColdManifest` objects (`rtdb-catalog::cold_manifest`, canonical `RCM1` wire form, up to 256 `ColdRunEntry` entries per manifest).
 Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `UnitDigest`, optional `PageView` overlay, IID prefix bounds, and `erase_settled_through` watermark.
 Each table retains only a compact `ColdArchiveRoot` of `ColdManifestSummary` records inside `IndexHead` / `DbHead` (`ColdArchiveIndex`, checkpointed lazily on the sealed schema page when non-empty) and mirrored onto `TrieCatalog`.
-`TrieCatalog` and `HeadState` expose atomic transitions for `offload_to_cold_manifest`, `replace_cold_manifest`, and O(1) `retire_compartment_runs`.
+The worker builds a candidate in `TrieCatalog`.
+The ordered `PublishRecord` binds the immutable name, canonical manifest bytes, database, table, planning root, base, frontier, inputs and ledger mark.
+The catalog checks each original descriptor and admission before retiring the exact input set.
+The head fold adds the derived summary to the same successor, including SHA-256 over the canonical bytes.
+A read checks the loaded manifest against the entire summary before using a run.
+An opened pending root can skip this event only with both the exact summary and the input lifetimes closed at that version.
+The selector budgets 512 KiB for runs including source descriptors and overlays, and planning limits table names and ledger entries to 256 KiB.
+The encoded publication is capped at 1 MiB before framing, leaving room under the 4 MiB append bound even without compression.
 Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers directly without copying cold manifests or runs, and `ForkCap` clips inherited cold runs identically to hot runs.
 In `rtdb-fold-persisted::persisted::cold_manifests`, present-time OLTP reads skip cold archives completely in memory whenever `max_recency < warm_floor`, while historical `AS OF T` and `[T1, T2]` reads prune summaries in memory and load only overlapping `ColdManifest` objects through `BufferPool`.

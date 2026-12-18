@@ -87,11 +87,17 @@ impl SegmentCompactor {
                 DataFormat::ArrowIpc => &ARROW_FILE,
                 DataFormat::Parquet => &PARQUET_FILE,
             };
-            let data = self.put_fresh(&mut names, data_pager, data_file, compartment).await?;
+            let name = names.next();
+            let isolated = compartment.map(|unit| {
+                self.store.cold_publication(rtdb_keys::compartment::cold_object_scope(unit, &name.to_string()))
+            }).transpose()?;
+            let store = isolated.as_ref().map_or(self.store.as_ref(), |(store, _)| store);
+            let data = Self::put_fresh(store, name, data_pager, data_file).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = self.put_fresh(&mut names, &FIXED, meta_file, None).await?;
+            let meta = Self::put_fresh(store, names.next(), &FIXED, meta_file).await?;
+            if let Some((_, keys)) = isolated { keys.publish().await?; }
             let unit_count = (!unit_set.is_empty()).then_some(unit_set.len() as u64);
             let unit_set = rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
             files.push(publication::File {

@@ -1274,26 +1274,39 @@ pub async fn erased_pages_of(
     use rtdb_fold_core::erasure::Slot;
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
     let unreadable = |error: &rtdb_value::error::Anomaly| error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
-    let (mut file, pages) = if routed {
+    let reader = PageReader::for_trie(storage, trie)?;
+    let parquet = match reader.is_parquet_data(memory).await {
+        Ok(value) => value,
+        Err(error) if unreadable(&error) => return Ok(ErasedPages::default()),
+        Err(error) => return Err(error),
+    };
+    let (mut file, pages) = if parquet {
+        (reader, None)
+    } else if routed {
         let RoutedPages { file, pages, indexed, .. } =
             route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
         (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
     } else {
         (PageReader::for_trie(storage, trie)?, None)
     };
-    let count = match file.open(memory).await {
+    let mut cold = if parquet { Some(file.open_event_file(memory).await?) } else { None };
+    let count = if let Some((events, _)) = &cold {
+        events.page_count()
+    } else { match file.open(memory).await {
         Ok(opened) => opened.layout.decoder.page_count(),
         Err(error) if unreadable(&error) => return Ok(ErasedPages::default()),
         Err(error) => return Err(error),
-    };
+    } };
     let mut found = ErasedPages::default();
     for page in pages.unwrap_or_else(|| (0..count).collect()) {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&[]), true).await {
+        let (batch, _charge) = if let Some((events, _)) = &mut cold {
+            events.read_event_page_reserved(page, &[], memory)?
+        } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&[]), true).await {
             Ok(decoded) => decoded,
             Err(error) if unreadable(&error) => { found.sealed_off += 1; continue; }
             Err(error) => return Err(error),
-        };
+        } };
         found.read += 1;
         let events = EventBatch::new(batch)?;
         let page_iids = events.iids()?;
@@ -1307,7 +1320,10 @@ pub async fn erased_pages_of(
                 None => false,
             };
             if held {
-                let range = file.open(memory).await?.layout.decoder.page_range(page)?;
+                let range = match &cold {
+                    Some((events, _)) => events.page_range(page)?,
+                    None => file.open(memory).await?.layout.decoder.page_range(page)?,
+                };
                 found.holding.insert(page, range);
                 break;
             }
@@ -1352,11 +1368,19 @@ pub async fn held_versions_of(
     let wanted: BTreeSet<_> = units.iter().collect();
     let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
     let mut file = PageReader::for_trie(storage, trie)?;
-    let count = match file.open(memory).await {
-        Ok(opened) => opened.layout.decoder.page_count(),
+    let parquet = match file.is_parquet_data(memory).await {
+        Ok(value) => value,
         Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
         Err(error) => return Err(error),
     };
+    let mut cold = if parquet { Some(file.open_event_file(memory).await?) } else { None };
+    let count = if let Some((events, _)) = &cold {
+        events.page_count()
+    } else { match file.open(memory).await {
+        Ok(opened) => opened.layout.decoder.page_count(),
+        Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
+        Err(error) => return Err(error),
+    } };
     for page in 0..count {
         if let (Some(zm), Some(salt)) = (file.zone_map(page), file.zone_map_salt()) {
             if !zm.may_contain_any_erasure_unit(salt, units) {
@@ -1364,11 +1388,13 @@ pub async fn held_versions_of(
             }
         }
         found.pages += 1;
-        let (batch, _charge) = match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&columns), true).await {
+        let (batch, _charge) = if let Some((events, _)) = &mut cold {
+            events.read_event_page_reserved(page, &columns, memory)?
+        } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&columns), true).await {
             Ok(decoded) => decoded,
             Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => continue,
             Err(error) => return Err(error),
-        };
+        } };
         let events = EventBatch::new(batch)?;
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;

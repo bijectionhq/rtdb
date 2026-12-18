@@ -243,6 +243,12 @@ impl Successors for LineageSuccessors {
             }
             let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
             let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
+            if let Some(data) = patch.file.data {
+                replaced.data = Some(data);
+                replaced.cold_unit = None;
+                replaced.pair_sha256 = None;
+                replaced.dir_commitment = None;
+            }
             replaced.metadata = patch.file.metadata;
             replaced.run_index = patch.file.run_index;
             // The patch carries the file's whole index section set, each section an erased version's entries reached
@@ -262,7 +268,8 @@ impl Successors for LineageSuccessors {
                 artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
             });
         }
-        if let Some((key, seal, pages)) = sealed_object(file.data.as_ref())? {
+        let current = followed.as_ref().unwrap_or(file.as_ref());
+        if let Some((key, seal, pages)) = sealed_object(current.data.as_ref())? {
             let overlay = self.overlay(&key, seal, pages).await?;
             if !overlay.is_empty() {
                 let view = PageView::new(key, overlay)?;

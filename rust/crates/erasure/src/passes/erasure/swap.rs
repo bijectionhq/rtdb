@@ -359,8 +359,8 @@ impl<'a> EraseSwap<'a> {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
-                    let tries = catalog.tries(table).await?;
-                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
+                    let tries = catalog.erasure_tries(table).await?;
+                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
                     let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for file in tries.files() {
                         let descriptor = &file.descriptor;
@@ -505,7 +505,7 @@ impl<'a> EraseSwap<'a> {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
                     if catalog.table_catalog().entry(table).is_none() { continue; }
-                    for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
+                    for descriptor in catalog.erasure_tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
                         if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
                         let trie = CatalogTrie::published(descriptor)?;
                         let view = carried.entry((trie.data_key(), trie.metadata_key())).or_default();
