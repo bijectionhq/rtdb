@@ -12,7 +12,10 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
-use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Register, RegisterKey, RegisterPrefix};
+use super::{
+    Cell, ControlFamily, ControlRecords, Register, RegisterKey, RegisterPrefix, SendOutcome,
+    WriteSettlement,
+};
 
 const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
@@ -72,9 +75,23 @@ impl ControlRecords {
         let register = self.revocations();
         let key = revocation_key(cell, principal)?;
         let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, Uuid::new_v4())?;
-        match register.create(&key, &proposed).await? {
-            CasOutcome::Applied(_) => Ok(proposed),
-            CasOutcome::Conflict => read_revocation(&register, cell, &key).await,
+        let mut prepared = register.prepare_create(&key, &proposed)?;
+        match register.send(&mut prepared).await? {
+            SendOutcome::Applied(_) => Ok(proposed),
+            SendOutcome::NotApplied => read_revocation(&register, cell, &key).await,
+            SendOutcome::Unknown => match register.settle(&prepared).await {
+                Ok(WriteSettlement::Applied(current)) => verify_revocation_row(cell, &key, current.value),
+                Ok(WriteSettlement::NotApplied(Some(existing))) => verify_revocation_row(cell, &key, existing.value),
+                Ok(
+                    WriteSettlement::NotApplied(None)
+                    | WriteSettlement::Pending(_)
+                    | WriteSettlement::Unknown(_),
+                )
+                | Err(_) => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{key} terminal principal revocation outcome is unsettled"),
+                )),
+            },
         }
     }
 
@@ -160,16 +177,24 @@ async fn scan(
     }
 }
 
+fn verify_revocation_row(
+    cell: &Cell,
+    key: &RegisterKey,
+    row: TerminalPrincipalRevocation,
+) -> Result<TerminalPrincipalRevocation> {
+    if row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key {
+        return Err(unavailable("A terminal revocation disagrees with its authenticated cell or key"));
+    }
+    Ok(row)
+}
+
 async fn read_revocation(
     register: &Register<TerminalPrincipalRevocation>, cell: &Cell, key: &RegisterKey,
 ) -> Result<TerminalPrincipalRevocation> {
     let row = register.read(key).await
         .map_err(|error| unavailable(format!("Cannot verify a terminal revocation: {error}")))?
         .ok_or_else(|| unavailable("An observed terminal revocation disappeared"))?.value;
-    if row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key {
-        return Err(unavailable("A terminal revocation disagrees with its authenticated cell or key"));
-    }
-    Ok(row)
+    verify_revocation_row(cell, key, row)
 }
 
 #[async_trait::async_trait]

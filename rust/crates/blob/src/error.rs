@@ -146,6 +146,7 @@ impl Error {
     /// applied it or may still apply it), as opposed to a definite non-application refusal.
     pub fn is_unknown_write(&self) -> bool {
         match self {
+            Self::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => false,
             Self::Remote { .. } | Self::Io { .. } => true,
             Self::Anomaly(anomaly) => matches!(
                 anomaly.kind,

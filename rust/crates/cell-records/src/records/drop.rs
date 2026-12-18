@@ -61,14 +61,28 @@ impl ControlRecords {
     /// Records `record` create-only and answers the drop that stands: `record`, or an earlier drop's.
     pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
         let key = self.drop_key(pool, db)?;
-        match self.drops().create(&key, record).await? {
-            CasOutcome::Applied(_) => Ok(record.clone()),
-            CasOutcome::Conflict => self
-                .drops()
+        let reg = self.drops();
+        let mut prepared = reg.prepare_create(&key, record)?;
+        match reg.send(&mut prepared).await? {
+            SendOutcome::Applied(_) => Ok(record.clone()),
+            SendOutcome::NotApplied => reg
                 .read(&key)
                 .await?
                 .map(|recorded| recorded.value)
                 .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
+            SendOutcome::Unknown => match reg.settle(&prepared).await {
+                Ok(WriteSettlement::Applied(_)) => Ok(record.clone()),
+                Ok(WriteSettlement::NotApplied(Some(existing))) => Ok(existing.value),
+                Ok(
+                    WriteSettlement::NotApplied(None)
+                    | WriteSettlement::Pending(_)
+                    | WriteSettlement::Unknown(_),
+                )
+                | Err(_) => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{key} drop record outcome is unsettled"),
+                )),
+            },
         }
     }
 

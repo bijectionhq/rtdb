@@ -858,6 +858,7 @@ fn read_error(error: Error) -> Anomaly {
 
 fn write_error(error: Error) -> Anomaly {
     match error {
+        Error::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => error.into(),
         Error::Remote { .. } | Error::Io { .. } => {
             Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, error.to_string())
         }
@@ -865,7 +866,7 @@ fn write_error(error: Error) -> Anomaly {
     }
 }
 
-fn is_outcome_unknown(error: &Anomaly) -> bool {
+pub(crate) fn is_outcome_unknown(error: &Anomaly) -> bool {
     error.is(&rtdb_value::error::Kind::Unavailable(
         rtdb_value::error::UnavailableKind::OutcomeUnknown,
     ))
@@ -1196,18 +1197,42 @@ impl<T: DeserializeOwned> Register<T> {
 
     /// Settles an ambiguous [`PreparedWrite`] by reading the register back and applying
     /// [`logkeeper_law::settle_tagged_mutation`] via [`PreparedWrite::settle_observed`].
+    ///
+    /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
+    /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
         self.check_family(prepared.key.1)?;
-        let observed = self.read_identified(&prepared.key).await?;
+        let observed = match self.read_identified(&prepared.key).await {
+            Ok(observed) => observed,
+            Err(error) if prepared.sends.preserves_doubt() => {
+                return Err(Anomaly::from_code(
+                    crate::errors::OUTCOME_UNKNOWN,
+                    format!("Read-back to settle ambiguous register write on {} failed: {error}", prepared.key),
+                ));
+            }
+            Err(error) => return Err(error),
+        };
         Ok(prepared.settle_observed(observed))
     }
 
     /// Settles an ambiguous [`PreparedDelete`] by reading the register back and applying
     /// [`logkeeper_law::settle_tagged_delete`] via [`PreparedDelete::settle_observed`].
+    ///
+    /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
+    /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle_delete(&self, prepared: &PreparedDelete) -> Result<DeleteSettlement<T>> {
         self.check_family(prepared.key.1)?;
         self.require_delete()?;
-        let observed = self.read_identified(&prepared.key).await?;
+        let observed = match self.read_identified(&prepared.key).await {
+            Ok(observed) => observed,
+            Err(error) if prepared.sends.preserves_doubt() => {
+                return Err(Anomaly::from_code(
+                    crate::errors::OUTCOME_UNKNOWN,
+                    format!("Read-back to settle ambiguous register delete on {} failed: {error}", prepared.key),
+                ));
+            }
+            Err(error) => return Err(error),
+        };
         Ok(prepared.settle_observed(observed))
     }
 }
@@ -1318,6 +1343,11 @@ impl<T: Serialize> Register<T> {
 impl<T: Serialize + DeserializeOwned> Register<T> {
     /// Bounded read-modify-write CAS loop. Stops after `max_attempts` conflicts and returns
     /// [`UpdateOutcome::Contended`]; never loops forever.
+    ///
+    /// Uses [`PreparedWrite`] (`WriteId` + [`MutationSends`]) so a lost reply whose exact write
+    /// landed settles [`UpdateOutcome::Applied`] via read-back, a definite `CreateOnly` loss
+    /// retries within budget, and any unsettled (`Pending`, `Unknown`, or interrupted read-back)
+    /// write returns `OUTCOME_UNKNOWN` without silently re-sending or dropping `WriteId`.
     pub async fn update(
         &self,
         key: &RegisterKey,
@@ -1326,13 +1356,30 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
     ) -> Result<UpdateOutcome<T>> {
         let budget = max_attempts.max(1);
         for attempt in 0..budget {
-            let current = self.read(key).await?;
-            match step(current.as_ref().map(|tagged| &tagged.value))? {
-                UpdateAction::Noop => return Ok(UpdateOutcome::Unchanged(current)),
+            let current = self.read_identified(key).await?;
+            match step(current.as_ref().map(|identified| &identified.value))? {
+                UpdateAction::Noop => {
+                    return Ok(UpdateOutcome::Unchanged(current.map(Identified::into_tagged)));
+                }
                 UpdateAction::Write(next) => {
-                    let observed = current.as_ref().map(|tagged| &tagged.tag);
-                    if let CasOutcome::Applied(tag) = self.cas(key, observed, &next).await? {
-                        return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));
+                    let mut prepared = self.prepare_cas(key, current.as_ref(), &next)?;
+                    match self.send(&mut prepared).await? {
+                        SendOutcome::Applied(tag) => {
+                            return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));
+                        }
+                        SendOutcome::NotApplied => {}
+                        SendOutcome::Unknown => match self.settle(&prepared).await? {
+                            WriteSettlement::Applied(landed) => {
+                                return Ok(UpdateOutcome::Applied(landed.into_tagged()));
+                            }
+                            WriteSettlement::NotApplied(_) => {}
+                            WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
+                                return Err(Anomaly::from_code(
+                                    crate::errors::OUTCOME_UNKNOWN,
+                                    format!("{key} register update outcome is unsettled"),
+                                ));
+                            }
+                        },
                     }
                     if attempt + 1 < budget {
                         tokio::time::sleep(Duration::from_micros(100 << attempt.min(6))).await;

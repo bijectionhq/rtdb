@@ -224,7 +224,9 @@ mod tests {
             self.inner.read(key, range, ctx).await
         }
         async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
-        async fn get_tagged(&self, _: &ObjectKey, _: &ReadContext) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+            self.inner.get_tagged(key, ctx).await
+        }
         async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> Result<ListPage> {
             unreachable!()
         }
@@ -269,8 +271,9 @@ mod tests {
         assert_eq!(store.sends(), 3);
     }
 
-    /// Once an immutable create answered unknown (`Error::Remote`), a definite refusal on a resend speaks for that
-    /// resend only and never downgrades the call to a definite non-application error.
+    /// Once an immutable create answered unknown (`Error::Remote` or `OutcomeUnknown`), a definite refusal or
+    /// interrupted/absent read-back on a resend speaks for that attempt only and never downgrades the call to a
+    /// definite non-application error.
     #[tokio::test(start_paused = true)]
     async fn an_immutable_create_preserves_unknown_when_a_resend_is_refused() {
         use Fate::{Lands, Refused, Vanishes};
@@ -282,6 +285,93 @@ mod tests {
             assert!(matches!(result, Err(Error::Remote { .. })), "{script:?}: {result:?}");
             assert_eq!(store.sends(), 2, "{script:?}");
         }
+
+        // Lost ack surfaced as OutcomeUnknown (Faulty::lost_ack) and interrupted read-back after Occupied
+        // both preserve the unknown write error instead of downgrading doubt.
+        struct InterruptedReadback {
+            inner: Arc<MemoryBlobStore>,
+            creates: std::sync::Mutex<std::collections::VecDeque<Result<CreateOutcome>>>,
+            head_error: std::sync::Mutex<Option<Error>>,
+        }
+        #[async_trait]
+        impl BlobStore for InterruptedReadback {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+                let scripted = self.creates.lock().unwrap().pop_front();
+                match scripted {
+                    Some(reply) => reply,
+                    None => self.inner.create(key, bytes).await,
+                }
+            }
+            async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
+            async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<DeleteOutcome> { unreachable!() }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+                self.inner.read(key, range, ctx).await
+            }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+                let err = self.head_error.lock().unwrap().take();
+                if let Some(err) = err {
+                    return Err(err);
+                }
+                self.inner.head(key, ctx).await
+            }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+                self.inner.get_tagged(key, ctx).await
+            }
+            async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> Result<ListPage> {
+                unreachable!()
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        const TEST_ACK_LOST: rtdb_value::error::Code = rtdb_value::error::Code::new(
+            "rtdb.blob/ack-lost",
+            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown),
+        );
+        let outcome_unknown = || {
+            Error::Anomaly(rtdb_value::error::Anomaly::from_code(
+                TEST_ACK_LOST,
+                "injected ack loss",
+            ))
+        };
+        let store = InterruptedReadback {
+            inner: MemoryBlobStore::new("ns-interrupted-readback"),
+            creates: std::sync::Mutex::new(std::collections::VecDeque::from([
+                Err(outcome_unknown()),
+                Ok(CreateOutcome::Occupied),
+            ])),
+            head_error: std::sync::Mutex::new(Some(Error::PermissionDenied {
+                key: key.to_string(),
+                message: "readback denied".into(),
+            })),
+        };
+        let err = publish(&store, &key, bytes.clone()).await.unwrap_err();
+        assert!(err.is_unknown_write(), "interrupted read-back must preserve unknown write error: {err:?}");
+
+        let vanished = InterruptedReadback {
+            inner: MemoryBlobStore::new("ns-vanished-readback"),
+            creates: std::sync::Mutex::new(std::collections::VecDeque::from([
+                Err(outcome_unknown()),
+                Ok(CreateOutcome::Occupied),
+            ])),
+            head_error: std::sync::Mutex::new(Some(Error::MissingObject(key.to_string()))),
+        };
+        let err = publish(&vanished, &key, bytes.clone()).await.unwrap_err();
+        assert!(err.is_unknown_write(), "absent read-back after doubt must preserve unknown write error: {err:?}");
+
+        // Control: Error::Io(PermissionDenied) is a definite denial, not an unknown write.
+        let io_denied = Error::io("/denied", std::io::Error::new(std::io::ErrorKind::PermissionDenied, "eacces"));
+        assert!(!io_denied.is_unknown_write());
+        let store_denied = InterruptedReadback {
+            inner: MemoryBlobStore::new("ns-io-denied"),
+            creates: std::sync::Mutex::new(std::collections::VecDeque::from([Err(io_denied)])),
+            head_error: std::sync::Mutex::new(None),
+        };
+        let err = publish(&store_denied, &key, bytes).await.unwrap_err();
+        assert!(!err.is_unknown_write());
     }
 
     /// A completion whose reply is lost is settled by the content it left. Controls: a completion that did not land keeps

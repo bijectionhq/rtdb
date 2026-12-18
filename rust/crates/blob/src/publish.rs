@@ -2,7 +2,7 @@ use crate::Tag;
 use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_proto::{Attempt, MutationSends, Sent};
+use logkeeper_proto::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
 use rtdb_value::position::PhysicalObjectVersion;
 
 use crate::{
@@ -26,10 +26,12 @@ pub struct Published {
 const PUBLISH_SENDS: u32 = 3;
 const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
 
-/// Creates `key` holding `bytes`, whose digest is `digest`. An adapter sends a create once and answers an unknown outcome
-/// with `Error::Remote`. Sending it again is sound here and only here: `Occupied` is settled by content, so it does not
-/// matter which send landed. Once any send answers unknown, a later definite refusal speaks for that resend only and
-/// never downgrades the call from unknown (`MutationSends`). A register create has no such identity and is never sent again.
+/// Creates `key` holding `bytes`, whose digest is `digest`. An adapter sends a create once and answers an unknown
+/// outcome with an error satisfying [`Error::is_unknown_write`] (`Error::Remote`, non-denial `Error::Io`, or
+/// `OutcomeUnknown`). Sending it again is sound here and only here: `Occupied` is settled by content via
+/// [`settle_immutable`], so it does not matter which send landed. Once any send answers unknown, a later definite
+/// refusal or unsettled/interrupted read-back speaks for that attempt only and never downgrades the call from unknown
+/// (`MutationSends`). A register create has no such identity and is never sent again.
 async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32]) -> Result<Published> {
     let size = bytes.len() as u64;
     let mut pause = FIRST_RESEND_PAUSE;
@@ -42,8 +44,18 @@ async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, di
                 sends.record(Sent::Committed);
                 return Ok(Published { digest, size, tag, version: None });
             }
-            Ok(CreateOutcome::Occupied) => return verify_occupied(store, key, digest, size).await,
-            Err(error @ Error::Remote { .. }) => {
+            Ok(CreateOutcome::Occupied) => match verify_occupied(store, key, digest, size).await {
+                Ok(published) => return Ok(published),
+                Err(conflict @ Error::ConflictingObject(_)) => return Err(conflict),
+                Err(error) => {
+                    return Err(if sends.preserves_doubt() {
+                        unknown_error.unwrap_or(error)
+                    } else {
+                        error
+                    });
+                }
+            },
+            Err(error) if error.is_unknown_write() => {
                 sends.record(Sent::Unknown);
                 if attempts < PUBLISH_SENDS {
                     unknown_error = Some(error);
@@ -149,27 +161,38 @@ pub(crate) async fn verify_occupied(
     expected_size: u64,
 ) -> Result<Published> {
     let ctx = ReadContext::foreground();
-    let meta = store.head(key, &ctx).await?;
-    if meta.size != expected_size {
-        return Err(Error::ConflictingObject(key.to_string()));
-    }
-    let stored_digest = match meta.sha256 {
-        Some(digest) => digest,
-        None => {
-            let stored = store.read(key, None, &ctx).await?;
-            if stored.len() as u64 != expected_size {
-                return Err(Error::ConflictingObject(key.to_string()));
+    let (observed, content_matches) = match store.head(key, &ctx).await {
+        Ok(meta) => {
+            if meta.size != expected_size {
+                (Some(meta), false)
+            } else {
+                match meta.sha256 {
+                    Some(digest) => (Some(meta), digest == expected_digest),
+                    None => match store.read(key, None, &ctx).await {
+                        Ok(stored) => {
+                            let matches = stored.len() as u64 == expected_size && sha256(&stored) == expected_digest;
+                            (Some(meta), matches)
+                        }
+                        Err(Error::MissingObject(_)) => (None, false),
+                        Err(error) => return Err(error),
+                    },
+                }
             }
-            sha256(&stored)
         }
+        Err(Error::MissingObject(_)) => (None, false),
+        Err(error) => return Err(error),
     };
-    if stored_digest != expected_digest {
-        return Err(Error::ConflictingObject(key.to_string()));
+    match settle_immutable(observed.is_some(), content_matches) {
+        ImmutableSettlement::Won => {
+            let meta = observed.expect("ImmutableSettlement::Won requires an observed object");
+            Ok(Published {
+                digest: expected_digest,
+                size: expected_size,
+                tag: meta.tag,
+                version: meta.version,
+            })
+        }
+        ImmutableSettlement::Conflict => Err(Error::ConflictingObject(key.to_string())),
+        ImmutableSettlement::Unsettled => Err(Error::MissingObject(key.to_string())),
     }
-    Ok(Published {
-        digest: expected_digest,
-        size: expected_size,
-        tag: meta.tag,
-        version: meta.version,
-    })
 }

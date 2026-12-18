@@ -5,8 +5,9 @@ use uuid::Uuid;
 
 use crate::{
     fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome},
-    register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, GrantClass, Millis, Register, RegisterFamily,
-        RegisterKey, RegisterPrefix, RegisterStore, Tagged, WriteDiscipline},
+    register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
+        GrantClass, Identified, Millis, Register, RegisterFamily, RegisterKey, RegisterPrefix,
+        RegisterStore, Tagged, WriteDiscipline, is_outcome_unknown},
 };
 use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
 use rtdb_value::error::{Anomaly, Result};
@@ -93,10 +94,17 @@ impl WritingForkStaging {
             Ok(true)
         }).await;
         if let Err(error) = result {
-            // A lost CAS reply authorizes transfer only if a fresh tagged read sees this exact
-            // attachment in the open attempt. Closed or unreadable rows cannot authorize transfer.
+            // Only an unknown transport outcome can be settled by a fresh read-back. Definite
+            // refusals (closed/pending/denied) return immediately, and an interrupted read-back
+            // preserves the original OUTCOME_UNKNOWN error rather than downgrading doubt.
+            if !is_outcome_unknown(&error) {
+                return Err(error);
+            }
+            let Ok(observed) = self.staging.observe(self.attempt).await else {
+                return Err(error);
+            };
             if !matches!(
-                self.staging.observe(self.attempt).await?,
+                observed,
                 Some(Tagged { value: ForkStagingPhase::Writing { uploads, .. }, .. })
                     if uploads.get(&upload.id) == Some(&attached)
             ) {
@@ -179,6 +187,10 @@ impl ForkStaging {
         self.register.read(&self.key(attempt)?).await
     }
 
+    pub async fn observe_identified(&self, attempt: Uuid) -> Result<Option<Identified<ForkStagingPhase>>> {
+        self.register.read_identified(&self.key(attempt)?).await
+    }
+
     async fn update(&self, attempt: Uuid, update: impl Fn(&mut ForkStagingPhase) -> Result<bool>) -> Result<()> {
         let key = self.key(attempt)?;
         self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |observed| {
@@ -259,13 +271,32 @@ impl ForkStaging {
         }
     }
 
+    /// Cancel an unstarted attempt or acknowledge an observed completion after collection,
+    /// binding the conditional delete to the exact observed `(tag, write)` identity.
+    pub async fn settle_identified(&self, attempt: Uuid, observed: &Identified<ForkStagingPhase>) -> Result<()> {
+        if observed.value.has_writers() { return Err(staging_pending()); }
+        let key = self.key(attempt)?;
+        let mut prepared = self.register.prepare_delete(&key, observed)?;
+        match self.register.send_delete(&mut prepared).await? {
+            DeleteSendOutcome::Deleted | DeleteSendOutcome::Absent => Ok(()),
+            DeleteSendOutcome::Conflict => Err(staging_pending()),
+            DeleteSendOutcome::Unknown => match self.register.settle_delete(&prepared).await? {
+                DeleteSettlement::Absent => Ok(()),
+                DeleteSettlement::Pending(_) | DeleteSettlement::Superseded(_) => Err(staging_pending()),
+            },
+        }
+    }
+
     /// Cancel an unstarted attempt or acknowledge an observed completion after collection.
     pub async fn settle(&self, attempt: Uuid, observed: &Tagged<ForkStagingPhase>) -> Result<()> {
         if observed.value.has_writers() { return Err(staging_pending()); }
-        if !self.register.delete_tagged(&self.key(attempt)?, &observed.tag).await?.is_absent() {
+        let Some(current) = self.observe_identified(attempt).await? else {
+            return Ok(());
+        };
+        if current.tag != observed.tag || current.value.has_writers() {
             return Err(staging_pending());
         }
-        Ok(())
+        self.settle_identified(attempt, &current).await
     }
 }
 

@@ -79,7 +79,9 @@
 -- A known total size must cover the interval and the response body must have the requested length.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- A create, a tag replacement, a tagged delete, an S3 multipart completion and an S3 multipart abort are each sent once, so an answer that the condition failed proves that the call changed nothing.
--- A lost reply, a timeout (408) or any 5xx leaves a write or cancellation unknown, 503 included. Only a failed condition (412, or Azure 409 BlobAlreadyExists on create), an S3 conditional-write conflict (409 ConditionalRequestConflict or OperationAborted), throttling before admission (429) and a denial (401/403 or denial service code) prove that it was not applied.
+-- A lost reply, a timeout (408) or any 5xx leaves a write or cancellation unknown, 503 included.
+-- Only a failed condition (412, or Azure 409 BlobAlreadyExists on create), an S3 conditional-write conflict (409 ConditionalRequestConflict or OperationAborted), throttling before admission (429) and a denial (401/403, local PermissionDenied I/O error or denial service code) prove that it was not applied.
+-- Immutable content-addressed create publication settles `Occupied` through `logkeeper_proto::settle_immutable`, tracks every unknown write error (`Error::is_unknown_write`) in `MutationSends`, and preserves the original unknown write error if a subsequent resend is refused or if `Occupied` read-back is interrupted or observes an absent key.
 -- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.
 -- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412 precondition failed); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
 -- On GCS conditional replace (`ifGenerationMatch`), 412 reports Conflict while 404 names a missing bucket and stays Remote.
@@ -455,6 +457,8 @@ rule CreateOnlyRegister {
     -- Every typed register envelope carries a mandatory non-nil per-mutation WriteId alongside its format version and value.
     -- Distinct ordinary mutations draw fresh WriteIds so content-tagged stores such as S3 never repeat a tag across A->B->A, deletion and recreation, or value restoration.
     -- Retrying a single ambiguous mutation reuses its PreparedWrite (fixed WriteId and bytes) and keeps its doubt latched so a later Conflict or refusal never proves non-application without read-back settlement.
+    -- When an in-doubt PreparedWrite or PreparedDelete fails to read back during Register::settle or Register::settle_delete, settlement returns OUTCOME_UNKNOWN rather than downgrading doubt to a read error.
+    -- Bounded Register::update loops and ForkStaging::attach / ForkStaging::settle settle lost replies through PreparedWrite / PreparedDelete without silently resending Pending writes or authorizing transfer after a non-unknown refusal or interrupted read-back.
     -- A new logical mutation draws a fresh WriteId.
     -- Immutable content-addressed publications and deterministic transactional values (such as folded-table and copy-on-write row-deadline entries) carry no random write identity.
     when: RegisterCreateRequested(store, key, tag)

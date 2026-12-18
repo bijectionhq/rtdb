@@ -1034,6 +1034,64 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
 }
 
 #[test]
+fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write() {
+    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+    };
+
+    let faults = FaultPlan::empty()
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("create".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: CallFault::LoseAck,
+        })
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("create".into()),
+            detail: None,
+            occurrence: Occurrence::At(1),
+            fault: CallFault::LoseAck,
+        })
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("create".into()),
+            detail: None,
+            occurrence: Occurrence::At(2),
+            fault: CallFault::LoseAck,
+        });
+    let effects = DeterministicEffects::new(Seed(11), faults).unwrap();
+    let (opened, _) = MemoryBlobStore::new("control-settle-create-only")
+        .open_decorated(&StorageRoot::root(), |inner| {
+            Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+        })
+        .unwrap();
+    let records = ControlRecords::on(RegisterStore::new(opened.registers));
+    effects.block_on(async {
+        let pool = Pool::new("p-create");
+        let class = PoolClass::parse("standard").unwrap();
+        records.bind_pool_class(&pool, &class).await.unwrap();
+        assert_eq!(records.pool_class(&pool).await.unwrap(), Some(class));
+
+        let db = Db(Uuid::from_u128(42));
+        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default());
+        let stood = records.record_drop(&pool, db, &drop_record).await.unwrap();
+        assert_eq!(stood, drop_record);
+
+        let cell = Cell::new("c-create");
+        let principal = [0x77; 32];
+        let revoked = records.revoke_principal(&cell, principal).await.unwrap();
+        assert_eq!(revoked.principal(), principal);
+        assert_eq!(revoked.cell(), cell.as_str());
+    });
+}
+
+#[test]
 fn the_single_log_receipt_refuses_retired_restore_members() {
     for name in ["cut", "undone", "cause", "certificate"] {
         let mut stored = serde_json::to_value(one_log_receipt()).unwrap();

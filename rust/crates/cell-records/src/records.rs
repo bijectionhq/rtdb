@@ -1603,10 +1603,39 @@ impl ControlRecords {
     pub async fn bind_pool_class(&self, pool: &Pool, class: &PoolClass) -> Result<()> {
         let key = ControlFamily::PoolClass.key(pool.as_str(), &["class"])?;
         let family = self.store.family::<PoolClass>(ControlFamily::PoolClass.declaration());
-        match family.create(&key, class).await? {
-            CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict if family.read(&key).await?.is_some_and(|record| record.value == *class) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::CONFIGURATION, format!("Pool {pool} has another placement class"))),
+        let confirm = |value: PoolClass| {
+            if value == *class {
+                Ok(())
+            } else {
+                Err(Anomaly::from_code(
+                    crate::errors::CONFIGURATION,
+                    format!("Pool {pool} has another placement class"),
+                ))
+            }
+        };
+        let mut prepared = family.prepare_create(&key, class)?;
+        match family.send(&mut prepared).await? {
+            SendOutcome::Applied(_) => Ok(()),
+            SendOutcome::NotApplied => match family.read(&key).await? {
+                Some(record) => confirm(record.value),
+                None => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{key} conflicted and then read as absent"),
+                )),
+            },
+            SendOutcome::Unknown => match family.settle(&prepared).await {
+                Ok(WriteSettlement::Applied(_)) => Ok(()),
+                Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
+                Ok(
+                    WriteSettlement::NotApplied(None)
+                    | WriteSettlement::Pending(_)
+                    | WriteSettlement::Unknown(_),
+                )
+                | Err(_) => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{key} create outcome is unsettled"),
+                )),
+            },
         }
     }
 

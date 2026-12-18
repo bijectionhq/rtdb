@@ -90,6 +90,7 @@ struct ContentTaggedStore {
     inner: Arc<dyn rtdb_blob::BlobStore>,
     objects: parking_lot::Mutex<std::collections::BTreeMap<rtdb_blob::ObjectKey, Bytes>>,
     faults: parking_lot::Mutex<std::collections::VecDeque<WriteFault>>,
+    read_faults: parking_lot::Mutex<std::collections::VecDeque<rtdb_blob::error::Error>>,
 }
 
 impl ContentTaggedStore {
@@ -101,6 +102,7 @@ impl ContentTaggedStore {
                     inner,
                     objects: parking_lot::Mutex::default(),
                     faults: parking_lot::Mutex::default(),
+                    read_faults: parking_lot::Mutex::default(),
                 });
                 *holder.lock() = Some(Arc::clone(&store));
                 store as Arc<dyn rtdb_blob::BlobStore>
@@ -112,6 +114,10 @@ impl ContentTaggedStore {
 
     fn push_fault(&self, fault: WriteFault) {
         self.faults.lock().push_back(fault);
+    }
+
+    fn push_read_fault(&self, fault: rtdb_blob::error::Error) {
+        self.read_faults.lock().push_back(fault);
     }
 
     fn tag(bytes: &[u8]) -> rtdb_blob::Tag {
@@ -237,6 +243,9 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
         key: &rtdb_blob::ObjectKey,
         _ctx: &rtdb_blob::ReadContext,
     ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
+        if let Some(error) = self.read_faults.lock().pop_front() {
+            return Err(error);
+        }
         Ok(self.objects.lock().get(key).map(|bytes| (bytes.clone(), Self::tag(bytes))))
     }
 
@@ -560,4 +569,101 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     non_deletable.create(&nd_key, &5).await.unwrap().applied().unwrap();
     let nd_obs = non_deletable.read_identified(&nd_key).await.unwrap().unwrap();
     assert!(non_deletable.prepare_delete(&nd_key, &nd_obs).is_err());
+}
+
+#[tokio::test]
+async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_update_settles_write_id() {
+    use rtdb_store::{
+        fork_upload::staging::ForkStaging,
+        register::{
+            Db, GrantClass, Register, RegisterFamily, SendOutcome, UpdateAction, UpdateOutcome,
+            WriteDiscipline,
+        },
+    };
+    use uuid::Uuid;
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let family = RegisterFamily::new(
+        GrantClass::PoolMutable,
+        WriteDiscipline::CasThenDelete,
+        rtdb_store::register_owner!(),
+        "interrupted-settle",
+        1,
+    );
+    let reg: Register<u64> = store.family(family);
+
+    // 1. Interrupted read-back during settle / settle_delete while in_doubt preserves OUTCOME_UNKNOWN
+    //    even when the read-back error is a definite denial.
+    let key = reg.key("pool-a", &["write-readback"]).unwrap();
+    let mut write = reg.prepare_create(&key, &10).unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    assert_eq!(reg.send(&mut write).await.unwrap(), SendOutcome::Unknown);
+    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+        key: key.to_string(),
+        message: "readback denied".into(),
+    });
+    let err = reg.settle(&write).await.unwrap_err();
+    assert_eq!(err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
+
+    // Control: calling settle before any ambiguous send surfaces the underlying read error.
+    let fresh_write = reg.prepare_create(&key, &20).unwrap();
+    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+        key: key.to_string(),
+        message: "clean readback denied".into(),
+    });
+    let clean_err = reg.settle(&fresh_write).await.unwrap_err();
+    assert_eq!(clean_err.code, rtdb_blob::error::PERMISSION_DENIED);
+
+    // Same interrupted read-back protection on settle_delete while in_doubt.
+    let current = reg.read_identified(&key).await.unwrap().unwrap();
+    let mut del = reg.prepare_delete(&key, &current).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(reg.send_delete(&mut del).await.unwrap(), rtdb_store::register::DeleteSendOutcome::Unknown);
+    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+        key: key.to_string(),
+        message: "delete readback denied".into(),
+    });
+    let del_err = reg.settle_delete(&del).await.unwrap_err();
+    assert_eq!(del_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
+
+    // 2. Register::update settles lost-ack wins via WriteId, preserves OUTCOME_UNKNOWN on dropped
+    //    writes (never silently resending), and refuses to forge apply on interrupted read-back.
+    let upd_key = reg.key("pool-a", &["update-settle"]).unwrap();
+    reg.create(&upd_key, &1).await.unwrap().applied().unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    let outcome = reg
+        .update(&upd_key, 4, |cur| Ok(UpdateAction::Write(cur.copied().unwrap_or(0) + 1)))
+        .await
+        .unwrap();
+    assert!(matches!(outcome, UpdateOutcome::Applied(tagged) if tagged.value == 2));
+
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    let err = reg
+        .update(&upd_key, 4, |cur| Ok(UpdateAction::Write(cur.copied().unwrap_or(0) + 1)))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
+    assert_eq!(reg.read(&upd_key).await.unwrap().unwrap().value, 2);
+
+    // 3. ForkStaging::settle_identified settles a lost-ack delete cleanly via settle_delete,
+    //    refuses if the attempt was recreated under a new WriteId, and preserves OUTCOME_UNKNOWN
+    //    when settle_delete's read-back is interrupted.
+    let staging = ForkStaging::new(&store, "domain", Db(Uuid::from_u128(1))).unwrap();
+    let a1 = Uuid::from_u128(11);
+    staging.prepare(a1, 50).await.unwrap();
+    let obs1 = staging.observe_identified(a1).await.unwrap().unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    staging.settle_identified(a1, &obs1).await.unwrap();
+    assert!(staging.observe(a1).await.unwrap().is_none());
+
+    let a2 = Uuid::from_u128(12);
+    staging.prepare(a2, 50).await.unwrap();
+    let obs2 = staging.observe_identified(a2).await.unwrap().unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+        key: "fork-staging".into(),
+        message: "readback denied".into(),
+    });
+    let fs_err = staging.settle_identified(a2, &obs2).await.unwrap_err();
+    assert_eq!(fs_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
 }
