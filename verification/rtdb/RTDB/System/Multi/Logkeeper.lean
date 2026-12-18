@@ -1,5 +1,6 @@
 import RTDB.Core.Resolve
 import RTDB.Log.Logkeeper
+import RTDB.Log.FrameCommitment
 import RTDB.System.Assumptions
 import RTDB.Writer.Session
 
@@ -258,6 +259,147 @@ def pageFrames (openFrame : Nat → B → Option (Core.Framed V))
     (after : Nat) (records : List B) : Option (List (Core.Framed V)) :=
   (records.zipIdx (after + 1)).mapM (openSlot openFrame)
 
+/-- The output of record_frame::split, after authenticated entry and
+    witness decoding. Zstd is a partial external codec. -/
+inductive RecordPayload where
+  | plain (body : List UInt8)
+  | compressed (length : Nat) (body : List UInt8)
+  | invalid
+
+def unpackRecord (inflate : Nat → List UInt8 → Option (List UInt8)) :
+    RecordPayload → Option (List UInt8)
+  | .plain body => some body
+  | .compressed n body =>
+    if 0 < n ∧ n ≤ 67108864 then
+      (inflate n body).filter fun bytes => decide (bytes.length = n)
+    else none
+  | .invalid => none
+
+/-- The digest belongs to the authenticated opening, even if the body
+    is compressed. Do not hash the expanded application bytes in its place. -/
+def decodeRecord (inflate : Nat → List UInt8 → Option (List UInt8))
+    (parse : List UInt8 → Option (Core.Entry V)) (p : Nat)
+    (opened : Core.Header × Core.Digest × RecordPayload) : Option (Core.Framed V) := do
+  let body ← unpackRecord inflate opened.2.2
+  let entry ← parse body
+  return ⟨p, opened.1, ⟨entry, opened.2.1⟩⟩
+
+theorem decoded_page_encodings (inflate : Nat → List UInt8 → Option (List UInt8))
+    (parse : List UInt8 → Option (Core.Entry V)) (after : Nat) (header : Core.Header)
+    (rawDigest packedDigest : Core.Digest) (plain packed : List UInt8)
+    (bounded : 0 < plain.length ∧ plain.length ≤ 67108864)
+    (expanded : inflate plain.length packed = some plain)
+    {entry : Core.Entry V} (parsed : parse plain = some entry) :
+    pageFrames (decodeRecord inflate parse) after [(header, rawDigest, .plain plain)] =
+      some [⟨after + 1, header, ⟨entry, rawDigest⟩⟩] ∧
+    pageFrames (decodeRecord inflate parse) after
+      [(header, packedDigest, .compressed plain.length packed)] =
+      some [⟨after + 1, header, ⟨entry, packedDigest⟩⟩] := by
+  have opened : unpackRecord inflate (.compressed plain.length packed) = some plain := by
+    simp [unpackRecord, bounded.1, bounded.2, expanded, Option.filter]
+  have raw : decodeRecord inflate parse (after + 1) (header, rawDigest, .plain plain) =
+      some ⟨after + 1, header, ⟨entry, rawDigest⟩⟩ := by
+    simp [decodeRecord, unpackRecord, parsed]
+  have compressed : decodeRecord inflate parse (after + 1)
+      (header, packedDigest, .compressed plain.length packed) =
+      some ⟨after + 1, header, ⟨entry, packedDigest⟩⟩ := by
+    simp [decodeRecord, opened, parsed]
+  simp [pageFrames, List.zipIdx_cons, List.mapM_cons, openSlot, raw, compressed]
+
+theorem invalid_record_never_opens :
+    unpackRecord (fun _ _ => some [1]) (.compressed 2 [3]) = none ∧
+    unpackRecord (fun _ _ => some []) (.compressed 0 []) = none ∧
+    unpackRecord (fun _ _ => some [1]) .invalid = none := by
+  decide
+
+section Opening
+open Log.FrameCommitment (Bytes Hashes KeyView Metadata Opening Payload SealedFrame checkRead openUnder)
+variable {Cipher Key : Type}
+
+/-- Specialize checkRead to the commitment supplied by the signed
+    position proof. This function consumes an opening, it does not
+    verify a certificate or grant disclosure by itself. -/
+def openJournalRecord (hashes : Hashes)
+    (decrypt : Key → Cipher → Option Payload) (view : KeyView Key)
+    (agrees : Nat → Nat → Metadata → Bytes → Bool)
+    (header : Opening → Option Core.Header) (splitRecord : Bytes → RecordPayload)
+    (inflate : Nat → Bytes → Option Bytes) (parse : Bytes → Option (Core.Entry V))
+    (segment p : Nat) (frame : SealedFrame Cipher) (commit : Bytes) :
+    Option (Core.Framed V) := do
+  let signed := fun (s atPos : Nat) (c : Bytes) =>
+    decide (s = segment ∧ atPos = p ∧ c = commit)
+  match checkRead hashes signed (agrees segment p) segment p frame
+      (openUnder decrypt view frame.ciphertext) with
+  | .absent | .writerFault => none
+  | .plaintext plain =>
+    if size : frame.opening.digest.length = 32 then
+      let digest : Core.Digest := ⟨frame.opening.digest.toArray, by simpa using size⟩
+      let fields ← header frame.opening
+      decodeRecord inflate parse p (fields, digest, splitRecord plain)
+    else none
+
+theorem punctured_journal (hashes : Hashes)
+    (decrypt : Key → Cipher → Option Payload)
+    (agrees : Nat → Nat → Metadata → Bytes → Bool)
+    (header : Opening → Option Core.Header) (splitRecord : Bytes → RecordPayload)
+    (inflate : Nat → Bytes → Option Bytes) (parse : Bytes → Option (Core.Entry V))
+    (segment p : Nat) (frame : SealedFrame Cipher) (commit : Bytes) :
+    openJournalRecord hashes decrypt .punctured agrees header splitRecord inflate parse
+      segment p frame commit = none := by
+  by_cases ok : hashes.commitment frame.opening = frame.commit ∧ frame.commit = commit
+  · simp [openJournalRecord, checkRead, openUnder, ok.1, ok.2]
+  · simp [openJournalRecord, checkRead, openUnder, ok]
+
+theorem substituted_commitment (hashes : Hashes)
+    (decrypt : Key → Cipher → Option Payload) (view : KeyView Key)
+    (agrees : Nat → Nat → Metadata → Bytes → Bool)
+    (header : Opening → Option Core.Header) (splitRecord : Bytes → RecordPayload)
+    (inflate : Nat → Bytes → Option Bytes) (parse : Bytes → Option (Core.Entry V))
+    (segment p : Nat) (frame : SealedFrame Cipher) (commit : Bytes)
+    (different : frame.commit ≠ commit) :
+    openJournalRecord hashes decrypt view agrees header splitRecord inflate parse
+      segment p frame commit = none := by
+  simp [openJournalRecord, checkRead, different]
+
+/-- Independent sender-free replay. The bytes are the actual page
+    element, the commitment is the certified vector element and digest
+    verification and payload opening run before the owner sees a frame. -/
+theorem certified_journal_page
+    {chain : D → SealedFrame Cipher → D}
+    {timeline : Nat → Sys Nat W (SealedFrame Cipher) X}
+    (line : Log.Logkeeper.Timeline chain d0 key timeline)
+    (inj : ChainInjective chain) {i j : Nat} (le : i ≤ j)
+    {S : Nat} {commits : List Bytes}
+    {hash : _root_.Logkeeper.Plain.HashInput Bytes D → D}
+    (hs : (timeline i).sealed S = some sr) (hg : (timeline i).gen S = some g)
+    (covered : batch.last ≤ sr.E) (accepted : batch.Accepted chain d0 g.base ((timeline i).log S))
+    (signed : authentic g.writer S batch)
+    (collisionFree : ∀ a b, hash a = hash b → a = b)
+    (size : commits.length = batch.last - batch.previousLast)
+    (limit : batch.last - batch.previousLast ≤ 4096)
+    (root : _root_.Logkeeper.Plain.merkle hash
+      ((_root_.Logkeeper.Plain.atPositions (batch.previousLast + 1) commits).map
+        (fun e => hash (.leaf e.1 e.2))) = batch.plainRoot)
+    (page : Log.Logkeeper.VerifiedPage chain d0 (timeline j)) (k : Nat) (inside : k < page.records.length)
+    (lo : batch.previousLast + 1 ≤ page.after + k + 1)
+    (hi : page.after + k + 1 ≤ batch.last)
+    (hashes : Hashes) (decrypt : Key → Cipher → Option Payload) (view : KeyView Key)
+    (agrees : Nat → Nat → Metadata → Bytes → Bool)
+    (header : Opening → Option Core.Header) (splitRecord : Bytes → RecordPayload)
+    (inflate : Nat → Bytes → Option Bytes) (parse : Bytes → Option (Core.Entry V)) :
+    let p := page.after + k + 1
+    let n := p - (batch.previousLast + 1)
+    let read := openJournalRecord hashes decrypt view agrees header splitRecord inflate parse
+    ∃ (h : n < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
+      _root_.Logkeeper.Plain.Path.Verifies hash authentic ⟨g.writer, S, g.base⟩
+        batch p (commits[n]'h) path ∧
+      read S p page.records[k] (commits[n]'h) =
+        read S p ((timeline i).log S p) (commits[n]'h) :=
+  line.openPagePosition inj le hs hg covered accepted signed collisionFree size limit root
+    page k inside lo hi (openJournalRecord hashes decrypt view agrees header splitRecord inflate parse)
+
+end Opening
+
 /-- An offset stream resolves the logical version before the receipt
     check. The physical page number is still the input to openFrame. -/
 def streamEvents (version : Nat → Option Nat)
@@ -486,13 +628,16 @@ theorem repaired_five_and_discarded_five :
     A byte value is the ticket, independently of the page index. -/
 private def sampleRecord (p value : Nat) : Core.Framed Nat :=
   ⟨p, ⟨Vector.replicate 32 0, none⟩,
-    ⟨.batch ⟨30, [.assert (Vector.replicate 32 (UInt8.ofNat value))], none, none⟩,
-      Vector.replicate 32 (UInt8.ofNat value)⟩⟩
+    ⟨.batch ⟨30, [.put ⟨"public", "docs"⟩ (Vector.replicate 16 (UInt8.ofNat value)) ⟨0, 1⟩ value],
+      some ⟨"A", toString value⟩, none⟩, Vector.replicate 32 17⟩⟩
 
 private def sampleFrame (p value : Nat) := some (sampleRecord p value)
 
 private def sampleEvents (f : Core.Framed Nat) : Option (List (Retained.Event Nat)) :=
-  some [historyTx f.stored.digest[0] f.pos]
+  match f.stored.entry with
+  | .batch ⟨_, [.put _ _ _ value], some key, _⟩ =>
+    if key = ⟨"A", toString value⟩ then some [historyTx (UInt8.ofNat value) f.pos] else none
+  | _ => none
 
 private def sampleRead (s : Sys Nat Nat Nat Nat) (seal : SealRec Nat) (p : Nat) :=
   if p ≤ seal.E then
