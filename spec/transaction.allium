@@ -1344,3 +1344,5 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Cross-principal replay, tampered ciphertext, tag downgrade, key mismatch, non-exact cut, zero count, out-of-bounds index, or inverted IID bounds refuse with a typed invalid-ticket error before reading any row.
 -- Every parallel `DoGet` re-admits caller standing (`AnswerRelease`), checks reader-scope digest equality and live erasure-mask digest equality (`ERASED_SINCE_BASIS`) before streaming each batch, applies the disjoint partition slice filter under an isolated analytical memory budget, and emits a union equal to the full query result across slices `0..count`.
 -- A Flight SQL service or session node operating in sealed stateless analytical reader mode holds no writer tenure or Logkeeper write seat and refuses all DML, update, and bulk-ingest requests with `rtdb.session/read-only-tx`.
+-- A retained application batch covered by the opened root is checked without repeating its effects.
+-- Its receipt must be original and name the same database and the stream-mapped decision version, exactly as for an uncovered batch.

@@ -1995,13 +1995,11 @@ impl TransactState {
             return Err(invalid_record());
         }
         if position <= head.basis.position()
-            || receipt.basis.position() != position
-            || receipt.basis.database_id() != head.basis.database_id()
+            || !receipt.original_at(head.basis.database_id(), position)
             || receipt.system_time == Timestamp::MAX
             || tx.census_moment == Timestamp::MAX
             || tx.census_moment < census_moment_floor
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
-            || receipt.replayed
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
                 && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
             || !erasure_stated

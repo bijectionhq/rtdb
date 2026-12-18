@@ -28,6 +28,16 @@ fn receipt(key: &[u8]) -> Receipt {
     }
 }
 
+#[test]
+fn covered_transaction_requires_the_original_database_and_mapped_version() {
+    let mut decision = receipt(b"covered");
+    assert!(decision.original_at([7; 16], 3));
+    assert!(!decision.original_at([8; 16], 3));
+    assert!(!decision.original_at([7; 16], 5));
+    decision.replayed = true;
+    assert!(!decision.original_at([7; 16], 3));
+}
+
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
         receipt: receipt(key), fingerprint: [9; 32], receipt_namespace: Some([1; 32]), publication_intent: None,

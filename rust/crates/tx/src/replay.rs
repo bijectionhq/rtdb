@@ -1774,8 +1774,13 @@ impl Committed {
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
                     match batch.take() {
                         Some(EntryBatch::Application(tx)) => {
-                            let record = TransactionRecord::Tx(tx);
-                            if !self.rooted(frame_version) {
+                            if self.rooted(frame_version) {
+                                let database = self.transactions.cut().basis.database_id();
+                                if !tx.receipt().original_at(database, frame_version.0) {
+                                    return Err(invalid("A covered transaction names another database or decision position"));
+                                }
+                            } else {
+                                let record = TransactionRecord::Tx(tx);
                                 receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
                             }
                         }
