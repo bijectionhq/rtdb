@@ -359,6 +359,116 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let reader = cell.reader(REPLACEMENT).await;
     assert_eq!(reader.head().cut().basis, closed[1].basis);
     assert_eq!(rows_at(&reader, table.table_ref(), reader.head().cut()).await.len(), 3);
+
+    let claim = typed(REPLACEMENT, 7, vec![material(b"claim")]);
+    let mark = typed(REPLACEMENT, 8, vec![material(b"mark")]);
+    async fn live_packet(cell: &Cell, position: u64, previous: u64, last: u64) {
+        let log = cell.logs.observer(REPLACEMENT);
+        let observed = log.observe_head().await.unwrap();
+        let frame = rtdb_fold_persisted::history::evidence::live_frame(&log, &observed, Lsn(position))
+            .await.unwrap().unwrap();
+        frame.verify().unwrap();
+        let packet = frame.witness.seal.unwrap();
+        assert_eq!((packet.previous_last, packet.last), (Lsn(previous), Lsn(last)));
+    }
+
+    async fn dispatch(
+        cell: &Cell, mut writer: WriterCore, claim: &GuardedWrite, mark: &GuardedWrite, at: u64,
+    ) {
+        cell.reach(writer.head().cut().system_time.0 + 1);
+        let claimed = writer.apply_transaction(claim).await.unwrap();
+        let seal = writer.write_view().adapter_exact_seal(&claimed).await.unwrap().unwrap();
+        assert_eq!(seal.position().unwrap(), Lsn(at));
+        cell.reach(claimed.system_time.0 + 1);
+        drop(writer.apply_transaction(mark).await.unwrap());
+        drop(writer);
+
+        let reopened = cell.reader(REPLACEMENT).await;
+        assert_eq!(reopened.state().head, Lsn(at + 1));
+        live_packet(cell, at + 1, at, at + 1).await;
+    }
+    Box::pin(dispatch(&cell, second, &claim, &mark, 14)).await;
+
+    Box::pin(async {
+        use crate::pipeline::flush::Trigger;
+        let other = partner().await;
+        let cold = other.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        other.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        let mut first = other.writer(REPLACEMENT, 1).await;
+        let armed = Arc::new(Timers::default());
+        first.options.due_reporter = Some(armed.clone());
+        other.reach(receipts[0].system_time.0);
+        let auth = first.apply_transaction(&authorization).await.unwrap();
+        assert_eq!(auth.basis, receipts[0].basis);
+        assert_eq!(armed.0.lock().unwrap().len(), 1);
+        let single = first.write_view().adapter_exact_seal(&auth).await.unwrap().unwrap();
+        single.verify().unwrap();
+        let packet = single.witness.seal.unwrap();
+        assert_eq!((packet.previous_last, packet.last), (Lsn(1), Lsn(2)));
+        drop(first);
+
+        let mut next = other.writer(REPLACEMENT, 2).await;
+        assert_eq!(next.state().head, Lsn(3));
+        let epoch = next.authority().unwrap();
+        let upload = next.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
+        other.reach(receipts[1].system_time.0);
+        let sibling = next.apply_transaction(&empty_fallback(4)).await.unwrap();
+        assert_eq!(sibling.basis.version(), Version(offset + 4));
+        let files = upload.upload().await.unwrap();
+        assert_eq!(files.publications.len(), names.len());
+        for (file, name) in files.publications.iter().zip(&names) {
+            let publication = file.publication();
+            assert_eq!(next.head().catalog().table_catalog().table_of(publication.table_oid), Some(name));
+            assert_eq!(publication.tail.unwrap().1, auth.basis.version());
+        }
+        let cut = next.flush_writer().append_tables(epoch, files).await.unwrap().unwrap();
+        assert_eq!(next.state().head, Lsn(10));
+        let (root, _, _) = next.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+        assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(2), auth.basis.version(), auth.system_time));
+        let entry = rtdb_history::Entry::single(&RootPublish(root)).unwrap();
+        assert_eq!(next.writes().append_section_group(epoch, vec![entry]).await.unwrap(), Lsn(11));
+        drop(next);
+        live_packet(&other, 7, 4, 10).await;
+
+        let mut third = other.writer(REPLACEMENT, 3).await;
+        assert_eq!(third.state().head, Lsn(12));
+        assert_eq!(third.flush_writer().flush().await.unwrap(), Some(Lsn(15)));
+        live_packet(&other, 13, 12, 14).await;
+        {
+            let state = third.state();
+            let entries: Vec<_> = state.retained_entries(Lsn(12), Lsn(15)).unwrap().map(|(_, sections)| sections).collect();
+            assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
+                end: RootLsn(11), through_tx: Some(sibling.basis.version()),
+            }));
+            for (entry, name) in entries[1..3].iter().zip(&names[..2]) {
+                let file = entry.decode_section::<CatalogPublish>().unwrap().unwrap().0;
+                let publication = file.publication();
+                assert_eq!(third.head().catalog().table_catalog().table_of(publication.table_oid), Some(name));
+                assert_eq!(publication.tail, Some((auth.basis.version(), sibling.basis.version())));
+            }
+            let root = entries[3].decode_section::<RootPublish>().unwrap().unwrap().0;
+            assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(11), Version(offset + 11), sibling.system_time));
+        }
+        let retry = third.apply_transaction(&authorization).await.unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.basis, auth.basis);
+        other.reach(closed[0].system_time.0);
+        drop(third.apply_transaction(&terminal).await.unwrap());
+        other.reach(closed[1].system_time.0);
+        let last = third.apply_transaction(&empty_fallback(6)).await.unwrap();
+        assert_eq!(last.basis.version(), Version(offset + 17));
+        let reopened = other.reader(REPLACEMENT).await;
+        assert_eq!(reopened.head().cut().basis, last.basis);
+        let retry = third.apply_transaction(&terminal).await.unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.basis.version(), Version(offset + 16));
+        let live = third.write_view().adapter_exact_seal(&retry).await.unwrap().unwrap();
+        live.verify().unwrap();
+        let packet = live.witness.seal.unwrap();
+        assert_eq!((packet.previous_last, packet.last), (Lsn(15), Lsn(16)));
+        assert_eq!(rows_at(&reopened, table.table_ref(), reopened.head().cut()).await.len(), 3);
+        dispatch(&other, third, &claim, &mark, 18).await;
+    }).await;
 }
 
 #[tokio::test]
