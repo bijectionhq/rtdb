@@ -318,6 +318,8 @@ The single-log signed replay also serves approximate vector and fused observatio
 It loads the predecessor's router lifecycle, models and calibration when the query uses learned routing.
 It compares the vector serving evidence and each nullable component rank along with the page.
 Fuse takes 2 to 32 bounded text or vector windows at one cut, with each component's table, predicate, staged overlay and read authority.
+Each fused output column must be declared by at least one component table.
+Projection follows agreement on complete overlapping images and omits absent columns on each hit.
 It adds each weight divided by 60 plus its one-based rank, and reports how each vector component served.
 The cursor binds the component selections, projection identities and ranks, and resumes strictly after the last hit's descending score and ascending `(table, place, id, valid_from)` position.
 A shared selection can carry one scored observation, and independent selections carry their component observations.

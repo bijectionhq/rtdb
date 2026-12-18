@@ -65,6 +65,23 @@ pub enum Projection {
 }
 
 impl Projection {
+    /// Fusion projects after merging complete component images. A field
+    /// absent from one table is omitted on its hits, never synthesized.
+    pub(crate) fn check_fused(&self, tables: &[&TableDef]) -> Result<(), String> {
+        match self {
+            Self::All => Ok(()),
+            Self::Expiry => Err("A fused page cannot read expired rows".into()),
+            Self::Columns(columns) => {
+                for column in columns {
+                    if !tables.iter().any(|table| table.column(column).is_some()) {
+                        return Err(format!("No fusion component declares column {column}"));
+                    }
+                }
+                Ok(())
+            },
+        }
+    }
+
     pub(crate) fn check(&self, def: &TableDef) -> Result<(), String> {
         match self {
             Self::All => Ok(()),
@@ -871,6 +888,20 @@ mod tests {
             place_by: None,
             domain: None,
         }
+    }
+
+    #[test]
+    fn fused_columns_may_belong_to_different_tables() {
+        let mut products = def();
+        let mut sellers = def();
+        sellers.table = TableName::new("app", "sellers").unwrap();
+        products.columns.remove(0);
+        sellers.columns.pop();
+        let both = Projection::Columns(["n".into(), "body".into()].into());
+        assert!(both.check_fused(&[&products, &sellers]).is_ok());
+        assert!(both.check_fused(&[&products]).is_err());
+        assert!(both.check(&sellers).is_err());
+        assert!(Projection::Expiry.check_fused(&[&products, &sellers]).is_err());
     }
 
     #[test]

@@ -858,11 +858,11 @@ async fn evaluate_pages<S: SectionSource>(
         if let Shape::Fuse { components, project, after, .. } = &query.shape {
             query.check_fuse().map_err(invalid_predicate)?;
             if let Some(after) = after { after.check_cut(cut.basis)?; }
-            for component in components {
+            let tables = components.iter().map(|component| {
                 let table = &component.predicate.table;
-                let defined = definitions.get(table).ok_or_else(|| unknown_table(table))?;
-                project.check(&defined.def).map_err(invalid_predicate)?;
-            }
+                definitions.get(table).map(|defined| &defined.def).ok_or_else(|| unknown_table(table))
+            }).collect::<Result<Vec<_>>>()?;
+            project.check_fused(&tables).map_err(invalid_predicate)?;
             expanded.extend(query.fuse_queries().expect("fusion has components"));
         } else {
             expanded.push(query.clone());

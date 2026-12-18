@@ -425,6 +425,8 @@ entity TypedRead {
     -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
     -- A fused answer keeps the dependencies of every component read under its own projection and selection.
+    -- Each fused output column must be declared by at least one component table.
+    -- Projection follows agreement on complete overlapping images and omits absent columns on each hit.
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
     -- A witness can be opened with a readable token key and the same database, incarnation and read scope.
     -- Each read token carries a deterministic Record that authenticates its database, key generation and purpose.
