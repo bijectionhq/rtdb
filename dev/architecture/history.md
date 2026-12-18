@@ -246,3 +246,13 @@ Fork birth and restore start with an empty pending directory.
 The hosted database runtime supplies the frame decoder and the head's readable schema inventory.
 The aligned decoder opens the ordinary header and refuses a required extension on the authenticated replay path.
 Replay checks newly admitted schemas before folding the frame's keeper witness or changing its stream position.
+
+## Cold Parquet leaf codec and paging
+
+`rtdb-format` owns `DataFormat` (`ArrowIpc` or `Parquet`), keeping the `parquet` dependency strictly inside Foundation Band 1 with zero leakage into index or query crates.
+Compacted primary table data keys recognize both `.arrow` and `.parquet` suffixes above level 0 while L0 flushes and trie metadata files remain `.arrow`.
+`rtdb-format::parquet` encodes `EventBatch` pages losslessly to ZSTD-compressed Parquet Row Groups (`INDEXED_COLD_ROW_GROUP_ROWS = 16_384`, `ARCHIVE_COLD_ROW_GROUP_ROWS = 65_536`) by dictionary-encoding `_iid` and `_op`, delta-encoding timestamps and integer governance columns, flattening the dense `op` union into `_op` and nullable `_put`, flattening polymorphic user unions into tagged structs, and recording the canonical logical Arrow schema under `rtdb.logical_schema`.
+`ParquetEventFile` pushes put-column projections down to `ProjectionMask::leaves`, reconstructs the dense `op` union without copying `_put` payloads on the all-put fast path, and charges decode allocations to `MemoryBudget`.
+`impl Paging for ParquetFile` validates `PAR1` magic and the Thrift `FileMetaData` footer before sealing, emitting page 0 for `[0..4]`, one page per Row Group with each `ColumnChunk` cut as `ChunkOf::Column(col_idx)`, and the final page for the footer.
+`write_redacted_row_group_padded` and `write_patched_footer_padded` emit exact-length zero-padded Row Group and footer replacements for `PageView` erasure patching without rewriting untouched Row Groups, returning `None` when a replacement outgrows its original byte span.
+`rtdb-format::EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` hide Arrow IPC versus Parquet behind one leaf reader boundary.

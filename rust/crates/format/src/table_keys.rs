@@ -8,7 +8,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView, ReadPattern};
@@ -21,15 +21,62 @@ fn signed_position(value: &str) -> Result<i64> {
     i64::try_from(parse_lex_hex(value)?).map_err(|_| invalid_storage_key(value))
 }
 
+/// The physical file format of a persisted table data file.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum DataFormat {
+    /// Arrow IPC file (`tables/<slug>/data/<trie>.arrow`).
+    #[default]
+    ArrowIpc,
+    /// Apache Parquet file (`tables/<slug>/data/<trie>.parquet`).
+    Parquet,
+}
+
+impl DataFormat {
+    /// File extension without the leading dot (`"arrow"` or `"parquet"`).
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::ArrowIpc => "arrow",
+            Self::Parquet => "parquet",
+        }
+    }
+
+    /// Infers the format from a storage key's file extension, or `None` if unrecognized.
+    pub fn from_key(key: &str) -> Option<Self> {
+        if key.ends_with(".parquet") {
+            Some(Self::Parquet)
+        } else if key.ends_with(".arrow") {
+            Some(Self::ArrowIpc)
+        } else {
+            None
+        }
+    }
+
+    /// Sniffs the format from the leading file magic (`ARROW1` or `PAR1`), or `None` if unrecognized.
+    pub fn from_magic(prefix: &[u8]) -> Option<Self> {
+        if prefix.starts_with(b"PAR1") {
+            Some(Self::Parquet)
+        } else if prefix.starts_with(b"ARROW1") {
+            Some(Self::ArrowIpc)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
 pub struct TableSlug(String);
 
 /// A loose data or metadata file of a compacted primary trie.
 pub fn is_compacted_primary_file(key: &str) -> bool {
     let Some((_, name)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once('/')) else { return false; };
-    name.strip_prefix("data/").or_else(|| name.strip_prefix("meta/"))
-        .and_then(|file| file.strip_suffix(".arrow"))
-        .and_then(|trie| trie.parse::<TrieKey>().ok())
+    let trie = if let Some(file) = name.strip_prefix("data/") {
+        file.strip_suffix(".arrow").or_else(|| file.strip_suffix(".parquet"))
+    } else if let Some(file) = name.strip_prefix("meta/") {
+        file.strip_suffix(".arrow")
+    } else {
+        None
+    };
+    trie.and_then(|trie| trie.parse::<TrieKey>().ok())
         .is_some_and(|trie| trie.level() > 0)
 }
 
@@ -92,7 +139,15 @@ impl TableSlug {
 
     pub fn table_prefix(&self) -> String { format!("tables/{}", self.0) }
 
-    pub fn data_key(&self, trie: &TrieKey) -> String { format!("{}/data/{trie}.arrow", self.table_prefix()) }
+    pub fn data_key(&self, trie: &TrieKey) -> String { self.data_key_with_format(trie, DataFormat::ArrowIpc) }
+
+    pub fn data_key_with_format(&self, trie: &TrieKey, format: DataFormat) -> String {
+        format!("{}/data/{trie}.{}", self.table_prefix(), format.extension())
+    }
+
+    pub fn parquet_data_key(&self, trie: &TrieKey) -> String {
+        self.data_key_with_format(trie, DataFormat::Parquet)
+    }
 
     pub fn metadata_key(&self, trie: &TrieKey) -> String { format!("{}/meta/{trie}.arrow", self.table_prefix()) }
 
@@ -393,6 +448,30 @@ mod catalog_retirement_tests {
         assert!(is_compacted_catalog_file("tables/docs/artefacts/l01-rc-b00/search/16384~f16-v1.bin"));
         assert!(!is_compacted_catalog_file("tables/docs/artefacts/l00-rc-b00/search/16384~f16-v1.bin"));
         assert!(!is_compacted_catalog_file("tables/docs/artefacts/packs/pack~l02-rc-p0-b00~l02-rc-p1-b00/search/16384~f16-v1.bin"));
+    }
+
+    #[test]
+    fn data_format_keys_and_compacted_primary_classification() {
+        let slug = TableSlug::for_oid(16_384);
+        let l0: TrieKey = "l00-rc-b00".parse().unwrap();
+        let l2: TrieKey = "l02-r20260501-p03-b110".parse().unwrap();
+        assert_eq!(slug.data_key(&l2), "tables/16384/data/l02-r20260501-p03-b110.arrow");
+        assert_eq!(slug.data_key_with_format(&l2, DataFormat::ArrowIpc), "tables/16384/data/l02-r20260501-p03-b110.arrow");
+        assert_eq!(slug.data_key_with_format(&l2, DataFormat::Parquet), "tables/16384/data/l02-r20260501-p03-b110.parquet");
+        assert_eq!(slug.parquet_data_key(&l2), "tables/16384/data/l02-r20260501-p03-b110.parquet");
+        assert_eq!(DataFormat::from_key(&slug.data_key(&l2)), Some(DataFormat::ArrowIpc));
+        assert_eq!(DataFormat::from_key(&slug.parquet_data_key(&l2)), Some(DataFormat::Parquet));
+        assert_eq!(DataFormat::from_key("tables/16384/data/l02-rc-b00.bin"), None);
+        assert_eq!(DataFormat::from_magic(b"ARROW1\x00\x00"), Some(DataFormat::ArrowIpc));
+        assert_eq!(DataFormat::from_magic(b"PAR1rest"), Some(DataFormat::Parquet));
+        assert_eq!(DataFormat::from_magic(b"NOPE"), None);
+
+        assert!(is_compacted_primary_file(&slug.data_key(&l2)));
+        assert!(is_compacted_primary_file(&slug.parquet_data_key(&l2)));
+        assert!(is_compacted_primary_file(&slug.metadata_key(&l2)));
+        assert!(!is_compacted_primary_file(&slug.data_key(&l0)));
+        assert!(!is_compacted_primary_file(&slug.parquet_data_key(&l0)));
+        assert!(!is_compacted_primary_file("tables/16384/meta/l02-r20260501-p03-b110.parquet"));
     }
 }
 

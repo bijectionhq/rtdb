@@ -200,6 +200,14 @@ pub const UNPARSEABLE_ARROW_FILE: Code = Code::new(
     "rtdb.format/unparseable-arrow-file",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const UNPARSEABLE_PARQUET_FILE: Code = Code::new(
+    "rtdb.format/unparseable-parquet-file",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_PARQUET: Code = Code::new(
+    "rtdb.format/invalid-parquet",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const NEGATIVE_POSITION: Code = Code::new(
     "rtdb.format/negative-position",
     Kind::Incorrect(IncorrectKind::Invalid),

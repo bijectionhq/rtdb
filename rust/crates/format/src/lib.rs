@@ -7,13 +7,17 @@ pub mod columns;
 pub mod batch;
 pub mod cow_page;
 pub mod event;
+pub mod event_file;
 pub mod derived;
 pub mod diagnostic;
 pub mod entity_history;
 pub mod hll;
 pub mod ipc;
 mod ipc_decimal;
+pub mod parquet;
 pub mod table_keys;
+pub use event_file::EventFile;
+pub use table_keys::DataFormat;
 #[cfg(test)]
 pub mod memory_trie;
 pub mod metadata;

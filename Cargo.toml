@@ -113,6 +113,7 @@ arrow-data = { version = "=58.4.1", features = ["ffi"] }
 arrow-schema = { version = "=58.4.1", features = ["ffi", "serde"] }
 arrow-select = "=58.4.1"
 arrow-ipc = { version = "=58.4.1", features = ["lz4", "zstd"] }
+parquet = { version = "=58.4.1", default-features = false, features = ["arrow", "zstd", "lz4", "snap"] }
 async-trait = "0.1"
 memmap2 = "=0.9.12"
 async-stream = "=0.3.6"

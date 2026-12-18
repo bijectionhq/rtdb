@@ -1,0 +1,750 @@
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+use arrow_array::RecordBatch;
+use arrow_buffer::Buffer;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_layout::{ChunkOf, PageLayout, Paging};
+use rtdb_value::{
+    id::Iid,
+    logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType},
+    ordered::StructFields,
+    position::TxId,
+    time::{EventOp, EventOrigin, EventPosition, Interval},
+    timestamp::Timestamp,
+    value::Value,
+};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    DataFormat, EventFile,
+    batch::{EventBatch, build_event_batch},
+    event::{DeleteUnits, EventAdmission, PutText, StoredEvent, StoredOperation},
+    ipc::write_file,
+};
+
+use super::{
+    ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, PARQUET_FILE, ParquetEventFile,
+    ParquetEventWriter, ParquetWriteOptions, write_parquet_file, write_parquet_pages,
+    write_patched_footer_padded, write_redacted_row_group_padded,
+};
+
+fn put_event(
+    iid: u8,
+    system_from: i64,
+    id: i64,
+    body: &str,
+    recency: Option<i64>,
+) -> StoredEvent {
+    StoredEvent {
+        admission: None,
+        position: Some(EventPosition {
+            transaction: TxId(system_from as u64),
+            ordinal: iid as u64,
+        }),
+        origin: None,
+        entity_key: None,
+        iid: Iid([iid; 16]),
+        system_from: Timestamp(system_from),
+        commit_position: 0,
+        valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::I64(id)),
+            ("body".into(), Value::Utf8(body.into())),
+        ])),
+        recency: recency.map(Timestamp),
+    }
+}
+
+fn assert_batches_equivalent(arrow: &RecordBatch, parquet: &RecordBatch) {
+    let a = EventBatch::new(arrow.clone()).unwrap();
+    let p = EventBatch::new(parquet.clone()).unwrap();
+    assert_eq!(a.len(), p.len());
+    for row in 0..a.len() {
+        assert_eq!(a.read_event(row).unwrap(), p.read_event(row).unwrap(), "row {row} differs");
+    }
+}
+
+#[test]
+fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let unit_a: &[u8] = b"unit-alpha";
+    let unit_b: &[u8] = b"unit-beta";
+    let events = vec![
+        StoredEvent {
+            admission: Some(EventAdmission::from_encoded(b"admit-1").unwrap()),
+            position: Some(EventPosition { transaction: TxId(10), ordinal: 0 }),
+            origin: Some(EventOrigin([0x11; 32])),
+            entity_key: Some(Arc::from(b"entity-1".as_slice())),
+            iid: Iid([1; 16]),
+            system_from: Timestamp(100),
+            commit_position: 1,
+            valid_time: Interval::new(Timestamp(10), Timestamp(500)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(1)),
+                ("body".into(), Value::Utf8("first put".into())),
+            ])),
+            recency: Some(Timestamp(900)),
+        },
+        StoredEvent {
+            admission: Some(EventAdmission::from_encoded(b"admit-2").unwrap()),
+            position: Some(EventPosition { transaction: TxId(11), ordinal: 1 }),
+            origin: Some(EventOrigin([0x22; 32])),
+            entity_key: Some(Arc::from(b"entity-2".as_slice())),
+            iid: Iid([2; 16]),
+            system_from: Timestamp(110),
+            commit_position: 2,
+            valid_time: Interval::new(Timestamp(20), Timestamp(600)).unwrap(),
+            operation: StoredOperation::Delete(DeleteUnits::of([unit_b, unit_a])),
+            recency: Some(Timestamp(910)),
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(12), ordinal: 2 }),
+            origin: None,
+            entity_key: Some(Arc::from(b"entity-3".as_slice())),
+            iid: Iid([3; 16]),
+            system_from: Timestamp(120),
+            commit_position: 3,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Erase,
+            recency: Some(Timestamp(920)),
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(13), ordinal: 3 }),
+            origin: Some(EventOrigin([0x44; 32])),
+            entity_key: Some(Arc::from(b"entity-4".as_slice())),
+            iid: Iid([4; 16]),
+            system_from: Timestamp(130),
+            commit_position: 4,
+            valid_time: Interval::new(Timestamp(30), Timestamp(700)).unwrap(),
+            operation: StoredOperation::Redacted,
+            recency: Some(Timestamp(930)),
+        },
+    ];
+
+    let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
+    let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let parquet_bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+
+    let mut arrow_file = EventFile::open(Arc::from(arrow_bytes)).unwrap();
+    let mut parquet_file = EventFile::open(Arc::from(parquet_bytes)).unwrap();
+    assert_eq!(arrow_file.format(), DataFormat::ArrowIpc);
+    assert_eq!(parquet_file.format(), DataFormat::Parquet);
+
+    let arrow_page = arrow_file.read_page(0).unwrap();
+    let parquet_page = parquet_file.read_page(0).unwrap();
+    assert_batches_equivalent(&arrow_page, &parquet_page);
+
+    let decoded = EventBatch::new(parquet_page).unwrap();
+    assert_eq!(decoded.header(0).unwrap().op, EventOp::Put);
+    assert_eq!(decoded.header(1).unwrap().op, EventOp::Delete);
+    assert_eq!(decoded.header(2).unwrap().op, EventOp::Erase);
+    assert_eq!(decoded.header(3).unwrap().op, EventOp::Redacted);
+}
+
+#[test]
+fn run_end_encoded_iids_encode_and_decode_for_i16_i32_and_i64() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let events = vec![
+        put_event(1, 100, 1, "a", Some(200)),
+        put_event(1, 110, 1, "b", Some(200)),
+        put_event(1, 120, 1, "c", Some(200)),
+        put_event(2, 130, 2, "d", Some(210)),
+        put_event(2, 140, 2, "e", Some(210)),
+    ];
+
+    for width in [RunEndWidth::I16, RunEndWidth::I32, RunEndWidth::I64] {
+        let batch = build_event_batch(&events, Some(put_fields.clone()), Some(width)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+        assert_eq!(reader.page_count(), 1);
+        let decoded = reader.read_page(0).unwrap();
+        assert_batches_equivalent(&batch, &decoded);
+    }
+}
+
+#[test]
+fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let all_puts = vec![
+        put_event(1, 100, 10, "one", None),
+        put_event(2, 101, 20, "two", None),
+        put_event(3, 102, 30, "three", None),
+    ];
+    let put_batch = build_event_batch(&all_puts, Some(put_fields), None).unwrap();
+    let put_bytes = write_parquet_file(put_batch.schema_ref(), std::slice::from_ref(&put_batch)).unwrap();
+    let mut put_reader = ParquetEventFile::open(Arc::from(put_bytes)).unwrap();
+    assert_batches_equivalent(&put_batch, &put_reader.read_page(0).unwrap());
+
+    // Delete + Erase + Redacted batch with no `put` leg at all (`redacted` uses union tag 2).
+    let tombstones = vec![
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([5; 16]),
+            system_from: Timestamp(50),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::DELETE,
+            recency: None,
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([6; 16]),
+            system_from: Timestamp(60),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Erase,
+            recency: None,
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(3), ordinal: 2 }),
+            origin: Some(EventOrigin([7; 32])),
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(70),
+            commit_position: 0,
+            valid_time: Interval::new(Timestamp(1), Timestamp(100)).unwrap(),
+            operation: StoredOperation::Redacted,
+            recency: None,
+        },
+    ];
+    let tomb_batch = build_event_batch(&tombstones, None, None).unwrap();
+    let tomb_bytes =
+        write_parquet_file(tomb_batch.schema_ref(), std::slice::from_ref(&tomb_batch)).unwrap();
+    let mut tomb_reader = ParquetEventFile::open(Arc::from(tomb_bytes)).unwrap();
+    assert_batches_equivalent(&tomb_batch, &tomb_reader.read_page(0).unwrap());
+}
+
+#[test]
+fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
+    let poly_type = LogicalType::from_legs([
+        LogicalType::Null,
+        LogicalType::Scalar(ScalarType::I64),
+        LogicalType::Scalar(ScalarType::Utf8),
+    ]);
+    let nested_list_poly = LogicalType::list(LogicalType::from_legs([
+        LogicalType::Scalar(ScalarType::I64),
+        LogicalType::Scalar(ScalarType::Bool),
+    ]));
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("poly".into(), poly_type),
+        ("poly_list".into(), nested_list_poly),
+        ("mdn".into(), LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano)).maybe()),
+        ("dt".into(), LogicalType::Scalar(ScalarType::Interval(IntervalUnit::DayTime)).maybe()),
+        ("ym".into(), LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)).maybe()),
+        ("uuid".into(), LogicalType::Scalar(ScalarType::Uuid)),
+        ("uri".into(), LogicalType::Scalar(ScalarType::Uri)),
+        ("range".into(), LogicalType::List {
+            kind: ListKind::TimestampTzRange,
+            element: Box::new(LogicalType::Scalar(ScalarType::Timestamp {
+                unit: rtdb_value::logical::TimeUnit::Microsecond,
+                timezone: Some("UTC".into()),
+            })),
+        }),
+        ("empty_obj".into(), LogicalType::Struct(StructFields::new())),
+    ]);
+
+    let events = vec![
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([1; 16]),
+            system_from: Timestamp(100),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(1)),
+                ("poly".into(), Value::I64(42)),
+                ("poly_list".into(), Value::list(vec![Value::I64(7), Value::Bool(true)])),
+                ("mdn".into(), Value::IntervalMonthDayNano { months: -2, days: 5, nanoseconds: -123_456_789 }),
+                ("dt".into(), Value::IntervalDayTime { days: -3, milliseconds: 500 }),
+                ("ym".into(), Value::IntervalYearMonth(-14)),
+                ("uuid".into(), Value::Uuid([0xAB; 16])),
+                ("uri".into(), Value::Uri("https://bijection.dev/cold".into())),
+                ("range".into(), Value::TimestampTzRange { lower: 100, upper: 200 }),
+                ("empty_obj".into(), Value::Struct(StructFields::new())),
+            ])),
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([2; 16]),
+            system_from: Timestamp(200),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(2)),
+                ("poly".into(), Value::Utf8("polymorphic text".into())),
+                ("poly_list".into(), Value::list(vec![Value::Bool(false)])),
+                ("mdn".into(), Value::Null),
+                ("dt".into(), Value::Null),
+                ("ym".into(), Value::Null),
+                ("uuid".into(), Value::Uuid([0xCD; 16])),
+                ("uri".into(), Value::Uri("https://bijection.dev/warm".into())),
+                ("range".into(), Value::TimestampTzRange { lower: 300, upper: 400 }),
+                ("empty_obj".into(), Value::Struct(StructFields::new())),
+            ])),
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(3), ordinal: 2 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([3; 16]),
+            system_from: Timestamp(300),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(3)),
+                ("poly".into(), Value::Null),
+                ("poly_list".into(), Value::list(vec![])),
+                ("mdn".into(), Value::IntervalMonthDayNano { months: 1, days: 0, nanoseconds: 1 }),
+                ("dt".into(), Value::IntervalDayTime { days: 0, milliseconds: 0 }),
+                ("ym".into(), Value::IntervalYearMonth(0)),
+                ("uuid".into(), Value::Uuid([0xEF; 16])),
+                ("uri".into(), Value::Uri("https://bijection.dev/hot".into())),
+                ("range".into(), Value::TimestampTzRange { lower: 500, upper: 600 }),
+                ("empty_obj".into(), Value::Struct(StructFields::new())),
+            ])),
+        },
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(4), ordinal: 3 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([4; 16]),
+            system_from: Timestamp(400),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::DELETE,
+        },
+    ];
+
+    let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+    let decoded = reader.read_page(0).unwrap();
+    assert_batches_equivalent(&batch, &decoded);
+}
+
+struct TrackingReader {
+    data: Vec<u8>,
+    pos: u64,
+    reads: Arc<Mutex<Vec<Range<u64>>>>,
+}
+
+impl Read for TrackingReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let start = self.pos;
+        let available = self.data.len().saturating_sub(start as usize);
+        let take = buf.len().min(available);
+        buf[..take].copy_from_slice(&self.data[start as usize..start as usize + take]);
+        self.pos += take as u64;
+        if take > 0 {
+            self.reads.lock().unwrap().push(start..self.pos);
+        }
+        Ok(take)
+    }
+}
+
+impl Seek for TrackingReader {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        let next = match pos {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(offset) => (self.data.len() as u64).checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.pos.checked_add_signed(offset),
+        }
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek out of range"))?;
+        self.pos = next;
+        Ok(next)
+    }
+}
+
+#[test]
+fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ("heavy".into(), LogicalType::Scalar(ScalarType::Binary)),
+    ]);
+    let payload: Vec<u8> = (0..65_536u32).map(|i| (i.wrapping_mul(31) % 251) as u8).collect();
+    let events = vec![StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+        origin: None,
+        entity_key: None,
+        iid: Iid([9; 16]),
+        system_from: Timestamp(100),
+        commit_position: 0,
+        valid_time: Interval::ALL,
+        recency: None,
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::I64(77)),
+            ("body".into(), Value::Utf8("projected text".into())),
+            ("heavy".into(), Value::Binary(payload)),
+        ])),
+    }];
+    let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let tracker = TrackingReader {
+        data: bytes.clone(),
+        pos: 0,
+        reads: Arc::clone(&reads),
+    };
+    let mut reader = ParquetEventFile::from_reader(tracker).unwrap();
+
+    // Locate the byte range of the `_put.heavy` leaf column chunk in Row Group 0.
+    let rg = reader.parquet_metadata().row_group(0);
+    let heavy_col = rg
+        .columns()
+        .iter()
+        .find(|col| col.column_path().parts() == ["_put", "heavy"])
+        .expect("heavy column chunk present");
+    let (heavy_start, heavy_len) = heavy_col.byte_range();
+    let heavy_end = heavy_start + heavy_len;
+
+    reads.lock().unwrap().clear();
+    let projected = reader.read_page_projected(0, &["body".into()]).unwrap();
+    let read_ranges = reads.lock().unwrap().clone();
+    assert!(
+        read_ranges
+            .iter()
+            .all(|range| range.end <= heavy_start || range.start >= heavy_end),
+        "projection pushdown must not read the skipped heavy column chunk ({heavy_start}..{heavy_end}), saw {read_ranges:?}"
+    );
+
+    let event_batch = EventBatch::new(projected).unwrap();
+    let row = event_batch.borrow_event(0).unwrap();
+    assert!(matches!(row.put_text("body").unwrap(), PutText::Utf8("projected text")));
+    assert!(matches!(row.put_text("heavy").unwrap(), PutText::Missing));
+    assert!(matches!(row.put_identity().unwrap(), Some(rtdb_columnar::EntityIdRef::Integer(77))));
+}
+
+#[test]
+fn parquet_paging_tiles_header_row_groups_and_footer_and_refuses_malformed_files() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let pages: Vec<RecordBatch> = (0..3u8)
+        .map(|g| {
+            let events = vec![
+                put_event(g * 2 + 1, 100 + g as i64 * 10, g as i64 * 2 + 1, "first", None),
+                put_event(g * 2 + 2, 101 + g as i64 * 10, g as i64 * 2 + 2, "second", None),
+            ];
+            build_event_batch(&events, Some(put_fields.clone()), None).unwrap()
+        })
+        .collect();
+    let bytes = write_parquet_file(pages[0].schema_ref(), &pages).unwrap();
+
+    let layout = PARQUET_FILE.layout_bytes(&bytes).unwrap();
+    assert_eq!(layout.page_count(), 1 + 3 + 1, "PAR1 header, 3 Row Groups, and footer");
+    assert_eq!(layout.length(), bytes.len() as u64, "pages tile the Parquet file exactly");
+    assert_eq!(
+        layout.pages()[0].iter().map(|c| c.length).sum::<u32>(),
+        4,
+        "page 0 is the 4-byte PAR1 header"
+    );
+    assert!(layout.pages()[0].iter().all(|c| c.of == ChunkOf::Page));
+    assert!(layout.pages()[4].iter().all(|c| c.of == ChunkOf::Page));
+
+    let reader = ParquetEventFile::open(Arc::from(bytes.clone())).unwrap();
+    let expected_cols = reader.parquet_metadata().row_group(0).num_columns();
+    for page in &layout.pages()[1..4] {
+        let column_chunks: Vec<u16> = page
+            .iter()
+            .filter_map(|chunk| match chunk.of {
+                ChunkOf::Column(idx) => Some(idx),
+                ChunkOf::Page => None,
+            })
+            .collect();
+        assert_eq!(column_chunks.len(), expected_cols);
+    }
+
+    let refused = |raw: &[u8]| {
+        matches!(
+            PARQUET_FILE.layout_bytes(raw),
+            Err(error) if error.code == crate::errors::UNPARSEABLE_PARQUET_FILE
+        )
+    };
+    assert!(refused(&[]), "empty file refused");
+    assert!(refused(b"PAR1PAR1"), "too short refused");
+    assert!(refused(&bytes[..bytes.len() - 1]), "truncated trailing magic refused");
+    let mut bad_head = bytes.clone();
+    bad_head[0] = b'X';
+    assert!(refused(&bad_head), "bad leading magic refused");
+    let mut encrypted_magic = bytes.clone();
+    let n = encrypted_magic.len();
+    encrypted_magic[n - 4..].copy_from_slice(b"PARE");
+    assert!(refused(&encrypted_magic), "PARE encrypted footer refused");
+    let mut corrupt_footer = bytes.clone();
+    let footer_len = u32::from_le_bytes(bytes[n - 8..n - 4].try_into().unwrap()) as usize;
+    corrupt_footer[n - 8 - footer_len..n - 8].fill(0xFF);
+    assert!(refused(&corrupt_footer), "corrupt Thrift footer refused");
+    let mut huge_footer_len = bytes.clone();
+    huge_footer_len[n - 8..n - 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(refused(&huge_footer_len), "overflowing footer length refused");
+
+    assert_eq!(
+        rtdb_layout::FIXED.layout_bytes(&bytes).unwrap(),
+        PageLayout::fixed(bytes.len() as u64)
+    );
+}
+
+#[test]
+fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_redacted_parquet() {
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("secret".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let make_put = |iid: u8, id: i64, secret: &str| StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction: TxId(id as u64), ordinal: 0 }),
+        origin: Some(EventOrigin([iid; 32])),
+        entity_key: None,
+        iid: Iid([iid; 16]),
+        system_from: Timestamp(100 + id),
+        commit_position: 0,
+        valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
+        recency: None,
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::I64(id)),
+            ("secret".into(), Value::Utf8(secret.into())),
+        ])),
+    };
+
+    // Include a redacted leg in the file schema from the start (matching persisted runs)
+    // by placing a redacted row in Row Group 0.
+    let rg0_events = vec![
+        make_put(1, 1, "keep-rg0-alpha-payload-000000000000000000"),
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
+            origin: Some(EventOrigin([2; 32])),
+            entity_key: None,
+            iid: Iid([2; 16]),
+            system_from: Timestamp(102),
+            commit_position: 0,
+            valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
+            recency: None,
+            operation: StoredOperation::Redacted,
+        },
+    ];
+    let rg1_events = vec![
+        make_put(3, 3, "SENSITIVE-PII-DATA-MUST-BE-ERASED-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+        make_put(4, 4, "MORE-SENSITIVE-PII-DATA-TO-ERASE-9876543210zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA"),
+    ];
+    let rg2_events = vec![
+        make_put(5, 5, "keep-rg2-omega-payload-000000000000000000"),
+        StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(6), ordinal: 1 }),
+            origin: Some(EventOrigin([6; 32])),
+            entity_key: None,
+            iid: Iid([6; 16]),
+            system_from: Timestamp(106),
+            commit_position: 0,
+            valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
+            recency: None,
+            operation: StoredOperation::Redacted,
+        },
+    ];
+
+    let rg0 = build_event_batch(&rg0_events, Some(put_fields.clone()), None).unwrap();
+    // Build rg1 with the same schema (including the redacted leg) by redacting rg1_events + keeping schema.
+    let rg1_redacted_events = vec![
+        StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[0].clone() },
+        StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[1].clone() },
+    ];
+    let rg1_redacted = build_event_batch(&rg1_redacted_events, Some(put_fields.clone()), None).unwrap();
+    let rg2 = build_event_batch(&rg2_events, Some(put_fields.clone()), None).unwrap();
+
+    // Build rg1 with redacted leg present in its schema (one put + one put + redacted leg via rg0's schema).
+    let rg1_with_redacted_leg_events = vec![
+        rg1_events[0].clone(),
+        rg1_events[1].clone(),
+        StoredEvent { operation: StoredOperation::Redacted, ..rg0_events[1].clone() },
+    ];
+    let rg1 = build_event_batch(&rg1_with_redacted_leg_events, Some(put_fields.clone()), None).unwrap();
+    let rg1_all_redacted = build_event_batch(
+        &[
+            StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[0].clone() },
+            StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[1].clone() },
+            StoredEvent { operation: StoredOperation::Redacted, ..rg0_events[1].clone() },
+        ],
+        Some(put_fields),
+        None,
+    )
+    .unwrap();
+
+    let orig_bytes = write_parquet_pages(
+        rg0.schema_ref(),
+        [&rg0, &rg1, &rg2],
+        ParquetWriteOptions::indexed_cold(),
+    )
+    .unwrap();
+
+    let orig_reader = ParquetEventFile::open(Arc::from(orig_bytes.clone())).unwrap();
+    let rg1_range = orig_reader.page_range(1).unwrap();
+    let orig_rg1_len = (rg1_range.end - rg1_range.start) as usize;
+    let footer_range = orig_reader.layout().footer_page_range();
+    let orig_footer_len = (footer_range.end - footer_range.start) as usize;
+
+    // Tiny target length must return Ok(None) (TooLarge signal for whole-file fallback).
+    assert!(
+        write_redacted_row_group_padded(
+            rg0.schema_ref(),
+            &rg1_redacted,
+            rg1_range.start,
+            8,
+            1,
+            ParquetWriteOptions::indexed_cold(),
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    let padded_rg1 = write_redacted_row_group_padded(
+        rg0.schema_ref(),
+        &rg1_all_redacted,
+        rg1_range.start,
+        orig_rg1_len,
+        1,
+        ParquetWriteOptions::indexed_cold(),
+    )
+    .unwrap()
+    .expect("redacted row group fits inside original byte span");
+    assert_eq!(padded_rg1.bytes.len(), orig_rg1_len);
+    assert!(padded_rg1.encoded_len <= orig_rg1_len);
+
+    let padded_footer = write_patched_footer_padded(
+        orig_reader.parquet_metadata(),
+        &[(1, padded_rg1.metadata.clone())],
+        orig_footer_len,
+    )
+    .unwrap()
+    .expect("redacted footer fits inside original footer span");
+    assert_eq!(padded_footer.len(), orig_footer_len);
+
+    // Splice Page 2 (Row Group 1) and Page 4 (Footer) in place, simulating `rtdb-unit-store::PageView`.
+    let mut patched_bytes = orig_bytes.clone();
+    patched_bytes[rg1_range.start as usize..rg1_range.end as usize]
+        .copy_from_slice(&padded_rg1.bytes);
+    patched_bytes[footer_range.start as usize..footer_range.end as usize]
+        .copy_from_slice(&padded_footer);
+
+    // Ensure the patched file still passes `PARQUET_FILE` structural paging cleanly.
+    let patched_layout = PARQUET_FILE.layout_bytes(&patched_bytes).unwrap();
+    assert_eq!(patched_layout.page_count(), 5);
+    assert_eq!(patched_layout.length(), patched_bytes.len() as u64);
+
+    // Ensure sensitive bytes are absent from the entire patched file (data AND footer stats).
+    assert!(!patched_bytes.windows(b"SENSITIVE-PII".len()).any(|w| w == b"SENSITIVE-PII"));
+
+    let mut patched_reader = ParquetEventFile::open(Arc::from(patched_bytes)).unwrap();
+    assert_eq!(patched_reader.page_count(), 3);
+    assert_batches_equivalent(&rg0, &patched_reader.read_page(0).unwrap());
+    assert_batches_equivalent(&rg1_all_redacted, &patched_reader.read_page(1).unwrap());
+    assert_batches_equivalent(&rg2, &patched_reader.read_page(2).unwrap());
+}
+
+#[test]
+fn event_file_and_hashed_writer_work_across_arrow_and_parquet() {
+    assert_eq!(INDEXED_COLD_ROW_GROUP_ROWS, 16_384);
+    assert_eq!(ARCHIVE_COLD_ROW_GROUP_ROWS, 65_536);
+
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let page0 = build_event_batch(
+        &[put_event(1, 100, 1, "alpha", Some(200)), put_event(2, 101, 2, "beta", Some(200))],
+        Some(put_fields.clone()),
+        None,
+    )
+    .unwrap();
+    let page1 = build_event_batch(
+        &[put_event(3, 102, 3, "gamma", Some(210))],
+        Some(put_fields),
+        None,
+    )
+    .unwrap();
+
+    let memory = MemoryBudget::new(64 * 1024 * 1024);
+    let mut cursor = Cursor::new(Vec::new());
+    let mut writer = ParquetEventWriter::new_hashed_bounded_reserved_with_options(
+        &mut cursor,
+        page0.schema_ref(),
+        ParquetWriteOptions::archive_cold(),
+        u64::MAX,
+        &memory,
+    )
+    .unwrap();
+    writer.write_event_page(&page0, &memory).unwrap();
+    assert_eq!(writer.row_groups_written(), 1);
+    writer.write_event_page(&page1, &memory).unwrap();
+    assert_eq!(writer.row_groups_written(), 2);
+    let (written_len, digest) = writer.finish_hashed().unwrap();
+    let parquet_bytes = cursor.into_inner();
+    assert_eq!(written_len, parquet_bytes.len() as u64);
+    let expected_digest: [u8; 32] = Sha256::digest(&parquet_bytes).into();
+    assert_eq!(digest, expected_digest);
+
+    let arrow_bytes = write_file(page0.schema_ref(), &[page0.clone(), page1.clone()]).unwrap();
+
+    let mut arrow_reader = EventFile::from_buffer(Buffer::from(arrow_bytes)).unwrap();
+    let mut parquet_reader = EventFile::from_buffer(Buffer::from(parquet_bytes.clone())).unwrap();
+    assert_eq!(arrow_reader.page_count(), 2);
+    assert_eq!(parquet_reader.page_count(), 2);
+
+    for page_idx in 0..2 {
+        let a = arrow_reader.read_page(page_idx).unwrap();
+        let p = parquet_reader.read_page(page_idx).unwrap();
+        assert_batches_equivalent(&a, &p);
+
+        let (a_proj, _a_res) = arrow_reader
+            .read_event_page_reserved(page_idx, &["body".into()], &memory)
+            .unwrap();
+        let (p_proj, _p_res) = parquet_reader
+            .read_event_page_reserved(page_idx, &["body".into()], &memory)
+            .unwrap();
+        assert_batches_equivalent(&a_proj, &p_proj);
+    }
+
+    let mut from_reader = EventFile::from_reader(Cursor::new(parquet_bytes)).unwrap();
+    from_reader.project_event_payload(&["body".into()]);
+    assert_eq!(from_reader.format(), DataFormat::Parquet);
+    let projected = from_reader.read_page(0).unwrap();
+    let eb = EventBatch::new(projected).unwrap();
+    assert!(matches!(eb.borrow_event(0).unwrap().put_text("body").unwrap(), PutText::Utf8("alpha")));
+}
