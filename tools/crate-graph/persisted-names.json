@@ -4307,6 +4307,7 @@
    "rtdb.data.v1.RecoveryCertifiedHead.writer_epoch=2",
    "rtdb.data.v1.RecoveryFamilyHead.digest=2",
    "rtdb.data.v1.RecoveryFamilyHead.revision=1",
+   "rtdb.data.v1.Refusal.AssertFailed.competitor_version=5",
    "rtdb.data.v1.Refusal.AssertFailed.dedicated_turn=4",
    "rtdb.data.v1.Refusal.AssertFailed.guard_index=1",
    "rtdb.data.v1.Refusal.BackupErased.erase_at=1",

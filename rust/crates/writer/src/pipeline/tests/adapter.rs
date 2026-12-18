@@ -1771,7 +1771,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"one".to_vec())], "the row reads back");
     let read = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"other", b"x")]);
     let present = submit(&mut writer, epoch, read).await;
-    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the row reads present: {present:?}");
 
     let retried = submit(&mut writer, epoch, first).await;
@@ -1808,7 +1808,7 @@ async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
     submit(&mut writer, epoch, choose).await;
     request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
     let conflict = submit(&mut writer, epoch, request.clone()).await;
-    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2 })));
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2, competitor: Some(_) }))));
     assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
 
     request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
@@ -2646,7 +2646,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let (created, _) = created.await.unwrap().unwrap();
     let (raced, _) = raced.await.unwrap().unwrap();
     assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
-    assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+    assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the second reads the first's put on the speculative head: {raced:?}");
     assert!(raced.basis.position() >= created.basis.position(), "the refusal is judged at or after the put it saw");
 }
@@ -2874,7 +2874,7 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     submit(&mut writer, epoch, write).await;
     let guarded = submission(&cell, &writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")]);
     let moved = submit(&mut writer, epoch, guarded).await;
-    assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+    assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "a later put of a row in range: {moved:?}");
 }
 

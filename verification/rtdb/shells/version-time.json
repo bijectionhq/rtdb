@@ -104,7 +104,7 @@
       ],
       "require": {
         "a typed unchanged guard separates later writes and basis images by version": "(?s)let basis = Cut \\{ basis: Basis::new\\(head\\.basis\\.database_id\\(\\), since\\.0\\), system_time: after \\};.*?let later: Vec<&StoredEvent> = events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| event_after\\(event, basis\\)\\).*?let before = cells::visible_rows\\(defined, id, events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)\\)\\?;",
-        "a typed unchanged guard checks definition writes after its version": "let redefined = view\\.reads\\.point\\(&registry, iid\\)\\?\\.iter\\(\\)\\.any\\(\\|event\\| event_after\\(event, basis\\)\\);"
+        "a typed unchanged guard checks definition writes after its version": "(?s)let redefined = view\\.reads\\.point\\(&registry, iid\\)\\?\\.iter\\(\\)\\s*\\.filter\\(\\|event\\| event_after\\(event, basis\\)\\)"
       }
     },
     {

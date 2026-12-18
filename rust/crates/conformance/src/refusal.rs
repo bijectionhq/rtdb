@@ -161,7 +161,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
                 predecessor: Version(2),
             },
         ),
-        (Kind::AssertFailed, Refusal::AssertFailed { guard: 1 }),
+        (Kind::AssertFailed, Refusal::AssertFailed { guard: 1, competitor: Some(7) }),
         (Kind::CounterBound, Refusal::CounterBound { mutation: 2 }),
         (Kind::CounterType, Refusal::CounterType { mutation: 2 }),
         (Kind::RowDeadline, Refusal::RowDeadline { mutation: 2 }),

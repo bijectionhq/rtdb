@@ -179,7 +179,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             .await.unwrap().0;
         let holds = match judged.adapter {
             Some(Evidence::Validated { branch: adapter::Branch::Primary, fences: None, .. }) => true,
-            Some(Evidence::Refused(Refusal::AssertFailed { guard: 0 }) | Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })) => false,
+            Some(Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })) => false,
             other => panic!("{name}: {other:?}"),
         };
         assert_eq!(holds, case["holds"].as_bool().expect("a verdict"), "{name}");

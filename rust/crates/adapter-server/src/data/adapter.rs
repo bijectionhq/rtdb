@@ -1161,7 +1161,7 @@ impl WriteCall {
         use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
         use sha2::{Digest, Sha256};
 
-        let Some(Evidence::Unrecorded(Refusal::AssertFailed { guard })) = &receipt.adapter else { return None; };
+        let Some(Evidence::Unrecorded(Refusal::AssertFailed { guard, .. })) = &receipt.adapter else { return None; };
         let failed = receipt.reservation_guard.as_ref()?;
         let attachment = self.attachment();
         let head = attachment.adapter_witness_head().await.ok()?;
@@ -2066,7 +2066,7 @@ mod tests {
             assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11, 12]);
             assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
-            assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
             let unit_id = |id| {
                 let mut bytes = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
                 bytes.push(id);
@@ -2223,7 +2223,7 @@ mod tests {
             assert!(progress.groups.is_empty());
             assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_evidence: None, id: 10, observed: progress.through }]);
             let stale = decide(5, None, guard()).await;
-            assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
             let mut tampered = sealed.to_vec();
             *tampered.last_mut().unwrap() ^= 1;
             assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, true, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
@@ -2237,7 +2237,7 @@ mod tests {
             row.place = b"tenant\0new".to_vec();
             decide(8, Some(new_member), None).await;
             let family_changed = decide(9, None, family_guard()).await;
-            assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
         }
 
         #[tokio::test]

@@ -43,6 +43,7 @@ struct View {
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
     binding_time: rtdb_typed::erase::binding::BindingTime,
     binding_adoption: Option<rtdb_typed::erase::binding::AdoptionEvidence>,
+    witness_conflicts: BTreeMap<Vec<u8>, Option<Version>>,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -108,7 +109,9 @@ impl Predecessor for View {
         self.changes.get(&predicate.table).ok_or(ChangeError::Unavailable)
     }
 
-    fn witness_conflict(&self, _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
+    fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> {
+        self.witness_conflicts.get(sealed).copied().ok_or(Refusal::InvalidReadWitness)
+    }
     fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
@@ -257,7 +260,7 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
     view.rows.insert((table(), b"a".to_vec()), vec![row(b"a", "ada", &[])]);
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
-    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
     batch.guards = vec![Guard::Absent { predicate: owner_is("bob") }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
 }
@@ -297,8 +300,8 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
         }
     }
 
-    assert_eq!(decide(&view, &absent).unwrap_err(), Refusal::AssertFailed { guard: 0 });
-    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &absent).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
+    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
     for batch in [&conditional, &add] {
         assert!(matches!(decide(&view, batch), Ok(Resolution::Append(_))));
     }
@@ -307,7 +310,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     let visibility = ReaderScope::PublicOnly.for_decision();
     let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
     assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
 }
 
 #[test]
@@ -316,11 +319,11 @@ fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], redacted: None, wholesale: None, expiring: Vec::new() });
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
-    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
     view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: Some(Version(5)), expiring: Vec::new() });
-    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 }, "an erase changes the table whole");
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) }, "an erase changes the table whole");
 }
 
 #[test]
@@ -571,7 +574,7 @@ fn an_absent_guard_sees_a_row_expired_at_its_commit_as_absent() {
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
     assert!(matches!(decide(&holding(counter_row(1, Some(120))), &batch), Ok(Resolution::Append(_))));
-    assert_eq!(decide(&holding(counter_row(1, Some(121))), &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&holding(counter_row(1, Some(121))), &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
 }
 
 #[test]
@@ -582,7 +585,7 @@ fn an_unchanged_guard_conflicts_with_a_row_that_expired_since_its_basis() {
     view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: None, expiring: vec![counter_row(1, Some(121))] });
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "still live at the commit");
     view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: None, expiring: vec![counter_row(1, Some(120))] });
-    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "a row the predicate does not match");
 }
@@ -812,7 +815,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     };
     let mut batch = submit(Vec::new());
     batch.guards = vec![Guard::Absent { predicate: part_in(&[b"p0", b"p1"]) }];
-    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
     batch.guards = vec![Guard::Absent { predicate: part_in(&[b"p2"]) }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Validated { .. })));
 }
@@ -1449,7 +1452,7 @@ fn a_guard_at_readable_places_is_judged_on_content() {
     view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]);
     let mut absent = submit(vec![put(b"b", "bob")]);
     absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
-    assert_eq!(judge_scoped(&view, &scoped(b"home", b"home"), &absent).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(judge_scoped(&view, &scoped(b"home", b"home"), &absent).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
     assert_eq!(judge_scoped(&view, &scoped(b"elsewhere", b"home"), &absent).unwrap_err(), Refusal::ProtectedRowUnreadable);
     view.rows.clear();
     assert!(matches!(judge_scoped(&view, &scoped(b"home", b"home"), &absent), Ok(Resolution::Append(_))));
@@ -1992,7 +1995,7 @@ fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
     });
     assert!(matches!(decide(&view, &request), Ok(Resolution::Append(_))));
     view.changes.get_mut(&table()).unwrap().images.push((Version(5), row(b"program", "bob", &[])));
-    assert_eq!(decide(&view, &request).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &request).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
 }
 
 #[test]
@@ -2149,4 +2152,46 @@ fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
     assert!(matches!(opened.outcome(), BatchOutcome::Refused(cause) if *cause == expected));
     assert_eq!(opened.evidence([9; 32]), rtdb_typed::submit::Evidence::Refused(expected));
     assert!(matches!(decide(FenceRefusal::FencesUnenrolled { fence }), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn assert_failed_reports_the_earliest_competing_commit_version() {
+    let mut view = defined();
+    view.changes.insert(table(), TableChanges {
+        images: vec![(Version(4), row(b"a", "ada", &[]))],
+        redacted: None,
+        wholesale: None,
+        expiring: Vec::new(),
+    });
+    view.witness_conflicts.insert(b"w-late".to_vec(), Some(Version(5)));
+    view.witness_conflicts.insert(b"w-early".to_vec(), Some(Version(2)));
+
+    // Guard 0 conflicts at version 4 (Unchanged), Guard 1 conflicts at version 2 (Witnessed):
+    // earliest conflict wins and reports both guard index 1 and competitor Some(2).
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    batch.guards = vec![
+        Guard::Unchanged { predicate: owner_is("ada"), since: 1 },
+        Guard::Witnessed { sealed: b"w-early".to_vec() },
+    ];
+    assert_eq!(
+        decide(&view, &batch).unwrap_err(),
+        Refusal::AssertFailed { guard: 1, competitor: Some(2) },
+    );
+
+    // Guard 0 conflicts at version 5 (Witnessed), Guard 1 conflicts at version 3 (erasure redaction):
+    // erasure-triggered conflict reports competitor Some(3).
+    view.changes.insert(table(), TableChanges {
+        images: Vec::new(),
+        redacted: Some(Version(3)),
+        wholesale: None,
+        expiring: Vec::new(),
+    });
+    batch.guards = vec![
+        Guard::Witnessed { sealed: b"w-late".to_vec() },
+        Guard::Unchanged { predicate: owner_is("bob"), since: 1 },
+    ];
+    assert_eq!(
+        decide(&view, &batch).unwrap_err(),
+        Refusal::AssertFailed { guard: 1, competitor: Some(3) },
+    );
 }

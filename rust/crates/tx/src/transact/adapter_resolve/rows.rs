@@ -294,14 +294,23 @@ fn place_changes_after(
     if def.expires {
         changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();
     }
-    let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
-    let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
+    let restored = view.meta().restores().iter()
+        .filter(|restore| restore.at > since.0)
+        .map(|restore| Version(restore.at))
+        .min();
+    let regenerated = view.meta().table(&table)
+        .filter(|definition| definition.generation > since.0)
+        .map(|definition| Version(definition.generation));
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
-    let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event_after(event, basis));
-    if restored || regenerated || redefined {
-        changes.wholesale = Some(latest);
-    }
+    let redefined = view.reads.point(&registry, iid)?.iter()
+        .filter(|event| event_after(event, basis))
+        .map(|event| event_version(event).or_else(|| match &event.operation {
+            StoredOperation::Put(stored) => cells::written_position(stored).filter(|&pos| pos > since.0),
+            _ => None,
+        }).map_or(latest, Version))
+        .min();
+    changes.wholesale = restored.into_iter().chain(regenerated).chain(redefined).min();
     Ok(Ok(changes))
 }

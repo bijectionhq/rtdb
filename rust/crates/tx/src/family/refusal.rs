@@ -44,7 +44,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::ClockExhausted => Kind::ClockExhausted(proto::Empty {}),
         Refusal::BasisRetired { guard, floor } => Kind::BasisRetired(guard_version(guard, floor)),
         Refusal::BasisAfterPredecessor { guard, predecessor } => Kind::BasisAfterPredecessor(guard_version(guard, predecessor)),
-        Refusal::AssertFailed { guard } => Kind::AssertFailed(guard as u64),
+        Refusal::AssertFailed { guard, .. } => Kind::AssertFailed(guard as u64),
         Refusal::CounterBound { mutation } => Kind::CounterBound(mutation as u64),
         Refusal::CounterType { mutation } => Kind::CounterType(mutation as u64),
         Refusal::Expired { mutation } => Kind::Expired(mutation as u64),
@@ -132,7 +132,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
             let (guard, predecessor) = guard(version)?;
             Refusal::BasisAfterPredecessor { guard, predecessor }
         }
-        Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")? },
+        Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")?, competitor: None },
         Kind::CounterBound(mutation) => Refusal::CounterBound { mutation: index(mutation, "refused mutation")? },
         Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
         Kind::Expired(mutation) => Refusal::Expired { mutation: index(mutation, "refused mutation")? },

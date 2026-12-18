@@ -55,7 +55,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the deciding frame supplies only the exact failed guard of its submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
+        "the deciding frame supplies only the exact failed guard of its submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard, \\.\\. \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
       }
     },
     {
@@ -172,7 +172,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "let Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter else \\{ return None; \\};\\s*let failed = receipt\\.reservation_guard\\.as_ref\\(\\)\\?;[\\s\\S]+?let incarnation = head\\.reservation_incarnation\\(receipt\\.basis\\)\\?;[\\s\\S]+?position: receipt\\.basis\\.position\\(\\), attempt, guard: \\*guard,[\\s\\S]+?seal_reservation_conflict\\(evidence, failed, &scope,",
+        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "let Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard, \\.\\. \\}\\)\\) = &receipt\\.adapter else \\{ return None; \\};\\s*let failed = receipt\\.reservation_guard\\.as_ref\\(\\)\\?;[\\s\\S]+?let incarnation = head\\.reservation_incarnation\\(receipt\\.basis\\)\\?;[\\s\\S]+?position: receipt\\.basis\\.position\\(\\), attempt, guard: \\*guard,[\\s\\S]+?seal_reservation_conflict\\(evidence, failed, &scope,",
         "the hosted conflict returns a ticket only from a durable redemption": "let turn = attachment\\.redeem_adapter_conflict\\(epoch, evidence, deadline, &self\\.cancellation\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*failed\\.dedicated_turn = Some\\(proto::DedicatedTurnGrant \\{\\s*ticket: Some\\(typed_wire::dedicated_turn_to_wire\\(&turn\\.ticket\\)\\),\\s*lease_micros: turn\\.lease_micros,"
       }
     },

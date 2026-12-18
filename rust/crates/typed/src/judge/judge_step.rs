@@ -283,7 +283,7 @@ pub enum GuardRefusal {
     BasisAfterPredecessor { guard: usize, predecessor: u64 },
     BasisRetired { guard: usize, floor: u64 },
     EvidenceUnavailable,
-    AssertFailed { guard: usize },
+    AssertFailed { guard: usize, competitor: u64 },
 }
 
 /// Checks whether an `Unchanged` guard's `since` position is at or below `predecessor`.
@@ -326,7 +326,7 @@ pub fn earliest_conflict(current: Option<(u64, usize)>, at: u64, index: usize) -
 ///
 /// Immediate errors (`BasisAfterPredecessor`, `BasisRetired`, `EvidenceUnavailable`) refuse in
 /// guard order; otherwise the guard with the earliest conflicting `(at, index)` refuses
-/// `AssertFailed { guard }`.
+/// `AssertFailed { guard, competitor }`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         match out {
@@ -338,9 +338,10 @@ pub fn earliest_conflict(current: Option<(u64, usize)>, at: u64, index: usize) -
                 first_immediate(checks@, guard as int) && checks@[guard as int] == (GuardCheck::BasisRetired { floor }),
             Err(GuardRefusal::EvidenceUnavailable) =>
                 exists|index: int| first_immediate(checks@, index) && (#[trigger] checks@[index]) is EvidenceUnavailable,
-            Err(GuardRefusal::AssertFailed { guard }) =>
+            Err(GuardRefusal::AssertFailed { guard, competitor }) =>
                 (forall|index: int| 0 <= index < checks@.len() ==> !immediate(#[trigger] checks@[index]))
-                    && earliest_conflict_at(checks@, guard as int),
+                    && earliest_conflict_at(checks@, guard as int)
+                    && checks@[guard as int] == (GuardCheck::Conflict { at: competitor }),
         },
 ))]
 pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
@@ -379,7 +380,7 @@ pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
         index += 1;
     }
     match first_conflict {
-        Some((_, guard)) => Err(GuardRefusal::AssertFailed { guard }),
+        Some((competitor, guard)) => Err(GuardRefusal::AssertFailed { guard, competitor }),
         None => Ok(()),
     }
 }
@@ -500,7 +501,7 @@ mod tests {
                 GuardCheck::Conflict { at: 2 },
                 GuardCheck::Conflict { at: 2 },
             ]),
-            Err(GuardRefusal::AssertFailed { guard: 1 })
+            Err(GuardRefusal::AssertFailed { guard: 1, competitor: 2 })
         );
         assert_eq!(
             fold_guards(&[

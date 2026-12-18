@@ -3475,7 +3475,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let absent = rtdb_typed::submit::Guard::Absent { predicate: query.predicate.clone() };
     let unchanged = rtdb_typed::submit::Guard::Unchanged { predicate: query.predicate.clone(), since };
     let (present, _) = submit(check(8, absent.clone())).await.unwrap();
-    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     let (checked, _) = submit(check(9, unchanged.clone())).await.unwrap();
     assert!(matches!(checked.adapter, Some(Evidence::Validated { .. })));
     let ranked = rtdb_typed::query::Query {
@@ -3492,16 +3492,16 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
 
     submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
     let (changed, _) = submit(check(10, unchanged)).await.unwrap();
-    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     let (equal, _) = submit(check(3, sealed.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
     let (changed, _) = submit(check(7, ranked_seal.guard())).await.unwrap();
-    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     submit(typed_submit(driver.database_id(), 4, vec![grant(b, "other")])).await.unwrap();
     let (empty, _) = submit(check(11, absent)).await.unwrap();
     assert!(matches!(empty.adapter, Some(Evidence::Validated { .. })));
     let (changed, _) = submit(check(5, sealed.guard())).await.unwrap();
-    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
 }
 
 #[tokio::test]
@@ -3589,7 +3589,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
         note(b"outside", "owl", 10),
         note(b"also-outside", "hare", 10),
     ])).await.unwrap();
-    assert!(matches!(submit(check(5)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(submit(check(5)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
 }
 
 #[tokio::test]
@@ -3663,7 +3663,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     }
     submit(typed_submit(driver.database_id(), 5, vec![row(b"c", "fox fox", 1.0, 0.0)])).await.unwrap();
     for (retry, guard) in (6..).zip(&observations) {
-        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     }
 }
 
@@ -3757,7 +3757,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     }
     submit(typed_submit(driver.database_id(), 7, vec![row(b"tenant\0b", 10, 20, "fox fox", [1.0, 0.0])])).await.unwrap();
     for (retry, guard) in (8..).zip(&guards) {
-        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     }
 }
 
@@ -4660,9 +4660,9 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     }
     let mut guard = typed_submit(*id.as_bytes(), 10, vec![note_write(b"c", Some("fox"))]);
     guard.guards.push(Guard::Absent { predicate: notes_rows(1, false, None).predicate });
-    assert_eq!(memory.submit(&guard, [4; 32], &authority, clock.now()).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert!(matches!(memory.submit(&guard, [4; 32], &authority, clock.now()), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     let refusal = writer.adapter_submit(epoch, [4; 32], guard, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority).await.unwrap().0;
-    assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();

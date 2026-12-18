@@ -474,7 +474,10 @@ fn require_guards<'guard, V: Predecessor>(
         }
         judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired { guard: first_index + guard, floor: Version(floor) },
         judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
-        judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard: first_index + guard },
+        judge_step::GuardRefusal::AssertFailed { guard, competitor } => Refusal::AssertFailed {
+            guard: first_index + guard,
+            competitor: Some(competitor),
+        },
     })
 }
 

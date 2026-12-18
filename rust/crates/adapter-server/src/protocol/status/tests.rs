@@ -90,6 +90,7 @@ fn all_reasons() -> Vec<Reason> {
                 }),
                 lease_micros: 10,
             }),
+            competitor_version: None,
         }),
         Reason::KeyConflict(Empty {}),
         Reason::KeyExpired(Empty {}),

@@ -670,6 +670,20 @@ impl Observations {
                 assert_eq!(receipt, self.receipts[mark]);
             }
             (Decision::Validated, Expected::Validated) => {}
+            (
+                Decision::Refused(Refusal::AssertFailed { guard, competitor }),
+                Expected::Refused(Refusal::AssertFailed {
+                    guard: expected_guard,
+                    competitor: expected_competitor,
+                }),
+            ) => {
+                assert_eq!(guard, *expected_guard);
+                if let Some(expected) = expected_competitor {
+                    assert_eq!(competitor, Some(*expected));
+                } else {
+                    assert!(competitor.is_some());
+                }
+            }
             (Decision::Refused(cause), Expected::Refused(expected)) => assert_eq!(&cause, expected),
             (
                 Decision::Refused(cause),

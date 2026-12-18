@@ -166,6 +166,8 @@ message Refusal {
     reserved 3;
     reserved "reservation";
     DedicatedTurnGrant dedicated_turn = 4;
+    // The competing commit version at which the deciding guard conflicted, when known.
+    optional uint64 competitor_version = 5;
   }
   message CounterBound { uint32 mutation_index = 1; }
   message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }

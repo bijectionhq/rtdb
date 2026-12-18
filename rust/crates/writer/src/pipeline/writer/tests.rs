@@ -1245,10 +1245,10 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
 
     writer.apply_transaction(&write(8, vec![row(b"empty")])).await.unwrap();
     let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1 }))));
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1, competitor: Some(_) }))));
     writer.apply_transaction(&write(9, vec![row(b"guarded")])).await.unwrap();
     let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);
 }
 

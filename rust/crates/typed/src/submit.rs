@@ -1291,7 +1291,11 @@ pub enum Refusal {
     ClockExhausted,
     BasisRetired { guard: usize, floor: Version },
     BasisAfterPredecessor { guard: usize, predecessor: Version },
-    AssertFailed { guard: usize },
+    AssertFailed {
+        guard: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        competitor: Option<u64>,
+    },
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
     RowDeadline { mutation: usize },

@@ -184,7 +184,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => {
             let reservation_guard = match &refusal {
-                Refusal::AssertFailed { guard } => submit.all_guards().nth(*guard).cloned(),
+                Refusal::AssertFailed { guard, .. } => submit.all_guards().nth(*guard).cloned(),
                 _ => None,
             };
             let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));

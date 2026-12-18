@@ -110,7 +110,7 @@ impl MemoryDatabase {
                 SubmitOrder::Settled(evidence)
             }
             Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
-            Err(refusal @ Refusal::AssertFailed { guard }) => SubmitOrder::Conflict {
+            Err(refusal @ Refusal::AssertFailed { guard, .. }) => SubmitOrder::Conflict {
                 refusal, previous: {
                     self.reservations.finish(turn);
                     AfterConflict::new(

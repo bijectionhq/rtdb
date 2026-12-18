@@ -565,7 +565,7 @@ fn a_wide_predicate_guard_checks_the_last_selected_place() {
     let scope = DecisionVisibility::unrestricted();
     assert!(matches!(db.submit(&request(2), [4; 32], &scope, Timestamp(2)), Ok(Evidence::Validated { .. })));
     apply(&mut db, 3, vec![census_put(&99u32.to_be_bytes(), 1, b"unit/subject")]);
-    assert_eq!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -593,9 +593,9 @@ fn an_exact_destination_union_guards_only_its_named_places() {
     let unchanged = |retry| request(retry, Guard::Unchanged { predicate: predicate.clone(), since: 1 });
     assert!(matches!(db.submit(&unchanged(3), [4; 32], &scope, Timestamp(3)), Ok(Evidence::Validated { .. })));
     apply(&mut db, 4, vec![census_put(b"tenant\0two", 1, b"selected")]);
-    assert_eq!(db.submit(&unchanged(5), [4; 32], &scope, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(db.submit(&unchanged(5), [4; 32], &scope, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     let absent = request(6, Guard::Absent { predicate });
-    assert_eq!(db.submit(&absent, [4; 32], &scope, Timestamp(6)), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(db.submit(&absent, [4; 32], &scope, Timestamp(6)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, since: u64) -> Result<Evidence, Refusal> {
@@ -640,8 +640,9 @@ fn an_erase_at_the_guarded_place_conflicts_an_unfiltered_guard_at_the_erase() {
         table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
     };
     apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
+    let erase_pos = db.head;
     assert!(matches!(unchanged_guard(&mut db, 4, &unfiltered(b"p2"), since), Ok(Evidence::Validated { .. })));
-    assert_eq!(unchanged_guard(&mut db, 5, &unfiltered(b"p1"), since), Err(Refusal::AssertFailed { guard: 0 }));
+    assert_eq!(unchanged_guard(&mut db, 5, &unfiltered(b"p1"), since), Err(Refusal::AssertFailed { guard: 0, competitor: Some(erase_pos) }));
 }
 
 #[test]
@@ -651,7 +652,71 @@ fn an_erase_at_the_guarded_place_conflicts_a_filtered_guard_at_the_erase() {
     apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada")]);
     let since = db.head;
     apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
-    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Err(Refusal::AssertFailed { guard: 0 }));
+    let erase_pos = db.head;
+    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Err(Refusal::AssertFailed { guard: 0, competitor: Some(erase_pos) }));
+}
+
+#[test]
+fn assert_failed_reports_exact_competitor_version_for_unchanged_erasure_and_witness() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes[0].kind = IndexKind::Ordered { columns: vec!["body".into()] };
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
+    let since_write = db.head;
+    let query = Query {
+        predicate: Predicate {
+            table: table(),
+            places: [b"p1".to_vec()].into(),
+            families: BTreeSet::new(),
+            valid: ValidSelect::All,
+            filter: None,
+        },
+        shape: Shape::Count,
+        staged: Default::default(),
+        section_after: None,
+    };
+    let witness = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
+        .unwrap()
+        .witnesses[0]
+        .clone()
+        .unwrap();
+
+    // Conflicting write at p1, followed by an unrelated write at p2 so db.head advances past the competitor.
+    apply(&mut db, 3, vec![census_put(b"p1", 3, b"unit/ada2")]);
+    let write_competitor = db.head;
+    apply(&mut db, 4, vec![census_put(b"p2", 4, b"unit/other2")]);
+    assert!(db.head > write_competitor);
+
+    assert_eq!(
+        unchanged_guard(&mut db, 5, &filtered_at(b"p1", "occupied"), since_write),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(write_competitor) }),
+    );
+    let witnessed_request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        retry_key: perpetual_key(6),
+        guards: vec![Guard::Witnessed { sealed: witness }],
+        ops: Vec::new(),
+        alternative: None,
+        within: None,
+    };
+    assert_eq!(
+        db.submit(&witnessed_request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(6)),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(write_competitor) }),
+    );
+
+    // Erasure at p1, followed by an unrelated write at p2 so db.head advances past the erase commit.
+    let since_erase = db.head;
+    apply(&mut db, 7, vec![erase_unit(b"unit/ada")]);
+    let erase_competitor = db.head;
+    apply(&mut db, 8, vec![census_put(b"p2", 5, b"unit/other3")]);
+    assert!(db.head > erase_competitor);
+
+    assert_eq!(
+        unchanged_guard(&mut db, 9, &filtered_at(b"p1", "occupied"), since_erase),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(erase_competitor) }),
+    );
 }
 
 #[test]
@@ -724,7 +789,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     assert_eq!(last.places, [b"c".to_vec(), b"z".to_vec()]);
     let Next::HeldRange { continuation: None, witness: tail } = last.next else { panic!("expected the final range") };
     apply(&mut db, 7, vec![census_put(b"a", 1, b"unit/prefix")]);
-    assert_eq!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
 
     db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", Timestamp(10)).unwrap();
@@ -760,7 +825,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let visibility = DecisionVisibility::unrestricted();
     let holder = [4; 32];
     apply(&mut db, 4, vec![census_put(b"a", 3, b"first conflict")]);
-    let SubmitOrder::Conflict { refusal: Refusal::AssertFailed { guard: 0 }, previous } = db.submit_ordered(
+    let SubmitOrder::Conflict { refusal: Refusal::AssertFailed { guard: 0, competitor: Some(_) }, previous } = db.submit_ordered(
         &guarded(5, witness), holder, &visibility, Timestamp(5), &reservation::Order::default(),
     ) else { panic!("expected a census conflict") };
     let grant = db.reserve_after_conflict(previous, Timestamp(5), Timestamp(50)).unwrap();
@@ -817,7 +882,7 @@ fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecess
     let repeated = census_page(&db, Start::Resume(cursor), 2).unwrap();
     assert_eq!(repeated.cut, first.cut);
     assert_eq!(repeated.places, vec![b"b".to_vec()]);
-    assert_eq!(census_guard(&mut db, 7, sealed), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(census_guard(&mut db, 7, sealed), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     assert_eq!(census_page(&db, Start::Head, 3).unwrap().places,
         vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
 }
@@ -1638,7 +1703,7 @@ fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
     let order = reservation::Order::default();
     let SubmitOrder::Conflict { refusal, previous } = db.submit_ordered(&candidate, [4; 32], &visibility, Timestamp(5), &order)
         else { panic!("the selected observation conflicts") };
-    assert_eq!(refusal, Refusal::AssertFailed { guard: 2 });
+    assert!(matches!(refusal, Refusal::AssertFailed { guard: 2, competitor: Some(_) }));
     assert_eq!(
         previous.footprint().unwrap().iter().map(reservation::Footprint::predicate).collect::<Vec<_>>(),
         vec![condition.predicate().unwrap(), occupied.predicate().unwrap()],
@@ -2288,7 +2353,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     apply(&mut db, 3, vec![put(1, "after", b"unit/subject")]);
     assert!(matches!(check(&mut db, 4, sealed.clone()), Ok(Evidence::Validated { .. })));
     apply(&mut db, 5, vec![put(2, "another", b"unit/subject")]);
-    assert_eq!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     let mut invalid = sealed;
     *invalid.sealed.last_mut().unwrap() ^= 1;
     assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
@@ -2344,7 +2409,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
     apply(&mut db, 3, vec![point(1, 0.0), point(2, 1.0), point(4, 3.0)]);
     assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
     apply(&mut db, 5, vec![point(2, 1.5)]);
-    assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -3219,7 +3284,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     apply(&mut db, 4, vec![note(place, 20, 30, "owl")]);
     assert!(matches!(check(&mut db, 5), Ok(Evidence::Validated { .. })));
     apply(&mut db, 6, vec![note(b"team\0other", 10, 20, "fox fox")]);
-    assert_eq!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -3296,7 +3361,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     apply(&mut db, 3, vec![vector(1, 2.0, 0.0), vector(2, 0.0, 2.0)]);
     assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
     apply(&mut db, 5, vec![vector(3, 1.0, 1.0)]);
-    assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 fn scoped_vector_table(visibility: &str) -> Mutation {
@@ -3926,9 +3991,9 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     assert!(matches!(judge(&mut db, 93, second_seal.clone()), Ok(Evidence::Validated { .. })));
     apply(&mut db, 94, vec![indexed(stop, "skip")]);
     assert!(matches!(judge(&mut db, 95, first_seal.clone()), Ok(Evidence::Validated { .. })));
-    assert_eq!(judge(&mut db, 96, second_seal), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(judge(&mut db, 96, second_seal), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     apply(&mut db, 97, vec![indexed(0, "keep")]);
-    assert_eq!(judge(&mut db, 98, first_seal), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(judge(&mut db, 98, first_seal), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -4172,7 +4237,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
     let Mutation::Put { table, mut row } = indexed(stop + 1, "replacement") else { unreachable!() };
     row.columns.insert("ordinal".into(), Term::Value(Value::Int64((stop + 2) as i64)));
     apply(&mut db, 94, vec![Mutation::Put { table, row }]);
-    assert_eq!(judge(&mut db, 95, &continued), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(judge(&mut db, 95, &continued), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     assert!(matches!(judge(&mut db, 96, &first), Ok(Evidence::Validated { .. })));
 }
 
@@ -4212,7 +4277,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     apply(&mut db, 3, vec![put(1, "replacement", b"unit/base"), put(2, "still hidden", b"unit/base")]);
     assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
     let sealed = read(&db, 4).recorded_answers.into_iter().next().flatten().unwrap();
-    assert_eq!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -4428,7 +4493,7 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
         apply(&mut db, 3, vec![put(1, "original", b"replacement")]);
         assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
         apply(&mut db, 5, vec![put(1, "changed", b"replacement")]);
-        assert_eq!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+        assert!(matches!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     }
 }
 
@@ -4495,7 +4560,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         assert_eq!(cancelled[0].armed.event_id, event_id);
         assert!(custody.fired_deadlines(range(), None, 0).unwrap().is_empty());
         finish.retry_key = perpetual_key(9);
-        assert_eq!(custody.submit(&finish, [4; 32], &visibility, Timestamp(9)), Err(Refusal::AssertFailed { guard: 0 }));
+        assert!(matches!(custody.submit(&finish, [4; 32], &visibility, Timestamp(9)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     }
 }
 
@@ -5252,7 +5317,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
     assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness)));
     assert!(matches!(db.submit(&guarded(3), [4; 32], &visibility, Timestamp(3)), Ok(Evidence::Applied { .. })));
     apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
-    assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 })));
+    assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
 #[test]
@@ -5948,7 +6013,7 @@ fn a_moving_total_witness_and_answer_guard_net_handoffs() {
     let handoff = check(&mut db, 0, 15, 11);
     assert!(matches!(handoff, Ok(Evidence::Validated { .. })), "{handoff:?}");
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
-    assert_eq!(check(&mut db, 0, 18, 12), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 0, 18, 12), Err(Refusal::AssertFailed { guard: 0, .. })));
     assert!(matches!(check(&mut db, 1, 18, 13), Ok(Evidence::Validated { .. })));
 }
 
@@ -6030,8 +6095,8 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(5),
         guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
     };
-    assert_eq!(db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
-    assert_eq!(check_answer(&mut db, &initial, 95, 5), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
+    assert!(matches!(check_answer(&mut db, &initial, 95, 5), Err(Refusal::AssertFailed { guard: 0, .. })));
 
     apply(&mut db, 6, vec![grant(95, "cleared")]);
     assert_eq!(db.witness_changes(&current_watch, &scope, Timestamp(6)).unwrap(), Some(db.cut().basis.version()));
@@ -6110,9 +6175,9 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry), guards: vec![guard],
         alternative: None, within: None, ops: Vec::new(),
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5));
-    assert_eq!(check(&mut db, 5, Guard::Witnessed { sealed: seal.clone() }), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 5, Guard::Witnessed { sealed: seal.clone() }), Err(Refusal::AssertFailed { guard: 0, .. })));
     let recorded = initial.recorded_answers[0].as_ref().unwrap().clone();
-    assert_eq!(check(&mut db, 6, recorded.guard()), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 6, recorded.guard()), Err(Refusal::AssertFailed { guard: 0, .. })));
 
     let mut prefix = query.clone();
     let Some(Filter::PlaceSet { membership, .. }) = &mut prefix.predicate.filter else { unreachable!() };
@@ -6237,7 +6302,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
     let unchanged = Guard::Unchanged { predicate: query.predicate.clone(), since: 2 };
     let absent = Guard::Absent { predicate: query.predicate.clone() };
-    assert_eq!(predicate_guard(&mut db, 20, absent), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(predicate_guard(&mut db, 20, absent), Err(Refusal::AssertFailed { guard: 0, .. })));
 
     apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
     assert!(matches!(predicate_guard(&mut db, 21, unchanged.clone()), Ok(Evidence::Validated { .. })));
@@ -6245,7 +6310,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(3)).unwrap(), None);
     assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
     apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
-    assert_eq!(predicate_guard(&mut db, 22, unchanged), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(predicate_guard(&mut db, 22, unchanged), Err(Refusal::AssertFailed { guard: 0, .. })));
     assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
     assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
     for interest in [&held, &inline, &raw] {
@@ -6265,10 +6330,10 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         (7, Guard::Witnessed { sealed: unsigned_seal.clone() }),
     ] {
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
-        assert_eq!(db.submit(&Submit {
+        assert!(matches!(db.submit(&Submit {
             fence_lineage: None,
             database_id, retry_key: perpetual_key(retry), guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
-        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
     }
     let before = read(&db);
     let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
@@ -6377,7 +6442,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
     assert!(matches!(check(&mut db, 5), Ok(Evidence::Validated { .. })));
     apply(&mut db, 6, vec![grant(member, "other")]);
     assert_eq!(read(&db).result.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
-    assert_eq!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 #[test]
@@ -6481,7 +6546,7 @@ fn empty_hash_range_witness_remembers_transient_rows_and_guards_the_next_commit(
     assert!(history.witnesses[0].is_none());
     assert!(read(&db, occupied).witnesses[0].is_some());
     assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(occupied));
-    assert_eq!(guard(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(guard(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
 #[test]
@@ -6606,7 +6671,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
     apply(&mut db, 3, vec![event(1, 4, 8), event(2, 1, 10)]);
     assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
     let sealed = observe(&db);
-    assert_eq!(check(&mut db, 8, sealed), Err(Refusal::AssertFailed { guard: 0 }));
+    assert!(matches!(check(&mut db, 8, sealed), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
 #[test]
@@ -7556,18 +7621,18 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
         submit_guarded(&mut db, 40, vec![Guard::Unchanged { predicate: watch_timed.clone(), since }], vec![put_other(4)]),
         Ok(Evidence::Applied { .. })
     ));
-    assert_eq!(
+    assert!(matches!(
         submit_guarded(&mut db, 50, vec![Guard::Unchanged { predicate: watch_timed.clone(), since }], vec![put_other(5)]),
-        Err(Refusal::AssertFailed { guard: 0 })
-    );
+        Err(Refusal::AssertFailed { guard: 0, .. })
+    ));
     assert!(matches!(
         submit_guarded(&mut db, 51, vec![Guard::Unchanged { predicate: watch_later.clone(), since }], vec![put_other(6)]),
         Ok(Evidence::Applied { .. })
     ));
-    assert_eq!(
+    assert!(matches!(
         submit_guarded(&mut db, 200, vec![Guard::Unchanged { predicate: watch_later.clone(), since }], vec![put_other(7)]),
-        Err(Refusal::AssertFailed { guard: 0 })
-    );
+        Err(Refusal::AssertFailed { guard: 0, .. })
+    ));
 
     // Fork before erasing so we test both local erase and inherited erase settled via child.purge().
     let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
@@ -7575,10 +7640,10 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
 
     // Erasing the watched row's unit conflicts with the Unchanged guard AND redacts the earlier guarded receipt.
     submit_guarded(&mut db, 210, Vec::new(), vec![erase_unit(b"unit/alpha")]).unwrap();
-    assert_eq!(
+    assert!(matches!(
         submit_guarded(&mut db, 211, vec![Guard::Unchanged { predicate: watch_notes.clone(), since }], vec![put_other(8)]),
-        Err(Refusal::AssertFailed { guard: 0 })
-    );
+        Err(Refusal::AssertFailed { guard: 0, .. })
+    ));
     let retry_after_erase = db.submit(&watched_retry_key.0, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(212));
     assert_eq!(retry_after_erase, Err(Refusal::RetryUnverifiable { position: watched_retry_key.1 }));
 
@@ -7599,10 +7664,10 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     // Conflicting write to the watched place fails Unchanged.
     let since_after_erase = db.cut().basis.position();
     submit_guarded(&mut db, 230, Vec::new(), vec![put(2, "conflict", b"unit/beta")]).unwrap();
-    assert_eq!(
+    assert!(matches!(
         submit_guarded(&mut db, 231, vec![Guard::Unchanged { predicate: watch_notes, since: since_after_erase }], vec![put_other(10)]),
-        Err(Refusal::AssertFailed { guard: 0 })
-    );
+        Err(Refusal::AssertFailed { guard: 0, .. })
+    ));
 }
 
 #[test]

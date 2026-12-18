@@ -367,7 +367,7 @@ impl Fixture {
             operation: vec![
                 submit(conditional(2, 3, 2), Expected::SelectedArm { mark: "primary", branch: Branch::Primary, fit_denials: vec![] }),
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "condition"))]), "condition"),
-                submit(conditional(4, 3, 2), Expected::Refused(Refusal::AssertFailed { guard: 2 })),
+                submit(conditional(4, 3, 2), Expected::Refused(Refusal::AssertFailed { guard: 2, competitor: None })),
                 read(Some("condition"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
                 submit(fallback.clone(), Expected::SelectedArm { mark: "alternative", branch: Branch::Alternative, fit_denials: vec![] }),
                 submit(fallback, Expected::Replay("alternative")),
@@ -405,7 +405,7 @@ impl Fixture {
                 applied(self.batch(4, vec![insert(b"z", 3)]), "same-place"),
                 guard(5, Expected::Validated),
                 applied(self.batch(6, vec![insert(b"m", 4)]), "new-place"),
-                guard(7, Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                guard(7, Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 census("deleted", "retained", &[b"a", b"z"]),
                 census("new-place", "current", &[b"a", b"m", b"z"]),
             ],
@@ -1037,7 +1037,7 @@ impl Fixture {
         };
         let witness_conflicts = |retry, witness| Check {
             operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness },
-            expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+            expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
         };
         Vector {
             name: "an indexed union witnesses changes to membership and selected rows",
@@ -1056,7 +1056,7 @@ impl Fixture {
                 submit(check_absent(3), Expected::Validated),
                 applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
                 read(Some("admitted"), query.clone(), Expected::Read(ReadAnswer::Count(3))),
-                submit(check_absent(5), Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                submit(check_absent(5), Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 witness_conflicts(6, "excluded"),
                 Check {
                     operation: Operation::WitnessedRead { query: gap_rows, save: "selected" },
@@ -1443,7 +1443,7 @@ impl Fixture {
                         intervening: self.batch(4, vec![put(&def, another)]),
                         check: self.batch(5, vec![]),
                     },
-                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
             ],
         }
@@ -1626,7 +1626,7 @@ impl Fixture {
         let guard = |retry, witness, expected| Check {
             operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
         };
-        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0 });
+        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None });
         Vector {
             name: "a live minimum witness checks tied contributors within the ordered prefix",
             features: &["typed.live-min-witness"],
@@ -1677,7 +1677,7 @@ impl Fixture {
                     table: def.table.clone(), place: HERE.to_vec(), id: vec![2], units: Default::default(),
                 }]), "deleted"),
                 empty_range("defined", None, Some("occupied")),
-                guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 empty_range("occupied", Some("after"), None),
                 guard(7, "after", Expected::Validated),
             ],
@@ -1719,7 +1719,7 @@ impl Fixture {
                         intervening: self.batch(4, vec![put(&def, row(HERE, 1, "another group"))]),
                         check: self.batch(5, vec![]),
                     },
-                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
             ],
         }
@@ -1742,7 +1742,7 @@ impl Fixture {
         let guard = |retry, witness, expected| Check {
             operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
         };
-        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0 });
+        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None });
         Vector {
             name: "count and group witnesses detect a contributor replaced with the same values",
             features: &["typed.count-contributor-witness", "typed.aggregate-contributor-witness"],
@@ -2158,7 +2158,7 @@ impl Fixture {
                 applied(self.batch(3, vec![insert("q", 4)]), "outside"),
                 guard(4, Expected::Validated),
                 applied(self.batch(5, vec![insert("b", 5)]), "inside"),
-                guard(6, Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                guard(6, Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 census(Some("resume"), "last", "unused", &["q", "z"], false),
                 Check { operation: Operation::ReleaseFeedPin { pin: 7 }, expected: Expected::Done },
             ],

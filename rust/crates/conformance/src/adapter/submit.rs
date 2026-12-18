@@ -242,6 +242,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         },
         Reason::AssertFailed(reason) => Refusal::AssertFailed {
             guard: ordinal(reason.guard_index)?,
+            competitor: reason.competitor_version,
         },
         Reason::CounterBound(reason) => Refusal::CounterBound {
             mutation: reason.mutation_index as usize,
