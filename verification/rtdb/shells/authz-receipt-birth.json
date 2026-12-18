@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell/src/lifecycle/acts/reads.rs"],
+      "require": {
+        "the receiver returns both bounds of the requested witness": "LifecycleRead::ForkTime \\{ minimum \\} => \\{\\s+let witness = self\\.heads\\.fork_time\\(minimum\\)\\.await\\?;\\s+LifecycleReadAnswer::ForkTime \\{\\s+lo_micros: witness\\.lo_micros\\(\\),\\s+hi_micros: witness\\.hi_micros\\(\\),\\s+policy_floor: witness\\.policy_floor\\(\\),\\s+effective_bounds: witness\\.effective_bounds\\(\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/node_heads.rs"],
+      "require": {
+        "node heads forward the requested minimum": "async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+self\\.seats\\.fork_time\\(minimum\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "the pool obtains a fresh witness for the requested minimum": "pub async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+let witnessed = rtdb_log::KeeperTime::new\\(\\&self\\.own\\.database\\(uuid::Uuid::nil\\(\\)\\)\\)\\s+\\.witness_scope_for_policy\\(minimum\\.into_inner\\(\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|error\\| \\{\\s+Anomaly::from_code\\(\\s+rtdb_cell_records::errors::WITNESS_UNCHECKED,\\s+format!\\(\"The keepers' time witness for fork expiry does not check \\(\\{error\\}\\); retry\"\\),\\s+\\)\\s+\\}\\)\\?;\\s+rtdb_cell_records::timing::ForkTimeWitness::from_witnessed\\(witnessed\\)\\s+\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/cell-records/src/records/receipt_clock.rs"],
       "require": {
         "a decision projects before clearing its exact generation": "let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+for _ in 0\\.\\.DEFAULT_CAS_BUDGET \\{\\s+let current = rows\\.read_identified\\(\\&key\\)\\.await\\?\\.ok_or_else\\(busy\\)\\?;\\s+if current\\.value\\.pending\\.is_none\\(\\) \\{\\s+return Ok\\(current\\);\\s+\\}\\s+self\\.project_clock\\(cell, \\&current\\.value\\)\\.await\\?;\\s+let ready = ReceiptClock \\{ bounds: current\\.value\\.bounds, pending: None \\};\\s+let mut clear = rows\\.prepare_replace\\(\\&key, \\&current, \\&ready\\)\\?;\\s+if let SendOutcome::Applied\\(tag\\) = rows\\.send\\(\\&mut clear\\)\\.await\\? \\{\\s+return Ok\\(Identified \\{ value: ready, tag, write: clear\\.write_id\\(\\) \\}\\);\\s+\\}\\s+\\}\\s+Err\\(busy\\(\\)\\)\\s+\\}[\\s\\S]*?pub\\(super\\) async fn decide_clock\\(\\s+\\&self, cell: \\&Cell, snapshot: \\&Identified<ReceiptClock>, publication: Publication,\\s+\\) \\-> Result<\\(\\)> \\{\\s+let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+let next = ReceiptClock \\{ bounds: snapshot\\.value\\.bounds, pending: Some\\(publication\\) \\};\\s+let mut proposal = rows\\.prepare_replace\\(\\&key, snapshot, \\&next\\)\\?;\\s+if !matches!\\(rows\\.send\\(\\&mut proposal\\)\\.await\\?, SendOutcome::Applied\\(_\\)\\) \\{\\s+return Err\\(busy\\(\\)\\);\\s+\\}\\s+self\\.ready_clock\\(cell\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)"

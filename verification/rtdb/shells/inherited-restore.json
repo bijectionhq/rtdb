@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/floor_evidence.rs"],
+      "require": {
+        "a hot inherited floor follows predecessor evidence and propagates loss": "if let Head::Hot \\{ genesis, \\.\\. \\} = value \\{\\s+let mut segment = Some\\(logkeeper_contract::SegmentRef::new\\(genesis\\.clone\\(\\)\\)\\);\\s+while let Some\\(current\\) = segment \\{\\s+match \\&current\\.genesis\\.predecessor \\{\\s+Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\}, \\.\\. \\} if log\\.scoped_heads\\.is_none\\(\\) => \\{\\s+let batch = log\\.frame_batch\\(\\&current, current\\.genesis\\.base\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Fork\\(SealedBirth::from_batch\\(batch\\)\\?\\)\\);\\s+\\}\\s+Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\} \\| RootBasis::Lost \\{ \\.\\. \\}, \\.\\. \\} => return Err\\(floor_unavailable\\(\\)\\),\\s+Predecessor::Empty => return Ok\\(FloorEvidence::Genesis\\(Some\\(current\\.id\\)\\)\\),\\s+_ => \\{\\}\\s+\\}\\s+segment = log\\.predecessor_evidence\\(\\&current\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.into_segment_or_loss\\(\\)\\?\\s+\\.map\\(\\|\\(older, _\\)\\| older\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/floor_evidence.rs"
       ],

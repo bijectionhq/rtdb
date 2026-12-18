@@ -11,6 +11,22 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_fork_time_policy_reaches_the_witness(self):
+        for law, original, replacement in (
+            ("the receiver returns both bounds of the requested witness",
+             "policy_floor: witness.policy_floor()", "policy_floor: witness.effective_bounds()"),
+            ("node heads forward the requested minimum", "self.seats.fork_time(minimum)", "self.seats.fork_time(Default::default())"),
+            ("the pool obtains a fresh witness for the requested minimum",
+             "witness_scope_for_policy(minimum.into_inner())", "witness_scope()"),
+        ):
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (replacement,))
+
+    def test_inherited_floor_cannot_hide_a_lost_predecessor(self):
+        self.check_rejected_replacements(
+            "inherited-restore", "a hot inherited floor follows predecessor evidence and propagates loss",
+            ".into_segment_or_loss()?", (".into_segment_or_loss().ok().flatten()",),
+        )
+
     def test_scoped_text_corpus_mutants(self):
         rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
         for law, original, mutant in (

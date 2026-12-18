@@ -877,6 +877,16 @@ class LogShellTests(ShellCase):
             rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
 
+    def test_terminal_hold_uses_opposite_ends_for_grant_and_lapse(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "settlement measures the hold on the keepers and publishes its expiry with the decision",
+            "ValidatedClockBounds::DEFAULT).await?.hi_micros();", ("ValidatedClockBounds::DEFAULT).await?.lo_micros();",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
+            "Some(rtdb_value::timestamp::Timestamp(lower))", ("Some(rtdb_value::timestamp::Timestamp(upper))",),
+        )
+
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
         result = ('            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, '
                   '"The fork cut is below the sealed parent\'s restorable floor"));\n'
