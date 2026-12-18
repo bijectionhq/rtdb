@@ -98,6 +98,7 @@
     "typed.unit-binding-adoption",
     "typed.unit-binding-lineage",
     "typed.unit-id-minimum",
+    "typed.vector-route",
     "units.home-prefix"
   ]
 }

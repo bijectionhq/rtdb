@@ -230,7 +230,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         let side = extra_side_bytes.saturating_add(std::mem::size_of::<VectorServed>() as u64);
         Ok(Answer::Nearest {
             page: self.window.finish_bounded(None, footprint, meta, side)?,
-            served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
+            served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
         })
     }
 
@@ -250,7 +250,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         if self.excludes_omitted(bound) {
             return Ok(Answer::Nearest {
                 page: self.window.finish_bounded(None, footprint, meta, side)?,
-                served: VectorServed { mode: self.mode, exact: true, bound: F64(bound), examined: self.examined, beyond: self.beyond },
+                served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: true, bound: F64(bound), examined: self.examined, beyond: self.beyond },
             });
         }
         let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
@@ -265,7 +265,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         }
         Ok(Answer::Nearest {
             page: self.window.finish_bounded(None, footprint, meta, side)?,
-            served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined, beyond: self.beyond },
+            served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: false, bound: F64(bound), examined: self.examined, beyond: self.beyond },
         })
     }
 }

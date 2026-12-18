@@ -249,7 +249,18 @@ pub enum Nearness {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VectorRoute {
+    /// No physical observation, e.g. a scorer used independently of a page source.
+    Unknown,
+    Flat,
+    Fallback(crate::read::ExactFallback),
+    /// The router can certify an exact answer too.
+    Router,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VectorServed {
+    pub route: VectorRoute,
     pub mode: Nearness,
     pub exact: bool,
     pub bound: F64,

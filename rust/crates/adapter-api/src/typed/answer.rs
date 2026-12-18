@@ -822,7 +822,18 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
     if served.beyond > served.examined {
         return Err(invalid("a vector answer cannot exclude more candidates than it examined"));
     }
+    use proto::vector_served::Route;
+    use rtdb_typed::{query::VectorRoute, read::ExactFallback};
+    let allows_router = matches!(mode, Nearness::Approximate { recall } if recall.0 < 1.0);
+    let route = match Route::try_from(served.route) {
+        Ok(Route::Flat) if served.exact => VectorRoute::Flat,
+        Ok(Route::ReaderLabels) if served.exact && allows_router => VectorRoute::Fallback(ExactFallback::ReaderLabels),
+        Ok(Route::NoActiveRouter) if served.exact && allows_router => VectorRoute::Fallback(ExactFallback::NoActiveRouter),
+        Ok(Route::Router) if allows_router => VectorRoute::Router,
+        _ => return Err(invalid("missing or inconsistent vector execution route")),
+    };
     Ok(VectorServed {
+        route,
         mode,
         exact: served.exact,
         bound: F64(served.bound),
@@ -935,6 +946,7 @@ mod tests {
                     meta: None,
                 },
                 served: VectorServed {
+                    route: rtdb_typed::query::VectorRoute::Flat,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -950,7 +962,15 @@ mod tests {
         else {
             panic!("expected nearest answer");
         };
-        let served = wire.served.unwrap();
+        let mut served = wire.served.unwrap();
+        use proto::vector_served::Route;
+        assert_eq!(served.route, Route::Flat as i32);
+        for route in [0, -1, Route::Unknown as i32, Route::Router as i32, Route::ReaderLabels as i32] {
+            served.route = route;
+            assert!(vector_served(Some(&served)).is_err());
+        }
+        served.route = Route::Flat as i32;
+        assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_typed::query::VectorRoute::Flat);
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
         assert_eq!(
             (
@@ -1142,6 +1162,7 @@ mod tests {
                     meta: Some(vec_meta.clone()),
                 },
                 served: VectorServed {
+                    route: rtdb_typed::query::VectorRoute::Flat,
                     mode: Nearness::Exact,
                     exact: true,
                     examined: 5,

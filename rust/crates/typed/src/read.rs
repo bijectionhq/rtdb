@@ -2858,7 +2858,8 @@ async fn vector_page<S: RankedPageSource>(
     } else {
         range_footprint(&query.predicate, key, ranges)
     };
-    let Answer::Nearest { page, served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else { unreachable!() };
+    let Answer::Nearest { page, mut served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else { unreachable!() };
+    served.route = exact_fallback.map_or(crate::query::VectorRoute::Flat, crate::query::VectorRoute::Fallback);
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
         work.section(work.index_entries > previous_entries);
@@ -2952,9 +2953,10 @@ async fn vector_ann_answer<S: RankedPageSource>(
     if awaiting_activation_calibration && ranking.passed_small_population_bound() {
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
-    let answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
+    let mut answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
+    let Answer::Nearest { served, .. } = &mut answer else { unreachable!() };
+    served.route = crate::query::VectorRoute::Router;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
-        let Answer::Nearest { served, .. } = &answer else { unreachable!() };
         work.ranked_candidates = served.examined;
         work.section(work.index_entries > previous_entries);
     }

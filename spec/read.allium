@@ -49,6 +49,9 @@
 -- Committed statistics steer costed selection only for unrestricted public clear inputs without stale or staged overlays, and missing, stale, staged or withheld estimates trigger deterministic static fallback with total-order tie-breaking.
 -- Every physical plan emits a bounded closed-vocabulary receipt naming its chosen strategy, selection basis and rejected alternatives, stripped on refused reads and sanitized of data-dependent rejection details on protected, erasable, expiring or guard-scoped reads.
 -- Remote typed read pages carry the same disclosure-safe PlanReceipt over rtdb.data.v1.QueryWork for every completed non-Describe query under capability typed.query-work-plan while omitting raw internal estimates, Describe plans, and refused completion fields identically across embedded and remote paths.
+-- Data capability typed.vector-route requires an explicit execution route in every vector service report, including each vector slot of a fused answer.
+-- Missing or unrecognized route codes invalidate the result before delivery.
+-- Unknown is local to passive scoring and is refused on the wire.
 -- Remote multiway join-order planning runs over unary rtdb.data.v1.Data/PlanJoinOrder under capability typed.plan-join-order using the same authoritative planner next to snapshot statistics, under bounded 64 KiB request admission, unrestricted reader-scope enforcement, read-cut and replica suitability, custody erasure dependencies, and protected delivery lifetime.
 -- Join-order planning validates bounded relationship counts, parent and barrier ordering, closed enums, permutation bijection, and receipt consistency on both server and client, gives disclosure and reader-scope restrictions strict precedence over historical cut staleness, fails closed on pre-compaction active erasure masks and untrusted materialized counts, and never transmits raw table counts or sketches or downgrades transport, admission, authority, or malformed-reply refusals into static fallback.
 -- Moving-present valid time and live-present expiry preserve clock-bound dependency across composition, and erasure-unit sensitivity preserves erasure-bound dependency.
@@ -536,6 +539,11 @@ entity TypedRead {
     -- Spatial continuations bind the active section generation and read admission, with at most 4,096 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
+    -- Each vector component records physical execution independently of optional QueryWork, including in fusion and replay.
+    -- A selected router can certify exact results, while flat execution records a fallback cause only when the rank decision supplies one.
+    -- Explicit exact and recall one never assert a fallback or router attempt.
+    -- The wire distinguishes an explicitly unknown route from observed flat execution and rejects absent, unknown, unrecognized or contradictory route fields.
+    -- Fused work omits a summary cause when components report different causes or any component is approximate.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.
     -- Single-log approximate vector and fused observations over explicit places and without valid-time slices can record their scored pages.
     -- Ordered replay uses the predecessor's signed flat or calibrated rank, its committed router inputs and the original logical cursor.

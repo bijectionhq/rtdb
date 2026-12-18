@@ -1237,7 +1237,7 @@ impl Fixture {
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
         Vector {
             name: "C4 vector, fused and spatial answers stay within their selected place",
-            features: &[],
+            features: &["typed.vector-route"],
             setup: vec![self.batch(
                 1,
                 vec![

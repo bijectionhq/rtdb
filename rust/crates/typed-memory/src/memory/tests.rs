@@ -3397,6 +3397,11 @@ fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unob
     let query = || scoped_vector_query(&[b"one"], Default::default());
     let at = db.cut().basis.position();
     let pages = scoped_vector_pages(&db, query(), at, &scope);
+    use rtdb_typed::{query::VectorRoute, read::ExactFallback};
+    assert_eq!(pages[0].1.route, VectorRoute::Fallback(ExactFallback::ReaderLabels));
+    assert_eq!(pages[1].1.route, VectorRoute::Flat);
+    let unrestricted = scoped_vector_pages(&db, query(), at, &ReaderScope::Unrestricted);
+    assert_eq!(unrestricted[0].1.route, VectorRoute::Fallback(ExactFallback::NoActiveRouter));
     let ids: Vec<_> = pages.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
     assert_eq!(ids, vec![1, 3, 5]);
     assert!(pages.iter().all(|(_, served)| served.exact && served.examined == 3));

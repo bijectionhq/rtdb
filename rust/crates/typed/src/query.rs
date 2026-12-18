@@ -34,7 +34,7 @@ pub mod window;
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{
     Nearness, RANKED_HIT_OVERHEAD_BYTES, Rank, RankedCursor, RankedPage, RankedPageMeta,
-    RankedPosition, RankedWindow, ReadFootprint, TextServed, VectorServed,
+    RankedPosition, RankedWindow, ReadFootprint, TextServed, VectorRoute, VectorServed,
     checked_described_bytes, checked_footprint_bytes, checked_keyset_bytes,
     checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,
     checked_ranked_position_bytes, checked_row_page_bytes,
@@ -1135,7 +1135,7 @@ mod tests {
         visible.push(vector_row(b"a", b"p", [1.0, 0.0]));
         let mut read = vector_query(Some(Nearness::Exact));
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
-        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0 });
         assert_eq!(first.rows[0].0.0.place.as_slice(), b"p");
         assert_eq!(first.rows[0].1, F64(0.0));
         let cursor = first.resume.unwrap();
@@ -1162,7 +1162,7 @@ mod tests {
         visible.push(vector_row(b"winner", b"p", [1.0, 0.0]));
         let (page, served) = vector_page(&vector_query(Some(mode)), &visible, &[]).unwrap();
         assert_eq!(page.rows[0].0.0.id, b"winner");
-        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0 });
     }
 
     #[test]
@@ -1215,7 +1215,7 @@ mod tests {
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
         let ids: Vec<_> = first.rows.iter().map(|((row, ()), _)| row.id.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()], "distance exactly at the ceiling is included");
-        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200 });
         let mut next = read.clone();
         let Shape::Vector { after, .. } = &mut next.shape else { unreachable!() };
         *after = first.resume.clone();
@@ -1284,7 +1284,7 @@ mod tests {
         let (page, served) = vector_page(&read, &visible, &staged).unwrap();
         assert_eq!(page.rows[0].0.0.id.as_slice(), b"c");
         assert_eq!(page.rows[0].1, F64(0.0));
-        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0 });
 
         let large: Vec<_> = (0u16..257).map(|id| vector_row(&id.to_be_bytes(), b"p", [1.0, 0.0])).collect();
         assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, rtdb_index::errors::VECTOR_WORK.name);

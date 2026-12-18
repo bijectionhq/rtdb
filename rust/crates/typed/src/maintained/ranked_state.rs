@@ -4798,6 +4798,7 @@ mod tests {
         let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
 
         let served = VectorServed {
+            route: crate::query::VectorRoute::Unknown,
             mode: Nearness::Exact,
             exact: true,
             bound: F64(2.0),
@@ -5004,6 +5005,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
                 },
                 Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -5085,6 +5087,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
                 },
                 Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -5204,6 +5207,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
                 },
                 Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -5274,6 +5278,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
                 },
                 Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -5292,6 +5297,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(2, 1), text_served: None }),
                 },
                 Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -5334,6 +5340,7 @@ mod tests {
                 meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
             },
             Some(VectorServed {
+                route: crate::query::VectorRoute::Unknown,
                 mode: Nearness::Exact,
                 exact: true,
                 bound: F64(2.0),
@@ -5410,6 +5417,7 @@ mod tests {
             ],
         );
         let served = VectorServed {
+            route: crate::query::VectorRoute::Unknown,
             mode: Nearness::Exact,
             exact: true,
             bound: F64(2.0),
@@ -5594,6 +5602,7 @@ mod tests {
                 meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
             },
             Some(VectorServed {
+                route: crate::query::VectorRoute::Unknown,
                 mode: Nearness::Exact,
                 exact: true,
                 bound: F64(2.0),
@@ -5719,6 +5728,7 @@ mod tests {
             ],
         );
         let vec_served = VectorServed {
+            route: crate::query::VectorRoute::Unknown,
             mode: Nearness::Exact,
             exact: true,
             bound: F64(2.0),
@@ -5941,6 +5951,7 @@ mod tests {
             staged: Vec::new(),
         };
         let vec_served = VectorServed {
+            route: crate::query::VectorRoute::Unknown,
             mode: Nearness::Exact,
             exact: true,
             bound: F64(2.0),

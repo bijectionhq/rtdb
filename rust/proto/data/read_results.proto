@@ -178,6 +178,16 @@ message VectorServed {
   uint64 examined = 5;
   // Scored candidates the query's distance ceiling excluded before ranking. Each is counted in examined.
   uint64 beyond = 6;
+  // Required per vector component, independent of work telemetry.
+  enum Route {
+    ROUTE_UNSPECIFIED = 0;
+    ROUTE_UNKNOWN = 1;
+    ROUTE_FLAT = 2;
+    ROUTE_READER_LABELS = 3;
+    ROUTE_NO_ACTIVE_ROUTER = 4;
+    ROUTE_ROUTER = 5;
+  }
+  Route route = 7;
 }
 
 // The single staged index whose coverage a writer is asked to observe.

@@ -242,6 +242,7 @@ impl QueryWork {
             PhysicalStrategy::RankFused,
             SelectionBasis::DeclarativePreference,
         ));
+        let mut conflicting_reasons = false;
         for component in components {
             if work.secondary_index.is_none() { work.secondary_index = component.index; }
             work.index_entries = work.index_entries.saturating_add(component.index_entries);
@@ -251,9 +252,11 @@ impl QueryWork {
             work.serve_ns = work.serve_ns.saturating_add(component.serve_ns);
             work.member_roots = work.member_roots.saturating_add(component.member_roots);
             work.exact &= component.exact;
-            work.exact_fallback = work.exact_fallback.or(component.exact_fallback);
+            if let Some(reason) = component.exact_fallback {
+                conflicting_reasons |= work.exact_fallback.replace(reason).is_some_and(|prior| prior != reason);
+            }
         }
-        if !work.exact {
+        if conflicting_reasons || !work.exact {
             work.exact_fallback = None;
         }
         work
@@ -332,6 +335,15 @@ mod tests {
         component.choice = Some(Choice::complete_zero(2));
         let work = QueryWork::fused([component, QueryWork::empty()].into_iter());
         assert_eq!(work.choice, None);
+    }
+
+    #[test]
+    fn a_fusion_with_different_causes_has_no_single_fallback_reason() {
+        let mut left = QueryWork::empty();
+        left.exact_fallback = Some(ExactFallback::ReaderLabels);
+        let mut right = QueryWork::empty();
+        right.exact_fallback = Some(ExactFallback::NoActiveRouter);
+        assert_eq!(QueryWork::fused([left, right].into_iter()).exact_fallback, None);
     }
 
     #[test]

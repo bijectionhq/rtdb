@@ -720,7 +720,17 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
         Nearness::Exact => (Mode::Exact, 1.0),
         Nearness::Approximate { recall } => (Mode::Approximate, recall.0),
     };
+    use proto::vector_served::Route;
+    use rtdb_typed::{query::VectorRoute, read::ExactFallback};
+    let route = match served.route {
+        VectorRoute::Unknown => Route::Unknown,
+        VectorRoute::Flat => Route::Flat,
+        VectorRoute::Fallback(ExactFallback::ReaderLabels) => Route::ReaderLabels,
+        VectorRoute::Fallback(ExactFallback::NoActiveRouter) => Route::NoActiveRouter,
+        VectorRoute::Router => Route::Router,
+    };
     proto::VectorServed {
+        route: route as i32,
         mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined, beyond: served.beyond,
     }
 }

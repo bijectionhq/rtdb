@@ -637,6 +637,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         meta: None,
     };
     let served = VectorServed {
+        route: rtdb_typed::query::VectorRoute::Router,
         mode: Nearness::Approximate { recall: F64(0.95) },
         exact: false,
         bound: F64(0.6),
