@@ -5,11 +5,168 @@
 //! Each overlay carries its base unit and patched pages, so two readers of different overlays of one unit never share
 //! a cached page, and writing to a view is unrepresentable in the unit-write API.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use rtdb_format::zone_map::PageDirectoryZoneMaps;
+
+/// Basis-point denominator (`10_000` = 100%) used for exact integer patch-ratio checks.
+pub const PATCH_RATIO_DENOMINATOR: u64 = 10_000;
+
+/// Default maximum share of patched pages (25% = 2,500 bps) before falling back from an in-place
+/// [`PageView`] overlay to a whole-file rewrite.
+pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = 2_500;
+
+/// Byte-length sizing input for one page or Row Group selected for in-place redaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PagePatchCandidate {
+    /// Zero-based page or Row Group ordinal within the base unit.
+    pub page: u32,
+    /// Exact plaintext byte length of the base page before redaction.
+    pub orig_len: u64,
+    /// Exact plaintext byte length of the redacted replacement before trailing zero-padding.
+    pub redacted_len: u64,
+}
+
+impl PagePatchCandidate {
+    /// Number of trailing zero bytes needed so the redacted page matches `orig_len`, or `None` if it grew.
+    pub const fn padding_bytes(&self) -> Option<u64> {
+        self.orig_len.checked_sub(self.redacted_len)
+    }
+}
+
+/// One page authorized for an in-place [`PageView`] patch, with the trailing zero-padding
+/// required to preserve the base page's exact plaintext byte length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaddedPagePlan {
+    pub page: u32,
+    pub orig_len: u64,
+    pub redacted_len: u64,
+    pub padding_bytes: u64,
+}
+
+/// Why an in-place [`PageView`] patch cannot replace the affected pages and a whole-file rewrite is required.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewriteReason {
+    /// The unit reports zero pages, so no page-level patch ratio is defined.
+    EmptyUnit,
+    /// A redacted page exceeded its original plaintext byte length and cannot keep downstream file offsets intact.
+    PageGrowth { page: u32, orig_len: u64, redacted_len: u64 },
+    /// The share of patched pages (including any prior overlay pages) exceeded the configured threshold.
+    PatchRatioExceeded { patched_pages: usize, total_pages: usize, max_ratio_bps: u32 },
+    /// The unit lacks per-page zone-map evidence, so affected pages cannot be narrowed safely.
+    MissingZoneMaps,
+}
+
+/// Decision between an in-place zero-padded [`PageView`] overlay and a whole-file rewrite.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PagePatchDecision {
+    /// Every affected page fits within its original byte length and the patched share stays within budget.
+    InPlacePadded { patch_pages: Vec<PaddedPagePlan> },
+    /// At least one constraint failed; rewrite the entire file instead of publishing a patch overlay.
+    FullRewrite(RewriteReason),
+}
+
+/// Evaluates whether `candidates` on a unit with `total_pages` pages can be applied as an in-place
+/// zero-padded [`PageView`] overlay under `max_patch_ratio_bps` (in basis points out of `10_000`).
+pub fn decide_page_patch(
+    total_pages: usize,
+    candidates: &[PagePatchCandidate],
+    max_patch_ratio_bps: u32,
+) -> PagePatchDecision {
+    decide_page_patch_with_existing(total_pages, &BTreeSet::new(), candidates, max_patch_ratio_bps)
+}
+
+/// Like [`decide_page_patch`], accounting for `existing_patched` overlay pages already present on the base unit
+/// so repeated erasures cannot silently accumulate beyond `max_patch_ratio_bps`.
+pub fn decide_page_patch_with_existing(
+    total_pages: usize,
+    existing_patched: &BTreeSet<u32>,
+    candidates: &[PagePatchCandidate],
+    max_patch_ratio_bps: u32,
+) -> PagePatchDecision {
+    if total_pages == 0 {
+        return PagePatchDecision::FullRewrite(RewriteReason::EmptyUnit);
+    }
+    let capped_bps = max_patch_ratio_bps.min(PATCH_RATIO_DENOMINATOR as u32);
+    let mut combined = existing_patched.clone();
+    let mut ordered = BTreeMap::<u32, PaddedPagePlan>::new();
+    for candidate in candidates {
+        let Some(padding_bytes) = candidate.padding_bytes() else {
+            return PagePatchDecision::FullRewrite(RewriteReason::PageGrowth {
+                page: candidate.page,
+                orig_len: candidate.orig_len,
+                redacted_len: candidate.redacted_len,
+            });
+        };
+        combined.insert(candidate.page);
+        ordered.insert(
+            candidate.page,
+            PaddedPagePlan {
+                page: candidate.page,
+                orig_len: candidate.orig_len,
+                redacted_len: candidate.redacted_len,
+                padding_bytes,
+            },
+        );
+    }
+    let patched_pages = combined.len();
+    if patch_ratio_exceeded(patched_pages, total_pages, capped_bps) {
+        return PagePatchDecision::FullRewrite(RewriteReason::PatchRatioExceeded {
+            patched_pages,
+            total_pages,
+            max_ratio_bps: capped_bps,
+        });
+    }
+    PagePatchDecision::InPlacePadded {
+        patch_pages: ordered.into_values().collect(),
+    }
+}
+
+/// Exact integer check for `patched_pages / total_pages > max_ratio_bps / 10_000`.
+pub const fn patch_ratio_exceeded(patched_pages: usize, total_pages: usize, max_ratio_bps: u32) -> bool {
+    if total_pages == 0 {
+        return true;
+    }
+    (patched_pages as u128) * (PATCH_RATIO_DENOMINATOR as u128)
+        > (total_pages as u128) * (max_ratio_bps as u128)
+}
+
+/// Zero-pads `redacted` to `orig_len` bytes so the replacement page preserves [`PageView`]'s
+/// exact-plaintext-length invariant without shifting any downstream byte offset.
+/// Returns `None` when `redacted.len() > orig_len` (callers must fall back to a full rewrite).
+pub fn pad_redacted_page(redacted: &[u8], orig_len: usize) -> Option<Vec<u8>> {
+    if redacted.len() > orig_len {
+        return None;
+    }
+    let mut padded = Vec::with_capacity(orig_len);
+    padded.extend_from_slice(redacted);
+    padded.resize(orig_len, 0u8);
+    Some(padded)
+}
+
+/// Selects the zero-based page / Row Group ordinals whose [`rtdb_format::zone_map::PageZoneMap`]
+/// may contain at least one row attached to any erasure unit in `closed_units`.
+/// Pages with no overlap are skipped with zero false negatives.
+pub fn affected_pages_from_zone_maps(
+    zone_maps: &PageDirectoryZoneMaps,
+    closed_units: &[[u8; 32]],
+) -> Vec<u32> {
+    if closed_units.is_empty() {
+        return Vec::new();
+    }
+    let mut affected = Vec::new();
+    for (ordinal, zm) in zone_maps.pages.iter().enumerate() {
+        if zm.may_contain_any_erasure_unit(&zone_maps.zone_map_salt, closed_units) {
+            if let Ok(page) = u32::try_from(ordinal) {
+                affected.push(page);
+            }
+        }
+    }
+    affected
+}
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
 const VIEW: &str = "~view";
@@ -174,5 +331,137 @@ mod tests {
     fn an_empty_overlay_or_a_view_of_a_view_is_refused() {
         assert!(PageView::new(key("~objects/a/7"), BTreeMap::new()).is_err());
         assert!(PageView::new(view().key().unwrap(), view().pages.clone()).is_err());
+    }
+
+    #[test]
+    fn patch_decision_selects_in_place_padded_at_or_below_threshold_when_pages_fit() {
+        let candidates = [
+            PagePatchCandidate { page: 5, orig_len: 4096, redacted_len: 3000 },
+            PagePatchCandidate { page: 2, orig_len: 2048, redacted_len: 2048 },
+        ];
+        // 2 / 8 = 25.00% <= 25.00%, and every page has redacted_len <= orig_len.
+        assert_eq!(
+            decide_page_patch(8, &candidates, DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::InPlacePadded {
+                patch_pages: vec![
+                    PaddedPagePlan { page: 2, orig_len: 2048, redacted_len: 2048, padding_bytes: 0 },
+                    PaddedPagePlan { page: 5, orig_len: 4096, redacted_len: 3000, padding_bytes: 1096 },
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn patch_decision_falls_back_to_full_rewrite_on_page_growth() {
+        let candidates = [
+            PagePatchCandidate { page: 1, orig_len: 4096, redacted_len: 2000 },
+            PagePatchCandidate { page: 3, orig_len: 4096, redacted_len: 4097 },
+        ];
+        assert_eq!(
+            decide_page_patch(100, &candidates, DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::FullRewrite(RewriteReason::PageGrowth {
+                page: 3,
+                orig_len: 4096,
+                redacted_len: 4097,
+            })
+        );
+    }
+
+    #[test]
+    fn patch_decision_falls_back_to_full_rewrite_when_ratio_exceeds_threshold() {
+        let candidates = [
+            PagePatchCandidate { page: 0, orig_len: 1024, redacted_len: 512 },
+            PagePatchCandidate { page: 1, orig_len: 1024, redacted_len: 512 },
+        ];
+        // 2 / 7 = 28.57% > 25.00%.
+        assert_eq!(
+            decide_page_patch(7, &candidates, DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::FullRewrite(RewriteReason::PatchRatioExceeded {
+                patched_pages: 2,
+                total_pages: 7,
+                max_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
+            })
+        );
+
+        // Existing overlay pages count toward the cumulative patched-page budget.
+        let existing = BTreeSet::from([4u32, 6u32]);
+        let one_more = [PagePatchCandidate { page: 2, orig_len: 1024, redacted_len: 400 }];
+        // (2 existing + 1 new) / 8 = 37.5% > 25%.
+        assert_eq!(
+            decide_page_patch_with_existing(8, &existing, &one_more, DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::FullRewrite(RewriteReason::PatchRatioExceeded {
+                patched_pages: 3,
+                total_pages: 8,
+                max_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
+            })
+        );
+
+        // Re-patching an already overlaid page does not double-count it.
+        let repatch = [PagePatchCandidate { page: 4, orig_len: 1024, redacted_len: 300 }];
+        assert_eq!(
+            decide_page_patch_with_existing(8, &existing, &repatch, DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::InPlacePadded {
+                patch_pages: vec![PaddedPagePlan {
+                    page: 4,
+                    orig_len: 1024,
+                    redacted_len: 300,
+                    padding_bytes: 724,
+                }],
+            }
+        );
+
+        // Zero-page unit cannot compute a patch ratio.
+        assert_eq!(
+            decide_page_patch(0, &[], DEFAULT_MAX_PATCH_RATIO_BPS),
+            PagePatchDecision::FullRewrite(RewriteReason::EmptyUnit)
+        );
+    }
+
+    #[test]
+    fn pad_redacted_page_zero_pads_exact_length_and_rejects_growth() {
+        let padded = pad_redacted_page(b"parq", 8).unwrap();
+        assert_eq!(padded, b"parq\0\0\0\0");
+        assert_eq!(pad_redacted_page(b"exact", 5).unwrap(), b"exact");
+        assert_eq!(pad_redacted_page(b"too-long", 4), None);
+    }
+
+    #[test]
+    fn affected_pages_from_zone_maps_selects_only_matching_row_groups() {
+        use rtdb_format::zone_map::{PageZoneMap, unit_bit};
+
+        let salt = [0xAB; 32];
+        let unit_a = [0x01; 32];
+        let bit_a = unit_bit(&salt, &unit_a);
+        let unit_b = (2u8..=255)
+            .map(|seed| [seed; 32])
+            .find(|u| unit_bit(&salt, u) != bit_a)
+            .expect("distinct bloom bit for unit_b");
+        let bit_b = unit_bit(&salt, &unit_b);
+        let unit_c = (2u8..=255)
+            .map(|seed| [seed; 32])
+            .find(|u| (unit_bit(&salt, u) & (bit_a | bit_b)) == 0)
+            .expect("disjoint bloom bit for unit_c");
+        let page_with = |unit: &[u8; 32]| PageZoneMap {
+            label_bloom_or_bitset: 0,
+            erasure_unit_bloom: unit_bit(&salt, unit),
+            all_erased_before_epoch: None,
+            min_valid_from: 0,
+            max_valid_to: 10,
+            flags: 0,
+            single_unit_salted_tag: None,
+        };
+        let zms = PageDirectoryZoneMaps {
+            zone_map_salt: salt,
+            pages: vec![
+                page_with(&unit_b),
+                page_with(&unit_a),
+                PageZoneMap::empty(),
+                page_with(&unit_b),
+                page_with(&unit_a),
+            ],
+        };
+        assert_eq!(affected_pages_from_zone_maps(&zms, &[unit_a]), vec![1, 4]);
+        assert!(affected_pages_from_zone_maps(&zms, &[]).is_empty());
+        assert!(affected_pages_from_zone_maps(&zms, &[unit_c]).is_empty());
     }
 }

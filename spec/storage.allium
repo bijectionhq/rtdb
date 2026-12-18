@@ -424,6 +424,9 @@ entity PublicationReceipt {
 -- A recovery export includes the catalog pages named by the base and suffix root publications.
 -- A digest-qualified plaintext view read verifies the composed bytes.
 -- A page view has no sealed representation and refuses a sealed digest read.
+-- An in-place `PageView` redaction overlay is chosen only when every redacted page fits within its original plaintext byte length and the cumulative patched-page share stays at or below the configured ratio threshold (default 25 percent).
+-- Trailing zero-padding brings each smaller redacted page to its original plaintext byte length so `PageView`'s exact-length invariant holds and all downstream file offsets remain unchanged.
+-- Any redacted page that exceeds its original plaintext byte length, any cumulative patched-page share above the threshold, an empty unit, or missing per-page zone maps triggers a whole-file rewrite instead of publishing a patch overlay.
 -- A register deletion that loses its tag precondition reports a failure.
 -- The birth record names the lineage founder and records whether the database roots that family in this storage domain.
 -- A fork descended from a regional replacement shares its founder and is a family member.

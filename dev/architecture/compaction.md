@@ -46,6 +46,17 @@ Stage 1 merges input pages by ascending IID and descending system time with bite
 Historical outputs (`r<date>`) store run-end encoded `_iid` and computed `_recency` bounds with optional recency cells (6 h / 24 h ladder); current outputs (`rc`) store plain 16-byte `_iid` without `_recency`.
 Every output preserves query answers at all admitted bases (`CompactionPreservesAnswers`).
 
+## Cold-tier Parquet promotion and compartment-aligned erasure
+
+`rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`).
+Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
+Aged historical runs graduate to cold Parquet (single-copy, no dual-format retention) with a validated 128–256 MiB target file size and profile-selected Row Group granularity: `INDEXED_COLD_ROW_GROUP_ROWS` (16,384 rows) for indexed tables and `ARCHIVE_COLD_ROW_GROUP_ROWS` (65,536 rows) for append-heavy archive and series runs.
+
+When compartment clustering is enabled, `cluster_cold_rows` partitions entities whose retained versions all attach to one single erasure compartment (`CompartmentId`) into dedicated single-compartment runs while routing unattached, multi-unit, cross-compartment, and below-threshold entities to `shared_rows`.
+Every compartment run and `shared_rows` preserve entity atomicity and canonical `(iid ASC, system_from DESC, ordinal DESC, valid_from ASC)` order.
+When erasure units close, `plan_compartment_shred` emits a `CompartmentShredPlan` separating pure single-compartment cold runs eligible for O(1) cryptographic erasure via `keyhome` key retirement (zero S3 data-file rewrite) from shared multi-subject runs requiring Row-Group redaction.
+For shared runs, `unit_purge::plan_row_group_patch` narrows affected Row Groups through `UnitSet` and `PageDirectoryZoneMaps` and delegates to `PagePatchDecision` (25% default patched-page threshold and `redacted_len <= orig_len` zero-padded `PageView` vs full-file rewrite).
+
 ## Owner record for the private Redacted format cut
 
 The never-placed Arrow event validation changed in `acd189d5459d5be0bc0655a59c9dc5b7eb76e54f`.

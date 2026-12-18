@@ -23,7 +23,15 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
+use rtdb_format::zone_map::PageDirectoryZoneMaps;
 use rtdb_catalog::{CatalogTrie, FailSafe, SegmentEvidence, UnitSegmentIndex, UnitSet, proto::publication, read_unit_set, unit_fingerprint};
+use rtdb_unit_store::page_view::{
+    affected_pages_from_zone_maps, decide_page_patch_with_existing, patch_ratio_exceeded,
+};
+pub use rtdb_unit_store::page_view::{
+    DEFAULT_MAX_PATCH_RATIO_BPS, PaddedPagePlan, PagePatchCandidate, PagePatchDecision,
+    RewriteReason,
+};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{SpaceId, Version}, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
@@ -300,6 +308,89 @@ pub async fn may_hold_units(
     Ok(file_hit(file, &due, store, memory).await?.is_some())
 }
 
+/// Selects the zero-based Row Group / page ordinals in `zone_maps` that may hold at least one closed
+/// erasure unit in `closed_units`, narrowed first by the file's exact `unit_set` when present.
+pub fn select_affected_row_groups(
+    zone_maps: &PageDirectoryZoneMaps,
+    unit_set: Option<&UnitSet>,
+    closed_units: &[[u8; 32]],
+) -> Vec<u32> {
+    if closed_units.is_empty() {
+        return Vec::new();
+    }
+    let active: Vec<[u8; 32]> = match unit_set {
+        Some(set) => closed_units
+            .iter()
+            .copied()
+            .filter(|unit| set.contains(unit_fingerprint(unit)))
+            .collect(),
+        None => closed_units.to_vec(),
+    };
+    if active.is_empty() {
+        return Vec::new();
+    }
+    affected_pages_from_zone_maps(zone_maps, &active)
+}
+
+/// Plans Row-Group `PageView` redaction vs whole-file rewrite for one cold file using its
+/// [`PageDirectoryZoneMaps`] and exact [`UnitSet`].
+///
+/// - Skips the file immediately with zero page reads when `unit_set` proves no closed unit is present.
+/// - Falls back to `FullRewrite(RewriteReason::MissingZoneMaps)` when `zone_maps` is absent and the
+///   file cannot be ruled out.
+/// - Selects only Row Groups whose `PageZoneMap` may contain a closed erasure unit.
+/// - Short-circuits to `FullRewrite(RewriteReason::PatchRatioExceeded)` before invoking
+///   `measure_redacted` when the combined patched-page share exceeds `max_patch_ratio_bps` (25% default).
+/// - Selects `InPlacePadded` iff every redacted Row Group fits `redacted_len <= orig_len`, computing
+///   trailing zero-padding bytes so `PageView`'s exact-plaintext-length invariant holds.
+pub fn plan_row_group_patch<F>(
+    zone_maps: Option<&PageDirectoryZoneMaps>,
+    unit_set: Option<&UnitSet>,
+    closed_units: &[[u8; 32]],
+    existing_patched: &BTreeSet<u32>,
+    max_patch_ratio_bps: u32,
+    mut measure_redacted: F,
+) -> Result<PagePatchDecision>
+where
+    F: FnMut(u32) -> Result<(u64, u64)>,
+{
+    if closed_units.is_empty() {
+        return Ok(PagePatchDecision::InPlacePadded { patch_pages: Vec::new() });
+    }
+    if let Some(set) = unit_set {
+        if !closed_units.iter().any(|unit| set.contains(unit_fingerprint(unit))) {
+            return Ok(PagePatchDecision::InPlacePadded { patch_pages: Vec::new() });
+        }
+    }
+    let Some(zone_maps) = zone_maps else {
+        return Ok(PagePatchDecision::FullRewrite(RewriteReason::MissingZoneMaps));
+    };
+    let total_pages = zone_maps.pages.len();
+    if total_pages == 0 {
+        return Ok(PagePatchDecision::FullRewrite(RewriteReason::EmptyUnit));
+    }
+    let affected = select_affected_row_groups(zone_maps, unit_set, closed_units);
+    if affected.is_empty() {
+        return Ok(PagePatchDecision::InPlacePadded { patch_pages: Vec::new() });
+    }
+    let capped_bps = max_patch_ratio_bps.min(rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR as u32);
+    let mut combined = existing_patched.clone();
+    combined.extend(affected.iter().copied());
+    if patch_ratio_exceeded(combined.len(), total_pages, capped_bps) {
+        return Ok(PagePatchDecision::FullRewrite(RewriteReason::PatchRatioExceeded {
+            patched_pages: combined.len(),
+            total_pages,
+            max_ratio_bps: capped_bps,
+        }));
+    }
+    let mut candidates = Vec::with_capacity(affected.len());
+    for page in affected {
+        let (orig_len, redacted_len) = measure_redacted(page)?;
+        candidates.push(PagePatchCandidate { page, orig_len, redacted_len });
+    }
+    Ok(decide_page_patch_with_existing(total_pages, existing_patched, &candidates, capped_bps))
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::erasure::EraseInflight;
@@ -374,5 +465,142 @@ mod tests {
         let hits = UnitHits(BTreeMap::from([(name(1), late), (name(2), early)]));
         assert!(!hits.finish_within(Timestamp(0), &policy), "the early file ends on day five, the late one on day ten, past its day nine");
         assert!(UnitHits(BTreeMap::from([(name(2), early)])).finish_within(Timestamp(0), &policy));
+    }
+
+    #[test]
+    fn row_group_patch_uses_zone_maps_and_unit_set_for_in_place_padded_or_full_rewrite() {
+        use rtdb_format::zone_map::{PageZoneMap, unit_bit};
+
+        let salt = [0x5A; 32];
+        let erased = unit(1);
+        let erased_bit = unit_bit(&salt, &erased.0);
+        let other = (2u8..=255)
+            .map(unit)
+            .find(|u| unit_bit(&salt, &u.0) != erased_bit)
+            .expect("distinct bloom bit for other unit");
+        let absent = (2u8..=255)
+            .map(unit)
+            .find(|u| u != &other && (unit_bit(&salt, &u.0) & (erased_bit | unit_bit(&salt, &other.0))) == 0)
+            .expect("disjoint bloom bit for absent unit");
+
+        let page_of = |u: &UnitDigest| PageZoneMap {
+            label_bloom_or_bitset: 0,
+            erasure_unit_bloom: unit_bit(&salt, &u.0),
+            all_erased_before_epoch: None,
+            min_valid_from: 0,
+            max_valid_to: 100,
+            flags: 0,
+            single_unit_salted_tag: None,
+        };
+
+        // 8 Row Groups; only Row Group 2 and Row Group 6 carry `erased` (2 / 8 = 25% <= 25%).
+        let zms = PageDirectoryZoneMaps {
+            zone_map_salt: salt,
+            pages: vec![
+                page_of(&other),
+                page_of(&other),
+                page_of(&erased),
+                page_of(&other),
+                page_of(&other),
+                page_of(&other),
+                page_of(&erased),
+                page_of(&other),
+            ],
+        };
+        let set = UnitSet::of_units([erased, other]);
+        let empty_existing = BTreeSet::new();
+
+        // 1. Exact UnitSet miss skips all pages without invoking measure_redacted.
+        let mut measured = Vec::new();
+        let skipped = plan_row_group_patch(
+            Some(&zms),
+            Some(&set),
+            &[absent.0],
+            &empty_existing,
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            |page| {
+                measured.push(page);
+                Ok((4096, 2048))
+            },
+        ).unwrap();
+        assert_eq!(skipped, PagePatchDecision::InPlacePadded { patch_pages: Vec::new() });
+        assert!(measured.is_empty());
+
+        // 2. <= 25% affected Row Groups and redacted_len <= orig_len -> InPlacePadded with exact zero padding.
+        let mut measured = Vec::new();
+        let in_place = plan_row_group_patch(
+            Some(&zms),
+            Some(&set),
+            &[erased.0],
+            &empty_existing,
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            |page| {
+                measured.push(page);
+                Ok((8192, 6000))
+            },
+        ).unwrap();
+        assert_eq!(measured, vec![2, 6]);
+        assert_eq!(
+            in_place,
+            PagePatchDecision::InPlacePadded {
+                patch_pages: vec![
+                    PaddedPagePlan { page: 2, orig_len: 8192, redacted_len: 6000, padding_bytes: 2192 },
+                    PaddedPagePlan { page: 6, orig_len: 8192, redacted_len: 6000, padding_bytes: 2192 },
+                ],
+            }
+        );
+
+        // 3. Redacted page exceeds orig_len -> FullRewrite(PageGrowth).
+        let grown = plan_row_group_patch(
+            Some(&zms),
+            Some(&set),
+            &[erased.0],
+            &empty_existing,
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            |page| Ok(if page == 6 { (8192, 8193) } else { (8192, 4000) }),
+        ).unwrap();
+        assert_eq!(
+            grown,
+            PagePatchDecision::FullRewrite(RewriteReason::PageGrowth {
+                page: 6,
+                orig_len: 8192,
+                redacted_len: 8193,
+            })
+        );
+
+        // 4. Existing overlay pushes patched share over 25% -> short-circuits before measuring pages.
+        let prior = BTreeSet::from([0u32]);
+        let mut measured_on_overflow = false;
+        let ratio_exceeded = plan_row_group_patch(
+            Some(&zms),
+            Some(&set),
+            &[erased.0],
+            &prior,
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            |_| {
+                measured_on_overflow = true;
+                Ok((8192, 4000))
+            },
+        ).unwrap();
+        assert!(!measured_on_overflow, "ratio check short-circuits before page measurement");
+        assert_eq!(
+            ratio_exceeded,
+            PagePatchDecision::FullRewrite(RewriteReason::PatchRatioExceeded {
+                patched_pages: 3,
+                total_pages: 8,
+                max_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
+            })
+        );
+
+        // 5. Missing zone maps when UnitSet confirms a closed unit -> FullRewrite(MissingZoneMaps).
+        let missing = plan_row_group_patch(
+            None,
+            Some(&set),
+            &[erased.0],
+            &empty_existing,
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            |_| Ok((8192, 4000)),
+        ).unwrap();
+        assert_eq!(missing, PagePatchDecision::FullRewrite(RewriteReason::MissingZoneMaps));
     }
 }

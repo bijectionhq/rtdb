@@ -150,6 +150,31 @@ pub fn emission(
     }
 }
 
+/// Whether a historical run whose newest recency bound is `max_recency` has aged strictly past
+/// `warm_window_micros` relative to `now`, making it eligible for cold Parquet graduation.
+#[cfg(not(verus_keep_ghost))]
+pub fn cold_eligible(max_recency: i64, now: i64, warm_window_micros: i64) -> bool {
+    warm_window_micros >= 0
+        && i128::from(max_recency) < i128::from(now) - i128::from(warm_window_micros)
+}
+
+/// Whether a [`Disposition`] routes to a historical run aged past `warm_window_micros` relative to `now`.
+/// Current (`rc`), masked, invisible, and elided markers never graduate directly to cold Parquet.
+#[cfg(not(verus_keep_ghost))]
+pub fn disposition_is_cold_candidate(
+    disposition: Disposition,
+    now: i64,
+    warm_window_micros: i64,
+) -> bool {
+    match disposition {
+        Disposition::RouteAt(recency) => cold_eligible(recency, now, warm_window_micros),
+        Disposition::Current
+        | Disposition::MarkerBelow
+        | Disposition::Masked
+        | Disposition::Invisible => false,
+    }
+}
+
 #[cfg(test)]
 mod differential;
 

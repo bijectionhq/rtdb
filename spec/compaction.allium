@@ -145,3 +145,10 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Input membership cannot establish the presence or absence of an identity in a replacement.
 -- Historical normalization processes one recency cell's open trie at a time and publishes its boundary in the output metadata.
 -- A carried index entry with no retained writing event follows the newest retained event of its row, or the primary output when none survives.
+-- Level-0 and current (`rc`) compaction outputs stay in Arrow IPC at the warm page size, and historical (`r<date>`) runs within the configured warm window stay in Arrow IPC.
+-- A historical (`r<date>`) run whose newest recency bound ages strictly past the warm window graduates to cold Parquet without keeping a dual Arrow IPC copy.
+-- Cold Parquet Row Group sizing targets 16,384 rows for indexed tables and 65,536 rows for append-heavy archive runs, with target cold file sizes in 128 to 256 MiB.
+-- When compartment clustering is enabled, cold compaction partitions entities whose retained versions all bind to a single erasure unit into dedicated compartment outputs while keeping unattached, multi-unit, cross-compartment, and below-threshold entities in a shared output.
+-- Every compartment output and the shared output preserve canonical ascending `_iid`, descending `_system_from`, descending ordinal, and ascending `_valid_from` order, and never split one entity's versions across files.
+-- Closing an erasure compartment retires its pure single-compartment cold units in constant time through `keyhome` key retirement with zero S3 data rewrite, while shared multi-subject cold units route to Row-Group redaction.
+-- Row-Group redaction narrows affected Row Groups using the file's exact `UnitSet` and per-page `PageZoneMap`s before deciding between an in-place zero-padded `PageView` patch and a whole-file rewrite.

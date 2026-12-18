@@ -1,5 +1,5 @@
 pub(crate) mod allocation;
-mod compact;
+pub mod compact;
 pub mod derived_lane;
 mod driver;
 pub mod errors;
@@ -11,6 +11,15 @@ mod merge;
 pub mod page_values;
 pub mod unit_backfill;
 pub mod unit_purge;
+
+pub use compact::cold_tier::{
+    ARCHIVE_COLD_ROW_GROUP_ROWS, ClusteredRow, ColdClusterPlan, ColdRunDescriptor, ColdTableProfile,
+    ColdTarget, ColdTierPolicy, CompartmentClusterConfig, CompartmentId, CompartmentRun,
+    CompartmentShredPlan, CryptoShredTarget, DEFAULT_MAX_PATCH_RATIO_BPS,
+    DEFAULT_TARGET_COLD_FILE_BYTES, DEFAULT_WARM_WINDOW_MICROS, DataFormat,
+    INDEXED_COLD_ROW_GROUP_ROWS, MAX_TARGET_COLD_FILE_BYTES, MIN_TARGET_COLD_FILE_BYTES,
+    RowGroupRedactionTarget, cluster_cold_rows, plan_compartment_shred, zone_maps_pure_compartment,
+};
 
 pub use derived_lane::{
     DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,
