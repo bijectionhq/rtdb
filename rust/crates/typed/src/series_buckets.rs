@@ -24,11 +24,12 @@
 //!
 //! Every state is charged to the caller's [`Admission`] before it is allocated.
 
-use crate::model::{F64, Value};
+use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use crate::read::Admission;
 use crate::series_frames::Sample;
+use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
-use rtdb_value::exact_sum::{EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
+use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
@@ -176,11 +177,22 @@ impl Panes {
     }
 }
 
-/// A number a series operator folds. Integers and doubles stay distinct so an integer sum stays exact.
+/// Exact overflow-free total-order key for any admitted 38-digit decimal
+/// (`scale ∈ 0..=38`, `|unscaled| < 10^38`): `(floor_whole, frac * 10^(38 - scale))`.
+fn decimal_key_parts(unscaled: i128, scale: u8) -> (i128, i128) {
+    let base = 10_i128.pow(u32::from(scale));
+    let whole = unscaled.div_euclid(base);
+    let frac = unscaled.rem_euclid(base);
+    (whole, frac * 10_i128.pow(u32::from(MAX_DECIMAL_PRECISION - scale)))
+}
+
+/// A number a series operator folds. Integers, doubles, and decimals stay
+/// distinct so integer and decimal sums and extrema stay exact.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Number {
     Integer(i64),
     Float(f64),
+    Decimal { scale: u8, unscaled: i128 },
 }
 
 impl Number {
@@ -191,21 +203,36 @@ impl Number {
             Some(Value::Float64(F64(x))) if x.is_nan() => Ok(None),
             Some(Value::Float64(F64(x))) => Ok(Some(Self::Float(*x))),
             Some(Value::Int64(n)) => Ok(Some(Self::Integer(*n))),
+            Some(Value::Decimal { scale, unscaled })
+                if *scale <= MAX_DECIMAL_PRECISION
+                    && unscaled.unsigned_abs() < 10_u128.pow(u32::from(MAX_DECIMAL_PRECISION)) =>
+            {
+                Ok(Some(Self::Decimal { scale: *scale, unscaled: *unscaled }))
+            },
             Some(_) => Err(incorrect("A series bucket measures a numeric field")),
         }
+    }
+
+    pub(crate) fn is_decimal(self) -> bool {
+        matches!(self, Self::Decimal { .. })
     }
 
     pub(crate) fn as_f64(self) -> f64 {
         match self {
             Self::Integer(n) => n as f64,
             Self::Float(x) => x,
+            Self::Decimal { scale, unscaled } => decimal_i128_to_f64(unscaled, scale),
         }
     }
 
-    /// Numeric order. Two integers compare exactly; otherwise as doubles, `-0.0` equal to `0.0`.
+    /// Numeric order. Two integers or two decimals compare exactly (across
+    /// scales for decimals); otherwise as doubles, `-0.0` equal to `0.0`.
     fn compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Integer(a), Self::Integer(b)) => a.cmp(&b),
+            (Self::Decimal { scale: sa, unscaled: ua }, Self::Decimal { scale: sb, unscaled: ub }) => {
+                decimal_key_parts(ua, sa).cmp(&decimal_key_parts(ub, sb))
+            },
             (a, b) => a.as_f64().partial_cmp(&b.as_f64()).unwrap_or(Ordering::Equal),
         }
     }
@@ -214,15 +241,22 @@ impl Number {
         match self {
             Self::Integer(n) => Value::Int64(n),
             Self::Float(x) => Value::Float64(F64(x)),
+            Self::Decimal { scale, unscaled } => Value::Decimal { scale, unscaled },
         }
     }
+}
+
+#[derive(Clone, Debug)]
+enum SumTerm {
+    Linear(LinearSum),
+    Decimal(Box<DecimalSum>),
 }
 
 #[derive(Clone, Debug)]
 enum Term {
     Count(u64),
     Present(u64),
-    Sum(LinearSum),
+    Sum(SumTerm),
     Squares(LinearSum),
     Min(Option<Number>),
     Max(Option<Number>),
@@ -235,7 +269,7 @@ impl Term {
         match measure {
             SeriesMeasure::Count => Self::Count(0),
             SeriesMeasure::Present(_) => Self::Present(0),
-            SeriesMeasure::Sum(_) | SeriesMeasure::ExactSum(_) => Self::Sum(LinearSum::default()),
+            SeriesMeasure::Sum(_) | SeriesMeasure::ExactSum(_) => Self::Sum(SumTerm::Linear(LinearSum::default())),
             SeriesMeasure::SumSquares(_) | SeriesMeasure::ExactSumSquares(_) => Self::Squares(LinearSum::default()),
             SeriesMeasure::Min(_) => Self::Min(None),
             SeriesMeasure::Max(_) => Self::Max(None),
@@ -249,8 +283,19 @@ impl Term {
             (Self::Count(count), _) => *count += 1,
             (_, None) => {},
             (Self::Present(count), Some(_)) => *count += 1,
-            (Self::Sum(sum), Some(Number::Integer(n))) => sum.add_integer(n, 1),
-            (Self::Sum(sum), Some(Number::Float(x))) => sum.add_float(x, 1),
+            (Self::Sum(SumTerm::Linear(sum)), Some(Number::Integer(n))) => sum.add_integer(n, 1),
+            (Self::Sum(SumTerm::Linear(sum)), Some(Number::Float(x))) => sum.add_float(x, 1),
+            (Self::Sum(sum), Some(Number::Decimal { scale, unscaled })) => match sum {
+                SumTerm::Decimal(dec) => dec.add_decimal(unscaled, scale),
+                SumTerm::Linear(_) => {
+                    let mut dec = Box::new(DecimalSum::default());
+                    dec.add_decimal(unscaled, scale);
+                    *sum = SumTerm::Decimal(dec);
+                },
+            },
+            (Self::Sum(SumTerm::Decimal(_)), Some(Number::Integer(_) | Number::Float(_))) => {
+                unreachable!("decimal and binary numbers are rejected before push")
+            },
             (Self::Squares(sum), Some(number)) => {
                 let x = number.as_f64();
                 sum.add_float(x * x, 1);
@@ -268,15 +313,22 @@ impl Term {
 
     fn finish(self, measure: &SeriesMeasure) -> Value {
         match self {
-            Self::Sum(sum) | Self::Squares(sum) if measure.is_exact() => sum.exact_text().map_or(Value::Null, Value::Utf8),
+            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) if measure.is_exact() => {
+                sum.exact_text().map_or(Value::Null, Value::Utf8)
+            },
+            Self::Sum(SumTerm::Decimal(dec)) if measure.is_exact() => {
+                dec.exact_text().map_or(Value::Null, Value::Utf8)
+            },
             Self::Count(count) | Self::Present(count) => i64::try_from(count).map_or(Value::Null, Value::Int64),
-            // An integer sum outside Int64 finishes null beside a non-zero `Present`; the caller refuses it as an
-            // overflow, as it does for every typed sum. A floating sum may be nonfinite; the caller refuses that too.
-            Self::Sum(sum) | Self::Squares(sum) => match sum.total() {
+            // An integer or decimal sum outside its domain finishes null beside a non-zero `Present`;
+            // the caller refuses it as an overflow, as it does for every typed sum.
+            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => match sum.total() {
                 Total::Empty => Value::Null,
                 Total::Integer(sum) => i64::try_from(sum).map_or(Value::Null, Value::Int64),
                 Total::Float(sum) => Value::Float64(F64(sum)),
             },
+            Self::Sum(SumTerm::Decimal(dec)) => dec.to_decimal_128()
+                .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
             Self::Min(number) | Self::Max(number) | Self::First(number) | Self::Last(number) =>
                 number.map_or(Value::Null, Number::value),
         }
@@ -286,7 +338,10 @@ impl Term {
     fn merge(&mut self, later: &Self) {
         match (self, later) {
             (Self::Count(count), Self::Count(more)) | (Self::Present(count), Self::Present(more)) => *count += more,
-            (Self::Sum(sum), Self::Sum(more)) | (Self::Squares(sum), Self::Squares(more)) => sum.merge(more),
+            (Self::Sum(SumTerm::Linear(sum)), Self::Sum(SumTerm::Linear(more))) | (Self::Squares(sum), Self::Squares(more)) => sum.merge(more),
+            (Self::Sum(SumTerm::Decimal(sum)), Self::Sum(SumTerm::Decimal(more))) => sum.merge(more),
+            (Self::Sum(sum @ SumTerm::Linear(_)), Self::Sum(SumTerm::Decimal(more))) => *sum = SumTerm::Decimal(more.clone()),
+            (Self::Sum(SumTerm::Decimal(_)), Self::Sum(SumTerm::Linear(_))) => {},
             (Self::Min(best), Self::Min(Some(number))) => {
                 if best.is_none_or(|best| number.compare(best) == Ordering::Less) { *best = Some(*number); }
             },
@@ -301,10 +356,11 @@ impl Term {
         }
     }
 
-    /// Heap bytes beyond the inline term: a sum's exact floating state.
+    /// Heap bytes beyond the inline term: a sum's exact floating or decimal state.
     fn held(&self) -> usize {
         match self {
-            Self::Sum(sum) | Self::Squares(sum) => sum.retained_bytes(),
+            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => sum.retained_bytes(),
+            Self::Sum(SumTerm::Decimal(_)) => size_of::<DecimalSum>(),
             Self::Count(_) | Self::Present(_) | Self::Min(_) | Self::Max(_) | Self::First(_) | Self::Last(_) => 0,
         }
     }
@@ -312,7 +368,8 @@ impl Term {
     /// Heap bytes that pushing `number` allocates.
     fn growth(&self, number: Option<Number>) -> usize {
         match (self, number) {
-            (Self::Sum(_), Some(Number::Float(_))) | (Self::Squares(_), Some(_)) if self.held() == 0 => size_of::<ExactSum>(),
+            (Self::Sum(SumTerm::Linear(_)), Some(Number::Float(_))) | (Self::Squares(_), Some(_)) if self.held() == 0 => size_of::<ExactSum>(),
+            (Self::Sum(SumTerm::Linear(_)), Some(Number::Decimal { .. })) if self.held() == 0 => size_of::<DecimalSum>(),
             _ => 0,
         }
     }
@@ -356,6 +413,8 @@ struct Pane {
 pub struct BucketFold<'a> {
     panes: Panes,
     measures: &'a [SeriesMeasure],
+    /// Per-measure decimal discipline (`Some(true)` = decimal, `Some(false)` = binary int/float).
+    seen_decimal: Vec<Option<bool>>,
     /// The non-empty panes, ascending.
     folded: Vec<Pane>,
     latest: Option<i64>,
@@ -364,7 +423,7 @@ pub struct BucketFold<'a> {
 
 impl<'a> BucketFold<'a> {
     pub fn new(panes: Panes, measures: &'a [SeriesMeasure]) -> Self {
-        Self { panes, measures, folded: Vec::new(), latest: None, samples: 0 }
+        Self { panes, measures, seen_decimal: vec![None; measures.len()], folded: Vec::new(), latest: None, samples: 0 }
     }
 
     /// Fold the sample at `at` with its `fields`. A sample outside the range, at or before the previous sample, with a
@@ -390,6 +449,13 @@ impl<'a> BucketFold<'a> {
         let numbers = self.measures.iter()
             .map(|measure| measure.field().map_or(Ok(None), &number))
             .collect::<Result<Vec<_>>>()?;
+        for (seen, number) in self.seen_decimal.iter().zip(&numbers) {
+            if let (Some(was_decimal), Some(num)) = (*seen, *number)
+                && was_decimal != num.is_decimal()
+            {
+                return Err(incorrect("A series bucket does not mix decimal and binary numbers in one field"));
+            }
+        }
         if self.folded.last().is_none_or(|pane| pane.index != index) {
             let empty = self.measures.iter().map(Term::empty);
             let growth = empty.clone().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>();
@@ -400,7 +466,10 @@ impl<'a> BucketFold<'a> {
             memory.charge(state.iter().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>() as u64)?;
         }
         let pane = self.folded.last_mut().expect("the sample's pane was just ensured");
-        for (term, number) in pane.state.iter_mut().zip(numbers) {
+        for ((term, seen), number) in pane.state.iter_mut().zip(&mut self.seen_decimal).zip(numbers) {
+            if let Some(num) = number {
+                seen.get_or_insert(num.is_decimal());
+            }
             term.push(number);
         }
         self.latest = Some(at);
@@ -812,5 +881,71 @@ mod tests {
         fold.push(1, &sample(Value::Int64(2)), &mut memory).unwrap();
         memory.limit = Some(memory.charged);
         assert!(fold.finish(&mut memory).is_err());
+    }
+
+    #[test]
+    fn int64_limits_and_2_pow_53_neighbors_preserve_exact_extrema_and_sums() {
+        let lo = -(1_i64 << 53) - 1;
+        let hi = (1_i64 << 53) + 1;
+        let hi2 = (1_i64 << 53) + 2;
+        let samples = [
+            (0, Value::Int64(hi)),
+            (1, Value::Int64(i64::MIN)),
+            (2, Value::Int64(lo)),
+            (3, Value::Int64(i64::MAX)),
+            (4, Value::Int64(hi2)),
+        ];
+        let panes = Panes::every(0, 5, 5, 0).unwrap();
+        let bucket = &fold(&panes, &samples)[0];
+        // Sum: (2^53 + 1) + (-2^63) + (-2^53 - 1) + (2^63 - 1) + (2^53 + 2) = 2^53 + 1.
+        assert_eq!(bucket.measures[2], Value::Int64(hi));
+        assert_eq!(bucket.measures[4], Value::Int64(i64::MIN));
+        assert_eq!(bucket.measures[5], Value::Int64(i64::MAX));
+        assert_eq!(bucket.measures[6], Value::Int64(hi));
+        assert_eq!(bucket.measures[7], Value::Int64(hi2));
+    }
+
+    #[test]
+    fn decimals_fold_across_scales_with_exact_extrema_sums_and_overflow() {
+        let dec = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let measures = [
+            SeriesMeasure::Count, SeriesMeasure::Present("c".into()), SeriesMeasure::Sum("c".into()),
+            SeriesMeasure::ExactSum("c".into()), SeriesMeasure::Min("c".into()), SeriesMeasure::Max("c".into()),
+            SeriesMeasure::First("c".into()), SeriesMeasure::Last("c".into()),
+        ];
+        let panes = Panes::every(0, 4, 1, 0).unwrap().rolling(4).unwrap();
+        let samples = [
+            (0, dec(15, 1)),    // 1.5
+            (1, dec(150, 2)),   // 1.50 (ties 1.5: earlier stands)
+            (2, dec(5, 3)),     // 0.005
+            (3, dec(-5, 3)),    // -0.005
+        ];
+        let bucket = &exact(&measures, &panes, &samples)[0];
+        assert_eq!(bucket.measures[0], Value::Int64(4));
+        assert_eq!(bucket.measures[1], Value::Int64(4));
+        assert_eq!(bucket.measures[2], dec(3, 0));
+        assert_eq!(bucket.measures[3], Value::Utf8("d:3".into()));
+        assert_eq!(bucket.measures[4], dec(-5, 3));
+        assert_eq!(bucket.measures[5], dec(15, 1));
+        assert_eq!(bucket.measures[6], dec(15, 1));
+        assert_eq!(bucket.measures[7], dec(-5, 3));
+
+        // 38-digit overflow finishes Sum as Null beside Present = 2, while ExactSum stays exact and cancels on merge.
+        let max38 = 10_i128.pow(38) - 1;
+        let overflow_panes = Panes::every(0, 3, 1, 0).unwrap().rolling(2).unwrap();
+        let over = exact(&measures, &overflow_panes, &[(0, dec(max38, 0)), (1, dec(max38, 0)), (2, dec(-max38, 0))]);
+        assert_eq!(over[0].measures[1], Value::Int64(2));
+        assert_eq!(over[0].measures[2], Value::Null);
+        assert!(matches!(&over[0].measures[3], Value::Utf8(text) if text.starts_with("d:")));
+        // Second rolling window [1, 3) holds max38 + (-max38) = 0.
+        assert_eq!(over[1].measures[2], dec(0, 0));
+        assert_eq!(over[1].measures[3], Value::Utf8("d:0".into()));
+
+        // Mixing decimal and binary numbers in one field refuses without mutating fold state.
+        let mut memory = Ledger::default();
+        let mut mixed = BucketFold::new(Panes::every(0, 2, 2, 0).unwrap(), &measures);
+        mixed.push(0, &sample(dec(10, 1)), &mut memory).unwrap();
+        assert!(mixed.push(1, &sample(Value::Int64(1)), &mut memory).is_err());
+        assert_eq!(mixed.samples(), 1);
     }
 }

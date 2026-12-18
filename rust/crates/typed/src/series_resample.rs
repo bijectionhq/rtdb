@@ -400,4 +400,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn decimals_resample_exactly_for_held_bases_and_linearly_as_double() {
+        let dec = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let samples = [(0, dec(125, 2)), (100, dec(375, 2))];
+        let held = read(&[0, 50, 100], Method::Previous, 100, &samples);
+        assert_eq!(held[0].value, dec(125, 2));
+        assert_eq!(held[1].value, dec(125, 2));
+        assert_eq!(held[2].value, dec(375, 2));
+
+        let linear = read(&[0, 50, 100], Method::Linear, 100, &samples);
+        assert_eq!(linear[0].value, dec(125, 2));
+        assert_eq!(linear[1].value, float(2.5));
+        assert_eq!(linear[2].value, dec(375, 2));
+    }
 }

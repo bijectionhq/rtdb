@@ -7,6 +7,11 @@ pub fn decimal_bytes_to_f64(coefficient: &[u8], scale: i32) -> f64 {
     decimal_parts_to_f64(BigInt::from_signed_bytes_be(coefficient), scale)
 }
 
+/// Rounds a signed 128-bit decimal coefficient times ten to the negated scale to binary64.
+pub fn decimal_i128_to_f64(unscaled: i128, scale: u8) -> f64 {
+    decimal_parts_to_f64(BigInt::from(unscaled), i32::from(scale))
+}
+
 pub fn decimal_parts_to_f64(coefficient: BigInt, scale: i32) -> f64 {
     if coefficient.is_zero() {
         return 0.0;
