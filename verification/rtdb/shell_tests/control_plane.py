@@ -2451,6 +2451,13 @@ class ControlPlaneShellTests(ShellCase):
             completion, ("\n        ".join(reversed(completion.splitlines())),),
         )
         self.check_rejected_replacements(
+            shell, "settlement updates the selected domain child and attempt",
+            "self.register.key(&self.domain, &[&self.child, &attempt.simple().to_string()])",
+            ("self.register.key(&other, &[&self.child, &attempt.simple().to_string()])",
+             "self.register.key(&self.domain, &[&other, &attempt.simple().to_string()])",
+             "self.register.key(&self.domain, &[&self.child, &other.simple().to_string()])"),
+        )
+        self.check_rejected_replacements(
             shell, "a staging sweep can only remove the version that it observed settled",
             "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),
         )

@@ -487,6 +487,8 @@ Fork.gone_after_turn and disposal_restart feed the recovered queue through has_w
 The driver in erasure/src/passes/collection/disposal_evidence.rs reads all attempts for that child through fork_uploads_in_flight before reclaim/src/disposal.rs calls disposal_step.
 The custody-destroy, reclaim-wiring and disposal-tombstone shells own that path.
 The single-turn comparison assumes a complete scan of the same child after the turn and no further payment before observation.
+Fork.Attempt.Keyed ties the handle to the domain, child and attempt selected by ForkStaging::key and update before the slot comparison in resolve.
+Fork.Pages.misplaced excludes transplanting a settled row under a different key.
 Fork.grant_requires_payments covers changing pages for the tombstoned path under Fork.Covers, the provider premise that each continuously blocking attempt appears during a complete scan.
 Fork.Pages.missing_page separates an apparent end from completeness and Fork.Pages.restarted_grant takes a fresh scan after settlement.
 Seats::write_fork_staging checks storage closure after announcing Writing, even after removal of the routing disposition.

@@ -392,6 +392,7 @@ rule DestroyDisposedGenerationSeries {
     -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.
     -- After reading the storage fence, check every staging attempt of this domain and child before sampling lineage, coverage, roots or inventory for destruction.
+    -- A settlement belongs to the domain, child and attempt of the conditional update and to the exact upload in that row.
     -- A pre-fence writer remains visible until completion, including when a late attachment enters its open row during the scan.
     -- An attempt starting behind the cursor after the fence cannot pass storage admission.
     -- Provider pagination must cover every key continuously present across the scan even if settled entries disappear between pages.

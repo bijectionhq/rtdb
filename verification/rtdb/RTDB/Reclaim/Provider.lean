@@ -611,6 +611,13 @@ structure Attempt where
   drained : Nat
   uploads : List Debt
 
+-- The register key supplies these coordinates outside the serialized slot.
+def Debt.atKey (d : Debt) (domain : Nat) (child : Kernel.Db) (id : Nat) : Prop :=
+  d.handle.domain = domain ∧ d.handle.child = child ∧ d.handle.attempt = id
+
+def Attempt.Keyed (a : Attempt) (domain : Nat) (child : Kernel.Db) (id : Nat) : Prop :=
+  ∀ d ∈ a.uploads, d.atKey domain child id
+
 def Attempt.blocks (a : Attempt) (t : Nat) : Bool :=
   decide (a.writing ≤ t) && (decide (t < a.drained) || a.uploads.any fun d => !d.paid t)
 
@@ -679,9 +686,10 @@ theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List P
     (fenced : f.retirement ≤ start) (span : start ≤ stop)
     (listed : Covers book domain e.ending.database pages start stop)
     (grant : terminal book domain pages e = some (.gone db))
-    {id : Nat} {a : Attempt} (row : book domain db id = some a)
+    {id : Nat} {a : Attempt} (row : book domain db id = some a) (keyed : a.Keyed domain db id)
     {first second third : Nat} (admitted : passes f a.writing first second third) :
-    a.drained ≤ stop ∧ ∀ d ∈ a.uploads, ∃ trial ∈ d.trials, trial.1 ≤ stop ∧
+    a.drained ≤ stop ∧ ∀ d ∈ a.uploads, d.atKey domain db id ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ stop ∧
       trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
   unfold terminal at grant
@@ -707,7 +715,7 @@ theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List P
         contradiction
     have started := Nat.le_trans prior span
     simp [Attempt.blocks, started, List.any_eq_false] at finished
-    exact ⟨finished.1, fun d mem => (payment_witness d stop).mp (finished.2 d mem)⟩
+    exact ⟨finished.1, fun d mem => ⟨keyed d mem, (payment_witness d stop).mp (finished.2 d mem)⟩⟩
   · cases grant
 
 -- A refused stale base does not consume an operation. A new base can
@@ -768,8 +776,18 @@ theorem missing_page :
   obtain ⟨t, member, _⟩ := listed 4 debtRow rfl active
   simp [short, reads, first] at member
 
+theorem keyed : debtRow.Keyed 3 1 4 := by
+  simp [Attempt.Keyed, Debt.atKey, debtRow, sibling, original]
+
+theorem misplaced :
+    debtRow.blocks 14 = false ∧
+    ¬ debtRow.Keyed 3 1 5 ∧ ¬ debtRow.Keyed 3 2 4 ∧ ¬ debtRow.Keyed 7 1 4 := by
+  refine ⟨by decide, ?_⟩
+  simp [Attempt.Keyed, Debt.atKey, debtRow, sibling, original]
+
 theorem restarted_grant :
-    ∀ d ∈ debtRow.uploads, ∃ trial ∈ d.trials, trial.1 ≤ 14 ∧
+    ∀ d ∈ debtRow.uploads, d.atKey 3 1 4 ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ 14 ∧
       trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
   have listed : Covers book 3 1 [restart] 12 14 := by
@@ -786,7 +804,7 @@ theorem restarted_grant :
   exact (grant_requires_payments (book := book) (domain := 3) (pages := [restart])
     (start := 12) (stop := 14) (e := e) (db := 1) (f := ⟨4,5,16⟩)
     (id := 4) (a := debtRow) (first := 3) (second := 3) (third := 3)
-    (by decide) (by decide) listed (by decide) rfl (by simp [passes])).2
+    (by decide) (by decide) listed (by decide) rfl keyed (by simp [passes])).2
 
 theorem late_attempt :
     ¬ passes ⟨4,5,12⟩ 9 10 11 12 ∧ ¬ passes ⟨4,5,12⟩ 14 15 16 17 := by
