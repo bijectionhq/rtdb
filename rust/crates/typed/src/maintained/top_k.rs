@@ -19,6 +19,7 @@ use std::{
 };
 
 use crate::{model::F64, read::ExactFallback};
+pub use crate::query::{Rank, SpatialRowScorer};
 
 /// Maximum retained entries (`limit + lookahead`) one bounded top-k operator holds.
 pub const MAX_MAINTAINED_TOP_K: usize = 5_120;
@@ -787,5 +788,54 @@ mod tests {
         assert_eq!((counter.examined, counter.beyond), (4, 2));
         counter.record_delete(F64(0.8)).unwrap();
         assert_eq!((counter.examined, counter.beyond), (3, 1));
+    }
+
+    #[test]
+    fn c05_2_all_tied_at_cutoff_refills_on_exhaustion_and_accepts_smaller_tie_entrant() {
+        // Five items all tied at distance 10.0 with tiebreaker keys a < b < c < d < e.
+        // limit=2, lookahead=1 -> buffers [a, b, c], cutoff=(10.0, d), !complete.
+        let seed = vec![
+            item("a", 10.0, "a"),
+            item("b", 10.0, "b"),
+            item("c", 10.0, "c"),
+            item("d", 10.0, "d"),
+            item("e", 10.0, "e"),
+        ];
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed.clone(), true, None, flat_bytes).unwrap();
+        assert!(!top.is_complete());
+        assert!(top.truncated());
+        assert_eq!(top.cutoff(), Some((&F64(10.0), &"d".to_owned())));
+
+        // Deleting c (resident lookahead) and d (cutoff) while e is unseen MUST refill (F13-Q12).
+        assert_eq!(
+            top.apply_batch([
+                TopKChange::Delete { key: "c".into() },
+                TopKChange::Delete { key: "d".into() },
+            ], flat_bytes),
+            TopKStep::NeedsRefill(RefillReason::LookaheadExhausted),
+        );
+        assert!(top.is_poisoned());
+        assert_eq!(top.retained_bytes(), 0);
+
+        // Unseen entrant at exact cutoff score 10.0 with smaller tiebreaker key "ab" < "d"
+        // MUST enter the resident set, evict "c", tighten cutoff to ("c", 10.0), and stay !complete.
+        let mut top2 = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        let step = top2.apply_batch(
+            [TopKChange::Upsert { key: "ab".into(), score: F64(10.0), row: "ab".into() }],
+            flat_bytes,
+        );
+        assert_eq!(
+            step,
+            TopKStep::Changed {
+                deltas: vec![
+                    TopKDelta { key: "b".into(), score: F64(10.0), row: "b".into(), weight: -1 },
+                    TopKDelta { key: "ab".into(), score: F64(10.0), row: "ab".into(), weight: 1 },
+                ],
+                top: vec![item("a", 10.0, "a"), item("ab", 10.0, "ab")],
+                truncated: true,
+            }
+        );
+        assert!(!top2.is_complete());
+        assert_eq!(top2.cutoff(), Some((&F64(10.0), &"c".to_owned())));
     }
 }

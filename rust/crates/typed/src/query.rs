@@ -34,7 +34,7 @@ pub use ranked::{Nearness, Rank, RankedCursor, RankedPage, RankedPosition, Ranke
 pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fusion_score};
-pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe};
+pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRowScorer};
 pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};

@@ -219,13 +219,7 @@ impl<'a> SpatialProbe<'a> {
     /// Where a region read meets a stored geometry in leaf order: a point's leaf, or the first leaf where a shape's
     /// cover meets the read's leaves. None for an empty geometry, or one the read cannot meet.
     fn shape_cell(&self, geometry: &Geometry) -> Option<u64> {
-        if geometry.is_empty() { return None; }
-        if let Coords::Point(position) = geometry.coords { return point_leaf(position); }
-        let cover: Vec<LeafRange> = shape_cover(geometry).iter().map(|cell| {
-            let (first, last) = cell.range();
-            LeafRange { first, last }
-        }).collect();
-        LeafRange::first_meeting(&cover, &self.full)
+        shape_cell_in(geometry, &self.full)
     }
 
     /// The posting ranges every ring can seek at `place`, one per partition tuple. Over a geometry column it starts
@@ -292,27 +286,87 @@ impl<'a> SpatialProbe<'a> {
     /// The exact rank of a row: its point's, or its stored geometry's, which a region places at its first meeting leaf.
     pub fn row_score(&self, row: &Row) -> ReadResult<Option<Rank>> {
         if !self.query.predicate.matches(row) { return Ok(None); }
-        let geometry = match row.columns.get(self.column) {
-            Some(Value::Point { lon, lat }) => ground_point([lon.0, lat.0]),
-            Some(Value::Geometry(wkb)) => {
-                let Some(geometry) = stored_shape(wkb) else { return Ok(None) };
-                geometry
-            }
-            _ => return Ok(None),
-        };
-        if let Coords::Point(position) = geometry.coords {
-            let score = self.area.score(position, None, &mut GeometryWork::default()).map_err(geometry_limit)?;
-            return Ok(score.map(|score| self.area.rank(score, || cells::leaf_of(position).raw())));
-        }
-        let cell = if self.area.is_region() {
-            let Some(cell) = self.shape_cell(&geometry) else { return Ok(None) };
-            cell
-        } else {
-            0
-        };
-        let score = self.area.shape_score(geometry, &mut GeometryWork::default()).map_err(geometry_limit)?;
-        Ok(score.map(|score| Rank { score, cell }))
+        let Some(value) = row.columns.get(self.column) else { return Ok(None) };
+        score_geometry_value(&self.area, &self.full, value)
     }
+}
+
+/// Passive row-local spatial evaluator sharing RTDB's exact WGS84 geodesic
+/// distance, closed box / great-elliptic region geometry, and canonical leaf-cell
+/// ordering with [`SpatialProbe::row_score`].
+pub struct SpatialRowScorer {
+    column: String,
+    area: Area,
+    full_leaves: Vec<LeafRange>,
+}
+
+impl std::fmt::Debug for SpatialRowScorer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpatialRowScorer")
+            .field("column", &self.column)
+            .field("is_region", &self.area.is_region())
+            .finish()
+    }
+}
+
+impl SpatialRowScorer {
+    /// Prepare a reusable passive scorer for one [`SpatialArea`] and geometry column.
+    pub fn new(area: &SpatialArea, column: impl Into<String>) -> Result<Self, String> {
+        let area = area.prepare()?;
+        let full_leaves = if area.is_region() { area.leaves(None) } else { Vec::new() };
+        Ok(Self { column: column.into(), area, full_leaves })
+    }
+
+    /// True for `Within` / `Intersects` region queries (hits score `0.0` and order by canonical leaf cell).
+    pub fn is_region(&self) -> bool { self.area.is_region() }
+
+    /// The stored physical geometry column name this scorer reads.
+    pub fn column(&self) -> &str { &self.column }
+
+    /// Score one stored geometry column value (`Value::Point` or `Value::Geometry`)
+    /// using RTDB's exact spatial rank order.
+    pub fn score_value(&self, value: &Value) -> ReadResult<Option<Rank>> {
+        score_geometry_value(&self.area, &self.full_leaves, value)
+    }
+
+    /// Score one RTDB [`Row`] by reading `self.column` and delegating to [`Self::score_value`].
+    pub fn score_row(&self, row: &Row) -> ReadResult<Option<Rank>> {
+        let Some(value) = row.columns.get(&self.column) else { return Ok(None) };
+        self.score_value(value)
+    }
+}
+
+fn shape_cell_in(geometry: &Geometry, full: &[LeafRange]) -> Option<u64> {
+    if geometry.is_empty() { return None; }
+    if let Coords::Point(position) = geometry.coords { return point_leaf(position); }
+    let cover: Vec<LeafRange> = shape_cover(geometry).iter().map(|cell| {
+        let (first, last) = cell.range();
+        LeafRange { first, last }
+    }).collect();
+    LeafRange::first_meeting(&cover, full)
+}
+
+fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value) -> ReadResult<Option<Rank>> {
+    let geometry = match value {
+        Value::Point { lon, lat } => ground_point([lon.0, lat.0]),
+        Value::Geometry(wkb) => {
+            let Some(geometry) = stored_shape(wkb) else { return Ok(None) };
+            geometry
+        }
+        _ => return Ok(None),
+    };
+    if let Coords::Point(position) = geometry.coords {
+        let score = area.score(position, None, &mut GeometryWork::default()).map_err(geometry_limit)?;
+        return Ok(score.map(|score| area.rank(score, || cells::leaf_of(position).raw())));
+    }
+    let cell = if area.is_region() {
+        let Some(cell) = shape_cell_in(&geometry, full) else { return Ok(None) };
+        cell
+    } else {
+        0
+    };
+    let score = area.shape_score(geometry, &mut GeometryWork::default()).map_err(geometry_limit)?;
+    Ok(score.map(|score| Rank { score, cell }))
 }
 
 /// Ancestor seeks also return unrelated smaller cells and points at
@@ -628,5 +682,50 @@ mod tests {
         assert_eq!(knn.first_reach(None), Some(FIRST_REACH_M));
         assert_eq!(knn.first_reach(Some(50_000.0)), Some(50_000.0));
         assert!(region(&[SHELL], None).prepare().unwrap().first_reach(None).is_none());
+    }
+
+    #[test]
+    fn spatial_row_scorer_matches_distance_and_region_leaf_order_and_is_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<SpatialRowScorer>();
+
+        let near = SpatialRowScorer::new(
+            &SpatialArea::Near { lon: F64(179.0), lat: F64(0.0), radius_m: F64(250_000.0) },
+            "f_location",
+        ).unwrap();
+        assert!(!near.is_region());
+        assert_eq!(near.column(), "f_location");
+        let inside = near.score_value(&Value::Point { lon: F64(-179.0), lat: F64(0.0) }).unwrap().unwrap();
+        assert!((inside.score.0 - 222_638.98).abs() < 0.01);
+        assert_eq!(inside.cell, 0);
+        assert_eq!(near.score_value(&Value::Point { lon: F64(170.0), lat: F64(0.0) }).unwrap(), None);
+        assert_eq!(near.score_value(&Value::Null).unwrap(), None);
+
+        let within = SpatialRowScorer::new(
+            &SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(10.0), north: F64(10.0) },
+            "f_location",
+        ).unwrap();
+        assert!(within.is_region());
+        let hit = within.score_value(&Value::Point { lon: F64(5.0), lat: F64(5.0) }).unwrap().unwrap();
+        assert_eq!(hit.score, F64(0.0));
+        assert_eq!(hit.cell, cells::leaf_of([5.0, 5.0]).raw());
+        assert_eq!(within.score_value(&Value::Point { lon: F64(20.0), lat: F64(5.0) }).unwrap(), None);
+
+        let poly = region(&[SHELL, HOLE], None);
+        let region_scorer = SpatialRowScorer::new(&poly, "f_shape").unwrap();
+        let line_in = Geometry::new(
+            GeometryKind::LineString,
+            Coords::Points(vec![[-1.0, 12.0], [0.5, 12.0]]),
+            GeometrySpace::wgs84_xy(),
+        ).wkb();
+        let line_hole = Geometry::new(
+            GeometryKind::LineString,
+            Coords::Points(vec![[1.5, 12.0], [2.5, 12.0]]),
+            GeometrySpace::wgs84_xy(),
+        ).wkb();
+        let shape_hit = region_scorer.score_value(&Value::Geometry(line_in)).unwrap().unwrap();
+        assert_eq!(shape_hit.score, F64(0.0));
+        assert!(shape_hit.cell > 0);
+        assert_eq!(region_scorer.score_value(&Value::Geometry(line_hole)).unwrap(), None);
     }
 }

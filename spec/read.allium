@@ -1750,5 +1750,7 @@ entity ReadWithEpoch {
 -- A negative net integer, floating, NaN or infinity contributor count is an invalid multiplicity; a signed intermediate sum is not.
 -- A nonfinite total refuses publication, including when finite inputs overflow.
 -- A passive bounded top-k operator retains at most limit plus lookahead entries in total deterministic score-then-key order and a sound cutoff bound on unseen entries when the source is not exhausted.
+-- When the source is not exhausted, certifying truncation requires strictly more than limit resident entries so lookahead exhaustion to limit or fewer entries poisons state and triggers bounded refill rather than emitting a false quiet step or stale truncated flag.
+-- Passive row-local spatial scoring for maintained spatial top-k watches shares the exact WGS84 geodesic distance, box and great-elliptic region predicates, and canonical leaf-cell rank ordering of typed spatial probes, breaking equal-rank ties by ascending id then ascending place.
 -- An unseen entrant strictly past the cutoff stays quiet; a deletion or score drop inside top-k promotes from the lookahead buffer, and lookahead exhaustion poisons state and requires native refill rather than emitting a short answer.
 -- Approximate vector plans and fused plans with approximate vector components are recompute-only and never enter bounded top-k maintenance or claim unsupported recall.
