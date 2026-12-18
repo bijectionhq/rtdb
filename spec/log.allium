@@ -56,6 +56,9 @@
 -- A prepared interval is single-use and bound to the live physical opening that requested it.
 -- Neither a roll nor a cold or same-node reopening transfers a prepared sample or an idle Beacon to the new capability.
 -- The live clock policy must still be covered at ordered consumption, including reuse within closed intake.
+-- The live lower bound and its policy are one value.
+-- Widening hides a narrower cached bound until fresh evidence or a pending signed packet covers the new policy.
+-- Historical maxima remain replay facts and cannot supply a new policy label.
 -- An idle stand starts a challenge immediately for the first caller alone.
 -- Callers arriving during a challenge wait for the next round on that stand.
 -- Before sending its challenge the next leader closes membership and counts the waiting callers.

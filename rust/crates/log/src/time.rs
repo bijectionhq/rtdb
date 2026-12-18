@@ -2,12 +2,12 @@
 //! and the sole producer (`KeeperTime`), built infallibly from a [`DatabaseLog`].
 
 use std::{
-    sync::{
-        Arc, Weak,
-        atomic::{AtomicI64, Ordering},
-    },
+    sync::{Arc, Weak},
     time::Duration,
 };
+
+#[cfg(feature = "test-fixtures")]
+use std::sync::atomic::Ordering;
 
 use logkeeper_contract::{
     BoundedInterval, ClockBounds, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
@@ -360,7 +360,6 @@ impl PreparedWitness {
 pub struct KeeperTime {
     log: crate::DatabaseLog,
     seat: Option<Arc<crate::segment_log::SeatedLog>>,
-    lower: Arc<AtomicI64>,
     retained: Arc<parking_lot::Mutex<Option<(i64, ClockBounds)>>>,
 }
 
@@ -369,7 +368,6 @@ impl KeeperTime {
         Self {
             log: log.clone(),
             seat: None,
-            lower: Arc::new(AtomicI64::new(i64::MIN)),
             retained: Arc::new(parking_lot::Mutex::new(None)),
         }
     }
@@ -379,7 +377,11 @@ impl KeeperTime {
     }
 
     pub fn lower(&self) -> Timestamp {
-        Timestamp(self.lower.load(Ordering::Relaxed))
+        let required = self.log.policy_floor();
+        match *self.retained.lock() {
+            Some((lo, policy)) if policy.covers(required) => Timestamp(lo),
+            _ => Timestamp::MIN,
+        }
     }
 
     /// Active monotone X-7 policy floor required on every witness answer produced here.
@@ -398,32 +400,16 @@ impl KeeperTime {
     /// observations (never from post-restart replayed evidence). Pre-sync append
     /// stamps never witness durability.
     pub fn observe_append(&self, local_wall_us: i64) {
-        if let Some(seat) = &self.seat && let Some(latest) = seat.witnessed.latest() {
-            // An older append can finish behind a newer Stamp. Advance only the already-widened lower floor.
-            let observed_lo = latest.safe_lower().as_micros();
-            let observed_policy = seat.log.policy_floor();
-            let mut retained = self.retained.lock();
-            match *retained {
-                Some((prev_lo, prev_policy)) if prev_policy.covers(observed_policy) => {
-                    let next_lo = prev_lo.max(observed_lo);
-                    let next_policy = if observed_lo > prev_lo { observed_policy } else { prev_policy };
-                    *retained = Some((next_lo, next_policy));
-                    self.lower.fetch_max(next_lo, Ordering::Relaxed);
-                }
-                Some((_, prev_policy)) if observed_policy.covers(prev_policy) => {
-                    *retained = Some((observed_lo, observed_policy));
-                    self.lower.store(observed_lo, Ordering::Relaxed);
-                }
-                _ => {
-                    *retained = Some((observed_lo, observed_policy));
-                    self.lower.fetch_max(observed_lo, Ordering::Relaxed);
-                }
-            }
-            drop(retained);
-            if let Some(raw) = latest.online_raw() {
-                seat.writer.observe_append_witness(local_wall_us, raw);
-            }
+        let Some(seat) = &self.seat else { return };
+        let policy = seat.log.policy_floor();
+        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
+        let Some((lower, raw)) = seat.witnessed.latest_pending_under(faulty, policy) else { return };
+        let mut retained = self.retained.lock();
+        if !matches!(*retained, Some((previous, floor)) if floor.covers(policy) && previous >= lower.as_micros()) {
+            *retained = Some((lower.as_micros(), policy));
         }
+        drop(retained);
+        seat.writer.observe_append_witness(local_wall_us, raw);
     }
 
     pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
@@ -499,7 +485,6 @@ impl KeeperTime {
                 }
                 let merged_policy = if lo >= prev_lo { policy_floor } else { prev_policy };
                 *retained = Some((merged, merged_policy));
-                self.lower.fetch_max(merged, Ordering::Relaxed);
                 merged
             }
             _ => {
@@ -507,7 +492,6 @@ impl KeeperTime {
                     return Err(unwitnessed("the witnessed lower bound exceeds its upper bound"));
                 }
                 *retained = Some((lo, policy_floor));
-                self.lower.store(lo, Ordering::Relaxed);
                 lo
             }
         };
@@ -843,6 +827,7 @@ mod tests {
 
             let wide = ClockBounds::new(120_000_000, 120_000_000, 500).unwrap();
             db_log.widen_policy_floor(wide);
+            assert_eq!(kt.lower(), Timestamp::MIN);
             let widened = kt.witness_scope().await.unwrap();
             assert_eq!(widened.policy_floor(), wide);
             assert_eq!(widened.effective_bounds(), wide);

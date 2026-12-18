@@ -865,7 +865,13 @@ impl WriterCore {
             return Some(writer.keeper_time.clone());
         }
         if let Some(seat) = self.db_log.seat() {
-            return Some(rtdb_log::KeeperTime::seated(seat));
+            // A read-only seat never held a writer capability. It can ask the cell
+            // for time, but cannot consume a prepared writer challenge.
+            return Some(if seat.stand().installed_head.is_none() {
+                rtdb_log::KeeperTime::new(&seat.log)
+            } else {
+                rtdb_log::KeeperTime::seated(seat)
+            });
         }
         self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log()))
     }

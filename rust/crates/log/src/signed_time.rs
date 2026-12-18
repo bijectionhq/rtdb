@@ -356,6 +356,16 @@ impl WitnessedTime {
             .reduce(SafeLowerBound::max_floor)
     }
 
+    /// The FIFO has just folded a verified packet into the pending set. Recompute
+    /// its live lower bound from those signed answers if policy widened before Apply.
+    /// The historical maximum may have come from replay or a narrower policy.
+    pub(crate) fn latest_pending_under(&self, faulty: usize, floor: ClockBounds) -> Option<(SafeLowerBound, TimeWitness)> {
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let last = state.unfolded.last()?;
+        let raw = state.latest?.online_raw()?;
+        Some((last.folded_under(faulty, floor).safe_lower(), raw))
+    }
+
     /// Returns the latest witness, explicitly tagged as [`LatestWitness::Online`]
     /// or [`LatestWitness::Replayed`].
     pub fn latest(&self) -> Option<LatestWitness> {
@@ -538,6 +548,7 @@ mod tests {
         assert_eq!(time.pending_lower_under(1, stricter).map(SafeLowerBound::as_micros), Some(6_000_000));
         assert_eq!(time.pending_lower_under(1, narrower).map(SafeLowerBound::as_micros), Some(8_500_000));
 
+        assert_eq!(time.latest_pending_under(1, stricter).unwrap().0.as_micros(), 6_000_000);
         let strengthened = time.unfolded_under(Lsn(5), 1, stricter);
         assert_eq!(strengthened.len(), 1);
         assert_eq!(strengthened[0].through, Lsn(4));

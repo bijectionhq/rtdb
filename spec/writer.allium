@@ -86,6 +86,7 @@
 -- The decision sees the retained lower bound as now even when reusing a pre-resolved candidate.
 -- The minimum assigned instant among proposals bounds every physical append in the group.
 -- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
+-- A hot read-only seat uses the cell clock and cannot consume prepared writer evidence.
 -- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
 -- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
 -- That round is sent after the grant's request arrived, so a caller that submits a windowed request only after an earlier commit was acknowledged or read back may use the new commit's instant as an upper bound, in keeper time, on when the earlier commit became durable.

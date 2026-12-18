@@ -1438,6 +1438,19 @@ mod tests {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     #[tokio::test]
+    async fn a_hot_reader_can_ask_the_cell_for_time_without_accepting_writer_samples() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let sample = writer.db_log.seat().unwrap().prepare_witness().await.unwrap();
+        let reader = cell.reader(DATABASE).await;
+        assert!(reader.db_log.seat().unwrap().stand().installed_head.is_none());
+        let clock = reader.keeper_time_source().unwrap();
+        assert!(clock.consume(sample).is_none());
+        assert!(clock.witness().await.unwrap().is_online());
+    }
+
+    #[tokio::test]
     async fn a_witness_is_shared_only_inside_one_closed_group_and_epoch() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
