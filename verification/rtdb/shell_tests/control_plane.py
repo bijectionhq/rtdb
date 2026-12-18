@@ -2421,12 +2421,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "only full child page exhaustion clears staging",
-            "if self.register.read(key).await?.is_some_and(|row| row.value.has_writers()) {",
-            ("if self.register.read(key).await?.is_some_and(|row| row.value.has_open_writers()) {",),
+            "self.scan_until(|_, phase| phase.has_writers()).await",
+            ("self.scan_until(|_, phase| phase.has_open_writers()).await",),
         )
         self.check_rejected_replacements(
             shell, "only full child page exhaustion clears staging",
-            "continuation = Some(next);", ("return Ok(false);",), occurrences=3,
+            "continuation = Some(next);", ("return Ok(false);",),
         )
         self.check_rejected_replacements(
             shell, "settlement evidence is scoped to the complete allocation or attachment",

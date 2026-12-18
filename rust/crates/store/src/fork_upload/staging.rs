@@ -405,57 +405,40 @@ impl ForkStaging {
     /// Start at the beginning on every call. Only a caller that has already fenced admission
     /// can use exhaustion to rule out new transfers behind the provider continuation.
     pub async fn has_writers(&self) -> Result<bool> {
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
-            cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
-            for key in &page {
-                if self.register.read(key).await?.is_some_and(|row| row.value.has_writers()) {
-                    return Ok(true);
-                }
-            }
-            let Some(next) = next else { return Ok(false); };
-            continuation = Some(next);
-        }
+        self.scan_until(|_, phase| phase.has_writers()).await
     }
 
-    /// Whether any staging attempt for this child still has open admission or initial drain
-    /// (`Writing` or `Draining`). Returns `false` once every attempt is logically closed
-    /// (`LogicallyClosed` or `Finished`) or unstarted (`Preparing`).
+    /// Diagnostic only. Logically closed attempts may still owe physical work.
     pub async fn has_open_writers(&self) -> Result<bool> {
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
-            cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
-            for key in &page {
-                if self.register.read(key).await?.is_some_and(|row| row.value.has_open_writers()) {
-                    return Ok(true);
-                }
-            }
-            let Some(next) = next else { return Ok(false); };
-            continuation = Some(next);
-        }
+        self.scan_until(|_, phase| phase.has_open_writers()).await
     }
 
-    /// Lists every durable unfenced physical reclamation obligation retained across logically
-    /// closed fork-staging attempts for this child.
+    /// Lists only the durable obligations of logically closed attempts.
     pub async fn physical_obligations(&self) -> Result<Vec<ForkUpload>> {
+        let mut obligations = Vec::new();
+        self.scan_until(|_, phase| {
+            if let Some(owed) = phase.physical_obligations() {
+                obligations.extend(owed.values().cloned());
+            }
+            false
+        }).await?;
+        Ok(obligations)
+    }
+
+    async fn scan_until(&self, mut stop: impl FnMut(&RegisterKey, &ForkStagingPhase) -> bool) -> Result<bool> {
         let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
-        let mut obligations = Vec::new();
         loop {
             let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
             cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
             for key in &page {
                 if let Some(row) = self.register.read(key).await?
-                    && let Some(owed) = row.value.physical_obligations()
+                    && stop(key, &row.value)
                 {
-                    obligations.extend(owed.values().cloned());
+                    return Ok(true);
                 }
             }
-            let Some(next) = next else { return Ok(obligations); };
+            let Some(next) = next else { return Ok(false); };
             continuation = Some(next);
         }
     }
