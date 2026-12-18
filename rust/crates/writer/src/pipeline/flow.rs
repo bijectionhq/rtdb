@@ -7,6 +7,7 @@ use rtdb_effects::Tick;
 #[derive(Default)]
 pub(super) struct Flow {
     retained_per_write: u64,
+    decision_ns_per_mutation: u64,
     incoming_per_second: u64,
     publication: Duration,
     phase: Option<Phase>,
@@ -29,6 +30,22 @@ fn rate(bytes: u64, elapsed: Duration) -> u64 {
 }
 
 impl Flow {
+    // A soft actor scheduling target. Leave room for encoding, older
+    // landings and keeper observation before a proposed append bound expires.
+    const DECISION_TARGET: Duration = Duration::from_millis(100);
+
+    pub(super) fn observe_decision(&mut self, elapsed: Duration, mutations: u64) {
+        if elapsed.is_zero() || mutations == 0 { return; }
+        let per_mutation = elapsed.as_nanos().div_ceil(u128::from(mutations));
+        self.decision_ns_per_mutation = sample(self.decision_ns_per_mutation,
+            u64::try_from(per_mutation).unwrap_or(u64::MAX));
+    }
+
+    pub(super) fn mutation_limit(&self) -> u64 {
+        let target = Self::DECISION_TARGET.as_nanos() as u64;
+        target.checked_div(self.decision_ns_per_mutation).unwrap_or(u64::MAX).max(1)
+    }
+
     pub(super) fn observe_group(&mut self, growth: u64, count: usize) {
         if count > 0 && growth > 0 {
             self.retained_per_write = sample(self.retained_per_write, growth.div_ceil(count as u64));
@@ -100,6 +117,21 @@ impl Flow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decision_cost_reacts_to_slow_groups_and_recovers_without_starving_the_front() {
+        let mut flow = Flow::default();
+        assert_eq!(flow.mutation_limit(), u64::MAX);
+        flow.observe_decision(Duration::from_millis(50), 100);
+        assert_eq!(flow.mutation_limit(), 200);
+        flow.observe_decision(Duration::ZERO, 10);
+        flow.observe_decision(Duration::MAX, 0);
+        assert_eq!(flow.mutation_limit(), 200);
+        flow.observe_decision(Duration::MAX, 1);
+        assert_eq!(flow.mutation_limit(), 1);
+        for _ in 0..160 { flow.observe_decision(Duration::from_millis(10), 100); }
+        assert_eq!(flow.mutation_limit(), 1000);
+    }
 
     #[test]
     fn early_flush_tracks_l0_headroom_without_moving_the_hard_trigger() {

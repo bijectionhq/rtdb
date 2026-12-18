@@ -329,19 +329,61 @@ impl Intake {
     }
 }
 
-fn estimated_write_bytes(work: &Work) -> u64 {
-    if let Some(bytes) = work.prefetched.as_ref()
-        .and_then(|p| p.resolved.as_ref())
-        .and_then(|r| r.admission_bytes(&work.request))
-    {
-        return bytes.max(512);
+/// Count the submitted work even after the prefetched proof is consumed.
+/// Both branches can require reads, while applying either is still one transaction.
+fn mutations(request: &GuardedWrite) -> u64 {
+    if let Some((_, submit)) = request.adapter_submit() {
+        return submit.all_ops().count().max(1) as u64;
     }
-    let rows: usize = work.request.then.rows.iter().map(|effect| match effect {
-        rtdb_tx::transact::RowEffect::Put { rows, .. } => rows.len(),
-        rtdb_tx::transact::RowEffect::Delete { ids, .. } | rtdb_tx::transact::RowEffect::Erase { ids, .. } => ids.len(),
-        rtdb_tx::transact::RowEffect::DeletePlaced { rows, .. } | rtdb_tx::transact::RowEffect::ErasePlaced { rows, .. } => rows.len(),
-    }).sum();
-    (rows as u64).saturating_mul(512).saturating_add(1024)
+    use rtdb_tx::transact::RowEffect;
+    request.then.rows.iter().chain(&request.otherwise.rows).map(|effect| match effect {
+        RowEffect::Put { rows, .. } => rows.len(),
+        RowEffect::Delete { ids, .. } | RowEffect::Erase { ids, .. } => ids.len(),
+        RowEffect::DeletePlaced { rows, .. } | RowEffect::ErasePlaced { rows, .. } => rows.len(),
+    }).fold(0usize, usize::saturating_add).max(1) as u64
+}
+
+fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
+    canonical.unwrap_or_else(|| mutations.saturating_mul(512).saturating_add(1024)).max(512)
+}
+
+impl Staged {
+    fn estimated_bytes(&self) -> u64 {
+        let canonical = self.write.staged_tx.as_ref().and_then(|tx| tx.canonical_request());
+        estimate_bytes(mutations(&self.work.request), canonical.map(|bytes| bytes.as_bytes().len() as u64))
+    }
+}
+
+/// A soft limit on one contiguous prefix. The item crossing a limit stays
+/// in order and intact. No lookahead consumes the following channel entry.
+struct GroupBudget {
+    bytes: u64,
+    mutations: u64,
+}
+
+impl GroupBudget {
+    fn open(database: &WriterCore, staged: &VecDeque<Staged>) -> Self {
+        let mut budget = Self { bytes: MAX_GROUP_BYTES, mutations: database.flush_cut.flow.mutation_limit() };
+        for item in staged {
+            budget.charge(item.estimated_bytes(), mutations(&item.work.request));
+            if budget.full() { break; }
+        }
+        budget
+    }
+
+    fn charge(&mut self, bytes: u64, mutations: u64) {
+        self.bytes = self.bytes.saturating_sub(bytes);
+        self.mutations = self.mutations.saturating_sub(mutations);
+    }
+
+    fn admit(&mut self, work: &Work) {
+        let count = mutations(&work.request);
+        let canonical = work.prefetched.as_ref().and_then(|p| p.resolved.as_ref())
+            .and_then(|resolved| resolved.admission_bytes(&work.request));
+        self.charge(estimate_bytes(count, canonical), count);
+    }
+
+    fn full(&self) -> bool { self.bytes == 0 || self.mutations == 0 }
 }
 
 fn target_depth(database: &WriterCore, configured: usize) -> usize {
@@ -450,14 +492,11 @@ async fn drive(
                     // groups in `staged` until either the batch reaches full capacity/bytes (to
                     // pipeline a full second batch) or the in-flight batch lands (to flush everything
                     // accumulated during the sync in one coalesced fsync instead of fragmenting).
-                    if !flight.is_empty() {
-                        let staged_bytes: u64 = staged.iter().map(|s| estimated_write_bytes(&s.work)).sum();
-                        if staged.len() < capacity && staged_bytes < MAX_GROUP_BYTES {
-                            break;
-                        }
+                    if !flight.is_empty() && staged.len() < capacity && !GroupBudget::open(database, &staged).full() {
+                        break;
                     }
                     let Some(resolved) = ResolvedGroup::drain_bounded(
-                        &mut staged, capacity, MAX_GROUP_BYTES, estimated_write_bytes,
+                        &mut staged, capacity, MAX_GROUP_BYTES, Staged::estimated_bytes,
                     ) else { break };
                     let (waiters, writes, through) = resolved.into_parts();
                     let preparing_at = clock.now();
@@ -550,7 +589,7 @@ async fn drive(
             }
         }
         let limit = if stage.allows_intake() && pending.is_none() && barrier.is_none() && side.held.is_empty()
-            && !turn.yield_due(database)
+            && !turn.yield_due(database) && !GroupBudget::open(database, &staged).full()
         {
             decision_window(database, intake.limit(admitted))
         } else { 0 };
@@ -912,12 +951,15 @@ async fn stage_ready(
     limit: usize,
     side: &mut SideRefresh,
 ) -> usize {
+    let mut budget = GroupBudget::open(database, staged);
+    budget.admit(&first);
     let mut queued = vec![first];
-    fill(input, barrier, &mut queued, decision_window(database, limit).max(1), side);
+    fill(input, barrier, &mut queued, decision_window(database, limit).max(1), side, &mut budget);
     let mut admitted = queued.len();
     stage_batch(database, staged, joined, queued, side).await;
     let seal = loop {
         if admitted == limit { break "resident_limit"; }
+        if budget.full() { break "cost_limit"; }
         if barrier.is_some() { break "barrier"; }
         if side.has_priority() { break "refresh"; }
         if input.is_empty() { break "idle"; }
@@ -926,7 +968,7 @@ async fn stage_ready(
         let mut arrivals = Vec::new();
         let window = decision_window(database, limit - admitted);
         if window == 0 { break "unpublished_pressure"; }
-        fill(input, barrier, &mut arrivals, window, side);
+        fill(input, barrier, &mut arrivals, window, side, &mut budget);
         if arrivals.is_empty() { break "barrier"; }
         admitted += arrivals.len();
         stage_batch(database, staged, joined, arrivals, side).await;
@@ -942,20 +984,19 @@ fn fill(
     queued: &mut Vec<Work>,
     limit: usize,
     side: &SideRefresh,
+    budget: &mut GroupBudget,
 ) {
-    let mut group_bytes: u64 = queued.iter().map(estimated_write_bytes).sum();
-    while queued.len() < limit && barrier.is_none() && !side.has_priority() {
+    while queued.len() < limit && !budget.full() && barrier.is_none() && !side.has_priority() {
         match input.try_recv() {
             Ok(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
                 *barrier = Some(Submission::Write(work));
             }
-            Ok(Submission::Write(work)) if work.batchable() => queued.push(work),
+            Ok(Submission::Write(work)) if work.batchable() => {
+                budget.admit(&work);
+                queued.push(work);
+            }
             Ok(submission) => *barrier = Some(submission),
             Err(_) => break,
-        }
-        if let Some(last) = queued.last() {
-            group_bytes = group_bytes.saturating_add(estimated_write_bytes(last));
-            if group_bytes >= MAX_GROUP_BYTES { break; }
         }
     }
 }
@@ -976,6 +1017,7 @@ pub(super) async fn stage_batch(
     let clock = database.monotonic();
     let deciding = clock.now();
     let drained_batch_size = queued.len();
+    let operations = queued.iter().map(|work| mutations(&work.request)).fold(0u64, u64::saturating_add);
     let before = database.write_state.unpublished.unpublished();
     let staged_before = staged.len();
     let mut distinct = Vec::new();
@@ -1008,9 +1050,13 @@ pub(super) async fn stage_batch(
     }
     let after = database.write_state.unpublished.unpublished();
     let added = staged.len().saturating_sub(staged_before);
+    let elapsed = clock.now().saturating_duration_since(deciding);
     database.flush_cut.flow.observe_group(after.saturating_sub(before), added);
+    if added > 0 { database.flush_cut.flow.observe_decision(elapsed, operations); }
     tracing::debug!(target: "rtdb::writer::flow", database = %database.options.database,
         before_bytes = before, after_bytes = after, staged_writes = added,
+        decision_batch_us = elapsed.as_micros() as u64, mutations = operations,
+        cost_limit = database.flush_cut.flow.mutation_limit(),
         reserved_bytes = after.saturating_sub(before), live_bytes = database.state().transactions.head().live().live_batch_bytes());
     side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
@@ -1483,6 +1529,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival() {
+        use rtdb_typed::submit::{Mutation, Submit};
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.serving().unwrap().pipeline.generation();
+        let typed = |key, count| GuardedWrite::adapter([4; 32], Submit {
+            fence_lineage: None, database_id: [1; 32],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+            guards: vec![], alternative: None, within: None,
+            ops: (0..count).map(|id: u8| {
+                let mut add = super::super::transact_kind_tests::add();
+                add.id = vec![id];
+                Mutation::Add(add)
+            }).collect(),
+        });
+        let (first, _) = work(typed(1, 50), epoch, basis);
+        let (second, _) = work(typed(2, 100), epoch, basis);
+        let (third, _) = work(put(3, 3, "next"), epoch, basis);
+        let (send, mut input) = mpsc::channel(3);
+        send.try_send(Submission::Write(second)).unwrap();
+        send.try_send(Submission::Write(third)).unwrap();
+        send.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
+        let side = SideRefresh::default();
+        let mut budget = GroupBudget { bytes: MAX_GROUP_BYTES, mutations: 120 };
+        budget.admit(&first);
+        assert_eq!(budget.mutations, 70);
+        let mut barrier = None;
+        let mut arrivals = Vec::new();
+        fill(&mut input, &mut barrier, &mut arrivals, 3, &side, &mut budget);
+        assert_eq!(arrivals.len(), 1);
+        assert_eq!(mutations(&arrivals[0].request), 100);
+        assert_eq!(budget.bytes, MAX_GROUP_BYTES - 2 * 1024 - 150 * 512);
+        assert!(budget.full());
+        fill(&mut input, &mut barrier, &mut arrivals, 3, &side, &mut budget);
+        assert_eq!(input.len(), 2);
+        assert!(barrier.is_none());
+        let mut next = GroupBudget::open(&writer, &VecDeque::new());
+        let mut rest = Vec::new();
+        fill(&mut input, &mut barrier, &mut rest, 3, &side, &mut next);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].request.key, put(3, 3, "next").key);
+        assert!(matches!(barrier, Some(Submission::Flush(_))));
+    }
+
+    #[tokio::test]
+    async fn staged_group_uses_canonical_size_after_consuming_read_evidence() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.serving().unwrap().pipeline.generation();
+        let (first, _) = work(put(1, 1, &"x".repeat(8192)), epoch, basis);
+        let expected = first.request.canonical_request().unwrap().as_bytes().len() as u64;
+        let mut staged = VecDeque::new();
+        stage_batch(&mut writer, &mut staged, &mut JoinedRetries::default(), vec![first], &mut SideRefresh::default()).await;
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].estimated_bytes(), expected);
+        let mut budget = GroupBudget { bytes: 1024, mutations: 1 };
+        budget.charge(staged[0].estimated_bytes(), 1);
+        assert!(budget.full());
+        assert_eq!(ResolvedGroup::drain_bounded(&mut staged, 1, 1024, Staged::estimated_bytes)
+            .unwrap().into_parts().0.len(), 1);
+    }
+
+    #[tokio::test]
     async fn rewound_reads_keep_order_and_leave_the_new_stamp_to_the_writer() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -1565,14 +1678,15 @@ mod tests {
         arrivals.try_send(Submission::Write(retry)).unwrap();
         arrivals.try_send(Submission::Write(ready)).unwrap();
         let mut arrivals_batch = Vec::new();
-        fill(&mut input, &mut barrier, &mut arrivals_batch, 2, &side);
+        let mut budget = GroupBudget::open(&writer, &staged);
+        fill(&mut input, &mut barrier, &mut arrivals_batch, 2, &side, &mut budget);
         stage_batch(&mut writer, &mut staged, &mut joined, arrivals_batch, &mut side).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(staged[0].work.request.key, put(3, 3, "ready").key);
         assert_eq!(side.blocked_keys[&first.key()].len(), 1);
         arrivals.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
         send.send(vec![first]).await.unwrap();
-        fill(&mut input, &mut barrier, &mut Vec::new(), 1, &side);
+        fill(&mut input, &mut barrier, &mut Vec::new(), 1, &side, &mut budget);
         assert!(barrier.is_none());
         assert_eq!(input.len(), 1);
         let prefix = side.ready().await;

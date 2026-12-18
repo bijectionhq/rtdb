@@ -554,7 +554,12 @@ rule GroupCommitQueuedWrites {
     -- A turn before a waiting publication admits at most one window.
     -- Refusals, replays and joined retries consume one admission and do not renew it.
     -- A ready checkpoint or due flush policy closes foreground refill, and a ready oldest outcome takes precedence over intake.
-    -- Each intake collects immediately ready arrivals until its original limit, an empty channel, a barrier, a waiting control or due expiry.
+    -- Each intake collects immediately ready arrivals until its original limit, the open group's cost target, an empty channel, a barrier, a waiting control or due expiry.
+    -- The writer charges both possible branches of typed mutations or row effects and the estimated request bytes across intake passes.
+    -- A decision time estimate per mutation adjusts the next group's soft limit.
+    -- The request reaching a limit stays whole, and the next arrival remains in the channel.
+    -- A full staged group can dispatch as soon as the seat allows, including behind an older append.
+    -- A refresh or rewind keeps its place and cannot acquire a second admission from the estimate.
     -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.

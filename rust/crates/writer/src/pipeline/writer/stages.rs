@@ -28,7 +28,7 @@ impl ResolvedGroup {
         staged: &mut VecDeque<Staged>,
         capacity: usize,
         max_bytes: u64,
-        estimate_bytes: impl Fn(&Work) -> u64,
+        estimate_bytes: impl Fn(&Staged) -> u64,
     ) -> Option<Self> {
         let front = staged.front()?;
         if capacity == 0 {
@@ -42,7 +42,7 @@ impl ResolvedGroup {
         while writes.len() < capacity
             && staged.front().is_some_and(|next| next.write.at == position && next.write.entry.epoch == epoch)
         {
-            let next_bytes = estimate_bytes(&staged.front().expect("checked queue").work);
+            let next_bytes = estimate_bytes(staged.front().expect("checked queue"));
             if !writes.is_empty() && batch_bytes.saturating_add(next_bytes) > max_bytes {
                 break;
             }

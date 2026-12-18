@@ -275,7 +275,12 @@ The seat adapts the number of Logkeeper appends in flight beneath the configured
 While in-flight groups already fill the seat's current effective depth, the burst holds preparing and sending the next batch while still admitting arrivals into the staged queue so they coalesce instead of freezing into small unclaimed groups.
 The ordered writer uses the free resident slots and remaining turn budget to limit admission.
 Increasing append depth does not reduce the number of immediately ready writes eligible for one group.
-The staged queue is the open group until ready arrivals run out, the resident limit is reached, or a barrier, control or expiry requires a yield.
+The staged queue is the open group until ready arrivals run out, a resident or cost limit is reached, or a barrier, control or expiry requires a yield.
+The passive flow estimate targets 100 ms of decision time per intake and reacts immediately to slower work while decaying gradually after a faster sample.
+Each request costs at least one operation, counting typed mutations or affected rows across both branches.
+The same intake also spends a soft 2 MiB byte allowance across passes, using prepared request sizes where available and the canonical request after staging.
+Neither estimate replaces exact memory admission, the seat's encoded limits or keeper time checks.
+The writer keeps the last transaction whole and leaves the next queued request in place until the group can drain.
 No batching timer delays a lone write.
 Only contiguous positions leave the queue together and the log enforces encoded byte and record limits.
 The commit stream reports the seal reason, queued and staged counts, encoded bytes, effective depth and pending groups.
