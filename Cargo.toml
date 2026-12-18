@@ -91,6 +91,7 @@ rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-trust = { path = "rust/crates/trust" }
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04" }
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04" }
 logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04", default-features = false }
 logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04" }
 logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9dedcbd52dfb2813bdccc3c3fa811f5225d9cc04" }

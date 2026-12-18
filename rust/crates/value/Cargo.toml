@@ -18,6 +18,7 @@ base64 = { workspace = true, optional = true }
 bigdecimal.workspace = true
 half = { workspace = true, optional = true }
 indexmap.workspace = true
+logkeeper-law.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

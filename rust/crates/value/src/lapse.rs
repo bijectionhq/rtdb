@@ -7,28 +7,32 @@
 //! holds, scoped holds, adapter receipts, publication keys, and retry horizons lapse here.
 //! `rtdb_reclaim::kernel_step::retention_hold_step` states the same law for a dropped database's hold over plain
 //! integers, because its proof mount imports nothing; the two must agree (PROOF-TASKS "One lapse law").
+//!
+//! Every scalar rule here is Logkeeper's (`logkeeper_law::lease`, `logkeeper_law::clock`), the one copy of each X-7
+//! lease and clock judgment (Kernel8 lane 01, C15-02). This module only converts RTDB's [`Timestamp`] and
+//! [`Duration`] to microseconds and delegates: `Timestamp(t)` is `t` µs, elapsed times and budgets round up to whole
+//! microseconds, and a lease length or notice window rounds down, so no conversion lengthens a lease.
 
 use std::time::Duration;
 
 use crate::timestamp::Timestamp;
 
-/// Default X-7 maximum amount (µs) an honest keeper's signed time may lag true UTC (`ClockBounds::DEFAULT.max_behind_us`).
-pub const DEFAULT_MAX_BEHIND_US: u64 = 500_000;
+pub use logkeeper_law::{DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM, LEASE_PRECISION_US};
 
-/// Default X-7 maximum amount (µs) an honest keeper's signed time may lead true UTC (`ClockBounds::DEFAULT.max_ahead_us`):
-/// 500 ms host clock dispersion plus 1 s restarted-keeper reservation.
-pub const DEFAULT_MAX_AHEAD_US: u64 = 1_500_000;
+/// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
+fn micros_up(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).unwrap_or(u64::MAX)
+}
 
-/// Default X-7 monotonic/boot clock rate tolerance in parts per million (`ClockBounds::DEFAULT.max_rate_ppm`).
-pub const DEFAULT_MAX_RATE_PPM: u32 = 500;
-
-/// Timer quantization margin (µs) reserved alongside rate drift, matching `logkeeper_law::LEASE_PRECISION_US`.
-pub const LEASE_PRECISION_US: u64 = 1_000;
+/// `duration` in whole microseconds, rounded down; a duration past `u64::MAX` µs saturates.
+fn micros_down(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
+}
 
 /// Whether the lease ending at `deadline` has lapsed under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
-/// lower bound on now (`earliest_end_us <= t_end`) the caller holds.
+/// lower bound on now (`earliest_end_us <= t_end`) the caller holds (`logkeeper_law::irreversible_expiry_reached`).
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    witnessed_lo.is_some_and(|lo| lo >= deadline)
+    logkeeper_law::irreversible_expiry_reached(deadline.0, witnessed_lo.map(|lo| lo.0))
 }
 
 /// Converts a raw folded keeper lower bound `raw_lower` into a true-time-safe lower bound by subtracting the X-7
@@ -56,66 +60,43 @@ pub fn deadline(start: Timestamp, duration: Duration) -> Timestamp {
     Timestamp(start.0.saturating_add(micros))
 }
 
-/// Inflates a local monotonic/boot clock duration `duration` by `max_rate_ppm` plus [`LEASE_PRECISION_US`]:
-/// `ceil(duration_us * 1_000_000 / (1_000_000 - max_rate_ppm)) + LEASE_PRECISION_US`, saturating at `u64::MAX` µs.
-/// Invalid `max_rate_ppm >= 1_000_000` fails closed to `Duration::from_micros(u64::MAX)`.
+/// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
+/// inflated by `max_rate_ppm` plus [`LEASE_PRECISION_US`] (`logkeeper_law::key_lease_wait_us`), saturating at
+/// `u64::MAX` µs. Invalid `max_rate_ppm >= 1_000_000` fails closed to `Duration::from_micros(u64::MAX)`.
 pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
-    if max_rate_ppm >= 1_000_000 {
-        return Duration::from_micros(u64::MAX);
-    }
-    let whole = duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0);
-    let denom = 1_000_000u128 - u128::from(max_rate_ppm);
-    let inflated = whole
-        .checked_mul(1_000_000u128)
-        .map(|num| num / denom + u128::from(num % denom != 0))
-        .and_then(|ceil| u64::try_from(ceil).ok())
-        .unwrap_or(u64::MAX);
-    Duration::from_micros(inflated.saturating_add(LEASE_PRECISION_US))
+    Duration::from_micros(logkeeper_law::key_lease_wait_us(micros_up(duration), max_rate_ppm))
 }
 
 /// Overflow-checked expiry deadline for a local-clock lease of `duration` started at or before true-time upper bound
-/// `start_upper` (`t_begin <= start_upper`): adds `rate_inflated(duration, max_rate_ppm)` to `start_upper`.
+/// `start_upper` (`t_begin <= start_upper`): `start_upper` plus [`rate_inflated`]
+/// (`logkeeper_law::safe_expiry_deadline`).
 pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max_rate_ppm: u32) -> Option<Timestamp> {
-    let wait = rate_inflated(duration, max_rate_ppm);
-    let delta = i64::try_from(wait.as_micros()).ok()?;
-    start_upper.0.checked_add(delta).map(Timestamp)
+    logkeeper_law::safe_expiry_deadline(start_upper.0, micros_up(duration), max_rate_ppm).map(Timestamp)
 }
 
 /// Whether a lease holder whose confirmed lease runs for `lease` still safely excludes any successor `elapsed`
 /// monotonic/boot time after the local send of its last confirmed claim or renewal, reserving two-sided rate drift
-/// (`2 * max_rate_ppm`), [`LEASE_PRECISION_US`], and `skew_budget`. Immune to host wall-clock backwards jumps.
+/// (`2 * max_rate_ppm`), [`LEASE_PRECISION_US`], and `skew_budget` (`logkeeper_law::holder_lease_holds_us`). Immune to
+/// host wall-clock backwards jumps. `elapsed` and `skew_budget` round up, `lease` rounds down.
 pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Duration, max_rate_ppm: u32) -> bool {
-    let two_rate = max_rate_ppm.saturating_mul(2);
-    if two_rate >= 1_000_000 {
-        return false;
-    }
-    let micros = |duration: Duration, up: bool| {
-        let whole = duration.as_micros() + u128::from(up && duration.subsec_nanos() % 1_000 != 0);
-        u64::try_from(whole).unwrap_or(u64::MAX)
-    };
-    let lease_us = micros(lease, false);
-    let skew_us = micros(skew_budget, true);
-    let worst_elapsed_us = micros(rate_inflated(elapsed, two_rate), true);
-    worst_elapsed_us < lease_us && skew_us < lease_us - worst_elapsed_us
+    logkeeper_law::holder_lease_holds_us(micros_up(elapsed), micros_down(lease), micros_up(skew_budget), max_rate_ppm)
 }
 
-/// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` strictly
-/// exceeds the X-7 uncertainty band (`max_behind_us + max_ahead_us`) plus `min_renewal_budget`.
+/// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
+/// down) strictly exceeds the X-7 uncertainty band (`max_behind_us + max_ahead_us`) plus `min_renewal_budget` (rounded
+/// up) (`logkeeper_law::renewal_notice_sufficient`).
 pub fn renewal_notice_sufficient(
     notice: Duration,
     max_behind_us: u64,
     max_ahead_us: u64,
     min_renewal_budget: Duration,
 ) -> bool {
-    let notice_us = u64::try_from(notice.as_micros()).unwrap_or(u64::MAX);
-    let min_budget_us = u64::try_from(
-        min_renewal_budget.as_micros() + u128::from(min_renewal_budget.subsec_nanos() % 1_000 != 0),
+    logkeeper_law::renewal_notice_sufficient(
+        micros_down(notice),
+        max_behind_us,
+        max_ahead_us,
+        micros_up(min_renewal_budget),
     )
-    .unwrap_or(u64::MAX);
-    max_behind_us
-        .checked_add(max_ahead_us)
-        .and_then(|band| band.checked_add(min_budget_us))
-        .is_some_and(|required| notice_us > required)
 }
 
 #[cfg(test)]
