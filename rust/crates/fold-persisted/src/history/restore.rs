@@ -201,6 +201,7 @@ impl IndexHead {
             live: _, // keep: the marker's census section replaces it
             limits: _, // keep: configuration
             structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
+            cold_index: _, // keep: cold manifests stay referenced and inherited runs are clipped by the restore's ForkCap
         } = self;
         lineage.restore(restore)?;
         definitions.restore(position, changed);

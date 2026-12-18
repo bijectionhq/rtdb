@@ -73,7 +73,67 @@ impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
     pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
         let applied_version = meta.head().basis.version();
+        let snapshot = attach_cold_archives(snapshot, &meta);
         Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta, applied_version, recorded_cut: None }
+    }
+
+    /// Returns `table`'s compact cold archive root from this head's metadata, if non-empty.
+    pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
+        self.meta.cold_archive(table)
+    }
+
+    /// Replaces `table`'s [`rtdb_catalog::ColdArchiveRoot`] on this head and its snapshot view.
+    pub fn with_cold_archive(
+        &self,
+        table: TableRef,
+        archive: rtdb_catalog::ColdArchiveRoot,
+    ) -> Result<Self> {
+        let meta = Arc::new(self.meta.with_cold_archive(table, archive)?);
+        Ok(self.clone().with_meta(meta))
+    }
+
+    /// Atomically offloads aged historical runs out of `table`'s hot [`TrieCatalog`] into an immutable
+    /// [`rtdb_catalog::ColdManifest`] and records its summary in `DbHead` and `Snapshot`.
+    pub fn offload_to_cold_manifest(
+        &self,
+        table: &TableRef,
+        runs: Vec<rtdb_catalog::ColdRunEntry>,
+        manifest_key: rtdb_blob::key::ObjectKey,
+    ) -> Result<(Self, rtdb_catalog::ColdManifest, rtdb_catalog::ColdManifestSummary)> {
+        let outcome = self.snapshot().trie_catalog().offload_to_cold_manifest(table, runs, manifest_key)?;
+        let archive = outcome.catalog.cold_archive(table).cloned().unwrap_or_default();
+        let meta = Arc::new(self.meta.with_cold_archive(table.clone(), archive)?);
+        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(outcome.catalog));
+        let next = Self::new(snapshot, Arc::clone(self.catalog()), meta)
+            .with_applied_version(self.applied_version)
+            .with_recorded_cut(self.recorded_cut);
+        Ok((next, outcome.manifest, outcome.summary))
+    }
+
+    /// Atomically replaces one [`rtdb_catalog::ColdManifestSummary`] in `table`'s cold archive.
+    pub fn replace_cold_manifest(
+        &self,
+        table: &TableRef,
+        old_manifest_key: &rtdb_blob::key::ObjectKey,
+        new_summary: rtdb_catalog::ColdManifestSummary,
+    ) -> Result<Self> {
+        let meta = Arc::new(self.meta.replace_cold_manifest(table, old_manifest_key, new_summary)?);
+        Ok(self.clone().with_meta(meta))
+    }
+
+    /// O(1) crypto-shredding catalog transition removing compartment-aligned cold manifest summaries
+    /// for `table` once their `keyhome` unit key is retired.
+    pub fn retire_compartment_runs(
+        &self,
+        table: &TableRef,
+        compartment_unit: rtdb_value::unit_digest::UnitDigest,
+        erase_cut: Version,
+    ) -> (Self, rtdb_catalog::CompartmentRetirement) {
+        let (meta, retirement) = self.meta.retire_compartment_runs(table, compartment_unit, erase_cut);
+        if retirement.retired_manifests.is_empty() {
+            return (self.clone(), retirement);
+        }
+        (self.clone().with_meta(Arc::new(meta)), retirement)
     }
 
     pub fn applied_version(&self) -> Version { self.applied_version }
@@ -829,6 +889,18 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
         .or_else(|| live.latest_completed_tx().map(|key| key.system_time))
         .unwrap_or(Timestamp(0));
     live.absorb(TransactionKey { tx_id, system_time }).map(Some)
+}
+
+/// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
+fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
+    let archives = meta.cold_index().tables();
+    if archives.is_empty() && snapshot.trie_catalog().cold_archives().next().is_none() {
+        return snapshot;
+    }
+    match snapshot.trie_catalog().with_cold_archives(archives) {
+        Ok(tries) => snapshot.with_trie_catalog(Arc::new(tries)),
+        Err(_) => snapshot,
+    }
 }
 
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.

@@ -199,3 +199,10 @@ One witness advance publishes the new root and its verified inventory references
 An exact reach addition invalidates an older negative proof even if the added reference has since been released.
 The model separates Logkeeper's checked floor from the family grant, and resolves a delayed effect against the condemned incarnation after a fresh allocation.
 Production adoption of these transitions waits for the E4 cutover and the joint recovery and producer contracts.
+
+## Cold manifest erasure settlement and lineage accounting
+
+`rtdb-reclaim::cold_erasure` owns pure Band-2 settlement planning, verification, compartment retirement, and lineage reachability decisions over hierarchical cold manifests (`ColdManifestRef`, `ColdManifestInventory`).
+`plan_cold_erasure_settlement` and `verify_cold_erasure_settlement` skip every `ColdManifestRef` with `erase_settled_through >= target_erase_cut` in O(1), keeping physical erasure walks proportional to affected manifests.
+`plan_compartment_retirement` admits O(1) crypto-shredding retirement of compartment-aligned cold manifests only after `keyhome` confirms the compartment unit key is retired across every region (`PunctureReachesEveryRegion`).
+`ColdManifestInventory`, `reach_with_cold`, and `decide_cold_object_removal` project every live `ColdManifest` key and every cold data, metadata, and `PageView` patch object it references into `ReachEvidence` across retained roots and fork birth edges, failing closed (`MissingColdEvidence::ColdManifestObjects`) if a referenced manifest's object set is absent so garbage collection never deletes a live cold run.

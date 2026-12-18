@@ -21,12 +21,23 @@ pub(super) struct Reader<'a> {
     pub(super) position: i64,
     pub(super) at_head: bool,
     pub(super) prefetch: PrefetchConfig,
+    pub(super) cold_window: Option<crate::persisted::ColdReadWindow>,
 }
 
 impl<'a> Reader<'a> {
     pub(super) fn new(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
         let (snapshot, position, at_head) = view_at(head, cut)?;
-        Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head, prefetch: PrefetchConfig::default() })
+        Ok(Self {
+            snapshot,
+            storage,
+            memory,
+            cancellation: CancellationToken::new(),
+            cut,
+            position,
+            at_head,
+            prefetch: PrefetchConfig::default(),
+            cold_window: None,
+        })
     }
 
     pub(super) fn with_prefetch(mut self, prefetch: PrefetchConfig) -> Self {
@@ -34,17 +45,66 @@ impl<'a> Reader<'a> {
         self
     }
 
+    #[allow(dead_code)]
+    pub(super) fn with_cold_window(mut self, window: crate::persisted::ColdReadWindow) -> Self {
+        self.cold_window = Some(window);
+        self
+    }
+
     /// A reader of every version at or below `head`'s cut, historical files included.
     pub(super) fn history(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let mut reader = Self::new(head, storage, head.cut(), memory)?;
         reader.at_head = false;
+        reader.cold_window = Some(crate::persisted::ColdReadWindow::Range {
+            from: Timestamp::MIN,
+            to: reader.cut.system_time,
+        });
         Ok(reader)
     }
 
     /// A reader of every version `snapshot` holds, historical files included.
     pub(super) fn whole(snapshot: Snapshot, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self {
         let cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], u64::MAX), system_time: Timestamp::MAX };
-        Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position: i64::MAX, at_head: false, prefetch: PrefetchConfig::default() }
+        Self {
+            snapshot,
+            storage,
+            memory,
+            cancellation: CancellationToken::new(),
+            cut,
+            position: i64::MAX,
+            at_head: false,
+            prefetch: PrefetchConfig::default(),
+            cold_window: Some(crate::persisted::ColdReadWindow::Range {
+                from: Timestamp::MIN,
+                to: Timestamp::MAX,
+            }),
+        }
+    }
+
+    fn effective_cold_window(&self) -> crate::persisted::ColdReadWindow {
+        if let Some(window) = self.cold_window {
+            return window;
+        }
+        if self.at_head {
+            crate::persisted::ColdReadWindow::Head { warm_floor: self.cut.system_time }
+        } else {
+            crate::persisted::ColdReadWindow::AsOf { as_of: self.cut.system_time }
+        }
+    }
+
+    /// Resolves overlapping cold runs from `table`'s [`rtdb_catalog::ColdArchiveRoot`] through `BufferPool`.
+    /// Present-time OLTP reads skip cold archives completely in memory with zero `BufferPool` I/O.
+    pub(super) async fn resolve_cold_files(&self, table: &TableRef, iid: Option<Iid>) -> Result<Vec<CatalogTrie>> {
+        crate::persisted::load_cold_tries(
+            &self.snapshot,
+            self.storage,
+            &self.memory,
+            table,
+            self.effective_cold_window(),
+            iid,
+            None,
+        )
+        .await
     }
 
     pub(super) fn admits(&self, event: &StoredEvent) -> bool {
@@ -125,7 +185,8 @@ impl<'a> Reader<'a> {
         use crate::persisted::{page_reader, point_routes::Files};
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
-        for trie in self.files(table, selected.point()) {
+        let cold_tries = self.resolve_cold_files(table, selected.point()).await?;
+        for trie in self.files(table, selected.point()).into_iter().chain(cold_tries.iter()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
             if let Some(prefixes) = trie.iids {
@@ -231,7 +292,8 @@ impl<'a> Reader<'a> {
         use crate::persisted::{page_reader, point_routes::Files};
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
-        for trie in self.files(table, selected.point()) {
+        let cold_tries = self.resolve_cold_files(table, selected.point()).await?;
+        for trie in self.files(table, selected.point()).into_iter().chain(cold_tries.iter()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
             if let Some(prefixes) = trie.iids {
@@ -286,7 +348,8 @@ impl<'a> Reader<'a> {
         let page_meets = |columns: &rtdb_format::metadata::LeafStatistics<'_>| columns.root_column("_id")
             .and_then(|column| column.byte_bounds())
             .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
-        for trie in self.files(table, None) {
+        let cold_tries = self.resolve_cold_files(table, None).await?;
+        for trie in self.files(table, None).into_iter().chain(cold_tries.iter()) {
             let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
             crate::persisted::page_reader::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
         }
@@ -473,7 +536,9 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        let tries = self.history_files(table);
+        let cold_tries = self.resolve_cold_files(table, None).await?;
+        let mut tries = self.history_files(table);
+        tries.extend(cold_tries.iter());
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in &tries { keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
@@ -786,7 +851,9 @@ impl<'a> Reader<'a> {
         });
         let source_columns = with_units.as_deref().or(put_columns);
 
-        let tries = self.history_files(table);
+        let cold_tries = self.resolve_cold_files(table, None).await?;
+        let mut tries = self.history_files(table);
+        tries.extend(cold_tries.iter());
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in &tries {

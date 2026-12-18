@@ -47,6 +47,32 @@ pub struct ReachEvidence {
 }
 
 impl ReachEvidence {
+    /// Records a live `ColdManifest` object and every cold data, metadata, and overlay object
+    /// it references as reachable from `root`, so garbage collection never reclaims a referenced cold run.
+    pub fn add_cold_manifest_for_root(
+        &mut self,
+        root: CatalogRoot,
+        manifest_key: ObjectKey,
+        referenced_objects: impl IntoIterator<Item = ObjectKey>,
+    ) {
+        let entry = self.root_objects.entry(root).or_default();
+        entry.insert(manifest_key);
+        entry.extend(referenced_objects);
+    }
+
+    /// Records an inherited cold manifest and every cold run object it references on a fork `birth` root.
+    pub fn add_cold_manifest_for_birth(
+        &mut self,
+        birth: CatalogRoot,
+        manifest_key: ObjectKey,
+        referenced_objects: impl IntoIterator<Item = ObjectKey>,
+    ) {
+        self.birth_index_pages.entry(birth).or_default().insert(manifest_key.clone());
+        let shared = self.birth_historical_objects.entry(birth).or_default();
+        shared.insert(manifest_key);
+        shared.extend(referenced_objects);
+    }
+
     fn roots_reach(&self, roots: &BTreeSet<CatalogRoot>, key: &ObjectKey) -> Result<bool, MissingEvidence> {
         for root in roots {
             let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;

@@ -1,0 +1,229 @@
+//! Compact per-table cold-manifest index carried in [`super::IndexHead`] and [`super::DbHead`].
+//!
+//! Each table maps to a [`ColdArchiveRoot`] holding only compact [`ColdManifestSummary`] records.
+//! Because this snapshot carries table names, it is stored on the sealed schema page alongside
+//! `Definitions` and `Lineage` (keeping the top page name-free) and omitted completely when empty.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use prost::Message;
+use rtdb_blob::key::ObjectKey;
+use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, CompartmentRetirement};
+use rtdb_value::{
+    coord::Version,
+    error::Result,
+    id::TableRef,
+    schema::{Schema, SchemaId},
+    timestamp::Timestamp,
+    unit_digest::UnitDigest,
+};
+
+use super::snapshots::{invalid, malformed};
+use crate::{
+    proto::{self, cold_archive_index as wire},
+    schemas::{COLD_ARCHIVE_INDEX_ID, COLD_ARCHIVE_INDEX_NAME},
+};
+
+/// Compact per-table map of [`ColdArchiveRoot`] summaries stored in [`super::IndexHead`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ColdArchiveIndex(BTreeMap<TableRef, ColdArchiveRoot>);
+
+impl ColdArchiveIndex {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn get(&self, table: &TableRef) -> Option<&ColdArchiveRoot> {
+        self.0.get(table).filter(|archive| !archive.is_empty())
+    }
+
+    pub fn tables(&self) -> &BTreeMap<TableRef, ColdArchiveRoot> {
+        &self.0
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&TableRef, &ColdArchiveRoot)> {
+        self.0.iter()
+    }
+
+    /// All live immutable cold-manifest object keys referenced across every table in this head.
+    pub fn manifest_keys(&self) -> BTreeSet<ObjectKey> {
+        self.0
+            .values()
+            .flat_map(|archive| archive.manifest_keys().cloned())
+            .collect()
+    }
+
+    /// Replaces `table`'s cold archive root, dropping the table entry when empty.
+    pub fn with_table_archive(&self, table: TableRef, archive: ColdArchiveRoot) -> Result<Self> {
+        archive.validate()?;
+        let mut next = self.0.clone();
+        if archive.is_empty() {
+            next.remove(&table);
+        } else {
+            next.insert(table, archive);
+        }
+        Ok(Self(next))
+    }
+
+    /// Atomically replaces one manifest summary in `table`'s cold archive root.
+    pub fn replace_manifest(
+        &self,
+        table: &TableRef,
+        old_manifest_key: &ObjectKey,
+        new_summary: ColdManifestSummary,
+    ) -> Result<Self> {
+        let mut next = self.0.clone();
+        let archive = next
+            .get_mut(table)
+            .ok_or_else(|| invalid(format!("Table {table} has no cold archive")))?;
+        archive.replace_summary(old_manifest_key, new_summary)?;
+        Ok(Self(next))
+    }
+
+    /// O(1) crypto-shredding retirement of compartment-aligned cold manifest summaries for `table`.
+    pub fn retire_compartment(
+        &self,
+        table: &TableRef,
+        compartment_unit: UnitDigest,
+        erase_cut: Version,
+    ) -> (Self, CompartmentRetirement) {
+        let Some(existing) = self.0.get(table) else {
+            return (self.clone(), CompartmentRetirement::default());
+        };
+        let mut updated = existing.clone();
+        let retirement = updated.retire_compartment(compartment_unit, erase_cut);
+        if retirement.retired_manifests.is_empty() {
+            return (self.clone(), retirement);
+        }
+        let mut next = self.0.clone();
+        if updated.is_empty() {
+            next.remove(table);
+        } else {
+            next.insert(table.clone(), updated);
+        }
+        (Self(next), retirement)
+    }
+}
+
+impl Schema for ColdArchiveIndex {
+    const NAME: &'static str = COLD_ARCHIVE_INDEX_NAME;
+    const ID: SchemaId = COLD_ARCHIVE_INDEX_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.0.is_empty() {
+            return Err(invalid("An empty cold archive index is omitted from checkpoints"));
+        }
+        let mut tables = Vec::with_capacity(self.0.len());
+        for (table, archive) in &self.0 {
+            archive.validate()?;
+            if archive.is_empty() {
+                return Err(invalid(format!("Cold archive entry for {table} is empty")));
+            }
+            let manifests = archive
+                .manifests
+                .iter()
+                .map(|summary| wire::Summary {
+                    manifest_key: summary.manifest_key.as_str().to_owned(),
+                    min_system_from: summary.min_system_from.0,
+                    max_system_from: summary.max_system_from.0,
+                    min_recency: summary.min_recency.0,
+                    max_recency: summary.max_recency.0,
+                    run_count: summary.run_count,
+                    byte_len: summary.byte_len,
+                    erase_settled_through: summary.erase_settled_through.0,
+                    compartment: summary.compartment.map(|unit| unit.0.to_vec()),
+                    max_through: summary.max_through.0,
+                })
+                .collect();
+            tables.push(wire::TableArchive {
+                schema: table.schema.clone(),
+                table: table.table.clone(),
+                manifests,
+            });
+        }
+        Ok(proto::ColdArchiveIndex { tables }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let message = proto::ColdArchiveIndex::decode(bytes).map_err(malformed)?;
+        if message.tables.is_empty() {
+            return Err(invalid("A cold archive index snapshot must not be empty"));
+        }
+        let mut index = BTreeMap::new();
+        for entry in message.tables {
+            if entry.schema.is_empty() || entry.table.is_empty() {
+                return Err(invalid("A cold archive table entry requires non-empty schema and table names"));
+            }
+            if entry.manifests.is_empty() {
+                return Err(invalid("A cold archive table entry must hold at least one manifest summary"));
+            }
+            let table = TableRef::new(entry.schema, entry.table);
+            let mut root = ColdArchiveRoot::default();
+            for summary in entry.manifests {
+                let manifest_key = ObjectKey::new(summary.manifest_key)
+                    .map_err(|error| invalid(format!("Invalid cold manifest key: {error}")))?;
+                let compartment = summary
+                    .compartment
+                    .map(|bytes| {
+                        <[u8; 32]>::try_from(bytes.as_slice())
+                            .map(UnitDigest)
+                            .map_err(|_| invalid("A cold manifest compartment digest must be 32 bytes"))
+                    })
+                    .transpose()?;
+                root.push_summary(ColdManifestSummary {
+                    manifest_key,
+                    min_system_from: Timestamp(summary.min_system_from),
+                    max_system_from: Timestamp(summary.max_system_from),
+                    min_recency: Timestamp(summary.min_recency),
+                    max_recency: Timestamp(summary.max_recency),
+                    run_count: summary.run_count,
+                    byte_len: summary.byte_len,
+                    erase_settled_through: Version(summary.erase_settled_through),
+                    compartment,
+                    max_through: Version(summary.max_through),
+                })?;
+            }
+            if index.insert(table, root).is_some() {
+                return Err(invalid("A cold archive index snapshot repeats a table"));
+            }
+        }
+        Ok(Self(index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::schema::Framed;
+
+    use super::*;
+
+    #[test]
+    fn cold_archive_index_round_trips_through_framed_snapshot() -> Result<()> {
+        let table = TableRef::new("public", "ledger");
+        let tenant = UnitDigest::of(b"tenant-01");
+        let summary = ColdManifestSummary {
+            manifest_key: ObjectKey::new("tables/1/cold/m0001.rcm").unwrap(),
+            min_system_from: Timestamp(100),
+            max_system_from: Timestamp(500),
+            min_recency: Timestamp(200),
+            max_recency: Timestamp(900),
+            run_count: 64,
+            byte_len: 1_048_576,
+            erase_settled_through: Version(42),
+            compartment: Some(tenant),
+            max_through: Version(100),
+        };
+        let mut root = ColdArchiveRoot::default();
+        root.push_summary(summary)?;
+        let index = ColdArchiveIndex::default().with_table_archive(table, root)?;
+        let encoded = Framed::encode(&index)?.into_untyped();
+        let decoded: ColdArchiveIndex = encoded.decode()?;
+        assert_eq!(decoded, index);
+        assert!(Framed::encode(&ColdArchiveIndex::default()).is_err());
+        Ok(())
+    }
+}

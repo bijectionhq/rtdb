@@ -468,6 +468,14 @@ impl Snapshot {
 
     pub fn table_entry(&self, table: &TableRef) -> Option<&TableEntry> { self.visible.table_catalog.entry(table) }
     pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
+    /// Compact cold archive root for `table`, if this snapshot has offloaded cold manifests.
+    pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
+        self.visible.trie_catalog.cold_archive(table)
+    }
+    /// Inherited [`rtdb_catalog::ForkCap`] clipping a cold manifest or cold run admitted at or before `through`.
+    pub fn inherited_cold_cap(&self, table: &TableRef, through: Version) -> Option<rtdb_catalog::ForkCap> {
+        self.mask_history.as_ref().and_then(|meta| meta.inherited_file_cap(table, through))
+    }
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
     /// change feed from an old position reads no file that ends before it.
     pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Vec<&CatalogTrie> {

@@ -4,6 +4,8 @@ use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKin
 
 pub const ADMISSION: Code = Code::new("rtdb.index/admission", Kind::Fault(FaultKind::Internal));
 pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+/// A cold manifest or cold-archive transition is malformed or violates cold-manifest invariants.
+pub const COLD_MANIFEST: Code = Code::new("rtdb.catalog/cold-manifest", Kind::Fault(FaultKind::Internal));
 pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
     Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
 /// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it

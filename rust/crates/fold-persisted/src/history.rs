@@ -5,6 +5,7 @@
 
 mod address_history;
 mod clearance;
+mod cold_archive;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::EventAdmission;
 use clearance::TotalClearance;
@@ -61,6 +62,7 @@ pub use structural_epochs::{
     DomainAdvance, DomainEpoch, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs,
     StructuralEpochHistory, StructuralEpochView, StructuralEpochs, StructuralMask,
 };
+pub use cold_archive::ColdArchiveIndex;
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -153,6 +155,8 @@ pub struct IndexHead {
     pub(crate) limits: crate::meta::HeadLimits,
     /// The monotonic structural epochs and the bounded history of their advances (spec/writer.allium).
     pub(crate) structural_epochs: StructuralEpochHistory,
+    /// Compact per-table hierarchical cold manifest summaries (spec/catalog.allium).
+    pub(crate) cold_index: ColdArchiveIndex,
 }
 
 #[derive(Clone, Debug)]
@@ -306,12 +310,20 @@ impl IndexHead {
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
         StructuralEpochHistory::NAME,
+        ColdArchiveIndex::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
     /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
     /// every other snapshot on its top page.
-    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
+    const NAMED_SNAPSHOTS: &[&str] = &[
+        Lineage::NAME,
+        Definitions::NAME,
+        Retention::NAME,
+        RowAddressHistory::NAME,
+        GroupedExpiryCarries::NAME,
+        ColdArchiveIndex::NAME,
+    ];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
@@ -341,10 +353,19 @@ impl IndexHead {
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
             structural_epochs: StructuralEpochHistory::default(),
+            cold_index: ColdArchiveIndex::default(),
         }
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    /// Compact per-table hierarchical cold manifest summaries carried by this head.
+    pub fn cold_index(&self) -> &ColdArchiveIndex { &self.cold_index }
+
+    /// The cold archive root for `table`, if it has any offloaded cold manifests.
+    pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
+        self.cold_index.get(table)
+    }
 
     /// The structural epochs at this head.
     pub fn structural_epochs(&self) -> &StructuralEpochs { self.structural_epochs.head() }
@@ -740,6 +761,9 @@ impl IndexHead {
         if self.structural_epochs != StructuralEpochHistory::default() {
             sections.push(Framed::encode(&self.structural_epochs)?.into_untyped());
         }
+        if !self.cold_index.is_empty() {
+            sections.push(Framed::encode(&self.cold_index)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -788,6 +812,7 @@ impl IndexHead {
             require_admitted_family::<OwnerCounterSnapshot>(&admitted)?;
         }
         let structural_epochs: StructuralEpochHistory = snapshots.decode_section()?.unwrap_or_default();
+        let cold_index: ColdArchiveIndex = snapshots.decode_section()?.unwrap_or_default();
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -811,6 +836,7 @@ impl IndexHead {
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
             structural_epochs,
+            cold_index,
         })
     }
 

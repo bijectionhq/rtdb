@@ -187,6 +187,7 @@ impl DbHead {
             live, // (1)
             limits: _, // (2)
             structural_epochs, // (1): the child starts above every epoch the parent published, advanced in full
+            cold_index, // (1): zero-copy inheritance of compact cold-manifest pointers; ForkCap clips inherited runs
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.version() > root.version {
@@ -272,6 +273,7 @@ impl DbHead {
             custody_edep: custody_edep.through(selected.basis.version()),
             live,
             structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
+            cold_index: cold_index.clone(),
             ..fresh
         };
         let rest = HostRegisters(

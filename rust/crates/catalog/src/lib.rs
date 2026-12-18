@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 
+pub mod cold_manifest;
 pub mod derived;
 pub mod errors;
 pub mod io;
@@ -20,6 +21,11 @@ mod unit_filter;
 mod unit_segments;
 mod unit_set;
 
+pub use cold_manifest::{
+    COLD_MANIFEST_VERSION, ColdArchiveRoot, ColdManifest, ColdManifestSummary, ColdOffloadOutcome,
+    ColdRunEntry, CompartmentRetirement, MAX_COLD_MANIFEST_RUNS, load_cold_manifest, put_cold_manifest,
+    read_cold_manifest,
+};
 pub use page_view::{page_overlay, page_view};
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};

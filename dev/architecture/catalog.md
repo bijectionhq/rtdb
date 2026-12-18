@@ -50,3 +50,12 @@ The section supplies owner roots and table mask references to the common walks.
 A table page names its ordinary leaf pages, and its mask associations come from the authenticated section.
 The writer retains format 27 and its positional encoding.
 Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.
+
+## Hierarchical cold manifests
+
+Aged historical `r<date>` runs (level > 0) offload out of the hot `TrieCatalog` into immutable copy-on-write `ColdManifest` objects (`rtdb-catalog::cold_manifest`, canonical `RCM1` wire form, up to 256 `ColdRunEntry` entries per manifest).
+Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `UnitDigest`, optional `PageView` overlay, IID prefix bounds, and `erase_settled_through` watermark.
+Each table retains only a compact `ColdArchiveRoot` of `ColdManifestSummary` records inside `IndexHead` / `DbHead` (`ColdArchiveIndex`, checkpointed lazily on the sealed schema page when non-empty) and mirrored onto `TrieCatalog`.
+`TrieCatalog` and `HeadState` expose atomic transitions for `offload_to_cold_manifest`, `replace_cold_manifest`, and O(1) `retire_compartment_runs`.
+Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers directly without copying cold manifests or runs, and `ForkCap` clips inherited cold runs identically to hot runs.
+In `rtdb-fold-persisted::persisted::cold_manifests`, present-time OLTP reads skip cold archives completely in memory whenever `max_recency < warm_floor`, while historical `AS OF T` and `[T1, T2]` reads prune summaries in memory and load only overlapping `ColdManifest` objects through `BufferPool`.

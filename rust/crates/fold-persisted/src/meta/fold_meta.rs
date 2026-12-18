@@ -650,6 +650,61 @@ impl DbHead {
 
     pub fn lineage_id(&self) -> LineageId { self.index.lineage.id() }
 
+    /// Compact per-table hierarchical cold manifest summaries carried by this head.
+    pub fn cold_index(&self) -> &crate::history::ColdArchiveIndex { &self.index.cold_index }
+
+    /// The cold archive root for `table`, if it holds any offloaded cold manifests.
+    pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
+        self.index.cold_index.get(table)
+    }
+
+    /// Every live immutable cold manifest object key referenced by this head across all tables.
+    pub fn cold_manifest_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+        self.index.cold_index.manifest_keys()
+    }
+
+    /// Replaces the entire cold archive index on this head.
+    pub fn with_cold_index(&self, cold_index: crate::history::ColdArchiveIndex) -> Self {
+        let mut next = self.clone();
+        next.index_mut().cold_index = cold_index;
+        next
+    }
+
+    /// Replaces `table`'s [`rtdb_catalog::ColdArchiveRoot`] on this head.
+    pub fn with_cold_archive(
+        &self,
+        table: TableRef,
+        archive: rtdb_catalog::ColdArchiveRoot,
+    ) -> Result<Self> {
+        let cold_index = self.index.cold_index.with_table_archive(table, archive)?;
+        Ok(self.with_cold_index(cold_index))
+    }
+
+    /// Atomically replaces one [`rtdb_catalog::ColdManifestSummary`] in `table`'s cold archive.
+    pub fn replace_cold_manifest(
+        &self,
+        table: &TableRef,
+        old_manifest_key: &rtdb_blob::key::ObjectKey,
+        new_summary: rtdb_catalog::ColdManifestSummary,
+    ) -> Result<Self> {
+        let cold_index = self.index.cold_index.replace_manifest(table, old_manifest_key, new_summary)?;
+        Ok(self.with_cold_index(cold_index))
+    }
+
+    /// O(1) crypto-shredding retirement of compartment-aligned cold manifest summaries for `table`.
+    pub fn retire_compartment_runs(
+        &self,
+        table: &TableRef,
+        compartment_unit: rtdb_value::unit_digest::UnitDigest,
+        erase_cut: Version,
+    ) -> (Self, rtdb_catalog::CompartmentRetirement) {
+        let (cold_index, retirement) = self.index.cold_index.retire_compartment(table, compartment_unit, erase_cut);
+        if retirement.retired_manifests.is_empty() {
+            return (self.clone(), retirement);
+        }
+        (self.with_cold_index(cold_index), retirement)
+    }
+
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
     /// The typed registry describes the schema at the system cut. Its rows start at the

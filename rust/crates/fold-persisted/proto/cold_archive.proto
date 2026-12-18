@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Compact per-table hierarchical cold manifest summaries carried in IndexHead / DbHead.
+message ColdArchiveIndex {
+  message Summary {
+    string manifest_key = 1;
+    sint64 min_system_from = 2;
+    sint64 max_system_from = 3;
+    sint64 min_recency = 4;
+    sint64 max_recency = 5;
+    uint32 run_count = 6;
+    uint64 byte_len = 7;
+    uint64 erase_settled_through = 8;
+    optional bytes compartment = 9;
+    uint64 max_through = 10;
+  }
+  message TableArchive {
+    string schema = 1;
+    string table = 2;
+    repeated Summary manifests = 3;
+  }
+  repeated TableArchive tables = 1;
+}

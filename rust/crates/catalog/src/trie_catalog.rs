@@ -275,6 +275,71 @@ impl CatalogTrie {
         })
     }
 
+    /// Materializes a [`crate::ColdRunEntry`] from a loaded [`crate::ColdManifest`] into a scan-ready [`CatalogTrie`],
+    /// preserving any in-place [`rtdb_unit_store::page_view::PageView`] overlay and applying `fork_cap`.
+    pub fn from_cold_entry(
+        entry: &crate::cold_manifest::ColdRunEntry,
+        fork_cap: Option<ForkCap>,
+    ) -> Result<Self> {
+        entry.validate()?;
+        let data_file_size = i64::try_from(entry.byte_len)
+            .map_err(|_| invalid("A cold run's data length exceeds the trie size range"))?;
+        let data_name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
+            &entry.data_key,
+            entry.trie_key.through().0,
+        );
+        let (data_key, data_view, data_expected) = match &entry.page_view {
+            Some(view) => {
+                let view_key = view
+                    .key()
+                    .map_err(|error| invalid(format!("A cold run's page view is malformed: {error}")))?;
+                (view_key, Some(view.clone()), None)
+            }
+            None => (
+                entry.data_key.clone(),
+                None,
+                entry.data_sha256.map(|sha256| ExpectedObject { sha256, length: Some(entry.byte_len) }),
+            ),
+        };
+        let data = PublishedObject {
+            name: data_name,
+            key: data_key,
+            view: data_view,
+            expected: data_expected,
+        };
+        let meta_name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
+            &entry.meta_key,
+            entry.trie_key.through().0,
+        );
+        let metadata_file = PublishedObject {
+            name: meta_name,
+            key: entry.meta_key.clone(),
+            view: None,
+            expected: entry.meta_sha256.map(|sha256| ExpectedObject {
+                sha256,
+                length: entry.meta_byte_len,
+            }),
+        };
+        Ok(Self {
+            key: entry.trie_key.clone(),
+            data_file_size,
+            metadata: None,
+            metadata_file_size: entry.meta_byte_len.filter(|size| *size > 0),
+            run_index: None,
+            data,
+            metadata_file,
+            owner_view: OwnerView::Stored,
+            derived: Vec::new(),
+            sections: TrieSections::default(),
+            unit_filter: None,
+            unit_set: None,
+            first: entry.first,
+            fork_cap,
+            owned: None,
+            iids: entry.iids,
+        })
+    }
+
     /// This trie with the lowest position whose rows it holds.
     pub fn with_first(mut self, first: Version) -> Self {
         self.first = Some(first);
@@ -411,6 +476,8 @@ struct TableTries {
     tries: BTreeMap<TrieKey, CatalogTrie>,
     retired: Option<Timestamp>,
     capped: usize,
+    /// Compact cold-manifest archive root for historical runs offloaded out of `tries`.
+    cold: crate::cold_manifest::ColdArchiveRoot,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -452,9 +519,11 @@ impl TrieCatalog {
     }
 
     /// The view with the table's entry replaced by the live files selected by the bounded catalog.
+    /// Preserves any existing cold archive root for `table`.
     /// Refuses two files at the same trie position.
     pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<Self> {
-        let mut state = TableTries::default();
+        let existing_cold = self.tables.get(&table).map(|existing| existing.cold.clone()).unwrap_or_default();
+        let mut state = TableTries { cold: existing_cold, ..TableTries::default() };
         for trie in tries {
             let position = trie.key.clone().with_epoch(0);
             match state.tries.entry(position) {
@@ -468,6 +537,185 @@ impl TrieCatalog {
         let mut next = self.clone();
         next.tables.insert(table, Arc::new(state));
         Ok(next)
+    }
+
+    /// Returns the compact cold archive root of `table`, if it has any cold manifests.
+    pub fn cold_archive(&self, table: &TableRef) -> Option<&crate::cold_manifest::ColdArchiveRoot> {
+        self.tables.get(table).map(|state| &state.cold).filter(|cold| !cold.is_empty())
+    }
+
+    /// Iterates every table that holds at least one cold manifest summary.
+    pub fn cold_archives(&self) -> impl Iterator<Item = (&TableRef, &crate::cold_manifest::ColdArchiveRoot)> {
+        self.tables.iter().filter_map(|(table, state)| (!state.cold.is_empty()).then_some((table, &state.cold)))
+    }
+
+    /// Whether `table` holds any cold manifest summaries.
+    pub fn has_cold_archive(&self, table: &TableRef) -> bool {
+        self.cold_archive(table).is_some()
+    }
+
+    /// Replaces `table`'s [`crate::ColdArchiveRoot`] while keeping its hot tries intact.
+    pub fn with_cold_archive(
+        &self,
+        table: TableRef,
+        cold: crate::cold_manifest::ColdArchiveRoot,
+    ) -> Result<Self> {
+        cold.validate()?;
+        let mut next = self.clone();
+        let mut state = next.tables.get(&table).map(|existing| (**existing).clone()).unwrap_or_default();
+        state.cold = cold;
+        if state.tries.is_empty() && state.retired.is_none() && state.cold.is_empty() {
+            next.tables.remove(&table);
+        } else {
+            next.tables.insert(table, Arc::new(state));
+        }
+        Ok(next)
+    }
+
+    /// Synchronizes cold archive roots across all tables from `archives`, preserving hot tries and retirements.
+    pub fn with_cold_archives(
+        &self,
+        archives: &BTreeMap<TableRef, crate::cold_manifest::ColdArchiveRoot>,
+    ) -> Result<Self> {
+        for cold in archives.values() {
+            cold.validate()?;
+        }
+        let mut next = self.clone();
+        let existing_tables: Vec<TableRef> = next.tables.keys().cloned().collect();
+        for table in existing_tables {
+            if !archives.contains_key(&table) && next.tables.get(&table).is_some_and(|state| !state.cold.is_empty()) {
+                let mut state = (**next.tables.get(&table).expect("table exists")).clone();
+                state.cold = crate::cold_manifest::ColdArchiveRoot::default();
+                if state.tries.is_empty() && state.retired.is_none() {
+                    next.tables.remove(&table);
+                } else {
+                    next.tables.insert(table, Arc::new(state));
+                }
+            }
+        }
+        for (table, cold) in archives {
+            if cold.is_empty() {
+                continue;
+            }
+            if next.tables.get(table).is_some_and(|state| state.cold == *cold) {
+                continue;
+            }
+            let mut state = next.tables.get(table).map(|existing| (**existing).clone()).unwrap_or_default();
+            state.cold = cold.clone();
+            next.tables.insert(table.clone(), Arc::new(state));
+        }
+        Ok(next)
+    }
+
+    /// Zero-copy fork inheritance of every table's [`crate::ColdArchiveRoot`] summary pointers from `parent`.
+    pub fn inherit_cold_archives_from(&self, parent: &TrieCatalog) -> Self {
+        let mut next = self.clone();
+        for (table, cold) in parent.cold_archives() {
+            let mut state = next.tables.get(table).map(|existing| (**existing).clone()).unwrap_or_default();
+            state.cold = cold.clone();
+            next.tables.insert(table.clone(), Arc::new(state));
+        }
+        next
+    }
+
+    /// Atomically offloads aged historical (`r<date>`, level > 0) runs out of `table`'s hot `CatalogTrie`
+    /// into an immutable [`crate::ColdManifest`] and records its summary in `ColdArchiveRoot`.
+    pub fn offload_to_cold_manifest(
+        &self,
+        table: &TableRef,
+        runs: Vec<crate::cold_manifest::ColdRunEntry>,
+        manifest_key: ObjectKey,
+    ) -> Result<crate::cold_manifest::ColdOffloadOutcome> {
+        let manifest = crate::cold_manifest::ColdManifest::new(runs)?;
+        let Some(existing) = self.tables.get(table) else {
+            return Err(Anomaly::from_code(
+                crate::errors::COLD_MANIFEST,
+                format!("Cannot offload cold runs for table {table}: table has no hot tries"),
+            ));
+        };
+        let mut state = (**existing).clone();
+        for entry in &manifest.entries {
+            if entry.trie_key.level() <= 0 || entry.trie_key.recency().is_none() {
+                return Err(Anomaly::from_code(
+                    crate::errors::COLD_MANIFEST,
+                    format!("Only aged historical r<date> runs may offload to cold manifests: {}", entry.trie_key),
+                ));
+            }
+            let position = entry.trie_key.clone().with_epoch(0);
+            let Some(removed) = state.tries.remove(&position) else {
+                return Err(Anomaly::from_code(
+                    crate::errors::COLD_MANIFEST,
+                    format!("Hot trie {} is not live in table {table}", entry.trie_key),
+                ));
+            };
+            if removed.key != entry.trie_key {
+                return Err(Anomaly::from_code(
+                    crate::errors::COLD_MANIFEST,
+                    format!(
+                        "Hot trie epoch mismatch for {}: expected {}, found {}",
+                        table, entry.trie_key, removed.key,
+                    ),
+                ));
+            }
+            if removed.fork_cap.is_some() {
+                state.capped = state.capped.saturating_sub(1);
+            }
+        }
+        let summary = manifest.summary(manifest_key)?;
+        state.cold.push_summary(summary.clone())?;
+        let mut next = self.clone();
+        next.tables.insert(table.clone(), Arc::new(state));
+        Ok(crate::cold_manifest::ColdOffloadOutcome {
+            catalog: next,
+            manifest,
+            summary,
+        })
+    }
+
+    /// Atomically replaces one [`crate::ColdManifestSummary`] in `table`'s [`crate::ColdArchiveRoot`]
+    /// (for erasure rewrite, `PageView` patch, or `erase_settled_through` advance).
+    pub fn replace_cold_manifest(
+        &self,
+        table: &TableRef,
+        old_manifest_key: &ObjectKey,
+        new_summary: crate::cold_manifest::ColdManifestSummary,
+    ) -> Result<Self> {
+        let Some(existing) = self.tables.get(table) else {
+            return Err(Anomaly::from_code(
+                crate::errors::COLD_MANIFEST,
+                format!("Table {table} has no cold archive to replace manifest {old_manifest_key}"),
+            ));
+        };
+        let mut state = (**existing).clone();
+        state.cold.replace_summary(old_manifest_key, new_summary)?;
+        let mut next = self.clone();
+        next.tables.insert(table.clone(), Arc::new(state));
+        Ok(next)
+    }
+
+    /// O(1) crypto-shredding catalog transition removing compartment-aligned cold manifest summaries
+    /// matching `(compartment_unit, erase_cut)` once their `keyhome` unit key is retired.
+    pub fn retire_compartment_runs(
+        &self,
+        table: &TableRef,
+        compartment_unit: rtdb_value::unit_digest::UnitDigest,
+        erase_cut: Version,
+    ) -> (Self, crate::cold_manifest::CompartmentRetirement) {
+        let Some(existing) = self.tables.get(table) else {
+            return (self.clone(), crate::cold_manifest::CompartmentRetirement::default());
+        };
+        let mut state = (**existing).clone();
+        let retirement = state.cold.retire_compartment(compartment_unit, erase_cut);
+        if retirement.retired_manifests.is_empty() {
+            return (self.clone(), retirement);
+        }
+        let mut next = self.clone();
+        if state.tries.is_empty() && state.retired.is_none() && state.cold.is_empty() {
+            next.tables.remove(table);
+        } else {
+            next.tables.insert(table.clone(), Arc::new(state));
+        }
+        (next, retirement)
     }
 
     /// The view of only the tables the predicate admits.
