@@ -22,6 +22,25 @@ struct Frontiers {
     applied: Lsn,
 }
 
+/// Sample only coordinates owned by this applied prefix. A recovered root
+/// can already cover the head before its own publication frame replays.
+#[derive(Debug, PartialEq, Eq)]
+struct Materialization {
+    frozen: Option<Lsn>,
+    published: Option<Lsn>,
+    retained_from: Lsn,
+}
+
+impl Materialization {
+    fn sample(stream: FrameCoordinates, applied: Lsn, cut: Option<Version>, root: Option<Lsn>, floor: Lsn) -> Self {
+        Self {
+            frozen: cut.and_then(|version| stream.lsn(version)).filter(|lsn| *lsn <= applied),
+            published: root.filter(|lsn| *lsn <= applied),
+            retained_from: floor,
+        }
+    }
+}
+
 impl FrontierEvent {
     fn sample(
         self, epoch: WriterEpoch, stream: FrameCoordinates, decided: Version, applied: Lsn,
@@ -50,6 +69,11 @@ impl FrontierEvent {
         let Some(sample) = self.sample(
             epoch, database.state().stream, Version(writer.pipeline.decided_through()), writer.acknowledged, tail,
         ) else { return };
+        let state = database.state();
+        let storage = Materialization::sample(
+            state.stream, sample.applied, state.cut.as_ref().map(|cut| Version(cut.through())),
+            state.newest_root().map(|root| Lsn(root.root_publish.through.0)), state.floor,
+        );
         let frontier = match self {
             Self::Decided => "decided",
             Self::Submitted => "submitted",
@@ -60,7 +84,9 @@ impl FrontierEvent {
         };
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             writer_epoch = epoch.0, frontier, decided_lsn = sample.decided.0, submitted_lsn = sample.submitted.0,
-            quorum_confirmed_lsn = sample.quorum_confirmed.0, applied_lsn = sample.applied.0);
+            quorum_confirmed_lsn = sample.quorum_confirmed.0, applied_lsn = sample.applied.0,
+            frozen_lsn = storage.frozen.map(|lsn| lsn.0), published_lsn = storage.published.map(|lsn| lsn.0),
+            retained_from_lsn = storage.retained_from.0, retained_log_bytes = state.retained_bytes());
     }
 }
 
@@ -111,6 +137,18 @@ impl BurstTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn materialization_maps_only_the_cut_and_omits_uncovered_positions() {
+        let sample = |cut, root| Materialization::sample(
+            FrameCoordinates::aligned(100), Lsn(20), Some(Version(cut)), Some(Lsn(root)), Lsn(4),
+        );
+        assert_eq!(sample(119, 12), Materialization {
+            frozen: Some(Lsn(19)), published: Some(Lsn(12)), retained_from: Lsn(4),
+        });
+        assert_eq!(sample(99, 21), Materialization { frozen: None, published: None, retained_from: Lsn(4) });
+        assert_eq!(sample(121, 20).frozen, None);
+    }
 
     #[test]
     fn ordered_landing_separates_the_claimed_tail_from_publication_in_log_coordinates() {

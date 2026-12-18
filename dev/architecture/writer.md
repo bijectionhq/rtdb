@@ -299,6 +299,10 @@ An explicit barrier finishes the frozen queue without interleaving later writes.
 Enable these samples with `RTDB_LOGGING_LEVEL_WRITER_BURST=debug`.
 Each `frontier` event on this target describes one database and `writer_epoch` in inclusive log positions.
 Read `decided_lsn` from the speculative head through the stream map, `submitted_lsn` from the newest outstanding claim and `applied_lsn` from the writer's published acknowledgement.
+When present, `frozen_lsn` is the pending cut tip and `published_lsn` is the newest root coverage at or below the applied prefix.
+Only the cut tip needs conversion from a version to a log position.
+The local replay buffer starts at `retained_from_lsn` and reports `retained_log_bytes` when accounting is complete.
+These observations cannot authorize object deletion or log trimming.
 An empty queue uses the applied prefix for submission.
 The `quorum_confirmed` event advances `quorum_confirmed_lsn` to the exact oldest landing while `applied_lsn` still shows the previous publication.
 Only successful publication emits `applied`.
