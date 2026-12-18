@@ -611,8 +611,8 @@ pub struct DisposalSettled {
     pub lease_deadline: rtdb_log::WitnessedDeadline,
 }
 
-/// No key of this database's ended log is left in either region: the complete key listing read after its final head named
-/// none. It accounts for segments the predecessor chain cannot name. Its leases end by `lease_deadline`.
+/// The checked terminal chain settled or a complete regional sweep accounted for unknown ancestry.
+/// Its leases end by `lease_deadline`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LogKeysRetired {
@@ -1718,6 +1718,7 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Empty => return Ok(true),
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
+        let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
         let journalled: BTreeMap<_, _> = self.segment_retirements(log.database()).await?.into_iter()
             .map(|(segment, record)| (segment, record.extent)).collect();
         let mut pending = Vec::new();
@@ -1741,13 +1742,19 @@ impl<'a> CollectionRecords<'a> {
             let acknowledgement = log.drop_terminal_segment(&candidate).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         }
-        // The walk names what the chain still reaches. Where that does not tile the log, a bounded,
-        // cursor-resumable two-region key sweep retires the rest and writes `LogKeysRetired` ONLY
-        // after an uninterrupted clean pass from `None` to `None` sees zero unretired keys.
+        // A numeric end cannot distinguish an omitted last empty segment.
         let whole = self.log_keys_retired(log.database()).await?;
-        if ended_log_deadline(end, self.segment_retirements(log.database()).await?, whole).is_none()
-            || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty()
-        {
+        if whole.is_none() && self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+            let rows = self.segment_retirements(log.database()).await?;
+            if let Some(last) = terminal
+                && linked_prefix(&rows).and_then(|chain| chain.last().map(|row| row.0)) == Some(last)
+                && let Some(lease_deadline) = tiled_log_deadline(end, rows)
+            {
+                self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
+                return Ok(false);
+            }
+        }
+        if whole.is_none() || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
             let scope = KeySweepScope::Terminal { end };
             let saved = self.key_sweep_cursor(log.database()).await?
                 .filter(|cursor| cursor.scope == scope);
@@ -2224,7 +2231,7 @@ impl<'a> CollectionRecords<'a> {
         let mut lease_deadline = if empty_log && retirements.is_empty() {
             rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
         } else {
-            let Some(deadline) = ended_log_deadline(end, retirements, whole) else { return Ok(false) };
+            let Some(deadline) = whole.filter(|proof| proof.end == end).map(|proof| proof.lease_deadline) else { return Ok(false) };
             deadline
         };
         if let Some(max_key_lease) = key_leases.max_deadline() {
@@ -2757,6 +2764,8 @@ mod tests {
             SegmentDropSend::First(_)));
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.settle_segment_drop(db, middle, first).await.unwrap();
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        records.record_log_keys_retired(db, LogKeysRetired { end: 15, lease_deadline: last }).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
         records.delete_tombstone(tombstone).await.unwrap();
@@ -3327,6 +3336,9 @@ mod tests {
         let seg = Uuid::from_u128(20);
         records.record_segment_drop(db, seg, SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None }).await.unwrap();
         records.settle_segment_drop(db, seg, until(50)).await.unwrap();
+
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        records.record_log_keys_retired(db, LogKeysRetired { end: 10, lease_deadline: until(50) }).await.unwrap();
 
         // First prepare records key lease 100.
         records.record_retired_key_leases(db, &[

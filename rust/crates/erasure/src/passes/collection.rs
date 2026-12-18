@@ -2220,11 +2220,14 @@ impl Reclamation<'_> {
         }
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-        if records.lost_log(log, &head).await? == LostLog::Held {
-            records.retire_lost_segments(log, lost.end()).await?;
-            return Ok(records.lost_log(log, &head).await? != LostLog::Held);
+        match records.lost_log(log, &head).await? {
+            LostLog::Unnamed => Ok(false),
+            LostLog::Settled(_) => Ok(true),
+            LostLog::Held => {
+                records.retire_lost_segments(log, lost.end()).await?;
+                Ok(matches!(records.lost_log(log, &head).await?, LostLog::Settled(_)))
+            }
         }
-        Ok(true)
     }
 
     pub async fn release_lost_to_dropped(
@@ -2466,14 +2469,11 @@ impl Reclamation<'_> {
                         } else {
                             match collection.lost_log(log, &head).await? {
                                 LostLog::Settled(deadline) => Some((lost.end(), deadline)),
-                                LostLog::Unnamed => Some((lost.end(), rtdb_log::WitnessedDeadline::from_micros(i64::MIN))),
-                                LostLog::Held => None,
+                                LostLog::Unnamed | LostLog::Held => None,
                             }
                         }
                     }
-                    Err(logkeeper_contract::Refusal::NotFound) => {
-                        Some((0, rtdb_log::WitnessedDeadline::from_micros(i64::MIN)))
-                    }
+                    Err(logkeeper_contract::Refusal::NotFound) => None,
                     Err(error) => return Err(rtdb_log::log_error(error)),
                 },
                 None => None,
