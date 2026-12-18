@@ -1735,6 +1735,54 @@ impl BoundedSeats {
 }
 
 #[tokio::test]
+async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    use rtdb_typed::submit::{Evidence, Refusal};
+
+    let mut seats = BoundedSeats::new().await?;
+    let put = |key, note| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, note)], DecisionVisibility::unrestricted());
+    for key in 2..=4 {
+        seats.adopt_and_replay(&put(key, 0), u64::from(key)).await?;
+    }
+    let request = put(5, 42);
+    let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &request, 5, None).await?;
+    let entry = append.entry()?;
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)?
+        else { panic!("expected application at five") };
+    let TransactionRecord::Tx(tx) = append.record();
+    assert_eq!(record.admission(), tx.admission());
+    let table = BoundedSeats::table().table_ref();
+    let writes = staged.tables()[&table].batch().unwrap();
+    assert_eq!(writes.len(), 1);
+    let expected = writes.view().read_event(0)?;
+    let receipt = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let replayed = seats.follower.apply_prefetched_staged(&seats.buffers, 5, TransactionRecord::Tx(record.clone())).await?;
+    assert_eq!(replayed.receipt.as_ref(), Some(&receipt));
+    let follower = replayed.staged.unwrap();
+    let writes = follower.tables()[&table].batch().unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes.view().read_event(0)?, expected);
+    assert_eq!(seats.follower.apply(5, TransactionRecord::Tx(record)).unwrap_err().code, invalid_record().code);
+
+    seats.adopt_and_replay(&put(6, 0), 6).await?;
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let rival = put(5, 43);
+    for owner in [&seats.author, &seats.follower] {
+        let mut budget = read_admission(4 << 20)?;
+        let keys = owner.read_keys(&request, None);
+        let reads = prefetch(owner.head(), &seats.buffers, &keys, owner.cut(), &mut budget).await?;
+        let Resolved::Answered(original) = owner.resolve(&request, &reads, 7, Timestamp(140), &[], &claims)?
+            else { panic!("a lost reply must recover the original decision") };
+        assert_eq!(original, Receipt { replayed: true, ..receipt.clone() });
+        let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 7, Timestamp(140), &[], &claims)?
+            else { panic!("a changed body must not append") };
+        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+        assert_eq!(owner.cut().basis.position(), 6);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_format::event::EventAdmission;
     use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};
