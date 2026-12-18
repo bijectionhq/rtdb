@@ -60,6 +60,8 @@ pub enum RefillReason {
     PartnerKeyUncached,
     /// An unseen row change lacked the prior row image needed to maintain exact counters or corpus statistics.
     MissingPriorImage,
+    /// A ranked equality key has no valid representation in the partner index.
+    InvalidJoinKey,
     /// The initial seed had duplicate keys or an invalid cutoff ordering.
     InvalidSeed,
     /// The operator was already poisoned by an earlier refill/refusal and must be discarded.
@@ -82,6 +84,7 @@ impl RefillReason {
             Self::PartnerMutation => "partner-mutation",
             Self::PartnerKeyUncached => "partner-key-uncached",
             Self::MissingPriorImage => "missing-prior-image",
+            Self::InvalidJoinKey => "invalid-join-key",
             Self::InvalidSeed => "invalid-seed",
             Self::Poisoned => "poisoned",
         }

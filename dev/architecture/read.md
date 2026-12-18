@@ -1205,13 +1205,28 @@ Spatial and vector interests retain their row predicates.
 A partner interest includes matching keys beyond those probed by the seed.
 Seed and refill use the same ranked fetch columns, including every scoring and filter input of repeated legs on that table.
 An indexed partner probe adds the resident key restriction and uses the partner fetch columns.
+`JoinedPartnerSpec.left_key_columns` binds each physical ranked table once, allowing different field names on different tables.
+The admitting caller checks the common logical codec, authority and installed order.
+`JoinKeyColumn::Utf8Id` names an identity whose bytes are text, while `Id` retains opaque native equality.
+For example, a product's text seller key probes the seller ID with `Filter::In` on `Column::Id` and exact `Value::Id` bytes.
+In the reverse direction, a text identity probes a declared text field with `Value::Utf8`.
+No normalization, parsing or conversion of references or binary cells participates.
+A missing or null field has no match and retains its left ordinal.
+`NullableField` also fetches the caller's presence column so the caller can distinguish explicit nulls from missing values when a scalar null is absent from a row batch.
+An unrepresentable key returns `InvalidJoinKey` and requires independent evaluation.
+The same physical keys drive seeding, guard membership, live repair and a fresh refill at the new held cut.
+Complete fused legs can hold rows past their fixed depth.
+Only the ranked window supplies keys, so a promoted lookahead row can require a refill even if its left image was already resident.
 Change images cover the union of both roles, so a full right row can widen a self-join feed without widening another source.
 Inner and left joins need full partner rows, while semi and anti joins fetch filter, join and order fields and store markers with index keys.
 After scoring, ranked payloads retain output, fused vector ceilings and hidden left keys.
 During seed and refill the first occurrence of a repeated table row also keeps the fetched fields missing from that retained image.
 The seed moves these fields out of the page, charges the full image once and reserves overlapping map slots before ingestion.
 Every other occurrence, including a zero-weight leg, must agree on all fetched cells and origin or the seed clears with `FusedRankShift`.
-This agreement covers the common fetch projection and assumes an admitted held-cut source for columns outside it.
+A self-join fetches both equality inputs in both roles and compares the origin and intersection of their fetched fields before retaining even a partner marker.
+This agreement covers returned rows in the common fetch projection and assumes an admitted held-cut source for omitted identities and columns outside it.
+The setup grant covers physical bindings and per-leg key projections, while the seed and repair grants cover transient key copies and the comparison index.
+A refused grant or cancellation discards the session, including comparison fields and pending partner pages.
 The seed drops its comparison fields before building live state.
 Same-table legs share one `Arc<RankedEntry<Row>>` per `(table, id, place)` with pointer-deduplicated byte accounting.
 Complete snapshots strip private fields, while a guard-only left intermediate keeps the key for the caller's right probe.

@@ -1857,6 +1857,14 @@ entity ReadWithEpoch {
 -- A maintained ranked specification supplies one change predicate per table at matching places, families and valid time, refusing inconsistent repeated scopes.
 -- The predicate covers the union of spatial, vector and partner predicates and the entire admitted prefilter corpus of any text component.
 -- Partner seed and refill probes may restrict keys, but the change predicate must cover previously unprobed matching keys.
+-- Every ranked join binds exactly one equality source per distinct physical left table and one partner selector.
+-- Repeated legs share that source, and distinct tables may use different physical field names.
+-- Only an explicitly text-encoded identity converts between exact UTF-8 bytes and text, with a nonempty native ID of at most 1024 bytes.
+-- The partner's physical representation is used for seed membership, local repair, guard membership and refill.
+-- A malformed key invalidates reuse even when a missing or null key would have no match.
+-- Fetch and retain companion presence fields for sparse left keys and include them in pending probes, projecting only requested fields on completion.
+-- Shared ranked and partner rows agree on origin and all commonly fetched fields including both equality keys before marker or output pruning.
+-- Complete fused components with resident lookahead contribute only their first fixed-depth window to partner probes and report their own truncation.
 -- Both change images cover all ranked and partner fetch fields on that physical table, with a full obligation absorbing any narrower demand.
 -- Indexed seed and refill use the same role-specific fetch and retention requirements.
 -- Repeated ranked legs including zero-weight components must agree on the fetched image and origin for each shared row before pruning can hide disagreement.

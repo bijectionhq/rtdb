@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
-    model::{F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
+    model::{F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
     query::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
@@ -142,34 +142,81 @@ impl RankedProjection {
 /// Column selector for a ranked-join key (supporting `_id`, `_place`, or any declared field).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinKeyColumn {
+    /// Opaque native identity.
     Id,
+    /// Identity whose bytes encode a logical text key.
+    Utf8Id,
     Place,
     Field(String),
+    /// A sparse field whose explicit nulls are recorded in a companion column.
+    NullableField { name: String, nulls: String },
 }
 
 impl JoinKeyColumn {
-    pub fn value(&self, row: &Row) -> Option<Value> {
+    /// Extract in the partner's physical domain, also used by the seed's IN probe.
+    /// Only a declared text identity admits conversion, never a binary or reference cell.
+    fn key(&self, row: &Row, target: &Self) -> Result<Option<Value>, RefillReason> {
+        let invalid = RefillReason::InvalidJoinKey;
         let value = match self {
+            Self::Utf8Id => {
+                if !(1..=MAX_KEY_BYTES).contains(&row.id.len()) {
+                    return Err(invalid);
+                }
+                let text = std::str::from_utf8(&row.id).map_err(|_| invalid)?;
+                match target {
+                    Self::Utf8Id => Value::Id(row.id.clone()),
+                    Self::Field(_) | Self::NullableField { .. } => Value::Utf8(text.to_owned()),
+                    Self::Id | Self::Place => return Err(invalid),
+                }
+            }
             Self::Id => Value::Id(row.id.clone()),
             Self::Place => Value::Binary(row.place.clone()),
-            Self::Field(name) => row.columns.get(name).cloned().unwrap_or(Value::Null),
+            Self::Field(name) | Self::NullableField { name, .. } => match row.columns.get(name) {
+                None | Some(Value::Null) => return Ok(None),
+                Some(Value::Utf8(text)) if *target == Self::Utf8Id => {
+                    if !(1..=MAX_KEY_BYTES).contains(&text.len()) {
+                        return Err(invalid);
+                    }
+                    Value::Id(text.as_bytes().to_vec())
+                }
+                Some(_) if *target == Self::Utf8Id => return Err(invalid),
+                Some(value) => value.clone(),
+            },
         };
-        (!value.is_null()).then_some(value)
+        if matches!(target, Self::Id | Self::Utf8Id)
+            && !matches!(&value, Value::Id(id) if (1..=MAX_KEY_BYTES).contains(&id.len()))
+        {
+            return Err(invalid);
+        }
+        Ok(Some(value))
     }
 
     fn borrowed_bytes(&self, row: &Row) -> Result<u64, RefillReason> {
         match self {
-            Self::Id => value_bytes(row.id.len()),
+            Self::Id | Self::Utf8Id => value_bytes(row.id.len()),
             Self::Place => value_bytes(row.place.len()),
-            Self::Field(name) => Ok(row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64),
+            Self::Field(name) | Self::NullableField { name, .. } =>
+                Ok(row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64),
         }
     }
 
     fn declared_field(&self) -> Option<&str> {
         match self {
-            Self::Field(name) => Some(name.as_str()),
-            Self::Id | Self::Place => None,
+            Self::Field(name) | Self::NullableField { name, .. } => Some(name),
+            Self::Id | Self::Utf8Id | Self::Place => None,
         }
+    }
+
+    fn fields(&self) -> impl Iterator<Item = &str> {
+        let nulls = match self {
+            Self::NullableField { nulls, .. } => Some(nulls.as_str()),
+            Self::Field(_) | Self::Id | Self::Utf8Id | Self::Place => None,
+        };
+        self.declared_field().into_iter().chain(nulls)
+    }
+
+    fn field_bytes(&self) -> Result<u64, RefillReason> {
+        self.fields().try_fold(0, |bytes, name| sum_bytes(&[bytes, name.len() as u64, 96]))
     }
 }
 
@@ -295,7 +342,8 @@ impl FusedLegSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinedPartnerSpec {
     pub predicate: Predicate,
-    pub left_key_column: JoinKeyColumn,
+    /// Exactly one binding per physical ranked source, shared across repeated legs.
+    pub left_key_columns: BTreeMap<TableName, JoinKeyColumn>,
     pub right_key_column: JoinKeyColumn,
     /// Optional index name on the partner table whose projection identity is bound;
     /// when `None`, binds a canonical digest of the partner `TableDef`.
@@ -318,13 +366,13 @@ impl JoinedPartnerSpec {
     /// mutations force rebaseline while unrelated partner commits stay quiet).
     pub fn guard_only(
         predicate: Predicate,
-        left_key_column: JoinKeyColumn,
+        left_key_columns: BTreeMap<TableName, JoinKeyColumn>,
         right_key_column: JoinKeyColumn,
         right_index: Option<String>,
     ) -> Self {
         Self {
             predicate,
-            left_key_column,
+            left_key_columns,
             right_key_column,
             right_index,
             mode: JoinedMode::Inner,
@@ -333,6 +381,25 @@ impl JoinedPartnerSpec {
             max_partner_fanout_per_key: 0,
             max_total_partner_rows: 0,
         }
+    }
+
+    fn left_column(&self, table: &TableName) -> Result<&JoinKeyColumn, RefillReason> {
+        self.left_key_columns.get(table).ok_or(RefillReason::InvalidJoinKey)
+    }
+
+    fn left_key(&self, table: &TableName, row: &Row) -> Result<Option<Value>, RefillReason> {
+        self.left_column(table)?.key(row, &self.right_key_column)
+    }
+
+    fn right_key(&self, row: &Row) -> Result<Option<Value>, RefillReason> {
+        let key = self.right_key_column.key(row, &self.right_key_column)?;
+        if self.right_key_column.declared_field().is_some()
+            && self.left_key_columns.values().any(|key| *key == JoinKeyColumn::Utf8Id)
+            && !matches!(key, None | Some(Value::Utf8(_)))
+        {
+            return Err(RefillReason::InvalidJoinKey);
+        }
+        Ok(key)
     }
 
     /// True iff this partner spec carries the ordering and bounds required for bounded
@@ -354,9 +421,7 @@ impl JoinedPartnerSpec {
                 let mut columns = RankedColumns::new(&Projection::Columns(BTreeSet::new()));
                 columns.include_filter(&self.predicate);
                 if let Projection::Columns(fetch) = &mut columns.fetch {
-                    if let Some(field) = self.right_key_column.declared_field() {
-                        fetch.insert(field.to_owned());
-                    }
+                    fetch.extend(self.right_key_column.fields().map(str::to_owned));
                     for key in &self.right_order {
                         if let Column::Field(name) = &key.column {
                             fetch.insert(name.clone());
@@ -543,8 +608,12 @@ fn projection_bytes(projection: &Projection) -> Result<u64, RefillReason> {
 
 fn partner_bytes(partner: &JoinedPartnerSpec) -> Result<u64, RefillReason> {
     sum_bytes(&[predicate_bytes(&partner.predicate)?, order_bytes(&partner.right_order)?,
-        partner.left_key_column.declared_field().map_or(0, str::len) as u64,
-        partner.right_key_column.declared_field().map_or(0, str::len) as u64,
+        partner.left_key_columns.iter().try_fold(0, |bytes, (table, column)| {
+            sum_bytes(&[bytes, table.schema.len() as u64, table.name.len() as u64,
+                column.field_bytes()?,
+                crate::workspace::entry_bytes::<TableName, JoinKeyColumn>() as u64])
+        })?,
+        partner.right_key_column.field_bytes()?,
         partner.right_index.as_ref().map_or(0, String::len) as u64])
 }
 
@@ -587,7 +656,23 @@ impl RankedStateSpec {
                 (bytes, legs.len() as u64, projection)
             }
             Self::Joined { left, partner } => {
-                return sum_bytes(&[left.operator_bytes()?, times(partner_bytes(partner)?, 4)?, 2048]);
+                // Each leg holds its own fetch and retained key names.
+                let names = |table: &TableName| {
+                    let right = if table == &partner.predicate.table {
+                        partner.right_key_column.field_bytes()?
+                    } else { 0 };
+                    sum_bytes(&[times(partner.left_column(table)?.field_bytes()?, 2)?, right])
+                };
+                let hidden = match left.as_ref() {
+                    Self::Spatial { leg, .. } => names(&leg.predicate.table)?,
+                    Self::Text { leg, .. } => names(&leg.predicate.table)?,
+                    Self::Vector { leg, .. } => names(&leg.predicate.table)?,
+                    Self::Fused { legs, .. } => legs.iter().try_fold(0, |bytes, leg| {
+                        sum_bytes(&[bytes, names(&leg.predicate().table)?])
+                    })?,
+                    Self::Joined { .. } => return Err(RefillReason::InvalidSeed),
+                };
+                return sum_bytes(&[left.operator_bytes()?, times(partner_bytes(partner)?, 4)?, hidden, 2048]);
             }
         };
         let mut columns = projection_bytes(&projection.output)?;
@@ -657,6 +742,22 @@ impl RankedStateSpec {
                 }
                 left.validate()?;
                 validate_predicate(&partner.predicate)?;
+                let tables: BTreeSet<_> = match left.as_ref() {
+                    Self::Spatial { leg, .. } => [&leg.predicate.table].into(),
+                    Self::Vector { leg, .. } => [&leg.predicate.table].into(),
+                    Self::Text { leg, .. } => [&leg.predicate.table].into(),
+                    Self::Fused { legs, .. } => legs.iter().map(|leg| &leg.predicate().table).collect(),
+                    Self::Joined { .. } => return Err(RefillReason::InvalidSeed),
+                };
+                if !partner.left_key_columns.keys().eq(tables)
+                    || partner.left_key_columns.values().any(|column| {
+                        use JoinKeyColumn::{Id, Place, Utf8Id};
+                        matches!((column, &partner.right_key_column),
+                            (Utf8Id, Id | Place) | (Id | Place, Utf8Id))
+                    })
+                {
+                    return Err(RefillReason::InvalidJoinKey);
+                }
                 if partner.right_order.iter().any(|k| k.descending)
                     || partner.pair_limit > SIDE_LIMIT
                 {
@@ -728,13 +829,24 @@ impl RankedStateSpec {
             }
             Self::Joined { left, partner } => {
                 left.collect_requirements(sources)?;
-                if let Some(key) = partner.left_key_column.declared_field() {
-                    for columns in sources.values_mut().filter_map(|s| s.ranked.as_mut()) {
-                        columns.retain(key);
+                for (table, source) in sources.iter_mut() {
+                    for key in partner.left_column(table)?.fields() {
+                        source.ranked.as_mut().ok_or(RefillReason::InvalidSeed)?.retain(key);
                     }
                 }
-                include_source(sources, &partner.predicate, partner.predicate.row_filter())?.partner =
-                    Some(partner.columns());
+                let source = include_source(sources, &partner.predicate, partner.predicate.row_filter())?;
+                let mut right = partner.columns();
+                // A shared physical identity must agree on both equality inputs,
+                // even if the right role will ultimately keep just a marker.
+                if let Some(left) = &mut source.ranked {
+                    if let Projection::Columns(fields) = &mut left.fetch {
+                        fields.extend(partner.right_key_column.fields().map(str::to_owned));
+                    }
+                    if let Projection::Columns(fields) = &mut right.fetch {
+                        fields.extend(partner.left_column(&partner.predicate.table)?.fields().map(str::to_owned));
+                    }
+                }
+                source.partner = Some(right);
             }
         }
         Ok(())
@@ -797,7 +909,8 @@ enum SeedLegState {
         pages_fetched: usize,
         version: Option<RankedIndexVersion>,
         seen: BTreeSet<RankedRowKey>,
-        items: Vec<(RankedRowKey, Rank, RankedEntry<Row>)>,
+        shared: bool,
+        items: Vec<(RankedRowKey, Rank, Arc<RankedEntry<Row>>)>,
         unseen_cutoff: Option<(Rank, RankedRowKey)>,
         exhausted: bool,
         done: bool,
@@ -1039,7 +1152,20 @@ struct SharedSeedRow {
     hidden: BTreeMap<String, Value>,
 }
 
-type SharedSeedRows = BTreeMap<(TableName, RankedRowKey), SharedSeedRow>;
+type SharedSeedRows = BTreeMap<TableName, BTreeMap<RankedRowKey, SharedSeedRow>>;
+
+impl SharedSeedRow {
+    /// Compare the intersection in both directions so an absent cell cannot
+    /// masquerade as an explicit null. System fields have passed check_clear_row.
+    fn agrees(&self, ranked: &Projection, partner: &Projection, row: &Row, origin: AdapterOrigin) -> bool {
+        let retained = &self.retained.row.columns;
+        self.retained.origin == origin
+            && retained.iter().chain(&self.hidden)
+                .all(|(name, value)| !partner.keeps(name) || row.columns.get(name) == Some(value))
+            && row.columns.iter().all(|(name, value)| !ranked.keeps(name)
+                || retained.get(name).or_else(|| self.hidden.get(name)) == Some(value))
+    }
+}
 
 fn intern_seed_row(
     rows: &mut SharedSeedRows,
@@ -1050,7 +1176,7 @@ fn intern_seed_row(
     remaining: u64,
 ) -> Result<(Arc<RankedEntry<Row>>, u64), RefillReason> {
     use std::collections::btree_map::Entry;
-    match rows.entry((table.clone(), key.clone())) {
+    match rows.entry(table.clone()).or_default().entry(key.clone()) {
         Entry::Occupied(slot) => {
             let prior = slot.get();
             let columns = &entry.row.columns;
@@ -1183,9 +1309,13 @@ impl RankedSeedSession {
     /// the seed-only interning index (never charge its Arc payload a second time).
     pub fn buffered_bytes(&self) -> Result<u64, RefillReason> {
         let mut bytes = self.retained_bytes;
-        for (table, key) in self.shared_rows.keys() {
+        for (table, rows) in &self.shared_rows {
             bytes = sum_bytes(&[bytes, table.schema.len() as u64, table.name.len() as u64,
-                key_bytes(key)?, 128])?;
+                crate::workspace::entry_bytes::<TableName, BTreeMap<RankedRowKey, SharedSeedRow>>() as u64])?;
+            for key in rows.keys() {
+                bytes = sum_bytes(&[bytes, key_bytes(key)?,
+                    crate::workspace::entry_bytes::<RankedRowKey, SharedSeedRow>() as u64])?;
+            }
         }
         for leg in &self.legs {
             match leg {
@@ -1228,7 +1358,8 @@ impl RankedSeedSession {
     /// Reserve only additional keys, slots and scoring scratch before ingest.
     pub fn ranked_growth_bytes(&self, index: usize, page: &RankedSeedPage) -> Result<u64, RefillReason> {
         let (predicate, terms, split) = match self.legs.get(index) {
-            Some(SeedLegState::Spatial { leg, .. }) => (&leg.predicate, 0, None),
+            Some(SeedLegState::Spatial { leg, shared, retained_projection, .. }) =>
+                (&leg.predicate, 0, shared.then_some(retained_projection)),
             Some(SeedLegState::Vector { leg, shared, retained_projection, .. }) =>
                 (&leg.predicate, 0, shared.then_some(retained_projection)),
             Some(SeedLegState::Text { leg, terms, shared, retained_projection, .. }) =>
@@ -1311,7 +1442,7 @@ impl RankedSeedSession {
                 bytes = sum_bytes(&[bytes, times(slot, 4)?])?;
             }
             if let Some(partner) = partner {
-                let key = partner.left_key_column.borrowed_bytes(row)?;
+                let key = partner.left_column(table)?.borrowed_bytes(row)?;
                 bytes = sum_bytes(&[bytes, times(sum_bytes(&[key, 128])?, 3)?])?;
             }
             Ok(())
@@ -1410,13 +1541,7 @@ impl RankedSeedSession {
         resume: Option<Keyset>,
         grant: impl FnMut(u64) -> bool,
     ) -> Result<(), RefillReason> {
-        let Some(leg) = self.legs.get_mut(leg_index) else {
-            self.clear();
-            return Err(RefillReason::InvalidSeed);
-        };
-        let retained = self.retained_bytes;
-        let max_bytes = self.max_bytes;
-        match ingest_partner_rows_inner(leg, rows, resume, retained, max_bytes, grant) {
+        match ingest_partner_rows_inner(self, leg_index, rows, resume, grant) {
             Ok(next_retained) => {
                 self.retained_bytes = next_retained;
                 Ok(())
@@ -1677,6 +1802,7 @@ enum RankedInner {
     Joined {
         left: Box<RankedInner>,
         partner: JoinedPartnerSpec,
+        guard_projection: RankedProjection,
         join_state: MaintainedRankedJoinState<Arc<RankedEntry<Row>>>,
     },
 }
@@ -1803,7 +1929,7 @@ impl RankedInner {
                 }
                 Ok(total)
             }
-            Self::Joined { left, partner, join_state } => {
+            Self::Joined { left, guard_projection, join_state, .. } => {
                 if join_state.is_partner_complete()
                     && left.is_complete()
                     && !left.truncated()
@@ -1824,9 +1950,7 @@ impl RankedInner {
                     // Guard-only `JoinedLeft` callers still need the left join key column to run
                     // native right-side Store probes (`ranked_join.rs`), so preserve it alongside
                     // output columns in both snapshot bytes and snapshot materialization.
-                    let left_proj =
-                        projection_with_extra(projection, partner.left_key_column.declared_field());
-                    left.snapshot_bytes_checked(&left_proj)
+                    left.snapshot_bytes_checked(guard_projection)
                 }
             }
         }
@@ -1891,7 +2015,7 @@ impl RankedInner {
                 leg_truncated: operator.leg_truncated().to_vec(),
                 leg_served: operator.leg_served().to_vec(),
             },
-            Self::Joined { left, partner, join_state } => {
+            Self::Joined { left, guard_projection, join_state, .. } => {
                 if join_state.is_partner_complete()
                     && left.is_complete()
                     && !left.truncated()
@@ -1909,10 +2033,8 @@ impl RankedInner {
                         left_complete: true,
                     }
                 } else {
-                    let left_proj =
-                        projection_with_extra(projection, partner.left_key_column.declared_field());
                     RankedSnapshot::JoinedLeft {
-                        left: Box::new(left.snapshot_answer(&left_proj)),
+                        left: Box::new(left.snapshot_answer(guard_projection)),
                         left_complete: join_state.is_left_complete() && !left.truncated(),
                     }
                 }
@@ -1920,66 +2042,58 @@ impl RankedInner {
         }
     }
 
-    fn collect_resident_join_keys(&self, key_col: &JoinKeyColumn) -> BTreeSet<Value> {
+    fn collect_resident_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<BTreeSet<Value>, RefillReason> {
         let mut keys = BTreeSet::new();
+        let mut add = |table: &TableName, row: &Row| {
+            if let Some(key) = partner.left_key(table, row)? {
+                keys.insert(key);
+            }
+            Ok::<_, RefillReason>(())
+        };
         match self {
-            Self::Spatial { operator, .. } => {
+            Self::Spatial { leg, operator, .. } => {
                 for (_, _, entry) in operator.resident_entries() {
-                    if let Some(value) = key_col.value(&entry.row) {
-                        keys.insert(value);
-                    }
+                    add(&leg.predicate.table, &entry.row)?;
                 }
             }
-            Self::Vector { operator, .. } => {
+            Self::Vector { leg, operator, .. } => {
                 for (_, _, entry) in operator.resident_entries() {
-                    if let Some(value) = key_col.value(&entry.row) {
-                        keys.insert(value);
-                    }
+                    add(&leg.predicate.table, &entry.row)?;
                 }
             }
-            Self::Text { operator, .. } => {
+            Self::Text { leg, operator, .. } => {
                 for (_, _, entry) in operator.resident_entries() {
-                    if let Some(value) = key_col.value(&entry.row) {
-                        keys.insert(value);
-                    }
+                    add(&leg.predicate.table, &entry.row)?;
                 }
             }
             Self::Fused { operator, .. } => {
-                operator.visit_resident_rows(|_, entry| {
-                    if let Some(value) = key_col.value(&entry.row) {
-                        keys.insert(value);
-                    }
+                let mut result = Ok(());
+                operator.visit_resident_rows(|table, entry| {
+                    result = result.and_then(|()| add(table, &entry.row));
                 });
+                result?;
             }
-            Self::Joined { left, .. } => {
-                return left.collect_resident_join_keys(key_col);
-            }
+            Self::Joined { .. } => return Err(RefillReason::InvalidSeed),
         }
-        keys
+        Ok(keys)
     }
 
-    /// Join keys of the visible left ranking hits in exact post-`require_all` rank order
-    /// (`0..left_matches.len()`), matching `ranked_join.rs` left ordinals 1-to-1.
-    fn left_visible_join_keys(&self, key_col: &JoinKeyColumn) -> Vec<Option<Value>> {
+    /// Keep a slot for each visible hit, including null and missing keys.
+    fn left_visible_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<Vec<Option<Value>>, RefillReason> {
         match self {
-            Self::Spatial { operator, .. } => operator
-                .top_entries()
-                .map(|(_, _, entry)| key_col.value(&entry.row))
+            Self::Spatial { leg, operator, .. } => operator.top_entries()
+                .map(|(_, _, entry)| partner.left_key(&leg.predicate.table, &entry.row))
                 .collect(),
-            Self::Vector { operator, .. } => operator
-                .top_entries()
-                .map(|(_, _, entry)| key_col.value(&entry.row))
+            Self::Vector { leg, operator, .. } => operator.top_entries()
+                .map(|(_, _, entry)| partner.left_key(&leg.predicate.table, &entry.row))
                 .collect(),
-            Self::Text { operator, .. } => operator
-                .top_entries()
-                .map(|(_, _, entry)| key_col.value(&entry.row))
+            Self::Text { leg, operator, .. } => operator.top_entries()
+                .map(|(_, _, entry)| partner.left_key(&leg.predicate.table, &entry.row))
                 .collect(),
-            Self::Fused { operator, .. } => operator
-                .snapshot()
-                .iter()
-                .map(|entry| key_col.value(&entry.row.row))
+            Self::Fused { operator, .. } => operator.snapshot().iter()
+                .map(|entry| partner.left_key(&entry.table, &entry.row.row))
                 .collect(),
-            Self::Joined { left, .. } => left.left_visible_join_keys(key_col),
+            Self::Joined { .. } => Err(RefillReason::InvalidSeed),
         }
     }
 
@@ -2292,7 +2406,7 @@ impl RankedInner {
                     FusedTopKStep::NeedsRefill(reason) => Err(reason),
                 }
             }
-            Self::Joined { left, partner, join_state } => {
+            Self::Joined { left, partner, join_state, .. } => {
                 // A sparse join can read beyond the maintained left prefix. Even a
                 // quiet top-k edit there can alter the first page of eligible pairs.
                 if (!left.is_complete() || left.truncated()) && events.iter().any(|event| match event {
@@ -2325,7 +2439,7 @@ impl RankedInner {
                     if !left.is_complete() || left.truncated() {
                         return Err(RefillReason::PartnerMutation);
                     }
-                    let keys = left.left_visible_join_keys(&partner.left_key_column);
+                    let keys = left.left_visible_join_keys(partner)?;
                     let active = keys.iter().flatten().cloned().collect::<BTreeSet<_>>();
                     if !active.is_subset(join_state.left_keys()) {
                         return Err(RefillReason::PartnerKeyUncached);
@@ -2358,7 +2472,7 @@ impl RankedInner {
                         return Err(RefillReason::PartnerMutation);
                     }
                     let left_complete = left.is_complete() && !left.truncated();
-                    let left_keys = left.collect_resident_join_keys(&partner.left_key_column);
+                    let left_keys = left.collect_resident_join_keys(partner)?;
                     join_state.update_guard_left_keys(left_complete, left_keys);
                     let total = left.checked_retained_bytes().and_then(|l| {
                         join_state
@@ -2378,7 +2492,10 @@ impl RankedInner {
                 if !left_changed && !partner_repaired {
                     return Ok(false);
                 }
-                let keys = visible.unwrap_or_else(|| left.left_visible_join_keys(&partner.left_key_column));
+                let keys = match visible {
+                    Some(keys) => keys,
+                    None => left.left_visible_join_keys(partner)?,
+                };
                 let output_changed = join_state.recompute_output(&keys)?;
                 let total = left.checked_retained_bytes().and_then(|l| {
                     join_state
@@ -2429,7 +2546,7 @@ impl MaintainedRankedState {
     /// native event images. Share the partner cost model with seed admission.
     pub fn repair_growth_bytes(&self, group: &RankedCommitGroup) -> Result<u64, RefillReason> {
         let (left, partner, mut bytes) = match &self.inner {
-            RankedInner::Joined { left, partner, join_state } => {
+            RankedInner::Joined { left, partner, join_state, .. } => {
                 let pointers = times(join_state.partner_row_count() as u64, 64)?;
                 let pairs = times(partner.pair_limit as u64, 64)?;
                 (left.as_ref(), Some(partner), sum_bytes(&[pointers, pairs])?)
@@ -2471,7 +2588,7 @@ impl MaintainedRankedState {
                 size = sum_bytes(&[size, times(sum_bytes(&[key, 256, times(legs, 8)?])?, 4)?])?;
             }
             if let Some(p) = partner {
-                size = sum_bytes(&[size, times(sum_bytes(&[p.left_key_column.borrowed_bytes(row)?, 64])?, 2)?])?;
+                size = sum_bytes(&[size, times(sum_bytes(&[p.left_column(table)?.borrowed_bytes(row)?, 64])?, 2)?])?;
             }
             Ok(size)
         };
@@ -2655,31 +2772,16 @@ impl MaintainedRankedState {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-fn projection_with_extra(
-    projection: &RankedProjection,
-    extra_field: Option<&str>,
-) -> RankedProjection {
-    let Some(extra) = extra_field else {
-        return projection.clone();
-    };
-    let add_field = |proj: &Projection| match proj {
-        Projection::All => Projection::All,
-        Projection::Expiry => Projection::Expiry,
-        Projection::Columns(cols) => {
-            let mut next = cols.clone();
-            next.insert(extra.to_owned());
-            Projection::Columns(next)
+fn projection_with_keys(projection: &RankedProjection, partner: &JoinedPartnerSpec) -> RankedProjection {
+    let mut result = projection.clone();
+    for (table, column) in &partner.left_key_columns {
+        if let Projection::Columns(names) = result.per_table.entry(table.clone())
+            .or_insert_with(|| projection.output.clone())
+        {
+            names.extend(column.fields().map(str::to_owned));
         }
-    };
-    RankedProjection {
-        output: add_field(&projection.output),
-        per_table: projection
-            .per_table
-            .iter()
-            .map(|(table, proj)| (table.clone(), add_field(proj)))
-            .collect(),
-        include_origin: projection.include_origin,
     }
+    result
 }
 
 fn build_partner_seed_predicate(
@@ -2690,8 +2792,8 @@ fn build_partner_seed_predicate(
         return None;
     }
     let key_column = match &partner.right_key_column {
-        JoinKeyColumn::Id => Column::Id,
-        JoinKeyColumn::Field(name) => Column::Field(name.clone()),
+        JoinKeyColumn::Id | JoinKeyColumn::Utf8Id => Column::Id,
+        JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } => Column::Field(name.clone()),
         JoinKeyColumn::Place => return None,
     };
     let key_filter = Filter::In {
@@ -2729,6 +2831,15 @@ fn ingest_describe_inner(
     {
         return Err(RefillReason::IndexVersionChanged);
     }
+    if partner.right_key_column.fields().any(|name| described.def.column(name).is_none()) {
+        return Err(RefillReason::IndexVersionChanged);
+    }
+    if partner.left_key_columns.values().any(|column| *column == JoinKeyColumn::Utf8Id)
+        && let Some(name) = partner.right_key_column.declared_field()
+        && !described.def.column(name).is_some_and(|field| field.ty == crate::model::ColumnType::Utf8)
+    {
+        return Err(RefillReason::InvalidJoinKey);
+    }
     if let Some(SeedLegState::PartnerRows { fetch_projection, .. }) = after_describe.first()
         && (check_order(&partner.right_order, &described.def).is_err()
             || fetch_projection.check(&described.def).is_err())
@@ -2752,11 +2863,17 @@ fn ingest_describe_inner(
         ..
     }) = after_describe.first_mut()
     {
-        match seed_left_join_eligibility(spec, preceding, &rows_partner.left_key_column) {
+        match seed_left_join_eligibility(spec, preceding, rows_partner)? {
             Some(keys) if keys.is_empty() => {
                 cached_keys.clear();
                 *partner_complete = true;
                 *rows_done = true;
+            }
+            Some(keys) if rows_partner.right_key_column.declared_field()
+                .and_then(|name| described.def.column(name))
+                .is_some_and(|field| keys.iter().any(|key| !field.ty.admits(key))) =>
+            {
+                return Err(RefillReason::InvalidJoinKey);
             }
             Some(keys)
                 if build_partner_seed_predicate(rows_partner, &keys)
@@ -2777,15 +2894,22 @@ fn ingest_describe_inner(
 }
 
 fn ingest_partner_rows_inner(
-    leg: &mut SeedLegState,
+    session: &mut RankedSeedSession,
+    leg_index: usize,
     rows: Vec<AdapterRow>,
     resume: Option<Keyset>,
-    mut retained: u64,
-    max_bytes: u64,
     mut grant: impl FnMut(u64) -> bool,
 ) -> Result<u64, RefillReason> {
+    let mut retained = session.retained_bytes;
+    let max_bytes = session.max_bytes;
+    let (preceding, tail) = session.legs.split_at_mut_checked(leg_index).ok_or(RefillReason::InvalidSeed)?;
+    if preceding.iter().any(|leg| !leg.is_done()) {
+        return Err(RefillReason::InvalidSeed);
+    }
+    let leg = tail.first_mut().ok_or(RefillReason::InvalidSeed)?;
     let SeedLegState::PartnerRows {
         partner,
+        fetch_projection,
         after,
         pages_fetched,
         cached_keys,
@@ -2803,6 +2927,15 @@ fn ingest_partner_rows_inner(
     if *done {
         return Err(RefillReason::InvalidSeed);
     }
+
+    let table = &partner.predicate.table;
+    let shared = session.shared_rows.get(table);
+    let ranked_fetch = preceding.iter().find_map(|leg| match leg {
+        SeedLegState::Spatial { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        SeedLegState::Text { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        SeedLegState::Vector { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        _ => None,
+    });
 
     let degrade = |after: &mut Option<Keyset>,
                    cached_keys: &mut BTreeSet<Value>,
@@ -2863,11 +2996,16 @@ fn ingest_partner_rows_inner(
         if !partner.predicate.admits_place(&row.place) || !partner.predicate.matches(&row) {
             return Err(RefillReason::InvalidSeed);
         }
-        let join_key = partner.right_key_column.value(&row).ok_or(RefillReason::InvalidSeed)?;
+        let join_key = partner.right_key(&row)?.ok_or(RefillReason::InvalidSeed)?;
         if !cached_keys.contains(&join_key) {
             return Err(RefillReason::InvalidSeed);
         }
         let row_key = (row.id.clone(), row.place.clone());
+        if let Some(prior) = shared.and_then(|rows| rows.get(&row_key))
+            && !prior.agrees(ranked_fetch.ok_or(RefillReason::InvalidSeed)?, fetch_projection, &row, origin)
+        {
+            return Err(RefillReason::FusedRankShift);
+        }
         let keyset = Keyset::of_page(&partner.right_order, &row, true, false);
         if prev_keyset
             .as_ref()
@@ -2979,6 +3117,7 @@ fn ingest_ranked_page_inner(
             leg,
             scorer,
             retained_projection,
+            shared,
             limit,
             lookahead,
             after,
@@ -3029,8 +3168,18 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: retained_projection.apply(row), origin };
-                let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &rank, &entry)?;
+                let (entry, size) = if *shared {
+                    let (arc, payload) = intern_seed_row(
+                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
+                        retained_projection, max_bytes.saturating_sub(retained),
+                    )?;
+                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &rank, &arc)?;
+                    (arc, sum_bytes(&[slot, payload])?)
+                } else {
+                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
+                    let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &rank, &entry)?;
+                    (Arc::new(entry), size)
+                };
                 retained = admit_bytes(retained, size, max_bytes)?;
                 items.push((key, rank, entry));
                 prev_rk = Some(rk);
@@ -3320,6 +3469,9 @@ fn build_seed_legs(
     requirements: &BTreeMap<TableName, RankedSourceRequirements>,
     out: &mut Vec<SeedLegState>,
 ) -> Result<(), RefillReason> {
+    let shares_partner = |predicate: &Predicate| {
+        requirements.get(&predicate.table).is_some_and(|source| source.partner.is_some())
+    };
     let ranked = |predicate: &Predicate| {
         requirements.get(&predicate.table)
             .and_then(|source| source.ranked.as_ref())
@@ -3335,6 +3487,7 @@ fn build_seed_legs(
             out.push(SeedLegState::Spatial {
                 leg: leg.clone(),
                 scorer,
+                shared: shares_partner(&leg.predicate),
                 fetch_projection,
                 retained_projection,
                 limit: *limit,
@@ -3361,7 +3514,7 @@ fn build_seed_legs(
                 leg: leg.clone(),
                 fetch_projection,
                 retained_projection,
-                shared: false,
+                shared: shares_partner(&leg.predicate),
                 limit: *limit,
                 lookahead: *lookahead,
                 page_limit,
@@ -3389,7 +3542,7 @@ fn build_seed_legs(
                 terms,
                 fetch_projection,
                 retained_projection,
-                shared: false,
+                shared: shares_partner(&leg.predicate),
                 limit: *limit,
                 lookahead: *lookahead,
                 page_limit,
@@ -3410,7 +3563,7 @@ fn build_seed_legs(
             let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
             for leg in legs {
                 let columns = ranked(leg.predicate())?;
-                let shared = legs.iter()
+                let shared = shares_partner(leg.predicate()) || legs.iter()
                     .filter(|other| other.predicate().table == leg.predicate().table)
                     .nth(1).is_some();
                 let fetch_projection = columns.fetch.clone();
@@ -3495,33 +3648,37 @@ fn build_seed_legs(
 
 /// Inspect completed left seed legs to determine whether the left ranking is complete and
 /// untruncated; when eligible, returns the exact non-null join key set of visible left hits
-/// (post-`require_all` for `Fused`).
+/// (post-`require_all` for `Fused`). A complete component can include lookahead
+/// beyond its fixed depth. Only its first window participates in fusion.
 fn seed_left_join_eligibility(
     spec: &RankedStateSpec,
     left_legs: &[SeedLegState],
-    key_col: &JoinKeyColumn,
-) -> Option<BTreeSet<Value>> {
+    partner: &JoinedPartnerSpec,
+) -> Result<Option<BTreeSet<Value>>, RefillReason> {
     let RankedStateSpec::Joined { left, .. } = spec else {
-        return None;
+        return Ok(None);
     };
     match (left.as_ref(), left_legs) {
-        (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { exhausted, limit, items, .. }]) => {
+        (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { leg, exhausted, limit, items, .. }]) => {
             if !*exhausted || items.len() > *limit {
-                return None;
+                return Ok(None);
             }
-            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
+                .collect::<Result<_, _>>().map(Some)
         }
-        (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { exhausted, limit, items, .. }]) => {
+        (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { leg, exhausted, limit, items, .. }]) => {
             if !*exhausted || items.len() > *limit {
-                return None;
+                return Ok(None);
             }
-            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
+                .collect::<Result<_, _>>().map(Some)
         }
-        (RankedStateSpec::Text { .. }, [SeedLegState::Text { exhausted, limit, items, .. }]) => {
+        (RankedStateSpec::Text { .. }, [SeedLegState::Text { leg, exhausted, limit, items, .. }]) => {
             if !*exhausted || items.len() > *limit {
-                return None;
+                return Ok(None);
             }
-            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
+                .collect::<Result<_, _>>().map(Some)
         }
         (RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. }, seed_legs)
             if seed_legs.len() == leg_specs.len() =>
@@ -3545,8 +3702,8 @@ fn seed_left_join_eligibility(
                 let positive_weight = leg_spec.weight.0 > 0.0;
                 match seed_leg {
                     SeedLegState::Vector { leg, exhausted, limit: leg_limit, items, .. } => {
-                        if !*exhausted || items.len() > *leg_limit {
-                            return None;
+                        if !*exhausted {
+                            return Ok(None);
                         }
                         for ((id, place), _, entry) in items.iter().take(*leg_limit) {
                             let slot = candidates
@@ -3558,8 +3715,8 @@ fn seed_left_join_eligibility(
                         }
                     }
                     SeedLegState::Text { leg, exhausted, limit: leg_limit, items, .. } => {
-                        if !*exhausted || items.len() > *leg_limit {
-                            return None;
+                        if !*exhausted {
+                            return Ok(None);
                         }
                         for ((id, place), _, entry) in items.iter().take(*leg_limit) {
                             let slot = candidates
@@ -3570,13 +3727,13 @@ fn seed_left_join_eligibility(
                             }
                         }
                     }
-                    _ => return None,
+                    _ => return Err(RefillReason::InvalidSeed),
                 }
             }
             let mut pre_require_all_count = 0usize;
             let mut visible_keys = BTreeSet::new();
             for ((table, _, _), (row, present)) in candidates {
-                if !check_fused_ceilings(&ceilings, &table, row).ok()? {
+                if !check_fused_ceilings(&ceilings, &table, row)? {
                     continue;
                 }
                 if !present.iter().any(|&p| p) {
@@ -3584,18 +3741,18 @@ fn seed_left_join_eligibility(
                 }
                 pre_require_all_count += 1;
                 if pre_require_all_count > *limit {
-                    return None;
+                    return Ok(None);
                 }
                 if *require_all && present.iter().any(|&p| !p) {
                     continue;
                 }
-                if let Some(val) = key_col.value(row) {
+                if let Some(val) = partner.left_key(&table, row)? {
                     visible_keys.insert(val);
                 }
             }
-            Some(visible_keys)
+            Ok(Some(visible_keys))
         }
-        _ => None,
+        _ => Err(RefillReason::InvalidSeed),
     }
 }
 
@@ -3621,6 +3778,7 @@ fn build_inner_from_seed(
             else {
                 return Err(RefillReason::InvalidSeed);
             };
+            let items = items.into_iter().map(|(key, rank, entry)| (key, rank, Arc::unwrap_or_clone(entry)));
             let operator = MaintainedTopK::seed(
                 TopKOrder::Ascending,
                 limit,
@@ -3835,7 +3993,11 @@ fn build_inner_from_seed(
                     return Err(RefillReason::InvalidSeed);
                 };
                 if partner_complete && left_inner.is_complete() && !left_inner.truncated() {
-                    let left_visible = left_inner.left_visible_join_keys(&partner.left_key_column);
+                    let left_visible = left_inner.left_visible_join_keys(&partner)?;
+                    // The seed probe and finalized operator must cover every visible key.
+                    if left_visible.iter().flatten().any(|key| !cached_keys.contains(key)) {
+                        return Err(RefillReason::InvalidSeed);
+                    }
                     MaintainedRankedJoinState::new_repaired(
                         partner.predicate.table.clone(),
                         right_version,
@@ -3850,7 +4012,7 @@ fn build_inner_from_seed(
                     )?
                 } else {
                     let left_complete = left_inner.is_complete() && !left_inner.truncated();
-                    let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
+                    let left_keys = left_inner.collect_resident_join_keys(&partner)?;
                     MaintainedRankedJoinState::new_guard_only(
                         partner.predicate.table.clone(),
                         right_version,
@@ -3864,7 +4026,7 @@ fn build_inner_from_seed(
                 }
             } else {
                 let left_complete = left_inner.is_complete() && !left_inner.truncated();
-                let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
+                let left_keys = left_inner.collect_resident_join_keys(&partner)?;
                 MaintainedRankedJoinState::new_guard_only(
                     partner.predicate.table.clone(),
                     right_version,
@@ -3876,7 +4038,9 @@ fn build_inner_from_seed(
                     left_keys,
                 )
             };
-            Ok(RankedInner::Joined { left: Box::new(left_inner), partner, join_state })
+            // Bind once under the setup reservation, before any snapshot sizing walk.
+            let guard_projection = projection_with_keys(left.ranked_projection(), &partner);
+            Ok(RankedInner::Joined { left: Box::new(left_inner), partner, guard_projection, join_state })
         }
     }
 }
@@ -4436,11 +4600,11 @@ fn check_fused_ceilings(
     }))
 }
 
-fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Option<Value> {
+fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<Value>, RefillReason> {
     if !partner.predicate.matches(row) {
-        return None;
+        return Ok(None);
     }
-    partner.right_key_column.value(row)
+    partner.right_key(row)
 }
 
 fn extract_partner_row_batch(
@@ -4474,7 +4638,7 @@ fn extract_partner_row_batch(
                 }
                 if after_in_places {
                     let row_key = (after.row.id.clone(), after.row.place.clone());
-                    let after_payload = eval_partner_key(partner, &after.row).map(|join_key| {
+                    let after_payload = eval_partner_key(partner, &after.row)?.map(|join_key| {
                         let keyset = Keyset::of_page(&partner.right_order, &after.row, true, false);
                         let stored = match partner.mode {
                             JoinedMode::Inner | JoinedMode::Left => {
@@ -4487,12 +4651,12 @@ fn extract_partner_row_batch(
                     let prior_state = match before_in_places.as_slice() {
                         [] => PriorRowState::Absent,
                         [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_partner_key(partner, prior))
+                            PriorRowState::Known(eval_partner_key(partner, prior)?)
                         }
                         [prior] => {
                             changes.push(JoinedPartnerRowChange::Delete {
                                 key: (prior.id.clone(), prior.place.clone()),
-                                before: PriorRowState::Known(eval_partner_key(partner, prior)),
+                                before: PriorRowState::Known(eval_partner_key(partner, prior)?),
                             });
                             PriorRowState::Absent
                         }
@@ -4507,7 +4671,7 @@ fn extract_partner_row_batch(
                     for prior in before_in_places {
                         changes.push(JoinedPartnerRowChange::Delete {
                             key: (prior.id.clone(), prior.place.clone()),
-                            before: PriorRowState::Known(eval_partner_key(partner, prior)),
+                            before: PriorRowState::Known(eval_partner_key(partner, prior)?),
                         });
                     }
                 }
@@ -4520,7 +4684,7 @@ fn extract_partner_row_batch(
                 }
                 let prior_state = match before.as_slice() {
                     [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_partner_key(partner, prior))
+                        PriorRowState::Known(eval_partner_key(partner, prior)?)
                     }
                     _ => PriorRowState::Unknown,
                 };
@@ -5004,7 +5168,7 @@ mod tests {
             }),
             partner: JoinedPartnerSpec {
                 predicate: pred("docs", &["east"], Some(right_filter.clone())),
-                left_key_column: JoinKeyColumn::Field("owner".into()),
+                left_key_columns: [(table("docs"), JoinKeyColumn::Field("owner".into()))].into(),
                 right_key_column: JoinKeyColumn::Field("key".into()),
                 right_index: Some("by_key".into()),
                 mode: JoinedMode::Semi,
@@ -5025,13 +5189,13 @@ mod tests {
                 left_filter.clone(), right_filter.clone(),
             ]))));
             let left = source.ranked.as_ref().unwrap();
-            assert_eq!(left.fetch, fields(&["title", "archived", "vec", "owner"]));
+            assert_eq!(left.fetch, fields(&["title", "archived", "vec", "owner", "key"]));
             assert_eq!(left.retained, fields(&["title", "owner"]));
             assert_eq!(left.output, fields(&["title"]));
             let right = source.partner.as_ref().unwrap();
             match mode {
                 JoinedMode::Semi | JoinedMode::Anti => {
-                    assert_eq!(right.fetch, fields(&["closed", "key", "seq"]));
+                    assert_eq!(right.fetch, fields(&["closed", "key", "seq", "owner"]));
                     assert_eq!(right.retained, fields(&[]));
                     assert_eq!(right.output, fields(&[]));
                     assert_eq!(source.change_projection(), fields(&[
@@ -5425,7 +5589,7 @@ mod tests {
         };
         let partner = JoinedPartnerSpec::guard_only(
             pred("heads", &["p1"], None),
-            JoinKeyColumn::Field("head_id".into()),
+            [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             JoinKeyColumn::Id,
             None,
         );
@@ -5974,7 +6138,8 @@ mod tests {
         let joined = RankedStateSpec::Joined {
             left: Box::new(spec.clone()),
             partner: JoinedPartnerSpec::guard_only(
-                partner.clone(), JoinKeyColumn::Field("seller".into()), JoinKeyColumn::Id, None,
+                partner.clone(), [(table("inventory"), JoinKeyColumn::Field("seller".into()))].into(),
+                JoinKeyColumn::Utf8Id, None,
             ),
         };
         let sources = joined.requirements().unwrap();
@@ -6010,6 +6175,19 @@ mod tests {
                 }),
             }
         };
+        let mut conflict = RankedSeedSession::new(joined, 1 << 20).unwrap();
+        for field in ["seller", "origin"] {
+            let mut disagreement = text_page("lamp");
+            let (image, position) = &mut disagreement.rows[0].0;
+            if field == "seller" {
+                image.columns.insert("seller".into(), Value::Utf8("other".into()));
+            } else {
+                *position = origin(8);
+            }
+            conflict.ingest_ranked_page(0, vector_page("lamp"), served).unwrap();
+            assert_eq!(conflict.ingest_ranked_page(1, disagreement, None), Err(RefillReason::FusedRankShift));
+            assert_eq!(conflict.buffered_bytes(), Ok(0));
+        }
         let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
         session.ingest_ranked_page(0, vector_page("desk"), served).unwrap();
         assert_eq!(session.ingest_ranked_page(1, text_page("lamp"), None), Err(RefillReason::FusedRankShift));
@@ -6182,6 +6360,358 @@ mod tests {
         assert!(state.snapshot_bytes_checked().unwrap() >= 4096);
     }
 
+    fn seller_description(name: &str) -> Described {
+        Described {
+            def: TableDef {
+                table: table(name),
+                columns: vec![ColumnDef {
+                    name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
+                }],
+                indexes: vec![], valid_time: false, expires: false, place_by: None, domain: None,
+            },
+            uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
+        }
+    }
+
+    fn exact_report(examined: u64) -> VectorServed {
+        VectorServed {
+            route: crate::query::VectorRoute::Flat, mode: Nearness::Exact, exact: true,
+            bound: F64(2.0), examined, beyond: 0,
+        }
+    }
+
+    fn product_vector(name: &str) -> VectorLegSpec {
+        VectorLegSpec {
+            predicate: pred(name, &["west"], None), index: "similar".into(), column: "embedding".into(),
+            query_vector: vec![F32(1.0)], within: Some(F64(-0.0)), tracks_counters: true,
+        }
+    }
+
+    fn seller_partner() -> JoinedPartnerSpec {
+        JoinedPartnerSpec {
+            predicate: pred("sellers", &["west"], None),
+            left_key_columns: [(table("products"), JoinKeyColumn::NullableField {
+                name: "merchant".into(), nulls: "null_fields".into(),
+            })].into(),
+            right_key_column: JoinKeyColumn::Utf8Id,
+            right_index: None, mode: JoinedMode::Inner,
+            right_order: vec![OrderKey { column: Column::Id, descending: false }],
+            pair_limit: 4, max_partner_fanout_per_key: 1, max_total_partner_rows: 2,
+        }
+    }
+
+    #[test]
+    fn fused_aliases_probe_native_ids_and_repair_in_ordinary_rank_order() {
+        use crate::query::{Answer, FuseComponent, FuseRank, equijoin};
+        use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
+
+        let vector = product_vector("products");
+        let text = TextLegSpec {
+            predicate: pred("listings", &["west"], None),
+            index: "search".into(), column: "body".into(), query_text: "lamp".into(),
+            analyzer: TextAnalyzer(rtdb_text::Analyzer::Simple),
+        };
+        let mut partner = seller_partner();
+        partner.left_key_columns.insert(table("listings"), JoinKeyColumn::Field("owner".into()));
+        let mut spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Fused {
+                legs: vec![
+                    FusedLegSpec { weight: F64(1.0), kind: FusedLegSpecKind::Vector(vector.clone()) },
+                    FusedLegSpec { weight: F64(1.0), kind: FusedLegSpecKind::Text(text.clone()) },
+                ],
+                limit: 4, lookahead: 1, require_all: false,
+                projection: RankedProjection::columns_with_origin(["title".into()].into(), false),
+            }),
+            partner,
+        };
+        let sources = spec.requirements().unwrap();
+        assert_eq!(sources[&table("products")].change_projection(), Projection::Columns(
+            ["embedding", "merchant", "null_fields", "title"].map(String::from).into()));
+        assert_eq!(sources[&table("listings")].change_projection(), Projection::Columns(
+            ["body", "owner", "title"].map(String::from).into()));
+        let product = |seller: &str| mk_row("same", "west", [
+            ("title", Value::Utf8("Lamp".into())), ("embedding", Value::Vector(vec![F32(1.0)])),
+            ("merchant", Value::Utf8(seller.into())),
+        ]);
+        let listing = mk_row("same", "west", [
+            ("title", Value::Utf8("Lamp".into())), ("body", Value::Utf8("lamp".into())),
+            ("owner", Value::Utf8("a".into())),
+        ]);
+        let (query, terms) = text.analysis().unwrap();
+        let stats = TextStatistics { documents: 1, length: 1, frequencies: vec![1] };
+        let candidate = analyze_text_row(&query, &terms, "body", &listing, |_| true).into_candidate(&terms);
+        let text_page = RankedPage {
+            rows: vec![((listing, origin(2)), score_text_candidate(&stats, &terms, &candidate))],
+            footprint: ReadFootprint::from(&text.predicate), resume: None,
+            meta: Some(RankedPageMeta { index_version: ver(1, 2),
+                text_served: Some(TextServed { statistics: stats, mode: TextCorpusMode::Exact }) }),
+        };
+        let vector_page = |seller, pos| RankedPage {
+            rows: vec![((product(seller), origin(pos)), F64(0.0))],
+            footprint: ReadFootprint::from(&vector.predicate), resume: None,
+            meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        };
+        let seller = |id: &str| mk_row(id, "west", []);
+        let ordinary = Query {
+            predicate: vector.predicate.clone(), staged: Staged::default(), section_after: None,
+            shape: Shape::Fuse { limit: 4, after: None, components: vec![
+                FuseComponent {
+                    predicate: vector.predicate.clone(), weight: F64(1.0), staged: Staged::default(),
+                    project: Projection::Columns(["title".into()].into()),
+                    rank: FuseRank::Vector { index: vector.index.clone(), vector: vector.query_vector.clone(),
+                        near: Some(Nearness::Exact), within: vector.within },
+                },
+                FuseComponent {
+                    predicate: text.predicate.clone(), weight: F64(1.0), staged: Staged::default(),
+                    project: Projection::Columns(["title".into()].into()),
+                    rank: FuseRank::Text { index: text.index.clone(), query: text.query_text.clone() },
+                },
+            ] },
+        };
+        let answers = [
+            Answer::Nearest { page: vector_page("é", 1), served: exact_report(1) },
+            Answer::Ranked(text_page.clone()),
+        ];
+        let Answer::Fused { page, truncated, .. } = ordinary.fuse_rank_bounded(
+            TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) }, None,
+            |_, _| Some("embedding".into()), &answers, None, |_, _| false,
+            &mut crate::workspace::Workspace::unlimited(),
+        ).unwrap() else { panic!() };
+        assert_eq!(page.resume, None);
+        assert_eq!(page.rows[0].0.table, table("listings"));
+        let seed = |spec: &RankedStateSpec, key, pos| {
+            let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+            session.ingest_ranked_page(0, vector_page(key, pos), Some(exact_report(1))).unwrap();
+            session.ingest_ranked_page(1, text_page.clone(), None).unwrap();
+            session.ingest_describe(2, &seller_description("sellers")).unwrap();
+            session
+        };
+        let mut cancelled = seed(&spec, "é", 1);
+        assert!(cancelled.buffered_bytes().unwrap() > 0);
+        cancelled.clear();
+        assert_eq!(cancelled.buffered_bytes(), Ok(0));
+        let mut session = seed(&spec, "é", 1);
+        let RankedSeedStep::Read { query, leg_index: 3, .. } = session.next_step() else { panic!() };
+        assert_eq!(query.predicate.filter, Some(Filter::In {
+            column: Column::Id, values: vec![Value::Id(b"a".to_vec()), Value::Id("é".as_bytes().to_vec())],
+        }));
+        session.ingest_partner_rows(3, vec![(seller("é"), origin(3))], None, |_| true).unwrap();
+        let mut state = session.finish().unwrap();
+        let compare = |state: &MaintainedRankedState, right: &[(&str, u64)]| {
+            let keys: Vec<_> = right.iter().map(|(key, _)| Some(*key)).collect();
+            let expected = equijoin::page(equijoin::Mode::Inner, &[Some("a"), Some("é")],
+                &keys, Default::default(), 4, 4096).unwrap();
+            let RankedSnapshot::Joined { left, pairs, omitted, has_more, .. } = state.snapshot_answer()
+                else { panic!() };
+            assert_eq!(has_more, expected.resume.is_some());
+            assert_eq!(omitted, 2 - expected.pairs.len() as u64);
+            assert_eq!(pairs, expected.pairs.iter().map(|pair| {
+                let (id, pos) = right[pair.right.unwrap()];
+                (pair.left, Some(RankedEntry { row: seller(id), origin: origin(pos) }))
+            }).collect::<Vec<_>>());
+            let RankedSnapshot::Fused { entries, leg_truncated, .. } = *left else { panic!() };
+            assert_eq!(leg_truncated, truncated);
+            assert_eq!(entries.len(), page.rows.len());
+            for (hit, (expected, score)) in entries.iter().zip(&page.rows) {
+                assert_eq!(hit.table, expected.table);
+                assert_eq!(hit.score, *score);
+                assert_eq!(hit.ranks, expected.ranks);
+                assert_eq!(hit.row.origin, expected.row.1);
+                assert_eq!(hit.row.row, expected.row.0);
+            }
+        };
+        compare(&state, &[("é", 3)]);
+        let changes = clear_page(vec![
+            RankedChangeEvent::Delete { table: table("sellers"), place: b"west".to_vec(),
+                id: "é".as_bytes().to_vec(), before: vec![seller("é")] },
+            RankedChangeEvent::Put { table: table("sellers"), before: vec![],
+                after: RankedEntry { row: seller("a"), origin: origin(5) } },
+        ]);
+        assert!(state.repair_growth_bytes(&changes.groups[0]).unwrap() > 0);
+        assert!(matches!(state.step_page(&changes), RankedStateStep::Changed { .. }));
+        compare(&state, &[("a", 5)]);
+        let change_key = |key| clear_page(vec![RankedChangeEvent::Put {
+            table: table("products"), before: vec![product("é")],
+            after: RankedEntry { row: product(key), origin: origin(6) },
+        }]);
+        assert_eq!(state.step_page(&change_key("new")),
+            RankedStateStep::NeedsRefill(RefillReason::PartnerKeyUncached));
+        assert_eq!(state.retained_bytes(), 0);
+        let mut fresh = seed(&spec, "new", 6);
+        let RankedSeedStep::Read { query, .. } = fresh.next_step() else { panic!() };
+        assert_eq!(query.predicate.filter, Some(Filter::In {
+            column: Column::Id, values: vec![Value::Id(b"a".to_vec()), Value::Id(b"new".to_vec())],
+        }));
+        fresh.ingest_partner_rows(3, vec![(seller("a"), origin(5)), (seller("new"), origin(6))],
+            None, |_| true).unwrap();
+        let mut fresh = fresh.finish().unwrap();
+        let RankedSnapshot::Joined { pairs, .. } = fresh.snapshot_answer() else { panic!() };
+        assert_eq!(pairs.len(), 2);
+        fresh.handle_erasure();
+        assert_eq!(fresh.retained_bytes(), 0);
+
+        let mut invalid = seed(&spec, "é", 1);
+        invalid.ingest_partner_rows(3, vec![], None, |_| true).unwrap();
+        let mut invalid = invalid.finish().unwrap();
+        assert_eq!(invalid.step_page(&change_key("")),
+            RankedStateStep::NeedsRefill(RefillReason::InvalidJoinKey));
+        assert_eq!(invalid.retained_bytes(), 0);
+        let RankedStateSpec::Joined { partner, .. } = &mut spec else { panic!() };
+        partner.pair_limit = 0;
+        let guard = seed(&spec, "é", 1).finish().unwrap();
+        let RankedSnapshot::JoinedLeft { left, left_complete: true } = guard.snapshot_answer() else { panic!() };
+        let RankedSnapshot::Fused { entries, .. } = *left else { panic!() };
+        assert_eq!(entries[0].row.row.columns["owner"], Value::Utf8("a".into()));
+        assert_eq!(entries[1].row.row.columns["merchant"], Value::Utf8("é".into()));
+        assert_eq!(entries[0].row.row.columns.len(), 2);
+        assert_eq!(entries[1].row.row.columns.len(), 2);
+        let RankedStateSpec::Joined { partner, .. } = &mut spec else { panic!() };
+        partner.left_key_columns.remove(&table("listings"));
+        assert_eq!(spec.validate(), Err(RefillReason::InvalidJoinKey));
+    }
+
+    #[test]
+    fn text_identity_probes_a_declared_field_and_self_join_checks_before_marker_pruning() {
+        let mut partner = seller_partner();
+        partner.predicate = pred("products", &["west"], None);
+        partner.left_key_columns = [(table("products"), JoinKeyColumn::Utf8Id)].into();
+        partner.right_key_column = JoinKeyColumn::Field("reference".into());
+        partner.right_order = vec![OrderKey { column: Column::Field("reference".into()), descending: false }];
+        partner.mode = JoinedMode::Semi;
+        let spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: product_vector("products"), limit: 1, lookahead: 1,
+                projection: RankedProjection::columns_with_origin(BTreeSet::new(), false),
+            }),
+            partner,
+        };
+        let row = || mk_row("é", "west", [("reference", Value::Utf8("é".into()))]);
+        let seed = |id: Vec<u8>, reference: Option<Value>| {
+            let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+            let mut left = mk_row("é", "west", [("embedding", Value::Vector(vec![F32(1.0)]))]);
+            left.id = id;
+            if let Some(value) = reference { left.columns.insert("reference".into(), value); }
+            session.ingest_ranked_page(0, RankedSeedPage {
+                rows: vec![((left, origin(8)), F64(0.0))], resume: None,
+                meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            }, Some(exact_report(1))).unwrap();
+            session
+        };
+        let mut wrong_schema = seed(row().id, None);
+        let mut binary = seller_description("products");
+        binary.def.columns[0].ty = ColumnType::Binary;
+        assert_eq!(wrong_schema.ingest_describe(1, &binary), Err(RefillReason::InvalidJoinKey));
+        let mut bad = seed(vec![0xff], None);
+        let description = seller_description("products");
+        assert_eq!(bad.ingest_describe(1, &description), Err(RefillReason::InvalidJoinKey));
+        assert_eq!(bad.buffered_bytes(), Ok(0));
+        let key = Value::Utf8("é".into());
+        for (reference, pos) in [(Some(key.clone()), 9), (None, 8), (Some(Value::Null), 8)] {
+            let mut session = seed(row().id, reference);
+            session.ingest_describe(1, &description).unwrap();
+            assert_eq!(session.ingest_partner_rows(2, vec![(row(), origin(pos))], None, |_| true),
+                Err(RefillReason::FusedRankShift));
+            assert_eq!(session.buffered_bytes(), Ok(0));
+        }
+        let mut session = seed(row().id, Some(key.clone()));
+        session.ingest_describe(1, &description).unwrap();
+        let RankedSeedStep::Read { query, .. } = session.next_step() else { panic!() };
+        assert_eq!(query.predicate.filter, Some(Filter::In {
+            column: Column::Field("reference".into()), values: vec![key],
+        }));
+        session.ingest_partner_rows(2, vec![(row(), origin(8))], None, |_| true).unwrap();
+        let state = session.finish().unwrap();
+        let RankedSnapshot::Joined { pairs, left, .. } = state.snapshot_answer() else { panic!() };
+        assert_eq!(pairs, [(0, None)]);
+        let RankedSnapshot::Vector { entries, .. } = *left else { panic!() };
+        assert!(entries[0].0.row.columns.is_empty());
+    }
+
+    #[test]
+    fn sparse_id_keys_have_no_partner_range_and_invalid_new_hit_cannot_remain_quiet() {
+        let spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: product_vector("products"), limit: 4, lookahead: 1,
+                projection: RankedProjection::columns(["merchant".into(), "null_fields".into()].into()),
+            }),
+            partner: seller_partner(),
+        };
+        let product = |id| mk_row(id, "west", [("embedding", Value::Vector(vec![F32(1.0)]))]);
+        let mut explicit = product("b");
+        explicit.columns.insert("merchant".into(), Value::Null);
+        explicit.columns.insert("null_fields".into(), Value::List(vec![Value::Utf8("seller".into())]));
+        let mut seed = RankedSeedSession::new(spec, 1 << 20).unwrap();
+        seed.ingest_ranked_page(0, RankedSeedPage {
+            rows: vec![((product("a"), origin(1)), F64(0.0)), ((explicit, origin(1)), F64(0.0))],
+            resume: None, meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        }, Some(exact_report(2))).unwrap();
+        seed.ingest_describe(1, &seller_description("sellers")).unwrap();
+        assert_eq!(seed.next_step(), RankedSeedStep::Ready);
+        let mut state = seed.finish().unwrap();
+        let RankedSnapshot::Joined { pairs, omitted, left, .. } = state.snapshot_answer() else { panic!() };
+        assert!(pairs.is_empty());
+        assert_eq!(omitted, 2);
+        let RankedSnapshot::Vector { entries, .. } = *left else { panic!() };
+        assert!(entries[0].0.row.columns.is_empty());
+        assert_eq!(entries[1].0.row.columns["merchant"], Value::Null);
+        assert!(entries[1].0.row.columns.contains_key("null_fields"));
+        let mut bad = product("c");
+        bad.columns.insert("merchant".into(), Value::Utf8("é".repeat(MAX_KEY_BYTES / 2 + 1)));
+        assert_eq!(state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+            table: table("products"), before: vec![], after: RankedEntry { row: bad, origin: origin(3) },
+        }])), RankedStateStep::NeedsRefill(RefillReason::InvalidJoinKey));
+        assert!(!RefillReason::InvalidJoinKey.is_refillable());
+        assert_eq!(state.retained_bytes(), 0);
+        let partner = seller_partner();
+        let mut row = product("d");
+        for value in [Value::Binary(b"a".to_vec()), Value::Id(b"a".to_vec()), Value::Int64(1)] {
+            row.columns.insert("merchant".into(), value);
+            assert_eq!(partner.left_key(&table("products"), &row), Err(RefillReason::InvalidJoinKey));
+        }
+    }
+
+    #[test]
+    fn complete_fused_leg_only_probes_the_fixed_window_until_lookahead_enters() {
+        let leg = FusedLegSpec { weight: F64(1.0), kind: FusedLegSpecKind::Vector(product_vector("products")) };
+        let spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Fused {
+                legs: vec![leg.clone(), leg], limit: RANKED_PAGE_LIMIT, lookahead: 1, require_all: true,
+                projection: RankedProjection::columns(BTreeSet::new()),
+            }),
+            partner: seller_partner(),
+        };
+        let product = |i| mk_row(&format!("{i:04}"), "west", [
+            ("embedding", Value::Vector(vec![F32(1.0)])),
+            ("merchant", Value::Utf8((if i < RANKED_PAGE_LIMIT { "a" } else { "new" }).into())),
+        ]);
+        let mut seed = RankedSeedSession::new(spec, 1 << 22).unwrap();
+        for index in 0..2 {
+            let page = |range: std::ops::Range<usize>, resume| RankedSeedPage {
+                rows: range.map(|i| ((product(i), origin(1)), F64(0.0))).collect(),
+                resume, meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            };
+            let served = Some(exact_report(RANKED_PAGE_LIMIT as u64 + 1));
+            let cursor = cursor_at(F64(0.0), &product(RANKED_PAGE_LIMIT - 1).id, b"west");
+            seed.ingest_ranked_page(index, page(0..RANKED_PAGE_LIMIT, Some(cursor)), served).unwrap();
+            seed.ingest_ranked_page(index, page(RANKED_PAGE_LIMIT..RANKED_PAGE_LIMIT + 1, None), served).unwrap();
+        }
+        seed.ingest_describe(2, &seller_description("sellers")).unwrap();
+        let RankedSeedStep::Read { query, .. } = seed.next_step() else { panic!() };
+        assert_eq!(query.predicate.filter, Some(Filter::In {
+            column: Column::Id, values: vec![Value::Id(b"a".to_vec())],
+        }));
+        seed.ingest_partner_rows(3, vec![(mk_row("a", "west", []), origin(2))], None, |_| true).unwrap();
+        let mut state = seed.finish().unwrap();
+        let RankedSnapshot::Joined { left, pairs, has_more: true, .. } = state.snapshot_answer() else { panic!() };
+        assert_eq!(pairs.len(), 4);
+        let RankedSnapshot::Fused { leg_truncated, entries, .. } = *left else { panic!() };
+        assert_eq!(entries.len(), RANKED_PAGE_LIMIT);
+        assert_eq!(leg_truncated, [true, true]);
+        assert_eq!(state.step_page(&clear_page(vec![RankedChangeEvent::Delete {
+            table: table("products"), place: b"west".to_vec(), id: product(0).id, before: vec![product(0)],
+        }])), RankedStateStep::NeedsRefill(RefillReason::PartnerKeyUncached));
+    }
+
     #[test]
     fn joined_bounded_partner_repair_end_to_end_quiet_repair_uncached_refill_and_seed_degrade() {
         let left_leg = VectorLegSpec {
@@ -6198,7 +6728,7 @@ mod tests {
         ];
         let partner = JoinedPartnerSpec {
             predicate: pred("heads", &["p1"], None),
-            left_key_column: JoinKeyColumn::Field("head_id".into()),
+            left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Field("head_key".into()),
             right_index: Some("by_head_seq".into()),
             mode: JoinedMode::Inner,
@@ -6608,7 +7138,7 @@ mod tests {
         // 1. JoinKeyColumn::Place cannot be lowered to Filter::In -> guard-only without InvalidSeed.
         let place_partner = JoinedPartnerSpec {
             predicate: pred("docs", &["p1"], None),
-            left_key_column: JoinKeyColumn::Field("head_id".to_owned()),
+            left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Place,
             right_index: None,
             mode: JoinedMode::Inner,
@@ -6663,7 +7193,7 @@ mod tests {
         );
         let full_partner = JoinedPartnerSpec {
             predicate: full_pred,
-            left_key_column: JoinKeyColumn::Field("head_id".to_owned()),
+            left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Field("head_key".to_owned()),
             right_index: None,
             mode: JoinedMode::Inner,
