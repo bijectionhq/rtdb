@@ -12,7 +12,7 @@ use std::{cell::Cell, ops::Range};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    algebra::{Disclosure, FastPathRefusal, Properties},
+    algebra::{Disclosure, FastPathRefusal, MaintainedAdmissionEvidence, Properties},
     errors::INVALID_PREDICATE,
     optimizer::{Choice, Reason},
     query::{
@@ -318,15 +318,21 @@ impl RejectionReason {
     pub const fn from_fast_path_refusal(refusal: FastPathRefusal) -> Self {
         match refusal {
             FastPathRefusal::NotExact => Self::RequiresExactAnswer,
-            FastPathRefusal::DisclosureRestricted | FastPathRefusal::PerRowAdmitted => {
-                Self::DisallowedByDisclosure
-            },
+            FastPathRefusal::DisclosureRestricted
+            | FastPathRefusal::PerRowAdmitted
+            | FastPathRefusal::ScopeUnbound
+            | FastPathRefusal::ScopeMismatch
+            | FastPathRefusal::EpochDrifted
+            | FastPathRefusal::CutUncovered
+            | FastPathRefusal::StandingLapsed
+            | FastPathRefusal::IncompleteCoverage => Self::DisallowedByDisclosure,
             FastPathRefusal::ErasureUnitSensitive | FastPathRefusal::ContinuationForbidden => {
                 Self::ErasureUnitSensitive
             },
             FastPathRefusal::ExpiryEnforced
             | FastPathRefusal::ClockBound
-            | FastPathRefusal::TemporalAxisNotAtemporal => Self::ValidTimeIncompatible,
+            | FastPathRefusal::TemporalAxisNotAtemporal
+            | FastPathRefusal::ValidModeMismatch => Self::ValidTimeIncompatible,
             FastPathRefusal::OrderNotTieBroken => Self::OrderNotSatisfied,
             FastPathRefusal::UnsupportedRankOrder => Self::UnsupportedShape,
         }
@@ -1481,9 +1487,10 @@ pub struct GroupPlanInputs<'a> {
     pub has_index_only_aggregate: bool,
     pub maintained_eligible_shape: bool,
     pub maintained_available: bool,
-    /// Set true only when caller has verified governed maintenance custody, epoch,
-    /// standing, and time-boundary admission (Lane 08).
-    pub governed_maintained_admitted: bool,
+    /// Validated, scope-bound maintained admission evidence produced by
+    /// [`crate::algebra::AdmittedPlan::validate_maintained_admission`].
+    /// `None` forbids selecting [`GroupStrategy::MaintainedDelta`].
+    pub maintained_evidence: Option<MaintainedAdmissionEvidence>,
     pub retainable_shape: bool,
     pub retained_hit: bool,
     pub paged_resume: bool,
@@ -1539,9 +1546,41 @@ pub fn plan_group(inputs: GroupPlanInputs<'_>) -> PlanChoice<GroupStrategy> {
             PhysicalStrategy::GroupMaintainedDelta,
             RejectionReason::DisallowedByDisclosure,
         ));
-    } else if !inputs.governed_maintained_admitted
-        && let Err(refusal) = props.can_use_maintained_answers()
-    {
+    } else if let Some(evidence) = inputs.maintained_evidence {
+        if !evidence.satisfies_group_properties(props) {
+            let reason = match props.check_governed_maintained_structure() {
+                Err(refusal) => RejectionReason::from_fast_path_refusal(refusal),
+                Ok(_) => RejectionReason::DisallowedByDisclosure,
+            };
+            rejected.push(RejectedCandidate::new(
+                PhysicalStrategy::GroupMaintainedDelta,
+                reason,
+            ));
+        } else if !inputs.maintained_eligible_shape {
+            rejected.push(RejectedCandidate::new(
+                PhysicalStrategy::GroupMaintainedDelta,
+                RejectionReason::NotDeltaEligible,
+            ));
+        } else if inputs.maintained_available {
+            rejected.push(RejectedCandidate::new(
+                PhysicalStrategy::GroupMaterializedFold,
+                RejectionReason::HigherEstimatedCost,
+            ));
+            let receipt = PlanReceipt::with_rejected(
+                PlanDomain::Group,
+                PhysicalStrategy::GroupMaintainedDelta,
+                SelectionBasis::DeclarativePreference,
+                rejected,
+            )
+            .sanitize_for_disclosure(disclosure, allow_cost);
+            return PlanChoice { plan: GroupStrategy::MaintainedDelta, receipt };
+        } else {
+            rejected.push(RejectedCandidate::new(
+                PhysicalStrategy::GroupMaintainedDelta,
+                RejectionReason::NoRetainedState,
+            ));
+        }
+    } else if let Err(refusal) = props.can_use_maintained_answers() {
         rejected.push(RejectedCandidate::new(
             PhysicalStrategy::GroupMaintainedDelta,
             RejectionReason::from_fast_path_refusal(refusal),
@@ -1551,19 +1590,6 @@ pub fn plan_group(inputs: GroupPlanInputs<'_>) -> PlanChoice<GroupStrategy> {
             PhysicalStrategy::GroupMaintainedDelta,
             RejectionReason::NotDeltaEligible,
         ));
-    } else if inputs.maintained_available {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaterializedFold,
-            RejectionReason::HigherEstimatedCost,
-        ));
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::Group,
-            PhysicalStrategy::GroupMaintainedDelta,
-            SelectionBasis::DeclarativePreference,
-            rejected,
-        )
-        .sanitize_for_disclosure(disclosure, allow_cost);
-        return PlanChoice { plan: GroupStrategy::MaintainedDelta, receipt };
     } else {
         rejected.push(RejectedCandidate::new(
             PhysicalStrategy::GroupMaintainedDelta,
@@ -2272,7 +2298,7 @@ mod tests {
             has_index_only_aggregate: false,
             maintained_eligible_shape: true,
             maintained_available: true,
-            governed_maintained_admitted: false,
+            maintained_evidence: None,
             retainable_shape: true,
             retained_hit: true,
             paged_resume: true,
@@ -2531,5 +2557,191 @@ mod tests {
         );
         assert_eq!(erasable_receipt.basis, SelectionBasis::DeterministicFallback);
         assert!(erasable_receipt.rejected.is_empty());
+    }
+
+    #[test]
+    fn plan_group_requires_validated_maintained_evidence_matching_properties() {
+        use super::{GroupPlanInputs, GroupStrategy, PhysicalStrategy, RejectedCandidate, RejectionReason, plan_group};
+        use crate::algebra::{
+            AdmittedPlan, Approximation, Continuation, CursorBinding, Disclosure, GroupSpec,
+            MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, Multiplicity, Properties,
+            RankOrder, RequestedApproximation, RequestedProperties, ValidTime, compose_group,
+        };
+
+        let scope = MaintainedScopeBinding::new([0x5A; 32], 4, [0xA5; 32]).unwrap();
+        let epochs = [0xC3; 32];
+        let base_check = |kind: MaintainedKind| MaintainedLiveCheck {
+            kind,
+            expected_scope: scope,
+            view_read_digest: scope.read_digest(),
+            view_authority_epoch_digest: scope.authority_epoch_digest(),
+            cut_epochs_digest: epochs,
+            live_head_epochs_digest: epochs,
+            view_epochs_digest: epochs,
+            cut_pos: 4,
+            view_basis_pos: 1,
+            view_valid_through_pos: 4,
+            view_last_change_pos: Some(1),
+            present_micros: 2_000_000,
+            view_created_clock_micros: 1_000_000,
+            view_valid_from_floor_micros: Some(1_000_000),
+            view_time_boundary_micros: Some(5_000_000),
+            standing_until_micros: Some(6_000_000),
+            requires_standing_window: true,
+            frame_age_micros: 1_000_000,
+            view_age_micros: 1_000_000,
+            standing_window_micros: 10_000_000,
+            pending_erasure: false,
+            frame_has_erasure_units: false,
+            view_unit_free: true,
+            custody_matched: true,
+            valid_mode_matched: true,
+            covering_predicates_complete: true,
+        };
+
+        let public_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure::PUBLIC,
+            false,
+            Some(64),
+        );
+        let public_group = compose_group(
+            &public_scan,
+            GroupSpec {
+                by: vec!["k".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let plain_plan = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            public_group.clone(),
+        )
+        .unwrap()
+        .bind_maintained_scope(scope);
+        let plain_evidence = plain_plan
+            .validate_maintained_admission(&base_check(MaintainedKind::PlainDelta))
+            .unwrap();
+
+        let governed_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::MovingPresent,
+            Disclosure {
+                per_row_admitted: true,
+                clear_fields_only: true,
+                erasure_unit_sensitive: true,
+                expiry_enforced: true,
+            },
+            false,
+            Some(64),
+        );
+        let governed_group = compose_group(
+            &governed_scan,
+            GroupSpec {
+                by: vec!["k".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let governed_plan = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::MovingPresent,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            governed_group.clone(),
+        )
+        .unwrap()
+        .bind_maintained_scope(scope);
+        let governed_evidence = governed_plan
+            .validate_maintained_admission(&base_check(MaintainedKind::GovernedDelta))
+            .unwrap();
+
+        let ranked_props = Properties::ranked(
+            RankOrder::SpatialDistance,
+            Approximation::Exact,
+            Disclosure::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+        let ranked_plan = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(16),
+            },
+            ranked_props,
+        )
+        .unwrap()
+        .bind_maintained_scope(scope);
+        let ranked_evidence = ranked_plan
+            .validate_maintained_admission(&MaintainedLiveCheck {
+                view_valid_from_floor_micros: None,
+                view_time_boundary_micros: None,
+                ..base_check(MaintainedKind::RankedTopK)
+            })
+            .unwrap();
+
+        let make_inputs = |properties: &Properties, maintained_evidence| GroupPlanInputs {
+            properties,
+            seek: None,
+            guard_context: false,
+            allow_cost_alternatives: false,
+            staged: false,
+            has_index_only_aggregate: false,
+            maintained_eligible_shape: true,
+            maintained_available: true,
+            maintained_evidence,
+            retainable_shape: false,
+            retained_hit: false,
+            paged_resume: false,
+            estimated_group_bytes: Some(1024),
+            retained_budget_remaining: None,
+        };
+
+        // Positive: governed evidence admits MaintainedDelta for governed MovingPresent plan.
+        let ok = plan_group(make_inputs(&governed_group, Some(governed_evidence)));
+        assert_eq!(ok.plan, GroupStrategy::MaintainedDelta);
+
+        // Adverse: plain evidence cannot license a governed MovingPresent/erasable plan.
+        let mismatch = plan_group(make_inputs(&governed_group, Some(plain_evidence)));
+        assert_eq!(mismatch.plan, GroupStrategy::MaterializedFold { retain_result: false });
+        assert!(mismatch.receipt.rejected.contains(&RejectedCandidate::new(
+            PhysicalStrategy::GroupMaintainedDelta,
+            RejectionReason::DisallowedByDisclosure,
+        )));
+
+        // Adverse: ranked evidence cannot license GroupStrategy::MaintainedDelta.
+        let wrong_kind = plan_group(make_inputs(&public_group, Some(ranked_evidence)));
+        assert_eq!(wrong_kind.plan, GroupStrategy::MaterializedFold { retain_result: false });
+
+        // Adverse: absent evidence never picks MaintainedDelta even when maintained_available == true.
+        let no_ev = plan_group(make_inputs(&public_group, None));
+        assert_eq!(no_ev.plan, GroupStrategy::MaterializedFold { retain_result: false });
     }
 }
