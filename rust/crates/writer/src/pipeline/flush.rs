@@ -1721,6 +1721,8 @@ impl FlushWriter<'_> {
             let checkpoint = coverage;
             let mut blocked_tail = false;
             let mut sweep_result = Ok(());
+            let mut opened_below: BTreeMap<logkeeper_contract::SegmentId, logkeeper_contract::SegmentRef> = BTreeMap::new();
+            let mut pre_barrier_clear = false;
             // Boundedly retire strictly pre-barrier residual keys only behind a positively
             // regionally tombstoned and keeper-purged barrier covered by a published root within
             // `drop_limit`, after verifying fresh seated writer ownership. Never delete behind
@@ -1749,11 +1751,13 @@ impl FlushWriter<'_> {
                                     break;
                                 }
                                 Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                    walked.push(older.clone());
+                                    opened_below.insert(older.id, older.clone());
                                     let extent = SegmentExtent::fenced(&older.genesis, pred_end);
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
                                     ).await?;
-                                    break;
+                                    cursor = older;
                                 }
                                 Some(SegmentRetirementProbe::Unresolved { .. }) => {
                                     let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
@@ -1778,11 +1782,13 @@ impl FlushWriter<'_> {
                                     break;
                                 }
                                 Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                    walked.push(older.clone());
+                                    opened_below.insert(older.id, older.clone());
                                     let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
                                     ).await?;
-                                    break;
+                                    cursor = older;
                                 }
                                 Some(SegmentRetirementProbe::Unresolved { .. }) => {
                                     let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
@@ -1801,9 +1807,7 @@ impl FlushWriter<'_> {
                     }
                 }
                 if reached_chain_start {
-                    if let Some((pred_id, _, _)) = immediate_pred {
-                        cleared_barrier = Some(pred_id);
-                    }
+                    pre_barrier_clear = true;
                 } else if let Some((barrier_id, barrier_base, barrier_end)) = barrier {
                     if barrier_end <= drop_limit && checkpoint.verify(log.verifier.as_ref(), roots).is_ok() {
                         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
@@ -1870,8 +1874,8 @@ impl FlushWriter<'_> {
                                         }
                                     }
                                 }
-                                if !blocked_tail && let Some((pred_id, _, _)) = immediate_pred {
-                                    cleared_barrier = Some(pred_id);
+                                if !blocked_tail {
+                                    pre_barrier_clear = true;
                                 }
                             }
                         } else {
@@ -1900,12 +1904,15 @@ impl FlushWriter<'_> {
             };
             // Sweep any durable outstanding drops recorded outside `stand.tail` oldest-first
             // before advancing drops on `stand.tail`, preserving oldest-first monotone retirement.
+            let mut dropped_extra = BTreeSet::new();
             if let Some(head) = head.as_ref() {
                 for (segment_uuid, record) in extra_outstanding {
                     let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
                     let end = Lsn(record.extent.end);
                     let header = checkpoint.genesis();
-                    let described = if header.id() == id {
+                    let described = if let Some(opened) = opened_below.get(&id) {
+                        Ok(Some(opened.clone()))
+                    } else if header.id() == id {
                         log.segments.genesis(id, &header.members).await.map(Some)
                     } else {
                         log.segment_at_base(id, Lsn(record.extent.base)).await
@@ -1929,7 +1936,9 @@ impl FlushWriter<'_> {
                             .map_err(DropCoveredError::Evidence),
                     };
                     match outcome {
-                        Ok(DropDisposition::Dropped) => {}
+                        Ok(DropDisposition::Dropped) => {
+                            dropped_extra.insert(id);
+                        }
                         Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
                             blocked_tail = true;
                             break;
@@ -1940,6 +1949,14 @@ impl FlushWriter<'_> {
                         }
                     }
                 }
+            }
+            if sweep_result.is_ok()
+                && !blocked_tail
+                && pre_barrier_clear
+                && opened_below.keys().all(|id| dropped_extra.contains(id))
+                && let Some((pred_id, _, _)) = immediate_pred
+            {
+                cleared_barrier = Some(pred_id);
             }
             match sweep_result {
                 Err(error) => Err(error),

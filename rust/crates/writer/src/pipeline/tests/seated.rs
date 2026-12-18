@@ -4924,17 +4924,46 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     w3.flush_writer().drop_covered_segments(w3_epoch).await.unwrap();
     assert!(log.holds_key(s1.id), "drop_limit hold protects K_{{S1}} behind purged S2");
 
-    // Fail over to w4: covered-root recovery serves immediately without scanning/deleting K_{S1},
-    // leaving stand.tail = [S3] directly above the purged barrier S2.
-    let (mut w4, _) = fail_over(&cell, &log, [2; 32]).await;
+    // Fail over to w4 with a closed boundary-upload gate so we can assert both that `Won::failover`
+    // recovery never scans/deletes K_{S1} and that `open_writer` serves immediately while K_{S1}
+    // stays live ahead of the stale-writer ownership check.
+    let closed_gate = || {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        gate.close();
+        gate
+    };
+    let handle4 = log.log(&cell, [2; 32], DATABASE);
+    let head3 = handle4.head().await.unwrap();
+    let Head::Hot { writer: w3_key, .. } = head3.value else { panic!("expected Hot head on S3") };
+    log.silence(w3_key);
+    let (won4_head, writer4) = seal_hot(&handle4, head3.version).await;
+    let won4 = Won::failover(handle4, writer4, cell.store.as_ref(), won4_head).await.unwrap();
+    assert!(log.holds_key(s1.id), "Won::failover recovery alone never scans or deletes K_{{S1}}");
+    let mut w4 = writer_database(&cell).await;
+    w4.flush_cut.upload_gate = Some(closed_gate());
+    w4.seat_lifecycle().open_writer(won4).await.unwrap();
+    w4.flush_cut.upload_gate = None;
     let w4_epoch = w4.authority().unwrap();
+    let s4 = segment(&handle).await;
     assert_eq!(super::visible_docs(&w4).await, 3, "covered-root recovery serves without blocking on purged S2");
-    assert!(log.holds_key(s1.id), "failover recovery alone never scans or deletes K_{{S1}}");
+    assert!(log.holds_key(s1.id), "K_{{S1}} stays live until an active drop pass runs");
 
-    // Negative control 2 (stale writer ownership): w5 takes over S5; stale writer w4 retrying
+    // Negative control 2 (stale writer ownership): w5 takes over S5 (also deferring its empty
+    // boundary drop via the closed gate so K_{S1} stays live); stale writer w4 retrying
     // drop_covered_segments on its purged-barrier stand MUST fail NO_WRITER and leave K_{S1} live.
-    let (mut w5, _) = fail_over(&cell, &log, [3; 32]).await;
+    let handle5 = log.log(&cell, [3; 32], DATABASE);
+    let head4 = handle5.head().await.unwrap();
+    let Head::Hot { writer: w4_key, .. } = head4.value else { panic!("expected Hot head on S4") };
+    log.silence(w4_key);
+    let (won5_head, writer5) = seal_hot(&handle5, head4.version).await;
+    let won5 = Won::failover(handle5, writer5, cell.store.as_ref(), won5_head).await.unwrap();
+    let mut w5 = writer_database(&cell).await;
+    w5.flush_cut.upload_gate = Some(closed_gate());
+    w5.seat_lifecycle().open_writer(won5).await.unwrap();
+    w5.flush_cut.upload_gate = None;
     let s5 = segment(&handle).await;
+    assert!(log.holds_key(s1.id), "K_{{S1}} is still live when stale w4 attempts pre-barrier retirement");
+
     let stale_err = w4.flush_writer().drop_covered_segments(w4_epoch).await.unwrap_err();
     assert_eq!(stale_err.code, rtdb_log::errors::NO_WRITER);
     assert!(log.holds_key(s1.id), "stale writer must never retire K_{{S1}}");
@@ -4946,6 +4975,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert!(!log.holds_key(s1.id), "K_{{S1}} behind purged S2 is retired durably before Cold seal");
     assert!(!log.holds_key(s2.id));
     assert!(!log.holds_key(s3.id));
+    assert!(!log.holds_key(s4.id));
     assert!(log.holds_key(s5.id), "parked segment S5 stays live until wake drops it");
     assert!(CollectionRecords::new(cell.store.as_ref()).outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
 
