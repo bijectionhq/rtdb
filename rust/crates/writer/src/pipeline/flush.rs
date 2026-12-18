@@ -2786,10 +2786,17 @@ mod publication_tests {
         offload_recovery(OffloadLoss::ManifestBeforeCheckpoint).await;
     }
 
-    enum OffloadLoss { ManifestBeforeCheckpoint, MetadataAfterCheckpoint }
+    #[tokio::test]
+    async fn a_retained_cold_winner_follows_two_child_rewrites_and_requires_the_final_metadata() {
+        offload_recovery(OffloadLoss::ChildSuccessor).await;
+    }
+
+    enum OffloadLoss { ManifestBeforeCheckpoint, MetadataAfterCheckpoint, ChildSuccessor }
 
     async fn offload_recovery(loss: OffloadLoss) {
-        use crate::pipeline::tests::visible_docs_at;
+        use crate::pipeline::tests::{erase, visible_docs_at};
+        use crate::test_support::CHILD;
+        use rtdb_tx::transact::RowEffect;
         use rtdb_fold_persisted::persisted::{ColdReadWindow, load_cold_tries, read_metadata};
         use rtdb_tx::replay::ReplayError;
 
@@ -2798,11 +2805,22 @@ mod publication_tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        let scoped = matches!(loss, OffloadLoss::ChildSuccessor);
+        let version = |key, text: &str| {
+            let mut write = put(key, 1, text);
+            if scoped {
+                let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+                let mut second = rows[0].clone();
+                second.id = rtdb_value::id::EntityId::Integer(4);
+                rows.push(second);
+            }
+            write
+        };
         cell.at(10 * DAY);
-        writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
+        writer.apply_transaction(&version(1, "v1")).await.unwrap();
         let historical = writer.head().cut();
         cell.at(11 * DAY);
-        writer.apply_transaction(&put(2, 1, "v2")).await.unwrap();
+        writer.apply_transaction(&version(2, "v2")).await.unwrap();
         writer.flush_writer().flush().await.unwrap().unwrap();
         cell.at(40 * DAY);
         writer.apply_transaction(&put(3, 2, "fresh")).await.unwrap();
@@ -2824,7 +2842,7 @@ mod publication_tests {
             .find(|r| matches!(&r.job, JobKind::ColdOffload { table: t } if *t == table())).unwrap();
         let (pin, held) = writer.pin_read(writer.head().cut().basis.version()).unwrap();
         let before = visible_docs_at(&writer, historical).await;
-        assert_eq!(before, 1);
+        assert_eq!(before, if scoped { 2 } else { 1 });
         let JobReply::ColdOffloaded(winner) = cell.jobs.build_reply(&request, &token).await.unwrap() else { panic!() };
         let JobReply::ColdOffloaded(other) = cell.jobs.build_reply(&request, &token).await.unwrap() else { panic!() };
         let cold = winner.publication.cold_replacement().unwrap();
@@ -2899,11 +2917,52 @@ mod publication_tests {
         assert!(pinned.files().iter().any(|file| winner.publication.publication().inputs.contains(&file.meta.object.name)));
         drop(pin);
         let published = writer.flush_read().job_root().unwrap();
-        cell.child(DATABASE, published.through, published.digest).await;
-        let child = cell.reader(crate::test_support::CHILD).await;
+        let pinned = writer.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), published.through).await.unwrap();
+        assert_eq!(pinned, (published.through, published.digest));
+        cell.child(DATABASE, pinned.0, pinned.1).await;
+        let child = cell.reader(CHILD).await;
         assert_eq!(child.head().cold_archive(&table()), reopened.head().cold_archive(&table()));
         let tries = load_cold_tries(child.head().snapshot(), &child.buffers(), &memory, &table(), window, None, None)
             .await.unwrap();
+        if scoped {
+            let mut branch = cell.writer(CHILD, 1).await;
+            let mut prior = tries.clone();
+            let mut changed_twice = vec![true; tries.len()];
+            for (ticket, id) in [(5, 1), (6, 4)] {
+                cell.at(41 * DAY + i64::from(ticket) * 120_000_000);
+                branch.apply_transaction(&erase(ticket, id)).await.unwrap();
+                branch.forks().retained_root(None).await.unwrap();
+                rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
+                cell.past_lease();
+                let reader = cell.reader(CHILD).await;
+                let next = load_cold_tries(reader.head().snapshot(), &reader.buffers(), &memory, &table(), window, None, None)
+                    .await.unwrap();
+                assert_eq!(next.len(), prior.len());
+                for ((previous, current), changed) in prior.iter().zip(&next).zip(&mut changed_twice) {
+                    assert_eq!(current.key, previous.key);
+                    *changed &= current.metadata_key() != previous.metadata_key();
+                    read_metadata(&reader.buffers(), current.metadata_key(), Some(current), &memory).await.unwrap();
+                }
+                prior = next;
+            }
+            let index = changed_twice.iter().position(|changed| *changed).expect("a run rewritten by both erases");
+            let final_run = &prior[index];
+            assert_ne!(final_run.metadata_key(), tries[index].metadata_key());
+            cell.store.delete(&final_run.metadata_key()).await.unwrap();
+            let after = cell.reader(CHILD).await;
+            let selected = load_cold_tries(after.head().snapshot(), &after.buffers(), &memory, &table(), window, None, None)
+                .await.unwrap();
+            assert_eq!(selected[index].metadata_key(), final_run.metadata_key());
+            let missing = read_metadata(&after.buffers(), selected[index].metadata_key(), Some(&selected[index]), &memory)
+                .await.err().unwrap();
+            assert!(missing.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            let parent = cell.reader(DATABASE).await;
+            let unchanged = load_cold_tries(parent.head().snapshot(), &parent.buffers(), &memory, &table(), window, None, None)
+                .await.unwrap();
+            assert_eq!(unchanged[index].metadata_key(), tries[index].metadata_key());
+            assert_eq!(visible_docs_at(&parent, historical).await, before);
+            return;
+        }
         let trie = &tries[0];
         let key = trie.metadata_key();
         read_metadata(&child.buffers(), key.clone(), Some(trie), &memory).await.unwrap();
