@@ -379,6 +379,13 @@ impl<'a> Reader<'a> {
             }
             return Ok(histories);
         }
+        self.selected_histories(table, iids, charge).await
+    }
+
+    /// The caller supplies distinct identities in increasing order.
+    pub(super) async fn selected_histories(
+        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
         let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
         let mut histories = vec![Vec::new(); iids.len()];
         self.visit_selected(table, EventSelection::Selected(iids), None, &mut |event| {
@@ -393,28 +400,36 @@ impl<'a> Reader<'a> {
         Ok(histories)
     }
 
+    pub(super) async fn visit_identities(
+        &self, table: &TableRef, mut visit: impl FnMut(Iid, Option<&[u8]>) -> Result<()> + Send,
+    ) -> Result<()> {
+        let identity_column = ["_id".to_owned()];
+        self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            let bytes = key_bytes(id);
+            visit(event.iid, bytes)
+        }).await
+    }
+
     pub(super) async fn ranges(
         &self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<RangeEntries>> {
         let mut held = 4096usize.saturating_add(bounds.len().saturating_mul(96));
         let mut scratch = self.memory.reserve(held)?;
         let mut nominations = vec![BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new(); bounds.len()];
-        let identity_column = ["_id".to_owned()];
-        self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let Some(id) = cells.get("_id") else { return Ok(()) };
-            let bytes = key_bytes(id);
+        self.visit_identities(table, |iid, bytes| {
             for (&(lo, hi), entries) in bounds.iter().zip(&mut nominations) {
-                if entries.contains_key(&event.iid) { continue; }
+                if entries.contains_key(&iid) { continue; }
                 let key = match bytes {
                     Some(key) if key >= lo && (hi.is_empty() || key < hi) => key,
                     Some(_) => continue,
-                    None if lo.is_empty() && hi.is_empty() => &event.iid.0,
+                    None if lo.is_empty() && hi.is_empty() => &iid.0,
                     None => return Err(unordered_id(table)),
                 };
                 held = held.saturating_add(key.len()).saturating_add(96);
                 grow(&mut scratch, held)?;
-                entries.insert(event.iid, (key.to_vec(), Vec::new()));
+                entries.insert(iid, (key.to_vec(), Vec::new()));
             }
             Ok(())
         }).await?;
