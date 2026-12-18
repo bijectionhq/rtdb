@@ -1091,6 +1091,8 @@ entity TypedChangeFeed {
     -- A missing prior image on a delete gives no evidence that the prior row was absent.
     -- typed.change-transition is optional per ordinary point edit under a table-complete reader scope.
     -- Only a retained, unmasked local writer edit with one whole-address history and clear atemporal images qualifies.
+    -- At head, point and range feed reads include historical files and cold runs under the same admission.
+    -- Withhold a binding if image sharing can change the selected representation, including any nested NaN.
     -- Before filtering, the prior must be fully readable or the retained history must establish absence at that address.
     -- Neither a matching delivery nor a filtered-out row establishes that history by itself.
     -- A transition binds the database, commit, event key, interest, normalized selection and projection, address and ordered selected cells on both sides.

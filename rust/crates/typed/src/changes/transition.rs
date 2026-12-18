@@ -67,9 +67,13 @@ pub fn transition_binding(
 }
 
 // Arrow represents an absent struct member and a null member identically.
+// Image sharing also equates all NaN payloads, while the digest observes their exact bits.
 // Never bind a representation that the selected stream would change on decode.
 fn stable_cell(value: &Value) -> bool {
     match value {
+        Value::Float64(value) => !value.0.is_nan(),
+        Value::Vector(items) => items.iter().all(|value| !value.0.is_nan()),
+        Value::Point { lon, lat } => !lon.0.is_nan() && !lat.0.is_nan(),
         Value::Struct(fields) => fields.values().all(|cell| !cell.is_null() && stable_cell(cell)),
         Value::List(items) => items.iter().all(stable_cell),
         _ => true,
@@ -128,5 +132,28 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             binding: transition_binding(selection, valid, commit, interest, event_key, &self.place, &self.id, prior, put),
             matched: u32::from(prior.is_some()),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, stable_cell, transition_columns};
+    use crate::model::{F32, F64};
+
+    #[test]
+    fn shared_images_must_preserve_float_bits() {
+        let left = Value::Float64(F64(f64::NAN));
+        let right = Value::Float64(F64(f64::from_bits(f64::NAN.to_bits() ^ 1)));
+        assert_eq!(left, right);
+        assert!(!stable_cell(&left));
+        assert!(!stable_cell(&Value::List(vec![Value::Struct([("x".into(), right)].into())])));
+        assert!(!stable_cell(&Value::Vector(vec![F32(f32::NAN)])));
+        assert!(!stable_cell(&Value::Point { lon: F64(0.0), lat: F64(f64::NAN) }));
+        let digest = |x| {
+            let cell = Value::Float64(F64(x));
+            assert!(stable_cell(&cell));
+            transition_columns(b"p", b"id", [("x", &cell)].into_iter())
+        };
+        assert_ne!(digest(0.0), digest(-0.0));
     }
 }

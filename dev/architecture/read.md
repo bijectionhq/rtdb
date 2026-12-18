@@ -1020,6 +1020,8 @@ The adapter decoder checks structural shape and callers use `InterestChange::che
 A consumer that needs the independently opened writer row, including its sparse representation or local origin, must still establish those facts.
 
 The [hosted range reader](../../rust/crates/database/src/feeds/adapter_changes.rs) uses retained history at the admitted floor and the immediately older edit at this address.
+Both point and range feeds open [retained versions](../../rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs) even at head, including closed files and cold runs under the same read admission.
+The head-only file set can omit an overwritten predecessor or the last put naming a deleted key.
 A point tombstone ends earlier coverage.
 The [embedded reader](../../rust/crates/typed-memory/src/memory.rs) keeps the replaced image at write time and checks the retained mask again at selection.
 Both require visibility over the table under the effective admission and inspect the original images for custody and lifetime before using the projected result.
@@ -1029,6 +1031,7 @@ A genuine insertion and a predicate entry can both have this result.
 An update, predicate exit or deletion with a selected predecessor binds one prior.
 A text corpus selection includes nonwinning documents before the output predicate.
 Neither a split commit nor its resumed suffix, coalescing, a repair, a masked slice, an expiring or unit-bearing image, a valid-time table or an ambiguous image encoding establishes this evidence.
+Sharing equates different NaN payloads, so selected images containing NaNs at any depth get no evidence. Signed zeros stay distinct.
 A missing transition leaves the previous match unknown even for a full image.
 Refuse advancement or obtain a new baseline when maintenance depends on that distinction.
 

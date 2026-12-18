@@ -215,7 +215,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         by_row.entry(iid).or_default().insert(position);
     }
     if by_row.is_empty() { return Ok((Vec::new(), Vec::new())); }
-    let histories = storage.feed_point_histories(head, current, table, by_row.keys().copied(), budget).await?;
+    let histories = storage.feed_point_histories(head, table, by_row.keys().copied(), budget).await?;
     let erasures = RangeErasures::new(head, order, table);
     let mut positions = BTreeMap::new();
     let mut erase_times = BTreeMap::new();
@@ -681,7 +681,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head.check_erasure_pending(from, &[table.clone()]).await?;
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-    let set = storage.range_histories(head, current, table, ranges, budget).await?;
+    let set = storage.feed_range_histories(head, table, ranges, budget).await?;
     let ranges = ranges.iter().map(|(lo, hi)| {
         Ok((lo, hi, set.range(table, lo, hi.as_deref().unwrap_or_default())?))
     }).collect::<Result<Vec<_>>>()?;

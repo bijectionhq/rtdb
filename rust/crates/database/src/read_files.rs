@@ -124,18 +124,29 @@ impl DatabaseFiles {
 
     /// The keyed feed projects each receipt at its own position after loading this history.
     pub(crate) async fn feed_point_histories(
-        &self, head: &CapturedHead, cut: Cut, table: &TableRef, entities: impl IntoIterator<Item = Iid>, budget: &mut ReadBudget,
+        &self, head: &CapturedHead, table: &TableRef, entities: impl IntoIterator<Item = Iid>, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
         let keys = entities.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid }).collect();
-        persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await
+        persisted::prefetch_history(head.fold(), &self.0, &keys, &mut budget.0).await
+    }
+
+    fn range_keys(table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> BTreeSet<ReadKey> {
+        ranges.iter().map(|(lo, hi)| ReadKey::Range {
+            table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
+        }).collect()
+    }
+
+    pub(crate) async fn feed_range_histories(
+        &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
+    ) -> Result<RangeHistories> {
+        let keys = Self::range_keys(table, ranges);
+        persisted::prefetch_history(head.fold(), &self.0, &keys, &mut budget.0).await.map(RangeHistories)
     }
 
     pub async fn range_histories(
         &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
     ) -> Result<RangeHistories> {
-        let keys = ranges.iter().map(|(lo, hi)| ReadKey::Range {
-            table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
-        }).collect();
+        let keys = Self::range_keys(table, ranges);
         persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await.map(RangeHistories)
     }
 
