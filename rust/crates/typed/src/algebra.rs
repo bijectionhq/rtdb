@@ -574,10 +574,14 @@ impl Properties {
     }
 
     /// Whether a ranked read is algebraically eligible for bounded top-k maintenance across
-    /// exact spatial, vector, text, or depth-bounded exact fused orders (`F06-1`, `F16-07`).
+    /// exact spatial, vector, text, depth-bounded exact fused orders, or streaming ranked
+    /// joins whose exact left ranking carries uncalibrated `RankedLookahead` (`F06-1`,
+    /// `F16-07`, `F06-06`).
     ///
-    /// Recall-bounded approximate vector and approximate fused plans are always refused with
-    /// [`FastPathRefusal::NotExact`].
+    /// Recall-bounded approximate vector/fused plans (including calibrated ranked joins)
+    /// are always refused with [`FastPathRefusal::NotExact`], and plain non-ranked index
+    /// joins (`Maintenance::DeltaMaintained`) are refused with
+    /// [`FastPathRefusal::UnsupportedRankOrder`].
     pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
         if self.approximation.is_recall_bounded() {
             return Err(FastPathRefusal::NotExact);
@@ -603,16 +607,22 @@ impl Properties {
         if matches!(self.continuation, Continuation::Forbidden) {
             return Err(FastPathRefusal::ContinuationForbidden);
         }
-        match &self.order {
-            Order::Rank {
-                kind:
-                    RankOrder::SpatialDistance
-                    | RankOrder::SpatialLeaf
-                    | RankOrder::VectorDistance
-                    | RankOrder::TextBm25
-                    | RankOrder::FusedScore,
-                tie_broken: true,
-            } => Ok(()),
+        match (&self.order, self.dependency.maintenance) {
+            (
+                Order::Rank {
+                    kind:
+                        RankOrder::SpatialDistance
+                        | RankOrder::SpatialLeaf
+                        | RankOrder::VectorDistance
+                        | RankOrder::TextBm25
+                        | RankOrder::FusedScore,
+                    tie_broken: true,
+                },
+                _,
+            )
+            | (Order::LeftMajorRightIndex, Maintenance::RankedLookahead { calibrated: false }) => {
+                Ok(())
+            },
             _ => Err(FastPathRefusal::UnsupportedRankOrder),
         }
     }
@@ -2559,5 +2569,94 @@ mod tests {
         assert!(!FallbackReason::CorpusStatsDrifted.is_policy_only());
         assert!(!FallbackReason::BudgetExceeded.is_policy_only());
         assert!(!FallbackReason::CrossProcess.is_policy_only());
+    }
+
+    #[test]
+    fn ranked_join_top_k_maintenance_admits_exact_and_refuses_approximate_or_plain_join() {
+        let right_public = Properties::index_scan(
+            vec!["docId".to_owned()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure::PUBLIC,
+            true,
+            Some(20),
+        );
+        let join_spec = JoinSpec {
+            mode: Mode::Inner,
+            right_unique: true,
+            streaming: true,
+            clear_keys: true,
+            weight_aware: false,
+            pending_erasure: false,
+            logical_limit: Some(20),
+        };
+
+        // Positive: exact text, exact vector, and exact fused left rankings composed with a
+        // plain public right index produce LeftMajorRightIndex + uncalibrated RankedLookahead
+        // and pass `can_use_ranked_top_k_maintenance()`.
+        for (kind, approx) in [
+            (RankOrder::TextBm25, Approximation::Exact),
+            (RankOrder::VectorDistance, Approximation::Exact),
+            (RankOrder::FusedScore, Approximation::DepthTruncated),
+        ] {
+            let left = Properties::ranked(kind, approx, Disclosure::PUBLIC, false, Some(20)).unwrap();
+            let joined = compose_join(&left, &right_public, join_spec).unwrap();
+            assert_eq!(joined.order, Order::LeftMajorRightIndex);
+            assert_eq!(joined.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
+            assert_eq!(joined.can_use_ranked_top_k_maintenance(), Ok(()));
+        }
+
+        // Adverse 1: approximate left vector ranking joined with a public right index is refused
+        // with `NotExact` (never equated with exact maintenance).
+        let approx_left = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            Disclosure::PUBLIC,
+            false,
+            Some(20),
+        )
+        .unwrap();
+        let approx_joined = compose_join(&approx_left, &right_public, join_spec).unwrap();
+        assert_eq!(approx_joined.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
+
+        // Adverse 2: plain index-to-index streaming equijoin (`DeltaMaintained`, not ranked)
+        // stays refused with `UnsupportedRankOrder`.
+        let plain_left = Properties::index_scan(
+            vec!["id".to_owned()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure::PUBLIC,
+            true,
+            Some(20),
+        );
+        let plain_joined = compose_join(&plain_left, &right_public, join_spec).unwrap();
+        assert_eq!(
+            plain_joined.can_use_ranked_top_k_maintenance(),
+            Err(FastPathRefusal::UnsupportedRankOrder)
+        );
+
+        // Adverse 3: exact left ranking joined with a protected or expiring right partner
+        // is refused by disclosure / expiry checks.
+        let right_protected = Properties::index_scan(
+            vec!["docId".to_owned()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure { per_row_admitted: true, ..Disclosure::PUBLIC },
+            true,
+            Some(20),
+        );
+        let exact_left = Properties::ranked(
+            RankOrder::TextBm25,
+            Approximation::Exact,
+            Disclosure::PUBLIC,
+            false,
+            Some(20),
+        )
+        .unwrap();
+        let protected_joined = compose_join(&exact_left, &right_protected, join_spec).unwrap();
+        assert_eq!(
+            protected_joined.can_use_ranked_top_k_maintenance(),
+            Err(FastPathRefusal::PerRowAdmitted)
+        );
     }
 }
