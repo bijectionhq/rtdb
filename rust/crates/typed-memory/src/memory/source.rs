@@ -226,6 +226,7 @@ impl SectionSource for MemorySections<'_> {
             for (key, history) in ordered {
                 if window.candidates == wanted { break; }
                 window.set_frontier(key.clone());
+                let history = table.visible_history(history, window.max_history_edits(def.def.valid_time));
                 window.admit_history(history.len(), def.def.valid_time)?;
                 let mut live = false;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {

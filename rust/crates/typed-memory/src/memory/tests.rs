@@ -7436,3 +7436,248 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
         Err(Refusal::AssertFailed { guard: 0 })
     );
 }
+
+#[test]
+fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+
+    let frontiers = TableName::new("sys", "version_frontiers").unwrap();
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
+        let mut payload = [0u8; 16];
+        payload[0] = 1;
+        payload[8..].copy_from_slice(&step.to_be_bytes());
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64)).unwrap()
+    };
+
+    submit_step(&mut db, 1, vec![Mutation::Define(TableDef {
+        table: frontiers.clone(),
+        columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: false,
+        expires: false,
+        place_by: None,
+        domain: None,
+    })]);
+
+    for seq in 1..=1_500u64 {
+        submit_step(&mut db, seq + 1, vec![Mutation::Put {
+            table: frontiers.clone(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: b"frontier".to_vec(),
+                place: b"sys".to_vec(),
+                units: BTreeSet::new(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(seq as i64)))]),
+            },
+        }]);
+    }
+
+    let point_predicate = Predicate {
+        table: frontiers.clone(),
+        places: BTreeSet::from([b"sys".to_vec()]),
+        families: BTreeSet::new(),
+        valid: ValidSelect::All,
+        filter: Some(Filter::Compare {
+            column: Column::Id,
+            op: Compare::Eq,
+            value: Value::Id(b"frontier".to_vec()),
+        }),
+    };
+    let range_predicate = Predicate {
+        filter: None,
+        ..point_predicate.clone()
+    };
+
+    let queries = vec![
+        Query {
+            predicate: point_predicate.clone(),
+            staged: Default::default(),
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            section_after: None,
+        },
+        Query {
+            predicate: range_predicate,
+            staged: Default::default(),
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            section_after: None,
+        },
+        Query {
+            predicate: point_predicate,
+            staged: Default::default(),
+            shape: Shape::Rows {
+                project: Projection::All,
+                order: vec![OrderKey { column: Column::Id, descending: false }],
+                limit: 1,
+                after: None,
+            },
+            section_after: None,
+        },
+    ];
+
+    let read = complete(db.read(
+        &queries,
+        None,
+        &ReaderScope::Unrestricted,
+        1 << 20,
+        Timestamp(2_000),
+        None,
+    )).unwrap();
+    for entry in &read.result.answers {
+        let Answer::Rows { rows, resume } = &entry.answer else { panic!("expected rows answer") };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0.id, b"frontier");
+        assert_eq!(rows[0].0.columns.get("seq"), Some(&Value::Int64(1_500)));
+        assert!(resume.is_none());
+    }
+}
+
+#[test]
+fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_settling_overwrite() {
+    let timeline = TableName::new("app", "timeline").unwrap();
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
+        let mut payload = [0u8; 16];
+        payload[0] = 1;
+        payload[8..].copy_from_slice(&step.to_be_bytes());
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64)).unwrap()
+    };
+
+    submit_step(&mut db, 1, vec![Mutation::Define(TableDef {
+        table: timeline.clone(),
+        columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: true,
+        expires: false,
+        place_by: None,
+        domain: None,
+    })]);
+
+    let mut step = 2u64;
+    let slice_put = |i: u64| {
+        let from = (i * 10) as i64;
+        Mutation::Put {
+            table: timeline.clone(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: b"k".to_vec(),
+                place: b"p".to_vec(),
+                units: BTreeSet::new(),
+                valid_from: Some(Instant::At(from)),
+                valid_to: Some(Instant::At(from + 5)),
+                expires: None,
+                columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(i as i64)))]),
+            },
+        }
+    };
+    for chunk in (0..513u64).collect::<Vec<_>>().chunks(128) {
+        submit_step(&mut db, step, chunk.iter().copied().map(&slice_put).collect());
+        step += 1;
+    }
+
+    let query = Query {
+        predicate: Predicate {
+            table: timeline.clone(),
+            places: BTreeSet::from([b"p".to_vec()]),
+            families: BTreeSet::new(),
+            valid: ValidSelect::All,
+            filter: None,
+        },
+        staged: Default::default(),
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+        section_after: None,
+    };
+
+    // 513 temporal edits cost 513 * 2 - 1 == 1025 == limit(1) + 1024 and still fit the window.
+    assert!(complete(db.read(
+        &[query.clone()],
+        None,
+        &ReaderScope::Unrestricted,
+        1 << 20,
+        Timestamp(50_000),
+        None,
+    )).is_ok());
+
+    // The 514th unsettled temporal slice costs 1027 > 1025 and must refuse with ROW_PAGE_UNBOUNDED.
+    submit_step(&mut db, step, vec![slice_put(513)]);
+    let refused = complete(db.read(
+        &[query.clone()],
+        None,
+        &ReaderScope::Unrestricted,
+        1 << 20,
+        Timestamp(50_000),
+        None,
+    )).err().expect("514 unsettled valid-time slices must refuse");
+    assert_eq!(refused.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+
+    submit_step(&mut db, 2_000, vec![Mutation::Put {
+        table: timeline.clone(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: b"k".to_vec(),
+            place: b"p".to_vec(),
+            units: BTreeSet::new(),
+            valid_from: Some(Instant::At(i64::MIN)),
+            valid_to: None,
+            expires: None,
+            columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(9_000)))]),
+        },
+    }]);
+    submit_step(&mut db, 2_001, vec![Mutation::Put {
+        table: timeline,
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: b"k".to_vec(),
+            place: b"p".to_vec(),
+            units: BTreeSet::new(),
+            valid_from: Some(Instant::At(100)),
+            valid_to: Some(Instant::At(200)),
+            expires: None,
+            columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(9_001)))]),
+        },
+    }]);
+
+    let all_slices = Query {
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None },
+        ..query
+    };
+    let read = complete(db.read(
+        &[all_slices],
+        None,
+        &ReaderScope::Unrestricted,
+        1 << 20,
+        Timestamp(50_000),
+        None,
+    )).unwrap();
+    let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected rows answer") };
+    assert!(resume.is_none());
+    let summary: Vec<_> = rows.iter().map(|(row, _)| {
+        (row.valid.from, row.valid.to, row.columns.get("seq").cloned())
+    }).collect();
+    assert_eq!(summary, vec![
+        (i64::MIN, Some(100), Some(Value::Int64(9_000))),
+        (100, Some(200), Some(Value::Int64(9_001))),
+        (200, None, Some(Value::Int64(9_000))),
+    ]);
+}

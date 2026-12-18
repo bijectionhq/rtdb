@@ -346,6 +346,46 @@ where
     images
 }
 
+/// Counts the newest-first prefix of `edits` needed to cover `ValidTime::ALWAYS`,
+/// stopping early once `limit` edits have been examined without settling.
+/// Any older edit beyond the returned count is completely superseded in every valid
+/// instant and cannot affect `prior_images(..., ValidTime::ALWAYS)`.
+pub fn visible_history_len(
+    edits: impl IntoIterator<Item = ValidTime>,
+    limit: usize,
+) -> usize {
+    let mut iter = edits.into_iter();
+    let Some(first) = iter.next() else { return 0; };
+    if first == ValidTime::ALWAYS || limit <= 1 {
+        return 1;
+    }
+    let mut covered = Vec::new();
+    let mut count = 1usize;
+    let lo = first.from;
+    let hi = first.to.unwrap_or(i64::MAX);
+    if lo < hi {
+        cover(&mut covered, lo, hi);
+        if covered.as_slice() == [(i64::MIN, i64::MAX)] {
+            return 1;
+        }
+    }
+    for valid in iter {
+        count += 1;
+        let lo = valid.from;
+        let hi = valid.to.unwrap_or(i64::MAX);
+        if lo < hi {
+            cover(&mut covered, lo, hi);
+            if covered.as_slice() == [(i64::MIN, i64::MAX)] {
+                break;
+            }
+        }
+        if count >= limit {
+            break;
+        }
+    }
+    count
+}
+
 #[derive(Clone, Copy)]
 pub enum PriorImage<T> {
     Readable(T),
@@ -396,5 +436,29 @@ mod tests {
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
         assert!(delete(b"a").select(&selection, true, 0).is_none());
         assert!(delete(b"m").select(&selection, true, 0).is_some());
+    }
+
+    #[test]
+    fn visible_history_len_stops_at_settling_suffix_or_limit() {
+        assert_eq!(visible_history_len(std::iter::empty(), 10), 0);
+
+        let overwrites = std::iter::repeat_n(ValidTime::ALWAYS, 2_000);
+        assert_eq!(visible_history_len(overwrites, 1_025), 1);
+        assert_eq!(visible_history_len([ValidTime::ALWAYS], 0), 1);
+
+        let partial = |from, to| ValidTime { from, to: Some(to) };
+        let mut with_base = vec![partial(10, 20), partial(20, 30), partial(30, 40), ValidTime::ALWAYS];
+        with_base.extend((0..2_000).map(|i| partial(i * 10, i * 10 + 5)));
+        assert_eq!(visible_history_len(with_base, 1_025), 4);
+
+        let mut split_cover = vec![
+            ValidTime { from: i64::MIN, to: Some(100) },
+            ValidTime { from: 100, to: None },
+        ];
+        split_cover.extend((0..2_000).map(|i| partial(i * 10, i * 10 + 5)));
+        assert_eq!(visible_history_len(split_cover, 1_025), 2);
+
+        let unbounded = (0..1_500).map(|i| partial(i * 10, i * 10 + 5));
+        assert_eq!(visible_history_len(unbounded, 514), 514);
     }
 }

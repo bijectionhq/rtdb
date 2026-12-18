@@ -588,6 +588,15 @@ impl RowWindow {
         Ok(())
     }
 
+    /// Maximum edits `admit_history` can still accept for one key without exceeding `remaining_edits`.
+    pub fn max_history_edits(&self, temporal: bool) -> usize {
+        if temporal {
+            self.remaining_edits / 2 + (self.remaining_edits % 2)
+        } else {
+            self.remaining_edits
+        }
+    }
+
     /// An embedded edit can introduce at most two surviving slice boundaries.
     pub fn admit_history(&mut self, edits: usize, temporal: bool) -> Result<()> {
         let work = if temporal { edits.saturating_mul(2).saturating_sub(1) } else { edits };
@@ -852,6 +861,26 @@ fn primary_progress_requires_a_bound_to_continue_and_proof_to_witness() {
     assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: None });
     assert!(evidence.is_some());
     assert!(PrimaryProgress::end_of_window(true, None).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn row_window_max_history_edits_matches_admit_history_boundary() {
+    for temporal in [false, true] {
+        for remaining in [0usize, 1, 2, 3, 4, 1024, 1025] {
+            let mut window = RowWindow::new(NonZeroUsize::MIN);
+            window.remaining_edits = remaining;
+            let max = window.max_history_edits(temporal);
+            let mut at_max = RowWindow::new(NonZeroUsize::MIN);
+            at_max.remaining_edits = remaining;
+            assert!(at_max.admit_history(max, temporal).is_ok());
+
+            let mut over_max = RowWindow::new(NonZeroUsize::MIN);
+            over_max.remaining_edits = remaining;
+            let err = over_max.admit_history(max + 1, temporal).unwrap_err();
+            assert_eq!(err.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        }
+    }
 }
 
 #[cfg(test)]

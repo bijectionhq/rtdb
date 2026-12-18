@@ -1417,6 +1417,14 @@ impl Table {
         }).collect()
     }
 
+    fn visible_history<'e>(&self, events: &'e [Event], max_edits: usize) -> &'e [Event] {
+        let len = rtdb_typed::changes::visible_history_len(
+            events.iter().rev().map(|event| event.valid),
+            max_edits.saturating_add(1),
+        );
+        &events[events.len() - len..]
+    }
+
     fn visible<'e>(&self, events: &'e [Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
         self.images(events, ValidTime::ALWAYS, hidden)
     }
