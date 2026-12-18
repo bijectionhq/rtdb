@@ -69,6 +69,17 @@ impl Flow {
         normal.saturating_mul(2).saturating_sub(predicted).clamp(normal.div_ceil(2), normal)
     }
 
+    // Scale back the early cut as touched tables run out of L0 slots.
+    // Avoid catalog lookups unless the byte trigger can actually change.
+    pub(super) fn bytes_due(&self, normal: u64, live: u64, limit: u32, debt: impl FnOnce() -> u32) -> bool {
+        if live >= normal { return true; }
+        let early = self.threshold(normal);
+        if live < early || limit == 0 { return false; }
+        let occupied = debt().min(limit);
+        let adjustment = (u128::from(normal - early) * u128::from(occupied)).div_ceil(u128::from(limit));
+        live >= early + adjustment as u64
+    }
+
     // Keep working room for reads, staged growth and already accepted refreshes.
     pub(super) fn room(&self, budget: u64, used: u64) -> u64 {
         let margin = (budget / 8).max(self.retained_per_write.min(budget / 4));
@@ -89,6 +100,18 @@ impl Flow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_flush_tracks_l0_headroom_without_moving_the_hard_trigger() {
+        let flow = Flow { publication: Duration::from_secs(1), incoming_per_second: 2_000, ..Flow::default() };
+        assert!(!flow.bytes_due(500, 249, 4, || unreachable!()));
+        assert!(flow.bytes_due(500, 250, 4, || 0));
+        assert!(!flow.bytes_due(500, 374, 4, || 2));
+        assert!(flow.bytes_due(500, 375, 4, || 2));
+        assert!(!flow.bytes_due(500, 499, 4, || 5));
+        assert!(!flow.bytes_due(500, 499, 0, || unreachable!()));
+        assert!(flow.bytes_due(500, 500, 4, || unreachable!()));
+    }
 
     #[test]
     fn flow_control_bounds_forecast_and_reopens_after_reclamation() {

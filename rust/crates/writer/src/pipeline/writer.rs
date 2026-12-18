@@ -1737,8 +1737,7 @@ impl Writer {
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
                             let mut reconsider = database.state().cut.is_none()
-                                && database.state().transactions.head().live().live_batch_bytes() >=
-                                    database.flush_cut.flow.threshold((limit / 2).max(1));
+                                && database.flush_cut.bytes_due(database.state().transactions.head());
                             for turn in waiting.release() {
                                 if pending.is_none() { pending = controls.try_recv().ok(); }
                                 if turn.allows_writes() && !pressure && pending.is_none() && barrier.is_none()

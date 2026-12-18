@@ -69,6 +69,7 @@ pub(super) enum RootCut {
 /// It holds no log state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
     policy: FlushPolicy,
+    l0_limit: u32,
     pub(super) flow: super::flow::Flow,
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
@@ -109,6 +110,7 @@ impl FlushCut {
     pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
         Self {
             flow: super::flow::Flow::default(),
+            l0_limit: limits.l0_files_per_table,
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
             #[cfg(test)]
             upload_gate: None,
@@ -128,8 +130,14 @@ impl FlushCut {
         }
         let oldest = live.batch_times().values().next()
             .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
-        let policy = FlushPolicy { bytes: self.flow.threshold(self.policy.bytes), ..self.policy };
-        trigger == Trigger::Park || policy.due(live.live_batch_bytes(), oldest)
+        trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest) || self.bytes_due(head)
+    }
+
+    pub(super) fn bytes_due(&self, head: &HeadState) -> bool {
+        let live = head.live();
+        self.flow.bytes_due(self.policy.bytes, live.live_batch_bytes(), self.l0_limit, || {
+            live.last_writes().keys().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
+        })
     }
 
     pub(super) fn idle_delay(&self, head: &HeadState, now: Timestamp) -> Option<Duration> {

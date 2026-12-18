@@ -2,6 +2,8 @@
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
+-- As touched tables consume their level-zero file allowance, the early byte trigger approaches half the unpublished budget.
+-- Age, park and hard admission limits remain independent of this adjustment.
 -- A claimed submit also measures the monotonic delay from WAL completion to ordered observation.
 -- Publication and retention observations can be nested and are not additive.
 -- Fixed-table diagnostics count group size once per ordered outcome and compute sent writes per group from burst totals.

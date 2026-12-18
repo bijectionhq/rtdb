@@ -39,6 +39,8 @@ It keeps one eighth of the unpublished budget clear for transient costs, increas
 A working cut can pause fresh intake while admitted writes settle and controls remain selectable.
 Without a working cut the first request can still reach exact admission, so a stale estimate cannot deadlock the writer.
 The byte trigger allows space for arrivals over the measured publication duration, bounded between one quarter and one half of the budget.
+The fraction of the level-zero file limit occupied by the most backlogged live table scales down the early flush allowance proportionally.
+This favors larger files as compaction falls behind while keeping the age deadline and half-budget trigger intact.
 Positive maximum ages also arm the idle writer.
 Two table uploads can overlap under the same frozen prefix.
 The writer preserves table order and starts the next due prefix after publication waiters have had their turns.
