@@ -409,6 +409,9 @@ pub enum CompositionRefusal {
     RightColumnsUnavailable,
     /// Three-valued bare nullable boolean logic (`not(null) == null`) cannot lower to a two-valued predicate (F13-Q6).
     BooleanLogicMismatch,
+    /// Runtime delivery outcome contradicts itself (for example claiming achieved maintenance on a fresh read,
+    /// approximate scores on a maintained ranked hit, or completeness alongside truncation or a continuation).
+    InconsistentDelivery,
 }
 
 impl std::fmt::Display for CompositionRefusal {
@@ -1294,7 +1297,9 @@ impl AdmittedPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FallbackReason {
     CacheMiss,
+    NotSeeded,
     Evicted,
+    Expired,
     EpochChanged,
     ClockInvalidated,
     ErasureInvalidated,
@@ -1302,9 +1307,17 @@ pub enum FallbackReason {
     ReaderLabels,
     LookaheadExhausted,
     Rebaselined,
+    CorpusStatsDrifted,
+    IndexVersionChanged,
+    RouterCalibrated,
+    FusedRankShift,
+    PartnerMutation,
+    GovernanceExcluded,
     ShapeIneligible,
     StagedWrites,
     BudgetExceeded,
+    CrossProcess,
+    WitnessUnavailable,
 }
 
 impl FallbackReason {
@@ -1312,6 +1325,72 @@ impl FallbackReason {
         match reason {
             ExactFallback::ReaderLabels => Self::ReaderLabels,
             ExactFallback::NoActiveRouter => Self::NoActiveRouter,
+        }
+    }
+
+    /// True iff this reason depends solely on declared schema, query shape, or
+    /// frame policy — never on underlying row statistics, cache residency, or
+    /// cross-reader runtime state.
+    pub const fn is_policy_only(self) -> bool {
+        matches!(
+            self,
+            Self::StagedWrites
+                | Self::GovernanceExcluded
+                | Self::ShapeIneligible
+                | Self::ReaderLabels
+        )
+    }
+
+    /// Canonical closed snake_case wire code aligned with `bijection-query-explanation/v1`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CacheMiss => "cache_miss",
+            Self::NotSeeded => "not_seeded",
+            Self::Evicted => "evicted",
+            Self::Expired => "expired",
+            Self::EpochChanged => "epoch_changed",
+            Self::ClockInvalidated => "clock_invalidated",
+            Self::ErasureInvalidated => "erasure_invalidated",
+            Self::NoActiveRouter => "no_active_router",
+            Self::ReaderLabels => "reader_labels",
+            Self::LookaheadExhausted => "lookahead_exhausted",
+            Self::Rebaselined => "rebaselined",
+            Self::CorpusStatsDrifted => "corpus_stats_drifted",
+            Self::IndexVersionChanged => "index_version_changed",
+            Self::RouterCalibrated => "router_calibrated",
+            Self::FusedRankShift => "fused_rank_shift",
+            Self::PartnerMutation => "partner_mutation",
+            Self::GovernanceExcluded => "governance_excluded",
+            Self::ShapeIneligible => "shape_ineligible",
+            Self::StagedWrites => "staged_writes",
+            Self::BudgetExceeded => "budget_exceeded",
+            Self::CrossProcess => "cross_process",
+            Self::WitnessUnavailable => "witness_unavailable",
+        }
+    }
+}
+
+/// Which fast path or router execution attempted before serving or falling back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AttemptedFastPath {
+    #[default]
+    None,
+    MaintainedDelta,
+    MaintainedRanked,
+    RetainedPages,
+    OrderedSeek,
+    ApproximateRouter,
+}
+
+impl AttemptedFastPath {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::MaintainedDelta => "maintained_delta",
+            Self::MaintainedRanked => "maintained_ranked",
+            Self::RetainedPages => "retained_pages",
+            Self::OrderedSeek => "ordered_seek",
+            Self::ApproximateRouter => "approximate_router",
         }
     }
 }
@@ -1326,6 +1405,41 @@ pub enum ExecutionSource {
     RetainedPageHit,
     OrderedSeekPage,
     RecomputedAfterMiss { reason: FallbackReason },
+    Rebaselined { reason: FallbackReason },
+    Restarted { reason: FallbackReason },
+    SilenceCertified,
+}
+
+impl ExecutionSource {
+    /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
+    pub const fn wire_str(&self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::MaintainedDeltaHit | Self::MaintainedGovernedDeltaHit(_) => "maintained_delta",
+            Self::MaintainedRankedHit => "maintained_ranked",
+            Self::RetainedPageHit => "retained_hit",
+            Self::OrderedSeekPage => "resumable_seek",
+            Self::RecomputedAfterMiss { .. } => "recomputed",
+            Self::Rebaselined { .. } => "rebaselined",
+            Self::Restarted { .. } => "restarted",
+            Self::SilenceCertified => "silence_certified",
+        }
+    }
+
+    pub const fn fallback_reason(&self) -> Option<FallbackReason> {
+        match self {
+            Self::RecomputedAfterMiss { reason }
+            | Self::Rebaselined { reason }
+            | Self::Restarted { reason } => Some(*reason),
+            Self::Fresh
+            | Self::MaintainedDeltaHit
+            | Self::MaintainedGovernedDeltaHit(_)
+            | Self::MaintainedRankedHit
+            | Self::RetainedPageHit
+            | Self::OrderedSeekPage
+            | Self::SilenceCertified => None,
+        }
+    }
 }
 
 /// Actual watch/view maintenance achieved during execution (distinct from static eligibility).
@@ -1334,8 +1448,40 @@ pub enum AchievedMaintenance {
     NotMaintained,
     MaintainedDeltaHit,
     MaintainedRankedHit,
+    SilenceCertified,
     WakeOnlyCertified,
+    Rebaselined { reason: FallbackReason },
     RecomputedFallback { reason: FallbackReason },
+}
+
+impl AchievedMaintenance {
+    /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
+    pub const fn wire_str(&self) -> &'static str {
+        match self {
+            Self::NotMaintained => "not_maintained",
+            Self::MaintainedDeltaHit => "maintained_delta",
+            Self::MaintainedRankedHit => "maintained_ranked",
+            Self::SilenceCertified => "silence_certified",
+            Self::WakeOnlyCertified => "wake_only",
+            Self::Rebaselined { .. } => "rebaselined",
+            Self::RecomputedFallback { .. } => "recomputed",
+        }
+    }
+
+    pub const fn is_direct_hit(&self) -> bool {
+        matches!(self, Self::MaintainedDeltaHit | Self::MaintainedRankedHit)
+    }
+
+    pub const fn fallback_reason(&self) -> Option<FallbackReason> {
+        match self {
+            Self::Rebaselined { reason } | Self::RecomputedFallback { reason } => Some(*reason),
+            Self::NotMaintained
+            | Self::MaintainedDeltaHit
+            | Self::MaintainedRankedHit
+            | Self::SilenceCertified
+            | Self::WakeOnlyCertified => None,
+        }
+    }
 }
 
 /// Runtime execution facts observed when serving an admitted plan.
@@ -1349,12 +1495,13 @@ pub struct ExecutionOutcome {
     pub truncated: bool,
 }
 
-/// Final delivered properties separating requested intent, eligible properties, and actual
-/// runtime execution outcomes.
+/// Final delivered properties separating requested intent, eligible properties, attempted fast path,
+/// and actual runtime execution outcomes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveredProperties {
     pub requested: RequestedProperties,
     pub eligible: Properties,
+    pub attempted: AttemptedFastPath,
     pub actual_approximation: Approximation,
     pub actual_continuation: Continuation,
     pub execution_source: ExecutionSource,
@@ -1365,10 +1512,20 @@ pub struct DeliveredProperties {
 
 impl DeliveredProperties {
     /// Realize runtime `outcome` against an [`AdmittedPlan`], refusing any execution that
-    /// violates admitted exactness, continuation, or fast-path invariants.
+    /// violates admitted exactness, continuation, fast-path, or delivery-consistency invariants.
     pub fn realize(
         admitted: &AdmittedPlan,
         outcome: ExecutionOutcome,
+    ) -> Result<Self, CompositionRefusal> {
+        Self::realize_with_attempt(admitted, outcome, AttemptedFastPath::None)
+    }
+
+    /// Realize runtime `outcome` together with which fast path execution attempted before
+    /// serving or falling back, enforcing all algebraic admission and delivery-consistency checks.
+    pub fn realize_with_attempt(
+        admitted: &AdmittedPlan,
+        outcome: ExecutionOutcome,
+        attempted: AttemptedFastPath,
     ) -> Result<Self, CompositionRefusal> {
         if !admitted.requested.approximation.allows_approximate()
             && outcome.approximation.is_recall_bounded()
@@ -1402,6 +1559,9 @@ impl DeliveredProperties {
                     .map_err(FastPathRefusal::into_composition_refusal)?;
             },
             ExecutionSource::MaintainedRankedHit => {
+                if outcome.approximation.is_recall_bounded() {
+                    return Err(CompositionRefusal::ApproximateNotAllowed);
+                }
                 admitted
                     .can_use_ranked_top_k_maintenance()
                     .map_err(FastPathRefusal::into_composition_refusal)?;
@@ -1411,11 +1571,50 @@ impl DeliveredProperties {
                     .can_use_ordered_seek()
                     .map_err(FastPathRefusal::into_composition_refusal)?;
             },
-            ExecutionSource::Fresh | ExecutionSource::RecomputedAfterMiss { .. } => {},
+            ExecutionSource::Fresh
+            | ExecutionSource::RecomputedAfterMiss { .. }
+            | ExecutionSource::Rebaselined { .. }
+            | ExecutionSource::Restarted { .. }
+            | ExecutionSource::SilenceCertified => {},
+        }
+        // Delivery consistency checks: reject forged or contradictory maintenance/completeness claims.
+        let maintenance_consistent = match outcome.source {
+            ExecutionSource::MaintainedDeltaHit | ExecutionSource::MaintainedGovernedDeltaHit(_) => {
+                matches!(outcome.maintenance, AchievedMaintenance::MaintainedDeltaHit)
+            },
+            ExecutionSource::MaintainedRankedHit => {
+                matches!(outcome.maintenance, AchievedMaintenance::MaintainedRankedHit)
+            },
+            ExecutionSource::SilenceCertified => {
+                matches!(outcome.maintenance, AchievedMaintenance::SilenceCertified)
+            },
+            ExecutionSource::Fresh
+            | ExecutionSource::RetainedPageHit
+            | ExecutionSource::OrderedSeekPage
+            | ExecutionSource::RecomputedAfterMiss { .. }
+            | ExecutionSource::Rebaselined { .. }
+            | ExecutionSource::Restarted { .. } => !matches!(
+                outcome.maintenance,
+                AchievedMaintenance::MaintainedDeltaHit
+                    | AchievedMaintenance::MaintainedRankedHit
+                    | AchievedMaintenance::SilenceCertified
+            ),
+        };
+        if !maintenance_consistent {
+            return Err(CompositionRefusal::InconsistentDelivery);
+        }
+        if outcome.complete && outcome.truncated {
+            return Err(CompositionRefusal::InconsistentDelivery);
+        }
+        if outcome.complete
+            && !matches!(outcome.continuation, Continuation::None | Continuation::Forbidden)
+        {
+            return Err(CompositionRefusal::InconsistentDelivery);
         }
         Ok(Self {
             requested: admitted.requested,
             eligible: admitted.eligible.clone(),
+            attempted,
             actual_approximation: outcome.approximation,
             actual_continuation: outcome.continuation,
             execution_source: outcome.source,
@@ -2214,5 +2413,151 @@ mod tests {
         )
         .unwrap();
         assert_eq!(approx_vec.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
+    }
+
+    #[test]
+    fn delivery_realization_refuses_false_maintained_and_contradictory_completeness_claims() {
+        let scan = public_scan("customer");
+        let group = compose_group(
+            &scan,
+            GroupSpec {
+                by: vec!["customer".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::OrderedSeek {
+                    binding: CursorBinding::FULL,
+                    tie_broken: true,
+                },
+            },
+        )
+        .unwrap();
+        let admitted = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: true,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            group,
+        )
+        .unwrap();
+
+        // Positive: attempted maintained delta that rebaselined or restarted records truthful wire tokens.
+        let restarted = DeliveredProperties::realize_with_attempt(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::Restarted { reason: FallbackReason::CrossProcess },
+                approximation: Approximation::Exact,
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+                maintenance: AchievedMaintenance::RecomputedFallback {
+                    reason: FallbackReason::CrossProcess,
+                },
+                complete: false,
+                truncated: true,
+            },
+            AttemptedFastPath::RetainedPages,
+        )
+        .unwrap();
+        assert_eq!(restarted.attempted, AttemptedFastPath::RetainedPages);
+        assert_eq!(restarted.execution_source.wire_str(), "restarted");
+        assert_eq!(restarted.execution_source.fallback_reason(), Some(FallbackReason::CrossProcess));
+        assert_eq!(restarted.achieved_maintenance.wire_str(), "recomputed");
+        assert!(!restarted.achieved_maintenance.is_direct_hit());
+
+        // Positive: silence certification requires matching AchievedMaintenance::SilenceCertified.
+        let silent = DeliveredProperties::realize_with_attempt(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::SilenceCertified,
+                approximation: Approximation::Exact,
+                continuation: Continuation::None,
+                maintenance: AchievedMaintenance::SilenceCertified,
+                complete: true,
+                truncated: false,
+            },
+            AttemptedFastPath::MaintainedDelta,
+        )
+        .unwrap();
+        assert_eq!(silent.execution_source.wire_str(), "silence_certified");
+        assert_eq!(silent.achieved_maintenance.wire_str(), "silence_certified");
+
+        // Adverse 1: claiming AchievedMaintenance::MaintainedDeltaHit on a Fresh execution is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 2: claiming ExecutionSource::MaintainedDeltaHit with NotMaintained is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::MaintainedDeltaHit,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 3: claiming complete == true alongside an active continuation or truncated == true is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::OrderedSeek {
+                        binding: CursorBinding::FULL,
+                        tie_broken: true,
+                    },
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: true,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 4: FallbackReason disclosure partitioning keeps data/cache reasons non-policy-only.
+        assert!(FallbackReason::StagedWrites.is_policy_only());
+        assert!(FallbackReason::GovernanceExcluded.is_policy_only());
+        assert!(FallbackReason::ShapeIneligible.is_policy_only());
+        assert!(FallbackReason::ReaderLabels.is_policy_only());
+        assert!(!FallbackReason::Evicted.is_policy_only());
+        assert!(!FallbackReason::CorpusStatsDrifted.is_policy_only());
+        assert!(!FallbackReason::BudgetExceeded.is_policy_only());
+        assert!(!FallbackReason::CrossProcess.is_policy_only());
     }
 }
