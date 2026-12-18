@@ -246,12 +246,13 @@ pub(crate) async fn verify_occupied(
             } else {
                 match meta.sha256 {
                     Some(digest) => (Some(meta), digest == expected_digest),
-                    None => match store.read(key, None, &ctx).await {
-                        Ok(stored) => {
-                            let matches = stored.len() as u64 == expected_size && sha256(&stored) == expected_digest;
+                    None => match store.get_tagged(key, &ctx).await {
+                        Ok(Some((stored, tag))) if tag == meta.tag => {
+                            let matches =
+                                stored.len() as u64 == expected_size && sha256(&stored) == expected_digest;
                             (Some(meta), matches)
                         }
-                        Err(Error::MissingObject(_)) => (None, false),
+                        Ok(Some(_) | None) => (None, false),
                         Err(error) => return Err(error),
                     },
                 }

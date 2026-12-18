@@ -1478,8 +1478,8 @@ impl ProviderBackend {
             content_matches,
             operation_matches,
         ) {
-            logkeeper_proto::CancelSettlement::Committed
-            | logkeeper_proto::CancelSettlement::ConvergedOther => Ok(UploadOutcome::Written),
+            logkeeper_proto::CancelSettlement::Committed => Ok(UploadOutcome::Committed),
+            logkeeper_proto::CancelSettlement::ConvergedOther => Ok(UploadOutcome::ConvergedOther),
             logkeeper_proto::CancelSettlement::Conflict => {
                 Err(Error::ConflictingObject(upload.key.to_string()))
             }

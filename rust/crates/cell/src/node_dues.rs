@@ -10,7 +10,7 @@ use logkeeper_contract::{EndCause, Head, Refusal};
 use rtdb_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error};
 use rtdb_log::ended::LogEnded;
-use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
+use rtdb_store::fork_upload::staging::{DrainOutcome, ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
@@ -53,8 +53,10 @@ pub trait PoolDueWork: Send + Sync {
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`.
     async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()>;
-    /// Drains and settles an abandoned fork staging attempt (T9a).
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()>;
+    /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
+    /// when logical closure completed while unfenced provider handles still retain durable physical
+    /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
+    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
     async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
@@ -458,32 +460,58 @@ impl PoolDueWork for NodePoolDueWork {
             .await
     }
 
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
+    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
         let stages = self.databases.collection().fork_staging(child)?;
         let Some(mut observed) = stages.observe(attempt).await? else {
-            return Ok(());
+            return Ok(FireOutcome::Done);
         };
         if matches!(observed.value, ForkStagingPhase::Preparing { .. }) {
-            return stages.settle(attempt, &observed).await;
+            stages.settle(attempt, &observed).await?;
+            return Ok(FireOutcome::Done);
         }
         if observed.value.deadline().is_some() {
             let log = self.log.database(child.0);
             let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
+        // Per-attempt staging is now durably closed (`Draining`, `LogicallyClosed`, or `Finished`).
+        // When `ForkDisposition::Discarding` owns the reservation, fence `child`'s Logkeeper head
+        // (`RetireUnborn` or `End { Dropped }`) BEFORE recording `LogicallyClosed` so no stale
+        // child writer can adopt a head after logical closure; accept already-ended / unborn-retired
+        // / `Discarded` state idempotently across crash retries.
+        if matches!(
+            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
+            Some(rtdb_cell_records::records::ForkDisposition::Discarding { .. })
+        ) {
+            if !self.acts.end_unbound(child).await? {
+                let discarded = matches!(
+                    self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
+                    Some(rtdb_cell_records::records::ForkDisposition::Discarded { .. })
+                );
+                let head_fenced = discarded
+                    || match self.log.database(child.0).head().await {
+                        Ok(head) => matches!(head.value, Head::End { .. }),
+                        Err(Refusal::RetiredUnborn { .. }) => true,
+                        Err(Refusal::NotFound) => false,
+                        Err(error) => return Err(log_error(error)),
+                    };
+                if !head_fenced {
+                    return Err(staging_pending());
+                }
+            }
+        }
+        let mut physically_owed = false;
         if !matches!(observed.value, ForkStagingPhase::Finished) {
-            stages.drain(attempt, self.databases.opener().store().as_ref()).await?;
+            match stages.drain(attempt, self.databases.opener().store().as_ref()).await? {
+                DrainOutcome::Finished => {}
+                DrainOutcome::LogicallyClosedPhysicalOwed { .. } => {
+                    physically_owed = true;
+                }
+            }
             let Some(settled) = stages.observe(attempt).await? else {
-                return Ok(());
+                return Ok(FireOutcome::Done);
             };
             observed = settled;
-        }
-        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { .. }) =
-            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
-        {
-            if !self.acts.end_unbound(child).await? {
-                return Err(staging_pending());
-            }
         }
         if let Some(named) = self.registers.control_records().named(&self.cell, child).await?.map(|s| s.value)
             && let Some(source) = named.fork_source
@@ -494,7 +522,15 @@ impl PoolDueWork for NodePoolDueWork {
         {
             self.close_fork_edge(source.parent, child).await?;
         }
-        stages.settle(attempt, &observed).await
+        if physically_owed || observed.value.has_physical_obligations() {
+            // Logical closure and discard/edge progression succeeded while unfenced provider
+            // handles still owe physical discharge: leave the staging register intact and re-time
+            // the due item cleanly via `FireOutcome::NotYet` (`now + escalation_ceiling`) so this
+            // child cannot starve other due children and stays rediscoverable across restarts.
+            return Ok(FireOutcome::NotYet);
+        }
+        stages.settle(attempt, &observed).await?;
+        Ok(FireOutcome::Done)
     }
 }
 
@@ -887,8 +923,7 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::ForkStaging { attempt, .. } => {
                 let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;
-                self.work.collect_fork_staging(db, attempt_id).await?;
-                Ok(FireOutcome::Done)
+                self.work.collect_fork_staging(db, attempt_id).await
             }
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot => match self.awake_basis(db).await? {

@@ -1052,6 +1052,8 @@ struct RecordingPoolWork {
     scope_left: Mutex<Option<rtdb_cell::peer::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
+    /// Whether fork staging collection still owes unfenced physical obligations (`LogicallyClosed`).
+    fork_staging_pending: Mutex<bool>,
 }
 
 #[async_trait]
@@ -1096,9 +1098,13 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
         Ok(())
     }
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
+    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
-        Ok(())
+        Ok(if *self.fork_staging_pending.lock() {
+            rtdb_cell_due::due_runner::FireOutcome::NotYet
+        } else {
+            rtdb_cell_due::due_runner::FireOutcome::Done
+        })
     }
     async fn run_app_due(&self, db: Db, app: &rtdb_cell_due::due::AppDue) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
@@ -1358,6 +1364,9 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Collect { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkEdge { parent: parent_db.0, attempt: None, at_micros: 0 }).await.unwrap(), FireOutcome::Done);
     let attempt = Uuid::from_u128(77);
+    *work.fork_staging_pending.lock() = true;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkStaging { attempt: attempt.to_string(), at_micros: 0 }).await.unwrap(), FireOutcome::NotYet);
+    *work.fork_staging_pending.lock() = false;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkStaging { attempt: attempt.to_string(), at_micros: 0 }).await.unwrap(), FireOutcome::Done);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::App(AppDue { at_micros: 55, opaque: vec![1] })).await.unwrap(), FireOutcome::Done);
 

@@ -25,9 +25,29 @@ pub struct ForkUpload {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UploadOutcome {
-    Written,
+    /// THIS exact single-use fork upload operation committed the expected immutable object
+    /// (`CancelSettlement::Committed`), even if provider cancellation was unconfirmed.
+    Committed,
+    /// Provider cancellation was fenced and another operation already placed identical
+    /// immutable bytes at the key (`CancelSettlement::ConvergedOther`).
+    ConvergedOther,
+    /// Provider cancellation was fenced and the key is absent (`CancelSettlement::Abandoned`).
     Abandoned,
+    /// Provider cancellation was unconfirmed and this exact upload is not observed committed
+    /// (`CancelSettlement::Pending`): a delayed physical write cannot be ruled out.
     Pending,
+}
+
+impl UploadOutcome {
+    /// Maps this provider fork settlement outcome into Logkeeper's pure [`logkeeper_law::CancelSettlement`].
+    pub const fn cancel_settlement(self) -> logkeeper_law::CancelSettlement {
+        match self {
+            Self::Committed => logkeeper_law::CancelSettlement::Committed,
+            Self::ConvergedOther => logkeeper_law::CancelSettlement::ConvergedOther,
+            Self::Abandoned => logkeeper_law::CancelSettlement::Abandoned,
+            Self::Pending => logkeeper_law::CancelSettlement::Pending,
+        }
+    }
 }
 
 /// The store that fences and settles the uploads of a closed fork-staging attempt, so drain can trust what each left.

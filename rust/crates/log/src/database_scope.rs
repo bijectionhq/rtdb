@@ -1295,12 +1295,27 @@ impl DatabaseLog {
                 lease_deadline: None,
             });
         }
-        let mut listed = self
-            .segment_keys
-            .list(self.db.db)
-            .await
-            .map_err(segment_key_error_to_anomaly)?;
-        let Some(ceiling) = auth.reachability.verified_ceiling(&self.db.pool.domain, &listed) else {
+        // Verify every live walked segment across all pools directly (`O(|walked_live|)` GETs,
+        // zero full-domain listing) to establish the exact pre-barrier version ceiling.
+        let mut walked_entries = Vec::with_capacity(auth.reachability.walked_live.len());
+        for &required in &auth.reachability.walked_live {
+            let Some(found) = self
+                .segment_keys
+                .inspect_live(self.db.db, required)
+                .await
+                .map_err(segment_key_error_to_anomaly)?
+            else {
+                return Ok(PreBarrierRetirement {
+                    retired: Vec::new(),
+                    next_after: after,
+                    more_remaining: true,
+                    reconciliation_complete: false,
+                    lease_deadline: None,
+                });
+            };
+            walked_entries.push(found);
+        }
+        let Some(ceiling) = auth.reachability.verified_ceiling(&self.db.pool.domain, &walked_entries) else {
             return Ok(PreBarrierRetirement {
                 retired: Vec::new(),
                 next_after: after,
@@ -1309,21 +1324,13 @@ impl DatabaseLog {
                 lease_deadline: None,
             });
         };
-        listed.sort_unstable_by_key(|key| key.segment);
-        listed.dedup_by_key(|key| key.segment);
-        let mut live_page: Vec<_> = listed
-            .into_iter()
-            .filter(|key| after.is_none_or(|cursor| key.segment > cursor))
-            .collect();
-        let live_truncated = live_page.len() > page_limit;
-        if live_truncated {
-            live_page.truncate(page_limit);
-        }
-        let live_next_after = if live_truncated {
-            live_page.last().map(|key| key.segment)
-        } else {
-            None
-        };
+        let listed_page = self
+            .segment_keys
+            .list_page(self.db.db, after, page_limit)
+            .await
+            .map_err(segment_key_error_to_anomaly)?;
+        let mut live_page = listed_page.keys;
+        let live_next_after = listed_page.next_after;
 
         let (unretired_page, has_reconciliation_port) = match &self.segment_key_reconciliation {
             Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await?), true),
@@ -2900,13 +2907,14 @@ mod history_holding_tests {
             db_ref: db_p.clone(),
             unsettled_ids: std::sync::Mutex::new(vec![unsettled_seg]),
         });
+        let counted_keys = CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
         let bounded_log_no_port = DatabaseLog {
-            segment_keys: Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>,
+            segment_keys: Arc::clone(&counted_keys) as Arc<dyn SegmentKeys>,
             segment_key_reconciliation: None,
             ..db_log.clone()
         };
         let bounded_log = DatabaseLog {
-            segment_keys: Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>,
+            segment_keys: Arc::clone(&counted_keys) as Arc<dyn SegmentKeys>,
             segment_key_reconciliation: Some(Arc::clone(&reconciler) as Arc<dyn SegmentKeyReconciliation>),
             ..db_log.clone()
         };
@@ -2958,6 +2966,9 @@ mod history_holding_tests {
             cursor = pass.next_after;
         }
         assert!(completed, "bounded paginated pre-barrier sweep must converge cleanly");
+        assert_eq!(counted_keys.counts.get("list"), 0, "bounded pre-barrier sweep must never call full-domain list()");
+        assert!(counted_keys.counts.get("list_page") > 0, "bounded pre-barrier sweep must use paginated list_page()");
+        assert!(counted_keys.counts.get("inspect_live") > 0, "walked_live ceiling verification must use direct inspect_live()");
         assert_eq!(total_retired, 21, "all 20 live keys plus 1 primary-only unsettled tombstone retired");
         assert!(custom_keys.is_deleted(unsettled_seg), "primary-only unsettled tombstone settled via reconcile");
 

@@ -25,7 +25,7 @@ use aws_sdk_s3::{
     operation::{list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
     primitives::{ByteStream, DateTime as AwsDateTime},
     types::{
-        BucketVersioningStatus, ChecksumAlgorithm, ChecksumMode, CompletedMultipartUpload,
+        BucketVersioningStatus, ChecksumAlgorithm, CompletedMultipartUpload,
         CompletedPart, ExpirationStatus, ObjectLockEnabled, ObjectLockRetention,
         ObjectLockRetentionMode,
     },
@@ -643,11 +643,6 @@ fn map_multipart_complete_error<E: ProvideErrorMetadata + StdError + 'static>(
     }
 }
 
-fn decode_checksum_sha256(encoded: Option<&str>) -> Option<[u8; 32]> {
-    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded?).ok()?;
-    decoded.try_into().ok()
-}
-
 fn s3_size(size: Option<i64>, key: &ObjectKey) -> Result<u64> {
     size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| Error::invalid_object_size(key))
 }
@@ -1189,18 +1184,16 @@ impl S3BlobStore {
                     .head_object()
                     .bucket(&bucket)
                     .key(physical.as_str())
-                    .checksum_mode(ChecksumMode::Enabled)
                     .send()
                     .await
                     .map_err(|error| map_sdk_error(&key_owned, error))?;
                 let size = s3_size(out.content_length(), &key_owned)?;
                 let tag = require_strong_etag(&key_owned, out.e_tag())?;
-                // S3 multipart uploads only store composite SHA-256 checksums, never a full-object
-                // SHA-256. Any multipart ETag (`"hex-partcount"`) therefore falls back to
-                // tag-stable full-body SHA-256 verification instead of trusting the header.
-                let sha256 = (!tag.0.contains('-'))
-                    .then(|| decode_checksum_sha256(out.checksum_sha256()))
-                    .flatten();
+                // S3 HEAD metadata does not establish a full-object SHA-256 commitment across
+                // single-part and multipart uploads (multipart SHA-256 headers are composite, and
+                // ETag shape alone never establishes a digest). Always require a tag-stable
+                // `get_tagged` full-body SHA-256 read-back when content convergence is needed.
+                let sha256 = None;
                 let operation_id = out
                     .metadata()
                     .and_then(|map| map.get(UPLOAD_OPERATION_METADATA_KEY))
@@ -2457,15 +2450,20 @@ mod tests {
         let op = UploadOperationId::mint();
         let other_op = UploadOperationId::mint();
         let checksum = sha256_b64(b"data");
-        let rival_checksum = sha256_b64(b"diff");
         let (mut listener, acceptance, http, origin) = fixture_origin().await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
-            let head_reply = |etag: &str, sha: &str, op_id: UploadOperationId| {
+            let head_reply = |etag: &str, op_id: UploadOperationId| {
                 format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"{etag}\"\r\nx-amz-checksum-sha256: {sha}\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"{etag}\"\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {}\r\n\r\n",
                     op_id.as_hex()
+                )
+            };
+            let get_reply = |etag: &str, body: &str| {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"{etag}\"\r\n\r\n{body}",
+                    body.len()
                 )
             };
             let xml_reply = |status: &str, body: String| {
@@ -2478,15 +2476,18 @@ mod tests {
                 .into_iter()
                 .map(|(_, _, b)| xml_reply("200 OK", b.to_owned()))
                 .chain([
-                    // 1. NoSuchUpload + owning op & digest -> Created("e1")
+                    // 1. NoSuchUpload + owning op & tag-stable body digest -> Created("e1")
                     xml_reply("404 Not Found", error("NoSuchUpload")),
-                    head_reply("e1", &checksum, op),
+                    head_reply("e1", op),
+                    get_reply("e1", "data"),
                     // 2. NoSuchUpload + different op with identical bytes -> Closed
                     xml_reply("404 Not Found", error("NoSuchUpload")),
-                    head_reply("e2", &checksum, other_op),
+                    head_reply("e2", other_op),
+                    get_reply("e2", "data"),
                     // 3. NoSuchUpload + rival bytes -> ConflictingObject
                     xml_reply("404 Not Found", error("NoSuchUpload")),
-                    head_reply("e3", &rival_checksum, other_op),
+                    head_reply("e3", other_op),
+                    get_reply("e3", "diff"),
                     // 4. NoSuchUpload + absent key -> Remote (unknown)
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_owned(),
@@ -2555,12 +2556,13 @@ mod tests {
                     // 2. Already ended (aborted/absent): DELETE 404 NoSuchUpload + HEAD 404 -> Unconfirmed
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_owned(),
-                    // 3. Already ended (completed by this op): DELETE 404 NoSuchUpload + HEAD 200 -> AlreadyEnded { completed: Some(meta) }
+                    // 3. Already ended (completed by this op): DELETE 404 NoSuchUpload + HEAD 200 + tag-stable GET 200 -> AlreadyEnded { completed: Some(meta) }
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"e9\"\r\nx-amz-checksum-sha256: {checksum}\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {}\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"e9\"\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {}\r\n\r\n",
                         op.as_hex()
                     ),
+                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"e9\"\r\n\r\ndata".to_owned(),
                     // 4. Still active after abort (in-flight part race): DELETE 204 + ListParts 200 -> Remote
                     xml_reply("204 No Content", String::new()),
                     xml_reply("200 OK", "<ListPartsResult><UploadId>u1</UploadId></ListPartsResult>".to_owned()),
@@ -2601,17 +2603,18 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
-    /// A multipart S3 object (`ETag: "mp-1"`) carries a composite SHA-256 header rather than a
-    /// full-object SHA-256. `head_with_operation` must ignore composite headers and fall back to
-    /// tag-stable full-body SHA-256 verification in `completed_fork`, distinguishing an owned
-    /// multipart commit from rival bytes and other-operation identical bytes.
+    /// `head_with_operation` never trusts `x-amz-checksum-sha256` headers regardless of ETag shape
+    /// (neither multipart `"mp-1"` nor non-hyphenated `"e1"`). `completed_fork` always requires a
+    /// tag-stable full-body `get_tagged` SHA-256 verification, distinguishing an owned commit from
+    /// rival bytes, tag changes, and other-operation identical bytes.
     #[tokio::test]
-    async fn s3_completed_fork_ignores_multipart_composite_checksum_and_verifies_body() {
+    async fn s3_completed_fork_ignores_head_checksum_regardless_of_etag_shape_and_verifies_body() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let my_op = UploadOperationId::mint();
         let fork_id = ForkUploadId(my_op.0);
         let other_op = UploadOperationId::mint();
+        let forged_header = sha256_b64(b"data");
         let composite_like = sha256_b64(b"composite-digest-not-full-body");
         let (mut listener, acceptance, http, origin) = fixture_origin().await;
         let serve = async {
@@ -2623,12 +2626,12 @@ mod tests {
                     body.len()
                 )
             };
-            let head_mp = |etag: &str, op_hex: &str| {
+            let head_with_header = |etag: &str, checksum: &str, op_hex: &str| {
                 format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"{etag}\"\r\nx-amz-checksum-sha256: {composite_like}\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {op_hex}\r\n\r\n"
+                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"{etag}\"\r\nx-amz-checksum-sha256: {checksum}\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {op_hex}\r\n\r\n"
                 )
             };
-            let get_mp = |etag: &str, body: &str| {
+            let get_reply = |etag: &str, body: &str| {
                 format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"{etag}\"\r\n\r\n{body}",
                     body.len()
@@ -2639,14 +2642,17 @@ mod tests {
                 .into_iter()
                 .map(|(_, _, b)| xml_reply("200 OK", b.to_owned()))
                 .chain([
-                    // 1. Owned multipart object: multipart ETag forces GET body SHA-256 -> Some(meta)
-                    head_mp("mp-1", &my_hex),
-                    get_mp("mp-1", "data"),
-                    // 2. Rival body under matching op: GET sees rival bytes -> None
-                    head_mp("mp-2", &my_hex),
-                    get_mp("mp-2", "diff"),
-                    // 3. Other-operation identical bytes: HEAD fast-rejects on op mismatch -> None
-                    head_mp("mp-3", &other_op.as_hex()),
+                    // 1. Owned multipart object: composite header ignored, GET body SHA-256 verifies -> Some(meta)
+                    head_with_header("mp-1", &composite_like, &my_hex),
+                    get_reply("mp-1", "data"),
+                    // 2. Non-hyphenated ETag with matching header but rival body: header NOT trusted -> None
+                    head_with_header("e1", &forged_header, &my_hex),
+                    get_reply("e1", "diff"),
+                    // 3. Tag change between HEAD and GET -> None (version/tag-stable read required)
+                    head_with_header("mp-2", &composite_like, &my_hex),
+                    get_reply("mp-2-changed", "data"),
+                    // 4. Other-operation identical bytes: HEAD fast-rejects on op mismatch -> None
+                    head_with_header("mp-3", &composite_like, &other_op.as_hex()),
                 ])
                 .collect();
             for response in replies {
@@ -2669,6 +2675,7 @@ mod tests {
             let owned = store.completed_fork(&token, expected).await.unwrap().expect("owned multipart commit");
             assert_eq!(owned.tag, Tag("\"mp-1\"".into()));
             assert_eq!(owned.sha256, None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
             assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
             assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
         };

@@ -20,7 +20,7 @@ use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{
         ForkUpload, ForkUploadFence,
-        staging::{ForkStaging, ForkStagingPhase},
+        staging::{DrainOutcome, ForkStaging, ForkStagingPhase},
     },
     register::{Db, RegisterStore},
 };
@@ -380,7 +380,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
     // 1. Lost success on an S3/Azure-like Unconfirmed provider: THIS exact upload landed,
-    //    so completed_fork proves Owned -> settle_fork_upload resolves Written (not stuck Pending).
+    //    so completed_fork proves Owned -> settle_fork_upload resolves Committed (not stuck Pending).
     let owned_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/owned").unwrap();
     let full_owned = ObjectKey::new(format!("data/test-domain/units/{owned_key}")).unwrap();
     let bytes = Bytes::from_static(b"s3-lost-success-sealed-bytes");
@@ -395,7 +395,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(owned_token),
     };
-    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Written);
+    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Committed);
 
     // 2. Absent key with Unconfirmed cancel -> stays Pending (never fabricates Abandoned).
     let racing_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/racing").unwrap();
@@ -413,8 +413,192 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
 
     // 3. Identical bytes written by ANOTHER upload while our cancel is Unconfirmed -> STILL Pending
     //    so our unfenced upload cannot be dismissed and resurrect the key after erasure.
-    blob.create(&full_racing, bytes).await.unwrap();
+    blob.create(&full_racing, bytes.clone()).await.unwrap();
     assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+
+    // 4. Rival bytes at the key while our cancel is Unconfirmed -> STILL Pending (unfenced).
+    let rival_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/rival").unwrap();
+    let full_rival = ObjectKey::new(format!("data/test-domain/units/{rival_key}")).unwrap();
+    let rival_id = ForkUploadId(Uuid::from_u128(0x6663));
+    let rival_token = blob.allocate_fork(&full_rival, rival_id, bytes.len() as u64).await.unwrap();
+    let rival_upload = ForkUpload {
+        id: rival_id,
+        key: rival_key,
+        length: bytes.len() as u64,
+        digest: sha256(&bytes),
+        fence: ForkUploadFence::Attached(rival_token),
+    };
+    blob.create(&full_rival, Bytes::from_static(b"rival-sealed-bytes-mismatch!")).await.unwrap();
+    assert_eq!(units.settle_fork_upload(&rival_upload).await.unwrap(), UploadOutcome::Pending);
+}
+
+#[tokio::test]
+async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict_and_abandoned() {
+    use rtdb_store::fork_upload::{ForkUploadSettler, UploadOutcome};
+
+    let blob = MemoryBlobStore::without_native_sha256("ns-fork-fenced-matrix");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened, _) = blob.open_with_retirement(&root).unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let payload = Bytes::from_static(b"fenced-matrix-sealed-bytes");
+    let expected = ExpectedObject { sha256: sha256(&payload), length: Some(payload.len() as u64) };
+
+    // 1. Committed (THIS exact upload committed before cancel).
+    let k1 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/committed").unwrap();
+    let f1 = ObjectKey::new(format!("data/test-domain/units/{k1}")).unwrap();
+    let id1 = ForkUploadId(Uuid::from_u128(0x8881));
+    let t1 = blob.allocate_fork(&f1, id1, payload.len() as u64).await.unwrap();
+    blob.transfer_fork(&t1, StagePayload::Bytes(payload.clone()), expected).await.unwrap();
+    let u1 = ForkUpload { id: id1, key: k1, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t1) };
+    assert_eq!(units.settle_fork_upload(&u1).await.unwrap(), UploadOutcome::Committed);
+
+    // 2. ConvergedOther (fenced cancellation + identical immutable bytes written by another op).
+    let k2 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/other-op").unwrap();
+    let f2 = ObjectKey::new(format!("data/test-domain/units/{k2}")).unwrap();
+    let id2 = ForkUploadId(Uuid::from_u128(0x8882));
+    let t2 = blob.allocate_fork(&f2, id2, payload.len() as u64).await.unwrap();
+    blob.create(&f2, payload.clone()).await.unwrap();
+    let u2 = ForkUpload { id: id2, key: k2, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t2) };
+    assert_eq!(units.settle_fork_upload(&u2).await.unwrap(), UploadOutcome::ConvergedOther);
+
+    // 3. Conflict (fenced cancellation + rival bytes at the key).
+    let k3 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/conflict").unwrap();
+    let f3 = ObjectKey::new(format!("data/test-domain/units/{k3}")).unwrap();
+    let id3 = ForkUploadId(Uuid::from_u128(0x8883));
+    let t3 = blob.allocate_fork(&f3, id3, payload.len() as u64).await.unwrap();
+    blob.create(&f3, Bytes::from_static(b"different-length-rival")).await.unwrap();
+    let u3 = ForkUpload { id: id3, key: k3, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t3) };
+    assert!(matches!(units.settle_fork_upload(&u3).await, Err(Error::ConflictingObject(_))));
+
+    // 4. Abandoned (fenced cancellation + absent key).
+    let k4 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/abandoned").unwrap();
+    let f4 = ObjectKey::new(format!("data/test-domain/units/{k4}")).unwrap();
+    let id4 = ForkUploadId(Uuid::from_u128(0x8884));
+    let t4 = blob.allocate_fork(&f4, id4, payload.len() as u64).await.unwrap();
+    let u4 = ForkUpload { id: id4, key: k4, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t4) };
+    assert_eq!(units.settle_fork_upload(&u4).await.unwrap(), UploadOutcome::Abandoned);
+}
+
+#[tokio::test]
+async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligation_and_discharges_on_delayed_commit_across_restart() {
+    struct UnfencedDelayedProvider {
+        inner: Arc<dyn BlobStore>,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for UnfencedDelayedProvider {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+            self.inner.allocate_fork(key, id, size).await
+        }
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+            self.inner.transfer_fork(token, payload, expected).await
+        }
+        async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkCancellation> {
+            // Simulates S3/Azure: cancel cannot fence an already-in-flight delayed completion,
+            // so the underlying handle remains able to land later.
+            Ok(ForkCancellation::Unconfirmed)
+        }
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+            self.inner.completed_fork(token, expected).await
+        }
+    }
+
+    let blob = MemoryBlobStore::new("ns-fork-delayed-restart");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened, _) = blob
+        .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider { inner }))
+        .unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let registers = RegisterStore::new(spaces.registers.clone());
+
+    let child = Uuid::from_u128(0x9999);
+    let attempt = Uuid::from_u128(0x9991);
+    let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+    let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
+
+    // 1. One unarmed upload + one attached upload that crashes before transfer_fork completes.
+    let unarmed_upload = ForkUpload {
+        id: ForkUploadId(Uuid::from_u128(0x9901)),
+        key: ObjectKey::new("~objects/00000000-0000-0000-0000-000000009999/unarmed").unwrap(),
+        length: 4,
+        digest: sha256(b"none"),
+        fence: ForkUploadFence::Unarmed,
+    };
+    writer.admit(&unarmed_upload).await.unwrap();
+
+    let delayed_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000009999/delayed").unwrap();
+    let full_delayed = ObjectKey::new(format!("data/test-domain/units/{delayed_key}")).unwrap();
+    let delayed_bytes = Bytes::from_static(b"delayed-completion-after-cancel");
+    let delayed_id = ForkUploadId(Uuid::from_u128(0x9902));
+    let delayed_unarmed = ForkUpload {
+        id: delayed_id,
+        key: delayed_key,
+        length: delayed_bytes.len() as u64,
+        digest: sha256(&delayed_bytes),
+        fence: ForkUploadFence::Unarmed,
+    };
+    writer.admit(&delayed_unarmed).await.unwrap();
+    let token = blob.allocate_fork(&full_delayed, delayed_id, delayed_unarmed.length).await.unwrap();
+    let attached = writer.attach(&delayed_unarmed, token.clone()).await.unwrap();
+
+    // 2. Crash before transfer_fork; expiry closes admission; drain #1 discharges the unarmed
+    //    upload and transitions Draining -> LogicallyClosed { physical_obligations: { attached } }.
+    staging.close_expired(attempt, 51).await.unwrap();
+    assert_eq!(
+        staging.drain(attempt, &units).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
+    );
+
+    // Logical closure holds (no open writers, late admit/attach refused), while physical
+    // reclamation obligation remains durable and visible (`has_writers() == true`, `settle` refused).
+    assert!(!staging.has_open_writers().await.unwrap());
+    assert!(staging.has_writers().await.unwrap());
+    assert_eq!(staging.physical_obligations().await.unwrap(), vec![attached.clone()]);
+    assert!(writer.admit(&ForkUpload {
+        id: ForkUploadId(Uuid::from_u128(0x9903)),
+        ..unarmed_upload.clone()
+    }).await.is_err());
+    let observed_closed = staging.observe(attempt).await.unwrap().unwrap();
+    assert!(observed_closed.value.is_logically_closed());
+    assert!(observed_closed.value.has_physical_obligations());
+    assert!(staging.settle(attempt, &observed_closed).await.is_err());
+
+    // 3. Simulate restart with a fresh ForkStaging handle: state remains LogicallyClosed,
+    //    and a repeated drain while key is still absent stays LogicallyClosedPhysicalOwed.
+    let restarted = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+    assert_eq!(
+        restarted.drain(attempt, &units).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
+    );
+    assert!(restarted.has_writers().await.unwrap());
+
+    // 4. Delayed completion of THIS exact upload finally lands on the provider; post-restart
+    //    drain observes Owned -> Committed -> discharges the physical obligation -> Finished.
+    let expected = ExpectedObject { sha256: sha256(&delayed_bytes), length: Some(delayed_bytes.len() as u64) };
+    blob.transfer_fork(&token, StagePayload::Bytes(delayed_bytes), expected).await.unwrap();
+    assert_eq!(restarted.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+    assert!(!restarted.has_writers().await.unwrap());
+    assert!(restarted.physical_obligations().await.unwrap().is_empty());
+    let observed_finished = restarted.observe(attempt).await.unwrap().unwrap();
+    assert_eq!(observed_finished.value, ForkStagingPhase::Finished);
+    restarted.settle(attempt, &observed_finished).await.unwrap();
+    assert!(restarted.observe(attempt).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -517,4 +701,141 @@ async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_p
     ));
     assert_eq!(counter.allocations.load(Ordering::SeqCst), 1);
     writer3.finish().await.unwrap();
+}
+
+#[tokio::test]
+async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_converges_on_fenced() {
+    #[derive(Clone, Copy)]
+    enum OlderBytes {
+        Identical,
+        Rival,
+    }
+
+    struct RacingOlderCompletionProvider {
+        inner: Arc<dyn BlobStore>,
+        fenced_cancel: bool,
+        inject_before_transfer: Mutex<Option<OlderBytes>>,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for RacingOlderCompletionProvider {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+            self.inner.allocate_fork(key, id, size).await
+        }
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+            if let Some(mode) = self.inject_before_transfer.lock().unwrap().take() {
+                let older_bytes = match mode {
+                    OlderBytes::Identical => match &payload {
+                        StagePayload::Bytes(bytes) => bytes.clone(),
+                        StagePayload::File(_) => panic!("expected bytes payload"),
+                    },
+                    OlderBytes::Rival => Bytes::from_static(b"rival-older-completion"),
+                };
+                let _ = self.inner.create(token.key(), older_bytes).await?;
+            }
+            self.inner.transfer_fork(token, payload, expected).await
+        }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            let _ = self.inner.cancel_fork(token).await?;
+            Ok(if self.fenced_cancel { ForkCancellation::Fenced } else { ForkCancellation::Unconfirmed })
+        }
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+            self.inner.completed_fork(token, expected).await
+        }
+    }
+
+    // 1. Unfenced provider: an older identical completion lands between pre-allocate `head`
+    //    (MissingObject) and `transfer_fork` (Occupied). `cancel_fork` returns Unconfirmed, so
+    //    `transfer_fork` fails closed (`Error::Closed`), the attached handle stays in ForkStaging,
+    //    and `drain` retains it durably in `LogicallyClosed { physical_obligations }`.
+    let unfenced_blob = MemoryBlobStore::new("ns-dedup-race-unfenced");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened_u, _) = unfenced_blob
+        .open_decorated(&root, |inner| {
+            Arc::new(RacingOlderCompletionProvider {
+                inner,
+                fenced_cancel: false,
+                inject_before_transfer: Mutex::new(Some(OlderBytes::Identical)),
+            })
+        })
+        .unwrap();
+    let keys_u = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units_u, spaces_u) = UnitStore::open_provider(opened_u, keys_u, PlaintextTier::Off).unwrap();
+    let registers_u = RegisterStore::new(spaces_u.registers.clone());
+    let child_u = Uuid::from_u128(0x8801);
+    let staging_u = ForkStaging::new(&registers_u, "test-domain", Db(child_u)).unwrap();
+    let attempt_u = Uuid::from_u128(0x8811);
+    let writer_u = staging_u.start(staging_u.prepare(attempt_u, 50).await.unwrap()).await.unwrap();
+    let fork_units_u = units_u.clone().confined_to(LINEAGE).with_fork_staging(writer_u.clone());
+    let tag_u = UploadTag::writer(Arc::new(units_u.clone()), child_u, WriterEpoch::GENESIS);
+    let (_pub_keys_u, pub_u) = fork_units_u.publication(tag_u);
+    let key_u = ObjectKey::new("catalog/00000000000000000000000000008801/race-page").unwrap();
+    let name_u = UnitName::new(key_u).unwrap();
+    let err_u = pub_u.put_unit(&name_u, &FIXED, Bytes::from_static(b"raced-page-bytes")).await.unwrap_err();
+    assert!(matches!(err_u, Error::Closed(_)), "unfenced occupied race must fail closed: {err_u:?}");
+    writer_u.abort().await.unwrap();
+    assert_eq!(
+        staging_u.drain(attempt_u, &units_u).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
+    );
+    assert!(staging_u.has_writers().await.unwrap());
+    assert_eq!(staging_u.physical_obligations().await.unwrap().len(), 1);
+
+    // 2. Fenced provider: identical older completion between `head` and `transfer_fork` fences
+    //    the handle and converges cleanly via tag-stable `verify_occupied`, while rival bytes fail.
+    let fenced_blob = MemoryBlobStore::new("ns-dedup-race-fenced");
+    let mut controller = None;
+    let (opened_f, _) = fenced_blob
+        .open_decorated(&root, |inner| {
+            let p = Arc::new(RacingOlderCompletionProvider {
+                inner,
+                fenced_cancel: true,
+                inject_before_transfer: Mutex::new(Some(OlderBytes::Identical)),
+            });
+            controller = Some(p.clone());
+            p
+        })
+        .unwrap();
+    let controller = controller.unwrap();
+    let keys_f = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units_f, spaces_f) = UnitStore::open_provider(opened_f, keys_f, PlaintextTier::Off).unwrap();
+    let registers_f = RegisterStore::new(spaces_f.registers.clone());
+    let child_f = Uuid::from_u128(0x8802);
+    let staging_f = ForkStaging::new(&registers_f, "test-domain", Db(child_f)).unwrap();
+
+    let attempt_ok = Uuid::from_u128(0x8821);
+    let writer_ok = staging_f.start(staging_f.prepare(attempt_ok, 50).await.unwrap()).await.unwrap();
+    let fork_units_ok = units_f.clone().confined_to(LINEAGE).with_fork_staging(writer_ok.clone());
+    let tag_ok = UploadTag::writer(Arc::new(units_f.clone()), child_f, WriterEpoch::GENESIS);
+    let (_pub_keys_ok, pub_ok) = fork_units_ok.publication(tag_ok);
+    let key_ok = ObjectKey::new("catalog/00000000000000000000000000008802/race-ok").unwrap();
+    let name_ok = UnitName::new(key_ok).unwrap();
+    pub_ok.put_unit(&name_ok, &FIXED, Bytes::from_static(b"fenced-converged-bytes")).await.unwrap();
+    writer_ok.finish().await.unwrap();
+
+    *controller.inject_before_transfer.lock().unwrap() = Some(OlderBytes::Rival);
+    let attempt_rival = Uuid::from_u128(0x8822);
+    let writer_rival = staging_f.start(staging_f.prepare(attempt_rival, 50).await.unwrap()).await.unwrap();
+    let fork_units_rival = units_f.clone().confined_to(LINEAGE).with_fork_staging(writer_rival.clone());
+    let tag_rival = UploadTag::writer(Arc::new(units_f.clone()), child_f, WriterEpoch::GENESIS);
+    let (_pub_keys_rival, pub_rival) = fork_units_rival.publication(tag_rival);
+    let key_rival = ObjectKey::new("catalog/00000000000000000000000000008802/race-rival").unwrap();
+    let name_rival = UnitName::new(key_rival).unwrap();
+    assert!(pub_rival.put_unit(&name_rival, &FIXED, Bytes::from_static(b"expected-bytes")).await.is_err());
+    writer_rival.abort().await.unwrap();
+    assert!(matches!(staging_f.drain(attempt_rival, &units_f).await, Err(_)));
 }

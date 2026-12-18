@@ -24,7 +24,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation};
+use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation, UnretiredSegmentPage};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_value::error::{Anomaly, Result};
@@ -70,6 +70,43 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
                     .and_then(|name| u128::from_str_radix(name, 16).ok()).map(SegmentId)
                     .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
             }).collect()
+        })
+    }
+
+    fn unretired_page(
+        &self,
+        db: logkeeper_contract::DbId,
+        after: Option<logkeeper_contract::SegmentId>,
+        limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'_, Result<UnretiredSegmentPage>> {
+        use logkeeper_contract::{Refusal, SegmentId};
+
+        Box::pin(async move {
+            let prefix = format!("db/{:032x}/seg/", db.0);
+            let after_path = after.map(|segment| format!("{prefix}{:032x}", segment.0));
+            let page = self
+                .0
+                .unretired_page(&prefix, after_path.as_deref(), limit)
+                .await
+                .map_err(|error| rtdb_log::log_error(match error {
+                    keyhome::Error::Denied { operation, object } => Refusal::StorageDenied { operation, object },
+                    keyhome::Error::Invalid(_) => Refusal::InvalidBasis,
+                    keyhome::Error::Corrupt(_) | keyhome::Error::Diverged(_) => Refusal::Corrupted,
+                    _ => Refusal::Unreachable,
+                }))?;
+            let parse_seg = |path: &str| {
+                path.strip_prefix(&prefix)
+                    .filter(|name| {
+                        name.len() == 32
+                            && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    })
+                    .and_then(|name| u128::from_str_radix(name, 16).ok())
+                    .map(SegmentId)
+                    .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
+            };
+            let segments = page.paths.iter().map(|path| parse_seg(path)).collect::<Result<Vec<_>>>()?;
+            let next_after = page.next_after.as_deref().map(parse_seg).transpose()?;
+            Ok(UnretiredSegmentPage { segments, next_after })
         })
     }
 }
