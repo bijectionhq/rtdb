@@ -510,7 +510,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             if row_cap.is_none_or(|cap| page_bytes > cap) {
                 // Record only the lightweight position without copying the oversized row payload.
                 let position = self.position(table, row, score, version);
-                self.record_byte_cutoff(position, Some(budget));
+                self.record_byte_cutoff(position, budget);
                 return Ok(());
             }
         }
@@ -525,33 +525,39 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
         }
         self.kept_page_bytes = self.kept_page_bytes.saturating_add(page_bytes);
-        self.enforce_byte_cap(Some(budget));
+        self.enforce_byte_cap(budget);
         Ok(())
     }
 
-    /// Moves an image the fusion already holds into the page, so nothing is charged to scan `Admission`.
-    pub(super) fn add_fused(&mut self, table: &TableName, row: Row, extra: R, score: F64) {
-        let version = (Version(0), 0);
-        if !self.reaches(Some(table), &row, score.into(), version) { return; }
-        let page_bytes = checked_projected_hit_bytes(&row, self.project).unwrap_or(u64::MAX);
-        if let Some(max_bytes) = self.max_page_bytes {
-            let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
-            let cursor_bytes = checked_cursor_overhead_for_row(Some(table), &row).unwrap_or(u64::MAX);
-            let row_cap = max_bytes
-                .checked_sub(footprint_bytes)
-                .and_then(|rem| rem.checked_sub(cursor_bytes));
-            if row_cap.is_none_or(|cap| page_bytes > cap) {
-                let position = self.position(Some(table), &row, score.into(), version);
-                self.record_byte_cutoff::<crate::workspace::Workspace>(position, None);
-                return;
+    /// All overlapping images have agreed. Validate even a hit outside the page,
+    /// but copy its selected cells only if admitted into the heap.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_fused(
+        &mut self, table: &TableName, row: &Row, extra: R, score: F64, project: &Projection,
+        nullable: impl Fn(&str) -> bool, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let names = match project {
+            Projection::Columns(names) => Some(names),
+            Projection::All | Projection::Expiry => None,
+        };
+        let missing = || names.into_iter().flatten().filter(|name| !row.columns.contains_key(*name));
+        let mut null_bytes = 0u64;
+        for name in missing() {
+            if !nullable(name) {
+                return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "A fused image lacks a required field"));
             }
+            null_bytes = crate::workspace::checked_add_bytes(null_bytes,
+                crate::workspace::checked_field_bytes(name, &crate::model::Value::Null)?)?;
         }
-        let position = self.position(Some(table), &row, score.into(), version);
-        if let Some(evicted) = self.keep(Scored { bytes: 0, page_bytes, order: self.order, position, row: (self.project.apply(row), extra) }) {
-            self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
-        }
-        self.kept_page_bytes = self.kept_page_bytes.saturating_add(page_bytes);
-        self.enforce_byte_cap::<crate::workspace::Workspace>(None);
+        self.add_hit(Some(table), row, score.into(), (Version(0), 0),
+            || (project.held_bytes(row) as u64).saturating_add(null_bytes),
+            || {
+                let mut selected = project.copy(row);
+                for name in missing() {
+                    selected.columns.insert(name.clone(), crate::model::Value::Null);
+                }
+                (selected, extra)
+            }, budget)
     }
 
     fn compare_positions(&self, left: &RankedPosition, right: &RankedPosition) -> Ordering {
@@ -560,27 +566,25 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         )
     }
 
-    fn record_byte_cutoff<A: Admission>(&mut self, candidate: RankedPosition, mut budget: Option<&mut A>) {
+    fn record_byte_cutoff(&mut self, candidate: RankedPosition, budget: &mut impl Admission) {
         let tighter = self.byte_cutoff.as_ref()
             .is_none_or(|existing| self.compare_positions(&candidate, existing).is_lt());
         if tighter {
             self.byte_cutoff = Some(candidate);
         }
-        if let Some(cutoff) = self.byte_cutoff.clone() {
+        if let Some(cutoff) = &self.byte_cutoff {
             while let Some(worst) = self.best.peek() {
-                if self.compare_positions(&worst.position, &cutoff).is_lt() {
+                if self.compare_positions(&worst.position, cutoff).is_lt() {
                     break;
                 }
                 let popped = self.best.pop().expect("peeked element exists");
                 self.kept_page_bytes = self.kept_page_bytes.saturating_sub(popped.page_bytes);
-                if let Some(budget) = budget.as_deref_mut() {
-                    budget.release(popped.bytes);
-                }
+                budget.release(popped.bytes);
             }
         }
     }
 
-    fn enforce_byte_cap<A: Admission>(&mut self, mut budget: Option<&mut A>) {
+    fn enforce_byte_cap(&mut self, budget: &mut impl Admission) {
         let Some(max_bytes) = self.max_page_bytes else { return };
         let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
         loop {
@@ -605,9 +609,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             }
             let evicted = self.best.pop().expect("non-empty heap");
             self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
-            if let Some(budget) = budget.as_deref_mut() {
-                budget.release(evicted.bytes);
-            }
+            budget.release(evicted.bytes);
             let tighter = self.byte_cutoff.as_ref()
                 .is_none_or(|existing| self.compare_positions(&evicted.position, existing).is_lt());
             if tighter {
@@ -1103,7 +1105,7 @@ mod tests {
                 RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
             for (table, place) in [(&omega, "a"), (&omega, "z"), (&alpha, "z")] {
-                window.add_fused(table, row(place, "event", 0), table, F64(1.0));
+                window.add_fused(table, &row(place, "event", 0), table, F64(1.0), &project, |_| false, &mut Workspace::unlimited()).unwrap();
             }
             window.finish()
         };

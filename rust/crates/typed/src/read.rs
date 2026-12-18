@@ -906,27 +906,19 @@ async fn evaluate_pages<S: SectionSource>(
             generation.update(key.identity);
         }
         let inputs: Vec<_> = individual.by_ref().take(components.len()).collect();
-        // The components stay held as the fusion's inputs, so the fused page and its keys are copies of their images.
-        let images = |input: &TypedAnswer| match &input.answer {
-            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.iter().map(|((row, _), _)| {
-                row.held_bytes() + row.place.len() + row.id.len()
-                    + size_of::<crate::query::FusedHit<AdapterRow>>() + components.len() * size_of::<Option<u32>>()
-            }).sum::<usize>(),
-            _ => unreachable!("a fusion component answers a ranked window"),
-        };
-        admission.charge(inputs.iter().map(images).sum::<usize>() as u64)?;
-        // The first component's copy lives until the fused page replaces it.
-        let first = images(&inputs[0]) as u64;
-        admission.charge(first)?;
-        let mut fused = inputs[0].clone();
         let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
-        let fused_result = query.fuse_rank_bounded(
+        let answer = query.fuse_rank_bounded(
             cut, Some(generation.finalize().into()), column,
-            inputs.iter().map(|input| input.answer.clone()),
-            max_page_bytes, |table, name| admit_fused_null(&definitions[table].def, name, admission),
-        );
-        admission.release(first);
-        fused.answer = fused_result?;
+            inputs.iter().map(|input| &input.answer), max_page_bytes,
+            |table, name| definitions[table].def.column(name).is_some_and(|field| field.nullable), admission,
+        )?;
+        let first = &inputs[0];
+        let fused = TypedAnswer {
+            def: first.def.clone(), visibility_column: first.visibility_column.clone(),
+            uncovered_fields: first.uncovered_fields.clone(), answer,
+            section_footprint: first.section_footprint.clone(), row_erasure: first.row_erasure.clone(),
+            count_contributors: None,
+        };
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
         answers.push(fused);
         fuse_inputs.insert(number, inputs);
@@ -2995,13 +2987,6 @@ async fn text_answer<S: SectionSource>(
     text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work, max_page_bytes).await
 }
 
-fn admit_fused_null(def: &TableDef, name: &str, budget: &mut impl Admission) -> Result<()> {
-    if !def.column(name).is_some_and(|field| field.nullable) {
-        return Err(invalid_predicate("A fused image lacks a required field"));
-    }
-    budget.charge(workspace::field_bytes(name, &TypedValue::Null) as u64)
-}
-
 /// The stored vector column a vector projection of `def` ranks.
 fn vector_column(def: &TableDef, index: &str) -> Option<String> {
     match def.index(index).map(|index| &index.kind) {
@@ -3032,7 +3017,7 @@ pub async fn replay_ranked<S: RankedPageSource>(
             }
             query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
                 (*table == defined.def.table).then(|| vector_column(&defined.def, index)).flatten()
-            }, answers, None, |_, name| admit_fused_null(&defined.def, name, budget))
+            }, &answers, None, |_, name| defined.def.column(name).is_some_and(|field| field.nullable), budget)
         }
         _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
     }

@@ -584,6 +584,9 @@ entity TypedRead {
     -- A projected nullable storage absence returns explicit null, a missing required field refuses and an unselected field stays absent.
     -- Fused and staged Arrow cells preserve explicit null independently of omission.
     -- The page byte limit charges each hit at the projection of its source.
+    -- Fusion borrows complete component images for agreement and ceilings in both capture and replay.
+    -- The merger admits rank slots before allocation and admits a competitive projected copy including selected nulls before retaining it.
+    -- An oversized first hit cannot be skipped to fill a page with lower ranks.
     -- Each row receives the sum of its component weights divided by 60 plus its one-based ranks.
     -- The sum uses a fixed order of contributions independent of the order of the windows.
     -- Weights are finite and nonnegative, with at least one positive weight, and a zero-weight window contributes no rows.

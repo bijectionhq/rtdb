@@ -321,7 +321,14 @@ Fuse takes 2 to 32 bounded text or vector windows at one cut, with each componen
 With Data capability `typed.fuse-source-projection`, each component supplies an explicit live projection checked against its own table.
 All legs on one schema-qualified table contribute to its output column union, including legs with distinct places or filters.
 An all-columns leg widens that table alone.
-RTDB compares full overlapping images and origins and applies table-wide vector ceilings before projecting each candidate for page accounting.
+Captured and replayed fusion borrow each component window, including its full admitted payload and origin.
+The merge compares overlapping images by value before discarding zero-weight contributions or applying table-wide vector ceilings.
+A candidate borrows its table, place, ID and complete image and holds one charged vector of rank slots.
+The ranked heap charges and copies only a competitive hit's table projection and any selected nulls, including lookahead.
+It can record a byte cutoff without copying an oversized payload.
+Staged additions share immutable rows across component query expansion and the ranking digest streams their contents in the same canonical order.
+Component ranking, full-image equality, schema metadata and observation recording still depend on the complete inputs.
+A narrow fused page does not bound those costs.
 A named nullable column with no stored cell returns an explicit null, while an unselected column has no cell.
 Fused and staged Arrow streams encode explicit nulls as present typed values and use Arrow validity for presence.
 RTDB adds each weight divided by 60 plus its one-based rank, and reports how each vector component served.

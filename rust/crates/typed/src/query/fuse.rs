@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
+use crate::{read::Admission, workspace};
 use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, ReadFootprint, Shape, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName, Value}};
 use rtdb_index::router::cosine_distance;
@@ -166,13 +167,15 @@ impl Query {
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
         answers: impl IntoIterator<Item = Answer<(Row, R)>>,
     ) -> Result<Answer<(Row, R)>> {
-        self.fuse_rank_bounded(cut, generation, column, answers, None, |_, _| Ok(()))
+        let answers: Vec<_> = answers.into_iter().collect();
+        self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut workspace::Workspace::unlimited())
     }
 
-    pub(crate) fn fuse_rank_bounded<R: Clone + Eq>(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fuse_rank_bounded<'a, R: Clone + Eq + 'a>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
-        answers: impl IntoIterator<Item = Answer<(Row, R)>>,
-        max_page_bytes: Option<u64>, mut admit_missing: impl FnMut(&TableName, &str) -> Result<()>,
+        answers: impl IntoIterator<Item = &'a Answer<(Row, R)>>,
+        max_page_bytes: Option<u64>, nullable: impl Fn(&TableName, &str) -> bool, budget: &mut impl Admission,
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, limit, after } = &self.shape else { unreachable!() };
         let ceilings = Self::fuse_ceilings(components, column)?;
@@ -183,27 +186,39 @@ impl Query {
                     .is_some_and(|distance| distance <= *within),
                 _ => false,
             });
+        // The component owners keep the complete images for observation recording.
+        // Borrow both the key and the image, comparing values even for disabled legs.
+        type Key<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
         let mut candidates = BTreeMap::new();
+        let report_slot = size_of::<Option<super::VectorServed>>() + size_of::<bool>() + size_of::<ReadFootprint>();
+        budget.charge((components.len() * report_slot) as u64)?;
         let mut footprints = Vec::with_capacity(components.len());
         let mut served = Vec::with_capacity(components.len());
         let mut truncated = Vec::with_capacity(components.len());
         for (index, (component, answer)) in components.iter().zip(answers).enumerate() {
             let (page, vector) = match answer {
                 Answer::Ranked(page) => (page, None),
-                Answer::Nearest { page, served } => (page, Some(served)),
+                Answer::Nearest { page, served } => (page, Some(*served)),
                 _ => unreachable!("a fusion component answers a ranked window"),
             };
             served.push(vector);
             truncated.push(page.resume.is_some());
-            footprints.push(page.footprint);
+            let footprint_bytes = super::checked_footprint_bytes(&page.footprint).unwrap_or(u64::MAX);
+            budget.charge(footprint_bytes.saturating_sub(size_of::<ReadFootprint>() as u64))?;
+            footprints.push(page.footprint.clone());
             let table = &component.predicate.table;
-            for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
-                let key = (table.clone(), row.place.clone(), row.id.clone(), row.valid.from);
+            for (position, (image, _)) in page.rows.iter().enumerate() {
+                let row = &image.0;
+                let key: Key<'_> = (table, &row.place, &row.id, row.valid.from);
                 let (_, ranks) = match candidates.entry(key) {
-                    std::collections::btree_map::Entry::Vacant(entry) =>
-                        entry.insert(((row, extra), vec![None; components.len()])),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let bytes = workspace::entry_bytes::<Key<'_>, (&(Row, R), ComponentRanks)>()
+                            + components.len() * size_of::<Option<u32>>();
+                        budget.charge(bytes as u64)?;
+                        entry.insert((image, vec![None; components.len()]))
+                    }
                     std::collections::btree_map::Entry::Occupied(entry) => {
-                        if entry.get().0 != (row, extra) {
+                        if entry.get().0 != image {
                             return Err(Anomaly::from_code(
                                 Kind::Conflict(ConflictKind::FusionImageConflict).code(),
                                 "Fusion components disagree on the image of one row",
@@ -219,12 +234,19 @@ impl Query {
             }
         }
         let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
-            if !within_ceilings(&key.0, &image.0) { return None; }
+            if !within_ceilings(key.0, &image.0) { return None; }
             let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
             Some((key, image, score, ranks))
         }).collect();
-        // The digest includes the per-component demands. Feed already projected
-        // images to the window so its byte cutoff uses the actual source.
+        // A byte cutoff retains a position even if the heap copies no row.
+        if max_page_bytes.is_some() {
+            let largest = candidates.iter().map(|((table, place, id, _), ..)| {
+                table.schema.len() + table.name.len() + place.len() + id.len()
+            }).max().unwrap_or(0);
+            budget.charge(largest as u64)?;
+        }
+        // Keep the original ranking digest. Each hit uses its table's projection
+        // for heap admission, independently of the digest's outer projection.
         let projects = Projection::fused_by_table(components.iter().map(|leg| (&leg.predicate.table, &leg.project)));
         let project = &Projection::All;
         let mut window = match generation {
@@ -236,19 +258,8 @@ impl Query {
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         }.with_max_page_bytes(max_page_bytes);
         for ((table, ..), (row, extra), score, ranks) in candidates {
-            let projection = &projects[&table];
-            let mut row = projection.apply(row);
-            if let Projection::Columns(names) = projection {
-                // A missing nullable storage cell is a selected null. A missing
-                // transport cell, by contrast, must never prove a null predicate.
-                for name in names {
-                    if !row.columns.contains_key(name) {
-                        admit_missing(&table, name)?;
-                        row.columns.insert(name.clone(), Value::Null);
-                    }
-                }
-            }
-            window.add_fused(&table, row, (table.clone(), extra, ranks), score);
+            window.add_fused(table, row, (table, extra, ranks), score, &projects[table],
+                |name| nullable(table, name), budget)?;
         }
         let mut final_footprint: ReadFootprint = (&self.predicate).into();
         if self.shares_fuse_selection() {
@@ -262,8 +273,9 @@ impl Query {
             .unwrap_or(u64::MAX);
         let RankedPage { rows, resume, footprint, .. } = window.finish_bounded(None, Some(final_footprint), None, side_bytes)?;
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
-            (FusedHit { table, row: (row, extra), ranks }, score)
-        }).collect();
+            budget.charge((table.schema.len() + table.name.len()) as u64)?;
+            Ok((FusedHit { table: table.clone(), row: (row, extra.clone()), ranks }, score))
+        }).collect::<Result<Vec<_>>>()?;
         Ok(Answer::Fused { page: RankedPage { rows, resume, footprint, meta: None }, served, truncated, footprints })
     }
 }
@@ -504,6 +516,99 @@ mod tests {
         assert_eq!(first.row.0.columns["region"], Value::Utf8("west".into()));
         assert_eq!(first.row.0.columns["seller"], Value::Null);
         assert_eq!(picked.rows[1].0.row.0.columns.len(), 1);
+    }
+
+    #[test]
+    fn only_a_full_leg_charges_wide_notes_again_at_merge() {
+        let docs = predicate("docs");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut leg = component(&docs, 1.0);
+        leg.project = Projection::Columns(["title".into(), "seller".into()].into());
+        let query = fused(vec![leg.clone(), leg.clone()], 1);
+        let full = fused(vec![leg, component(&docs, 1.0)], 1);
+        let inputs = |width| [0, 1].map(|_| {
+            let mut answer = window(&docs, &["a", "b"]);
+            let Answer::Ranked(page) = &mut answer else { unreachable!() };
+            for ((row, _), _) in &mut page.rows {
+                row.columns.insert("title".into(), Value::Utf8("Lamp".into()));
+                row.columns.insert("notes".into(), Value::Utf8("x".repeat(width)));
+            }
+            answer
+        });
+        let merge = |query: &Query, inputs: &[Answer<(Row, ())>], budget: &mut workspace::Workspace| {
+            query.fuse_rank_bounded(cut, Some([1; 32]), unranked, inputs, None, |_, name| name == "seller", budget)
+        };
+        let mut budget = workspace::Workspace::unlimited();
+        let narrow = page(merge(&query, &inputs(1), &mut budget).unwrap());
+        let wide = inputs(1 << 18);
+        let mut exact = workspace::Workspace::new(budget.peak());
+        let picked = page(merge(&query, &wide, &mut exact).unwrap());
+        assert_eq!(picked, narrow);
+        let Shape::Fuse { components, limit, .. } = &query.shape else { unreachable!() };
+        let ranks = [1u32, 2].map(|rank| {
+            let id = if rank == 1 { b"a" } else { b"b" };
+            ((docs.table.clone(), b"one".to_vec(), id.to_vec(), 0i64),
+                F64(2.0 / (60.0 + f64::from(rank))), vec![Some(rank); 2])
+        }).to_vec();
+        let scope = bincode::serialize(&(cut.basis, cut.system_time.0, &query.predicate, &query.staged,
+            Projection::All, limit, (3u8, components, vec![false; 2], ranks))).unwrap();
+        use sha2::{Digest, Sha256};
+        let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0").chain_update(scope).finalize().into();
+        assert_eq!(picked.resume.unwrap().ranking, digest);
+        assert_eq!(picked.rows[0].0.row.0.columns["seller"], Value::Null);
+        assert_eq!(exact.peak(), budget.peak());
+        assert!(merge(&query, &wide, &mut workspace::Workspace::new(budget.peak() - 1)).is_err());
+        assert!(merge(&full, &wide, &mut workspace::Workspace::new(budget.peak())).is_err());
+        let all = page(merge(&full, &wide, &mut workspace::Workspace::unlimited()).unwrap());
+        assert_eq!(all.rows[0].0.row.0.columns["notes"], Value::Utf8("x".repeat(1 << 18)));
+        assert!(!all.rows[0].0.row.0.columns.contains_key("seller"));
+        assert!(query.fuse_rank_bounded(cut, None, unranked, &wide, None, |_, _| false,
+            &mut workspace::Workspace::unlimited()).is_err());
+    }
+
+    #[test]
+    fn staged_disagreement_on_a_disabled_leg_precedes_distance_exclusion() {
+        use crate::read::AdapterOrigin;
+        let docs = predicate("docs");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut text = component(&docs, 1.0);
+        text.project = Projection::Columns(["title".into()].into());
+        let mut first = row("same");
+        first.columns.insert("title".into(), Value::Utf8("Lamp".into()));
+        first.columns.insert("notes".into(), Value::Utf8("private".into()));
+        first.columns.insert("v".into(), Value::Vector(vec![F32(-1.0), F32(0.0)]));
+        text.staged = Staged::new(vec![first.clone()], vec![]).unwrap();
+        let mut disabled = text.clone();
+        disabled.weight = F64(0.0);
+        let mut vector = text.clone();
+        vector.rank = FuseRank::Vector {
+            index: "near".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), within: Some(F64(0.5)),
+        };
+        let query = fused(vec![text, disabled, vector], 1);
+        let expanded = query.fuse_queries().unwrap().next().unwrap();
+        let Shape::Fuse { components, .. } = &query.shape else { unreachable!() };
+        assert!(std::ptr::eq(expanded.staged.additions(0).next().unwrap(), components[0].staged.additions(0).next().unwrap()));
+        let staged = AdapterOrigin::Staged;
+        let answer = |row, origin| Answer::Ranked(RankedPage {
+            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&docs).into(), meta: None,
+        });
+        let merge = |other, origin| {
+            let near = Answer::Nearest {
+                page: RankedPage { rows: vec![], resume: None, footprint: (&docs).into(), meta: None },
+                served: crate::query::VectorServed {
+                    route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true,
+                    bound: F64(2.0), examined: 1, beyond: 1,
+                },
+            };
+            query.fuse_rank(cut, None, |_, _| Some("v".into()), [answer(first.clone(), staged), answer(other, origin), near])
+        };
+        let mut second = first.clone();
+        second.columns.insert("notes".into(), Value::Utf8("different".into()));
+        let conflict = Kind::Conflict(ConflictKind::FusionImageConflict);
+        assert!(merge(second, staged).unwrap_err().is(&conflict));
+        assert!(merge(first.clone(), AdapterOrigin::Committed { database: None, position: 4 }).unwrap_err().is(&conflict));
+        let Answer::Fused { page, .. } = merge(first.clone(), staged).unwrap() else { unreachable!() };
+        assert!(page.rows.is_empty());
     }
 
     #[test]

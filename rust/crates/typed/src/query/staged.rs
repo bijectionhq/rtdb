@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_value::place::{row_key, split_key};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ pub const MAX_STAGED_BYTES: usize = 1 << 20;
 
 /// The replacement timeline for each edited key of the query's table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Staged(BTreeMap<Vec<u8>, Option<Row>>);
+pub struct Staged(BTreeMap<Vec<u8>, Option<Arc<Row>>>);
 
 impl Staged {
     pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
@@ -27,7 +27,7 @@ impl Staged {
         }
         for row in additions {
             bytes = bytes.saturating_add(row.charged_bytes());
-            if !keyable(&row.place) || !keyable(&row.id) || edits.insert(row.key(), Some(row)).flatten().is_some() {
+            if !keyable(&row.place) || !keyable(&row.id) || edits.insert(row.key(), Some(Arc::new(row))).flatten().is_some() {
                 return Err("A staged addition must name a distinct, valid row key".into());
             }
         }
@@ -59,13 +59,13 @@ impl Staged {
 
     /// Every edit in key order, including additions that will have expired at a particular read cut.
     pub fn changes(&self) -> impl Iterator<Item = ((&[u8], &[u8]), Option<&Row>)> {
-        self.keys().zip(self.0.values().map(Option::as_ref))
+        self.keys().zip(self.0.values().map(Option::as_deref))
     }
 
     pub fn edits(&self, key: &[u8]) -> bool { self.0.contains_key(key) }
 
     pub fn additions(&self, now: i64) -> impl Iterator<Item = &Row> {
-        self.0.values().filter_map(Option::as_ref).filter(move |row| row.live_at(now))
+        self.0.values().filter_map(Option::as_deref).filter(move |row| row.live_at(now))
     }
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }

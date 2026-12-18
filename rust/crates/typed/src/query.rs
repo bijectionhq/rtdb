@@ -526,9 +526,11 @@ impl Query {
     }
 
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
-        let scope = bincode::serialize(&(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
+        // The probe can include every staged overlay of a fusion.
+        let mut digest = Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0");
+        bincode::serialize_into(&mut digest, &(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
             .expect("a typed query has a fixed serialization");
-        Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0").chain_update(scope).finalize().into()
+        digest.finalize().into()
     }
 
     pub fn vector_rank<'q, R: Clone>(
