@@ -75,6 +75,8 @@ pub struct NodeDomain {
     pub families: KeyHomeLineageSecrets,
     /// Multi-tenant DRF/DRR QoS governor sized for the node's resource capacities.
     pub qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
+    /// Cold-tier Parquet promotion policy resolved from `domainStorage.coldTier`.
+    pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
@@ -137,17 +139,21 @@ pub fn node_domain(
         ports,
     });
     let removal = erasure_policy(&configuration.domain_storage)?;
+    let cold_tier_policy = crate::maintenance::cold_tier_policy(configuration)?;
+    let merge_config = crate::maintenance::merge_config(configuration)?;
     let units = Arc::new(opened.units.clone());
     let jobs = Arc::new(DomainJobs::new(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()),
-    ).with_head_codec(runtime.head_codec()).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
+    ).with_head_codec(runtime.head_codec())
+        .with_merge_config(merge_config)
+        .with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
     let qos = rtdb_budget::qos::SharedQosGovernor::new(
         rtdb_budget::qos::ResourceCapacities::for_memory(memory.limit_bytes() as u64),
     );
-    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, qos })
+    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, qos, cold_tier_policy })
 }
 
 /// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
@@ -199,12 +205,14 @@ pub(crate) fn worker_jobs(
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
+    let merge_config = crate::maintenance::merge_config(configuration)?;
     Ok(Arc::new(DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()),
-    ).with_head_codec(crate::database_runtime::install().head_codec())))
+    ).with_head_codec(crate::database_runtime::install().head_codec())
+        .with_merge_config(merge_config)))
 }
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never
@@ -239,6 +247,76 @@ pub(crate) fn follower_opener(
         reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
         ports,
     }))
+}
+
+/// Read-only storage opener for a disaggregated stateless analytical reader node: drops any retirement handles,
+/// uses [`rtdb_cell::erasure_bridge::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
+/// reads under `analytical_memory` with no writer tenure or compaction/reclaim loops.
+#[expect(clippy::too_many_arguments, reason = "the domain's media, caches and pool seat are each the caller's")]
+pub(crate) fn analytical_reader_opener(
+    configuration: &NodeConfiguration,
+    media: StorageMedia,
+    analytical_memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>,
+    effects: &rtdb_effects::Effects,
+    seat: PoolSeat<'_>,
+    parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    runtime: &Installation,
+) -> Result<DatabaseOpener> {
+    let StorageMedia { domain, objects, keys, keyrings, .. } = media;
+    let keys = Arc::clone(keys.service());
+    let OpenedObjects { opened, retirement: _ } = objects;
+    let opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
+    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    Ok(DatabaseOpener::new(OpenerParts {
+        interpreters: runtime.interpreters(),
+        domain,
+        units: opened.units,
+        keys,
+        settings: opened.settings,
+        parent_roots,
+        incidents,
+        reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
+        ports,
+    }))
+}
+
+/// Synchronizes `directory` (Monitor Object) from `membership`'s current published `PoolView` for `pool`.
+pub(crate) fn sync_analytical_directory(
+    directory: &rtdb_cell::analytical_pool::AnalyticalReaderDirectory,
+    membership: &Membership,
+    pool: &rtdb_store::register::Pool,
+    now_millis: i64,
+    uri_scheme: &str,
+) -> Arc<rtdb_cell::analytical_pool::AnalyticalPoolSnapshot> {
+    if let Some(view) = membership.pool(pool) {
+        directory.sync_from_pool_view(&view, now_millis, uri_scheme)
+    } else {
+        directory.snapshot()
+    }
+}
+
+/// Combines live, undrained endpoints from `directory` with statically configured `configured` endpoints.
+pub(crate) fn resolved_analytical_endpoints(
+    configured: &[String],
+    directory: Option<&rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
+) -> Vec<String> {
+    let mut endpoints = Vec::new();
+    if let Some(directory) = directory {
+        let snapshot = directory.snapshot();
+        for endpoint in &snapshot.endpoints {
+            if endpoint.is_eligible() && !endpoints.contains(&endpoint.uri) {
+                endpoints.push(endpoint.uri.clone());
+            }
+        }
+    }
+    for uri in configured {
+        if !endpoints.contains(uri) {
+            endpoints.push(uri.clone());
+        }
+    }
+    endpoints
 }
 
 /// A storage domain's units opened at its provider leaf, its reclaim registers in the provider's `RegisterSpace` (Pass L
@@ -631,7 +709,12 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
-    let (handle, mut driver) = node(settings, domain, supervision).await?;
+    let stateless_analytical = settings.configuration.is_stateless_analytical_reader();
+    let (handle, mut driver) = if stateless_analytical {
+        stateless_analytical_node(settings, domain, supervision).await?
+    } else {
+        node(settings, domain, supervision).await?
+    };
     let cancellation = driver.cancellation();
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     driver.hold(certification);
@@ -682,7 +765,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         settings.registers.control_records().bind_pool_class(&pool, class).await?;
     }
     let membership = Arc::new(rtdb_cell_membership::membership::Membership::default());
+    let analytical_directory = Arc::new(rtdb_cell::analytical_pool::AnalyticalReaderDirectory::new(pool.clone()));
     let effects = settings.effects;
+    let _ = sync_analytical_directory(
+        &analytical_directory,
+        &membership,
+        &pool,
+        rtdb_cell_records::timing::wall_millis(effects.wall().as_ref()),
+        "grpc+tls",
+    );
     let pool_envelope = rtdb_cell_membership::pool_envelope::PoolEnvelopeSource::new(
         pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
     );
@@ -719,7 +810,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
-    let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families))) =
+    let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
@@ -738,7 +829,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
                     settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
                 ));
-                let NodeDomain { opener, collection, jobs, units, families, qos: _ } = node_domain(
+                let NodeDomain { opener, collection, jobs, units, families, qos: _, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
                         registers: &settings.registers, pool: &pool, node: &node_id,
@@ -791,9 +882,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         databases.opener().clone(), own_log.clone(), Arc::clone(effects.wall()),
                     ))),
                     control_lifecycle: Some(control_lifecycle), key_home: Some(key_home),
-                    recovery_coverage: settings.recovery_coverage, ..Default::default()
+                    recovery_coverage: settings.recovery_coverage,
+                    analytical_directory: Some(Arc::clone(&analytical_directory)),
+                    ..Default::default()
                 };
-                Ok((placed, (heads, databases, roots, demand_registration, (units, families))))
+                Ok((placed, (heads, databases, roots, demand_registration, (units, families), cold_tier_policy)))
             },
         )).await?;
     let pgwire = server.pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
@@ -945,6 +1038,28 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     };
     let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
+    {
+        let directory = Arc::clone(&analytical_directory);
+        let membership = Arc::clone(&membership);
+        let pool = pool.clone();
+        let wall = Arc::clone(effects.wall());
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let mut changes = membership.changes();
+            loop {
+                let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+                let _ = sync_analytical_directory(&directory, &membership, &pool, now, "grpc+tls");
+                tokio::select! {
+                    _ = cancellation.cancelled() => return Ok(()),
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        });
+    }
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![
@@ -953,6 +1068,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 agent: Arc::clone(&agent),
                 host: Arc::new(crate::maintenance::Maintenance {
                     seats: Arc::clone(agent.seats()), server: server.clone(), commands: commands.clone(),
+                    cold_tier_policy,
                 }),
             }),
         ],
@@ -970,6 +1086,331 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     }
     driver.hold(demand_registration);
     let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
+    Ok((handle, driver))
+}
+
+/// Read-only pool ingress for a disaggregated stateless analytical reader node: serves reads under
+/// `ServingRole::StatelessAnalytical` and refuses every writer call.
+struct StatelessAnalyticalAdapter {
+    node: rtdb_store::register::NodeId,
+    pool: String,
+    memory: Arc<MemoryBudget>,
+    reads: std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>,
+}
+
+impl StatelessAnalyticalAdapter {
+    fn new(node: rtdb_store::register::NodeId, pool: String, memory: Arc<MemoryBudget>) -> Self {
+        Self { node, pool, memory, reads: std::sync::OnceLock::new() }
+    }
+}
+
+impl std::fmt::Debug for StatelessAnalyticalAdapter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("StatelessAnalyticalAdapter").field("pool", &self.pool).finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalAdapter {
+    fn pool(&self) -> &str { &self.pool }
+
+    fn serving_node(&self) -> Option<String> { Some(self.node.as_str().to_owned()) }
+
+    async fn reader(
+        &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
+        read: rtdb_database::ReplicaRead,
+    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+        let reads = self.reads.get()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let feed_key = reads.feed_key(db_id).await?;
+        let attachment = Arc::new(
+            rtdb_database::serving::HostedDatabase::new(reads.reader(db_id, &read).await?, Arc::clone(&self.memory))
+                .with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical)
+                .with_attachment_access(access)
+                .with_capability_scope(self.pool.clone(), feed_key),
+        );
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: None })
+    }
+
+    async fn writer(
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
+        purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+        if matches!(purpose, rtdb_adapter_server::data::adapter::WriterPurpose::Speculative) {
+            return Err(rtdb_writer::adapter_submit::not_seat());
+        }
+        Err(Anomaly::from_code(
+            rtdb_session::errors::READ_ONLY_TX,
+            "Stateless analytical reader holds no writer tenure and refuses writes",
+        ))
+    }
+
+    async fn recheck_certified_read(
+        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+    ) -> Result<()> {
+        let reads = self.reads.get()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
+        let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        if current != database {
+            return Err(Anomaly::gone("The followed database no longer serves under this name"));
+        }
+        Ok(())
+    }
+}
+
+struct AnalyticalPoolNodes {
+    cell: rtdb_store::register::Cell,
+    pool: rtdb_store::register::Pool,
+    records: rtdb_cell_records::records::ControlRecords,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+}
+
+#[async_trait::async_trait]
+impl rtdb_cell::peer::node::PoolNodes for AnalyticalPoolNodes {
+    async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
+        rtdb_cell_membership::membership::Membership::admits_data_peer(
+            &self.records, &self.cell, &self.pool, self.wall.as_ref(), peer,
+        ).await
+    }
+}
+
+/// Assembles a disaggregated stateless analytical reader node (`analytical.mode = stateless_reader`):
+/// opens the node in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `StatelessReader` mode
+/// under an isolated analytical `MemoryBudget` + `rtdb-read-tiers` cache, and starts zero writer tenures,
+/// zero Logkeeper write seats, and zero compaction or reclaim loops.
+async fn stateless_analytical_node(
+    mut settings: NodeSettings, domain: DomainMedia, supervision: Supervision,
+) -> Result<(HostHandle, HostDriver)> {
+    let storage_configuration = settings.configuration.clone();
+    if settings.configuration.disk_cache.is_none() {
+        settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings {
+            path: settings.cache_dir.clone(),
+            maximum_bytes: Some(1 << 30),
+            maximum_ratio: 0.5,
+        });
+    }
+    settings.configuration.compactor.threads = 0;
+    settings.configuration.garbage.enabled = false;
+    settings.configuration.read_only_databases = true;
+    settings.configuration.pgwire = None;
+    let node_options = settings.configuration.node_options(settings.allocation_limit_bytes)?;
+    settings.configuration.validate_analytical()?;
+    let analytical_memory_bytes = settings.configuration
+        .analytical_memory_bytes(node_options.execution_memory_bytes)?
+        .ok_or_else(|| Anomaly::from_code(
+            crate::errors::INVALID_NODE_CONFIG,
+            "Stateless analytical reader requires a positive analyticalMemoryBytes budget",
+        ))?;
+    let analytical_memory = MemoryBudget::new(analytical_memory_bytes);
+    let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
+    let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
+    let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
+    let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
+    let effects = settings.effects;
+    let adapter = Arc::new(StatelessAnalyticalAdapter::new(
+        node_id.clone(), pool.as_str().to_owned(), Arc::clone(&analytical_memory),
+    ));
+    let session_state = staged_session_state_keyring(&domain.session_state).await?;
+    let key_home = Arc::clone(&domain.storage.key_home);
+    let ((server, server_driver), (heads, opener, analytical_opener, roots)) =
+        Box::pin(ServerDriver::open_hosted_application_with(
+            settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
+            effects.clone(), settings.network.clone(),
+            crate::metric_export::Process::placed(crate::metric_export::Role::Follower, &settings.identity),
+            |configuration, cache, metrics| {
+                let own_log = &settings.own_log;
+                let DomainMedia { storage, due_keys, session_state: _ } = domain;
+                let parent_roots = settings.logs.parent_roots.clone()
+                    .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+                let grants = rtdb_cell_records::grant_roots::GrantSource::new(
+                    settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
+                );
+                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(
+                    Arc::clone(effects.monotonic()), grants, due_keys,
+                );
+                let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
+                let opener = analytical_reader_opener(
+                    &storage_configuration, storage, &analytical_memory, cache, &effects,
+                    PoolSeat { registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
+                    parent_roots,
+                    crate::resources::reclaim_incidents(metrics)?,
+                    &settings.runtime,
+                )?;
+                let opener = opener.with_replication(own_log.verifier.replication());
+                let cache_bytes = opener.settings().cache_bytes;
+                let analytical_opener = rtdb_cell::analytical_pool::StatelessAnalyticalOpener::new(
+                    pool.clone(),
+                    own_log.clone(),
+                    opener.clone(),
+                    Arc::clone(&analytical_memory),
+                    cache_bytes,
+                );
+                let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
+                    pool_watch: Some(PoolWatch::new(
+                        pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
+                    )),
+                    ..Default::default()
+                });
+                configuration.adapter_heads = Some(Arc::clone(&heads));
+                configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
+                let placed = HostedOptions {
+                    pool_data: Some(rtdb_adapter_server::data::service::PoolData {
+                        ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None,
+                    }),
+                    key_home: Some(key_home),
+                    ..Default::default()
+                };
+                Ok((placed, (heads, opener, analytical_opener, roots)))
+            },
+        )).await?;
+    let max_followed = settings.agent.admission.max_open.max(1);
+    let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
+        cell: cell.clone(),
+        pool: pool.clone(),
+        registers: settings.registers.clone(),
+        log: settings.own_log.clone(),
+        opener,
+        max_followed,
+    }));
+    let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
+    let peer = settings.network.bind(settings.peer.into()).await?;
+    let peer_address = peer.local_addr();
+    let client = if grpc.is_some() {
+        let client_bind = match peer_address.as_memory() {
+            Some(name) => NetAddress::memory(format!("{name}-client")),
+            None => settings.client.into(),
+        };
+        Some(settings.network.bind(client_bind).await?)
+    } else {
+        None
+    };
+    let local = match &settings.local {
+        Some(local) => Some(crate::local_listener::bind(local, &server, &settings.network, &storage_configuration, effects.monotonic()).await?),
+        None => None,
+    };
+    let advertised_addr = match &client {
+        Some(client) => advertised(&client.local_addr(), settings.advertise_host.as_deref())?,
+        None => advertised(&peer_address, settings.advertise_host.as_deref())?,
+    };
+    let cache = match (server.disk_cache(), cache_root) {
+        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.as_uuid().hyphenated().to_string()),
+        _ => None,
+    };
+    let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
+    driver.register_probe(&server)?;
+    let cancellation = driver.cancellation();
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { roots.follow(cancellation).await; Ok(()) });
+    }
+    {
+        let routes = heads.route_view_follower();
+        let clock = Arc::clone(effects.monotonic());
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
+    }
+    driver.spawn(server_driver.run());
+    let client_addr = client.as_ref().map(|client| client.local_addr());
+    if let Some(client) = client {
+        let front = Arc::new(Front {
+            pool: pool.as_str().to_owned(),
+            tls: settings.client_tls,
+            pgwire: None,
+            grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>),
+        });
+        driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+    }
+    {
+        let addresses = Addresses {
+            operator: None,
+            peer: Some(peer_address),
+            client: client_addr,
+            local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
+            local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
+            node: Some(node_id.as_str().to_owned()),
+            ..Addresses::default()
+        };
+        let registers = settings.registers.clone();
+        let pool = pool.clone();
+        let node = node_id.clone();
+        let monotonic = Arc::clone(effects.monotonic());
+        let expected_addr = advertised_addr.clone();
+        driver.ready_with(Box::pin(async move {
+            loop {
+                let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
+                if record.is_some_and(|record| record.addr() == expected_addr && !record.draining()) {
+                    return Ok(addresses);
+                }
+                monotonic.sleep(MEMBERSHIP_POLL).await;
+            }
+        }));
+    }
+    if let Some(local) = local {
+        for accept in local.serve(Arc::clone(server.node().memory()), cancellation.clone()) {
+            driver.spawn(accept);
+        }
+    }
+    let member = Arc::new(rtdb_cell_membership::membership::agent::MembershipAgent::new(
+        Arc::clone(effects.wall()),
+        pool.clone(),
+        node_id,
+        settings.agent.zone,
+        rtdb_cell_records::records::MemberRole::Follower {
+            addr: advertised_addr,
+            cache,
+            schemas: settings.runtime.schemas()?.advertised(),
+            draining: false,
+        },
+        rtdb_cell_membership::membership::agent::MembershipConfig::new(
+            settings.agent.member_ttl,
+            Duration::from_secs(5),
+        )?,
+        settings.registers.control_records(),
+        Arc::new(rtdb_cell_membership::membership::agent::StatelessDrain),
+    )?);
+    let relays = rtdb_cell::peer::node::FollowerRelays::new();
+    {
+        let (relays, member) = (Arc::clone(&relays), Arc::clone(&member));
+        driver.drain_with(settings.drain_within, Box::pin(async move {
+            relays.close();
+            member.set_draining(true);
+            let _ = member.renew_once().await;
+            relays.drained().await;
+        }));
+    }
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let _ = member.run(cancellation).await;
+            Ok(())
+        });
+    }
+    let roots_rotated = {
+        let heads = Arc::clone(&heads);
+        Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
+    };
+    let pool_nodes = Arc::new(AnalyticalPoolNodes {
+        cell,
+        pool: pool.clone(),
+        records: settings.registers.control_records(),
+        wall: Arc::clone(effects.wall()),
+    });
+    let handler = Arc::new(rtdb_cell::peer::node::FollowerHandler {
+        pool_nodes,
+        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>),
+        roots_rotated,
+        relays,
+    });
+    driver.spawn(rtdb_cell::peer::serve(
+        peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation,
+    ));
+    {
+        let server = server.clone();
+        driver.stop_with(move || server.shutdown());
+    }
+    driver.hold(analytical_opener);
+    let handle = HostHandle::new_stateless_analytical(commands, host_lifecycle, server, pool);
     Ok((handle, driver))
 }
 
@@ -1058,4 +1499,111 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: 
         endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, peers, peer.memory,
     )?;
     Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assemble::assemble;
+    use crate::memory::MemoryMedia;
+    use crate::spec::{NodeSections, ProcessSpec, Role};
+    use rtdb_database::serving::ServingRole;
+    use rtdb_flight_sql::AnalyticalMode;
+
+    fn node_spec_from_yaml(media: &MemoryMedia, cache: &std::path::Path, yaml: &str) -> ProcessSpec {
+        let configuration = NodeConfiguration::from_yaml_with_environment(
+            yaml,
+            &|_| None,
+            false,
+            std::time::UNIX_EPOCH,
+        ).unwrap();
+        let allocation_limit_bytes = 256 << 20;
+        let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
+        ProcessSpec {
+            probe: None,
+            role: Role::Node(NodeSections {
+                configuration,
+                allocation_limit_bytes,
+                memory,
+                limits: media.limits(),
+                scale: rtdb_log::keeper::Scale::default(),
+                peer: "127.0.0.1:0".parse().unwrap(),
+                client: "127.0.0.1:0".parse().unwrap(),
+                local: None,
+                advertise_host: None,
+                cache_dir: cache.to_owned(),
+                local_compaction: true,
+                drain_within: Duration::from_secs(5),
+                agent: rtdb_cell::agent::AgentOptions::default(),
+                history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+                pool_class: None,
+                max_nodes: None,
+                follower_read_target: None,
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory() {
+        let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
+        let coord_cache = tempfile::tempdir().unwrap();
+        let reader_cache = tempfile::tempdir().unwrap();
+
+        let coord_spec = node_spec_from_yaml(
+            &media,
+            coord_cache.path(),
+            "compactor: {threads: 0}\nauthn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: read_write, parallelSlices: 2}",
+        );
+        let coord_providers = media.providers("analytics").await.unwrap();
+        let (coord_handle, coord_driver) = assemble(coord_spec, coord_providers).await.unwrap();
+        let coord_task = tokio::spawn(coord_driver.run());
+        let mut coord_life = coord_handle.lifecycle();
+        let _ = tokio::time::timeout(Duration::from_secs(10), coord_life.serving()).await.unwrap().unwrap();
+        assert!(coord_handle.has_writer_agent());
+        let coord_server = coord_handle.server().expect("coordinator server handle");
+        assert_eq!(coord_server.node().serving_role(), ServingRole::ReadWrite);
+        assert!(coord_server.analytical_directory().is_some());
+
+        let reader_spec = node_spec_from_yaml(
+            &media,
+            reader_cache.path(),
+            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}",
+        );
+        let reader_providers = media.providers("analytics").await.unwrap();
+        let (reader_handle, reader_driver) = assemble(reader_spec, reader_providers).await.unwrap();
+        let reader_task = tokio::spawn(reader_driver.run());
+        let mut reader_life = reader_handle.lifecycle();
+        let _ = tokio::time::timeout(Duration::from_secs(10), reader_life.serving()).await.unwrap().unwrap();
+
+        assert!(!reader_handle.has_writer_agent(), "stateless reader starts no writer tenure agent");
+        let reader_server = reader_handle.server().expect("stateless reader server handle");
+        assert_eq!(reader_server.node().serving_role(), ServingRole::StatelessAnalytical);
+        let reader_transport = reader_server.flight_transport().expect("stateless reader Flight SQL transport");
+        assert_eq!(
+            reader_transport.analytical_mode,
+            AnalyticalMode::StatelessReader { analytical_memory_bytes: 33_554_432 },
+        );
+        let attach_err = reader_handle.attach("analytics_db").await.unwrap_err();
+        assert_eq!(attach_err.code, crate::errors::ATTACH_ROLE);
+
+        let directory = coord_server.analytical_directory().expect("coordinator AnalyticalReaderDirectory");
+        let mut watch = directory.watch();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if watch.borrow().endpoints.iter().any(|endpoint| endpoint.is_eligible()) {
+                    return;
+                }
+                if watch.changed().await.is_err() {
+                    panic!("analytical directory watch closed before discovering stateless reader");
+                }
+            }
+        }).await.unwrap();
+        let live_endpoints = resolved_analytical_endpoints(&[], Some(directory));
+        assert!(!live_endpoints.is_empty());
+
+        reader_handle.shutdown();
+        coord_handle.shutdown();
+        let _ = tokio::time::timeout(Duration::from_secs(10), reader_task).await;
+        let _ = tokio::time::timeout(Duration::from_secs(10), coord_task).await;
+    }
 }

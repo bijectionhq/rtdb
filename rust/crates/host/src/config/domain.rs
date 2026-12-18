@@ -29,6 +29,9 @@ pub struct DomainSettings {
     pub erase_rewrite_throughput: u64,
     pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
+    pub(crate) cold_tier: ColdTierSettings,
+    /// Cold-tier Parquet promotion policy active when `domainStorage.coldTier.enabled` is true.
+    pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
 impl Default for DomainSettings {
@@ -43,6 +46,8 @@ impl Default for DomainSettings {
             erase_rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
             erase_retirement: None,
             plaintext_cache: None,
+            cold_tier: ColdTierSettings::default(),
+            cold_tier_policy: None,
         }
     }
 }
@@ -54,6 +59,109 @@ const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_history::erasure_time::LEGAL_ERASURE_
 const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
 const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
+const DEFAULT_COLD_WARM_WINDOW_DAYS: u32 = 14;
+const MAX_COLD_PATCH_RATIO_BPS: u16 = 10_000;
+
+/// `domainStorage.coldTier`: cold-tier Parquet promotion settings for aged historical `r<date>` runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ColdTierSettings {
+    pub enabled: bool,
+    pub warm_window_days: u32,
+    pub indexed_row_group_rows: usize,
+    pub archive_row_group_rows: usize,
+    pub max_patch_ratio_bps: u16,
+}
+
+impl Default for ColdTierSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            warm_window_days: DEFAULT_COLD_WARM_WINDOW_DAYS,
+            indexed_row_group_rows: rtdb_maintenance::INDEXED_COLD_ROW_GROUP_ROWS,
+            archive_row_group_rows: rtdb_maintenance::ARCHIVE_COLD_ROW_GROUP_ROWS,
+            max_patch_ratio_bps: rtdb_maintenance::DEFAULT_MAX_PATCH_RATIO_BPS as u16,
+        }
+    }
+}
+
+impl ColdTierSettings {
+    fn decode(value: Yaml) -> Result<Self> {
+        let mut fields = YamlFields::new(value, "domainStorage.coldTier")?;
+        let defaults = Self::default();
+        let enabled = fields.boolean("enabled")?.unwrap_or(defaults.enabled);
+        let warm_window_days = match fields.string("warmWindowDays")? {
+            Some(text) => text
+                .parse::<u32>()
+                .map_err(|_| invalid("domainStorage.coldTier.warmWindowDays must be a non-negative 32-bit integer"))?,
+            None => defaults.warm_window_days,
+        };
+        let indexed_row_group_rows = match fields.string("indexedRowGroupRows")? {
+            Some(text) => text
+                .parse::<usize>()
+                .ok()
+                .filter(|rows| *rows > 0)
+                .ok_or_else(|| invalid("domainStorage.coldTier.indexedRowGroupRows must be positive"))?,
+            None => defaults.indexed_row_group_rows,
+        };
+        let archive_row_group_rows = match fields.string("archiveRowGroupRows")? {
+            Some(text) => text
+                .parse::<usize>()
+                .ok()
+                .filter(|rows| *rows > 0)
+                .ok_or_else(|| invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"))?,
+            None => defaults.archive_row_group_rows,
+        };
+        let max_patch_ratio_bps = match fields.string("maxPatchRatioBps")? {
+            Some(text) => text
+                .parse::<u16>()
+                .ok()
+                .filter(|bps| *bps <= MAX_COLD_PATCH_RATIO_BPS)
+                .ok_or_else(|| invalid("domainStorage.coldTier.maxPatchRatioBps must be between 0 and 10000"))?,
+            None => defaults.max_patch_ratio_bps,
+        };
+        fields.finish()?;
+        let settings = Self {
+            enabled,
+            warm_window_days,
+            indexed_row_group_rows,
+            archive_row_group_rows,
+            max_patch_ratio_bps,
+        };
+        let _ = settings.build_validated_policy()?;
+        Ok(settings)
+    }
+
+    pub(crate) fn build_validated_policy(&self) -> Result<rtdb_maintenance::ColdTierPolicy> {
+        if self.indexed_row_group_rows == 0 {
+            return Err(invalid("domainStorage.coldTier.indexedRowGroupRows must be positive"));
+        }
+        if self.archive_row_group_rows == 0 {
+            return Err(invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"));
+        }
+        if self.max_patch_ratio_bps > MAX_COLD_PATCH_RATIO_BPS {
+            return Err(invalid("domainStorage.coldTier.maxPatchRatioBps must not exceed 10000"));
+        }
+        let warm_secs = u64::from(self.warm_window_days)
+            .checked_mul(86_400)
+            .ok_or_else(|| invalid("domainStorage.coldTier.warmWindowDays exceeds range"))?;
+        let policy = rtdb_maintenance::ColdTierPolicy {
+            warm_window: Duration::from_secs(warm_secs),
+            max_patch_ratio_bps: u32::from(self.max_patch_ratio_bps),
+            indexed_row_group_rows: self.indexed_row_group_rows,
+            archive_row_group_rows: self.archive_row_group_rows,
+            ..rtdb_maintenance::ColdTierPolicy::default()
+        };
+        policy
+            .validate()
+            .map_err(|error| invalid(format!("domainStorage.coldTier: {}", error.message.unwrap_or_default())))?;
+        Ok(policy)
+    }
+
+    pub(crate) fn to_policy(&self) -> Result<Option<rtdb_maintenance::ColdTierPolicy>> {
+        let policy = self.build_validated_policy()?;
+        Ok(self.enabled.then_some(policy))
+    }
+}
 
 /// Authoritative window bounds for a domain whose producers mint a new unit for each incarnation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +220,8 @@ impl DomainSettings {
         let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
+        let cold_tier = fields.take_nullable("coldTier").map(ColdTierSettings::decode).transpose()?.unwrap_or_default();
+        let cold_tier_policy = cold_tier.to_policy()?;
         let erase_retirement = fields.take_nullable("eraseRetirement");
         let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
         if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
@@ -130,7 +240,7 @@ impl DomainSettings {
             .map_err(|error| invalid(format!("domainStorage: {}", error.message.unwrap_or_default())))?;
         Ok(Self {
             collection_interval, job_interval, erase_inflight, legal_erasure_bound, erase_rewrite_bound, erase_window,
-            erase_rewrite_throughput, erase_retirement, plaintext_cache,
+            erase_rewrite_throughput, erase_retirement, plaintext_cache, cold_tier, cold_tier_policy,
         })
     }
 }
@@ -202,5 +312,41 @@ mod tests {
         let configuration = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
         let authority = configuration.domain_storage.erase_retirement.unwrap().authorize().unwrap();
         assert_eq!(authority.windows().witness, Duration::from_secs(2 * 24 * 60 * 60));
+    }
+
+    #[test]
+    fn cold_tier_config_validates_defaults_enabled_policy_and_rejects_invalid_bounds() {
+        let engine = |yaml: &str| {
+            let value = super::super::yaml::parse_yaml(yaml).unwrap();
+            super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
+        };
+        let defaults = engine("{}").unwrap();
+        assert!(!defaults.domain_storage.cold_tier.enabled);
+        assert_eq!(defaults.domain_storage.cold_tier.warm_window_days, 14);
+        assert_eq!(defaults.domain_storage.cold_tier.indexed_row_group_rows, rtdb_maintenance::INDEXED_COLD_ROW_GROUP_ROWS);
+        assert_eq!(defaults.domain_storage.cold_tier.archive_row_group_rows, rtdb_maintenance::ARCHIVE_COLD_ROW_GROUP_ROWS);
+        assert_eq!(defaults.domain_storage.cold_tier.max_patch_ratio_bps, 2_500);
+        assert_eq!(defaults.domain_storage.cold_tier_policy, None);
+
+        let enabled = engine(
+            "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768, maxPatchRatioBps: 1500}}",
+        ).unwrap();
+        let policy = enabled.domain_storage.cold_tier_policy.expect("enabled cold tier builds policy");
+        assert_eq!(policy.warm_window, Duration::from_secs(7 * 86_400));
+        assert_eq!(policy.indexed_row_group_rows, 8_192);
+        assert_eq!(policy.archive_row_group_rows, 32_768);
+        assert_eq!(policy.max_patch_ratio_bps, 1_500);
+
+        for bad in [
+            "domainStorage: {coldTier: {enabled: true, indexedRowGroupRows: 0}}",
+            "domainStorage: {coldTier: {enabled: false, indexedRowGroupRows: 0}}",
+            "domainStorage: {coldTier: {enabled: true, archiveRowGroupRows: 0}}",
+            "domainStorage: {coldTier: {enabled: true, maxPatchRatioBps: 10001}}",
+            "domainStorage: {coldTier: {enabled: true, warmWindowDays: -1}}",
+            "domainStorage: {coldTier: {enabled: true, unknownKey: 1}}",
+        ] {
+            let error = engine(bad).unwrap_err();
+            assert_eq!(error.code, crate::errors::INVALID_NODE_CONFIG, "{bad}");
+        }
     }
 }

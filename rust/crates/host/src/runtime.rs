@@ -24,6 +24,8 @@ pub struct HostedOptions {
     pub key_home: Option<Arc<keyhome::KeyHome>>,
     /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.
     pub key_births: Option<Arc<dyn rtdb_session::key_births::KeyBirths>>,
+    /// Live stateless analytical reader pool directory (Monitor Object) synced from `PoolView` membership.
+    pub analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
 }
 
 #[derive(Clone)]
@@ -34,6 +36,8 @@ pub struct ServerHandle {
     pgwire: Option<rtdb_pgwire::ServerHandle>,
     grpc: Option<rtdb_grpc::server::ServerHandle>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
+    flight_transport: Option<rtdb_flight_sql::FlightTransport>,
+    analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
     cancellation: CancellationToken,
     disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
 }
@@ -48,6 +52,12 @@ impl ServerHandle {
     pub fn grpc(&self) -> Option<&rtdb_grpc::server::ServerHandle> { self.grpc.as_ref() }
     /// The Flight SQL service mounted beside the gRPC services, absent when `flightSql` is null.
     pub fn flight(&self) -> Option<&rtdb_flight_sql::ServerHandle> { self.flight.as_ref() }
+    #[allow(dead_code)]
+    pub(crate) fn flight_transport(&self) -> Option<&rtdb_flight_sql::FlightTransport> { self.flight_transport.as_ref() }
+    #[allow(dead_code)]
+    pub(crate) fn analytical_directory(&self) -> Option<&Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>> {
+        self.analytical_directory.as_ref()
+    }
     /// The pgwire service, absent when the process serves no pgwire.
     pub fn pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.pgwire.as_ref() }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
@@ -94,7 +104,9 @@ impl ServerDriver {
         if matches!(config.auth, rtdb_auth::AuthConfig::InsecureLocalRoot) {
             ::tracing::warn!("INSECURE LOCAL AUTHENTICATION ENABLED: loopback clients can log in as rtdb without a password");
         }
+        config.validate_analytical()?;
         let options = config.node_options(allocation_limit_bytes)?;
+        let execution_memory_bytes = options.execution_memory_bytes;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
         let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
@@ -163,6 +175,7 @@ impl ServerDriver {
             recovery_coverage,
             key_home,
             key_births,
+            analytical_directory,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(&effects, metrics.clone()) };
@@ -170,7 +183,8 @@ impl ServerDriver {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
         }
-        let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {
+        let serving_role = config.serving_role();
+        let (node, driver) = match crate::node_assembly::open_with_role(options, services, memory, serving_role).await {
             Ok(opened) => opened,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
@@ -207,6 +221,7 @@ impl ServerDriver {
         };
         let mut grpc = None;
         let mut flight = None;
+        let mut flight_transport = None;
         if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share one
@@ -246,14 +261,17 @@ impl ServerDriver {
             router.register_admitted(admission.admit(cell));
             router.register_admitted(admission.admit(admin));
             if let Some(flight_settings) = &settings.flight_sql {
-                let transport = rtdb_flight_sql::FlightTransport {
-                    transaction_idle_timeout: flight_settings.transaction_idle_timeout,
-                    prepared_statement_idle_timeout: flight_settings.prepared_statement_idle_timeout,
-                    session_idle_timeout: flight_settings.session_idle_timeout,
-                    session_unclaimed_timeout: flight_settings.session_unclaimed_timeout,
-                    page_token_ttl: settings.page_token_ttl,
-                    ..Default::default()
-                };
+                let dynamic_endpoints = crate::process::resolved_analytical_endpoints(
+                    &[],
+                    analytical_directory.as_deref(),
+                );
+                let transport = config.flight_transport(
+                    flight_settings,
+                    settings.page_token_ttl,
+                    execution_memory_bytes,
+                    &dynamic_endpoints,
+                )?;
+                flight_transport = Some(transport.clone());
                 let ports = rtdb_flight_sql::FlightPorts {
                     forwarded_peer: flight_peer,
                     // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
@@ -266,9 +284,9 @@ impl ServerDriver {
             }
             grpc = Some((handle, driver, router));
         }
-        Ok::<_, Anomaly>((pgwire, grpc, flight))
+        Ok::<_, Anomaly>((pgwire, grpc, flight, flight_transport))
         }.await;
-        let (pgwire, grpc, flight) = match listeners {
+        let (pgwire, grpc, flight, flight_transport) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
                 let closed = driver.close_without_run().await;
@@ -278,6 +296,8 @@ impl ServerDriver {
         };
         let handle = ServerHandle {
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
+            flight_transport,
+            analytical_directory,
             pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
             node, auth, metrics, cancellation, disk_cache,
         };
@@ -340,3 +360,95 @@ impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); s
 fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, error.to_string()))? }
 fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell::analytical_pool::{AnalyticalReaderDirectory, AnalyticalReaderEndpoint};
+    use rtdb_database::serving::ServingRole;
+    use rtdb_domain::names::NodeId as DomainNodeId;
+    use rtdb_flight_sql::AnalyticalMode;
+    use rtdb_store::register::Pool;
+
+    fn test_keyring() -> rtdb_session::portable::SessionStateKeyring {
+        rtdb_session::portable::SessionStateKeyring::new(
+            rtdb_session::portable::SessionStateKey::new(1, [0x42; 32]),
+        )
+    }
+
+    #[tokio::test]
+    async fn stateless_reader_server_assembly_sets_serving_role_and_flight_transport_mode() {
+        let config = NodeConfiguration::from_yaml_with_environment(
+            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}",
+            &|_| None,
+            false,
+            std::time::UNIX_EPOCH,
+        ).unwrap();
+        let limit = 64 << 20;
+        let memory = config.execution_memory(limit).unwrap();
+        let effects = rtdb_effects::system::effects();
+        let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
+        let (handle, driver) = ServerDriver::open_hosted_application(
+            config, limit, memory, HostedOptions::default(), test_keyring(), effects, network,
+        ).await.unwrap();
+        assert_eq!(handle.node().serving_role(), ServingRole::StatelessAnalytical);
+        assert!(handle.node().is_stateless_analytical());
+        let transport = handle.flight_transport().expect("Flight SQL transport mounted");
+        assert_eq!(
+            transport.analytical_mode,
+            AnalyticalMode::StatelessReader { analytical_memory_bytes: 33_554_432 },
+        );
+        assert!(transport.analytical_endpoints.is_empty());
+        driver.close_without_run().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn read_write_server_assembly_syncs_analytical_directory_and_parallel_slices_into_flight_transport() {
+        let pool = Pool::new("analytics");
+        let node_a = DomainNodeId::new(uuid::Uuid::from_bytes([1; 16])).unwrap();
+        let node_b = DomainNodeId::new(uuid::Uuid::from_bytes([2; 16])).unwrap();
+        let node_c = DomainNodeId::new(uuid::Uuid::from_bytes([3; 16])).unwrap();
+        let directory = Arc::new(AnalyticalReaderDirectory::new(pool));
+        let _ = directory.register(
+            AnalyticalReaderEndpoint::new(node_a, "grpc+tls://reader-1.internal:50051", "az-a", 0.2).unwrap(),
+        );
+        let _ = directory.register(
+            AnalyticalReaderEndpoint::new(node_b, "grpc+tls://reader-2.internal:50051", "az-b", 0.1).unwrap(),
+        );
+        let _ = directory.set_draining(node_b, true);
+        let _ = directory.register(
+            AnalyticalReaderEndpoint::new(node_c, "grpc+tls://reader-3.internal:50051", "az-c", 0.15).unwrap(),
+        );
+
+        let config = NodeConfiguration::from_yaml_with_environment(
+            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://static-reader.internal:50051']}",
+            &|_| None,
+            false,
+            std::time::UNIX_EPOCH,
+        ).unwrap();
+        let limit = 64 << 20;
+        let memory = config.execution_memory(limit).unwrap();
+        let effects = rtdb_effects::system::effects();
+        let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
+        let (handle, driver) = ServerDriver::open_hosted_application(
+            config,
+            limit,
+            memory,
+            HostedOptions { analytical_directory: Some(Arc::clone(&directory)), ..Default::default() },
+            test_keyring(),
+            effects,
+            network,
+        ).await.unwrap();
+        assert_eq!(handle.node().serving_role(), ServingRole::ReadWrite);
+        assert!(handle.analytical_directory().is_some());
+        let transport = handle.flight_transport().expect("Flight SQL transport mounted");
+        assert_eq!(transport.analytical_mode, AnalyticalMode::ReadWrite);
+        assert_eq!(transport.parallel_slices, 4);
+        assert_eq!(transport.effective_parallel_slices(), 4);
+        assert!(transport.analytical_endpoints.contains(&"grpc+tls://reader-1.internal:50051".to_owned()));
+        assert!(transport.analytical_endpoints.contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
+        assert!(transport.analytical_endpoints.contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
+        assert!(!transport.analytical_endpoints.contains(&"grpc+tls://reader-2.internal:50051".to_owned()));
+        driver.close_without_run().await.unwrap();
+    }
+}

@@ -22,10 +22,35 @@ async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&s
     auth.admit_configured(outcome).ok()
 }
 
+/// Builds and validates the node's cold-tier Parquet promotion policy from host configuration.
+pub(crate) fn cold_tier_policy(
+    configuration: &crate::config::NodeConfiguration,
+) -> Result<Option<rtdb_maintenance::ColdTierPolicy>> {
+    configuration.domain_storage.cold_tier.to_policy()
+}
+
+/// Builds the compaction `MergeConfig` carrying any enabled `ColdTierPolicy` from host configuration.
+pub(crate) fn merge_config(
+    configuration: &crate::config::NodeConfiguration,
+) -> Result<rtdb_maintenance::MergeConfig> {
+    Ok(rtdb_maintenance::MergeConfig {
+        cold_tier: cold_tier_policy(configuration)?,
+        ..rtdb_maintenance::MergeConfig::default()
+    })
+}
+
 pub(crate) struct Maintenance {
     pub seats: Arc<rtdb_cell::lifecycle::seats::Seats>,
     pub server: crate::runtime::ServerHandle,
     pub commands: tokio::sync::mpsc::UnboundedSender<crate::driver::Command>,
+    pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
+}
+
+impl Maintenance {
+    #[allow(dead_code)]
+    pub(crate) fn cold_tier_policy(&self) -> Option<rtdb_maintenance::ColdTierPolicy> {
+        self.cold_tier_policy
+    }
 }
 
 #[async_trait::async_trait]
@@ -48,5 +73,31 @@ impl rtdb_adapter_server::admin::maintenance::NodeMaintenance for Maintenance {
         principal.authorize_control(name).map_err(|_| denied())?;
         check_attachment(&principal, &database, node, &CancellationToken::new()).map_err(|_| denied())?;
         database.serving().placed().health().finish_block().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::config::{NodeConfiguration, yaml::parse_yaml};
+
+    #[test]
+    fn maintenance_builds_cold_tier_policy_and_merge_config_from_host_config() {
+        let disabled = NodeConfiguration::from_engine(parse_yaml("{}").unwrap(), std::time::UNIX_EPOCH).unwrap();
+        assert_eq!(cold_tier_policy(&disabled).unwrap(), None);
+        assert_eq!(merge_config(&disabled).unwrap().cold_tier, None);
+
+        let enabled = NodeConfiguration::from_engine(
+            parse_yaml("domainStorage: {coldTier: {enabled: true, warmWindowDays: 21, indexedRowGroupRows: 16384, archiveRowGroupRows: 65536, maxPatchRatioBps: 3000}}").unwrap(),
+            std::time::UNIX_EPOCH,
+        ).unwrap();
+        let policy = cold_tier_policy(&enabled).unwrap().expect("enabled cold tier policy");
+        assert_eq!(policy.warm_window, Duration::from_secs(21 * 86_400));
+        assert_eq!(policy.indexed_row_group_rows, 16_384);
+        assert_eq!(policy.archive_row_group_rows, 65_536);
+        assert_eq!(policy.max_patch_ratio_bps, 3_000);
+        assert_eq!(merge_config(&enabled).unwrap().cold_tier, Some(policy));
     }
 }

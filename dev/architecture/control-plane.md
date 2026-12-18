@@ -1032,3 +1032,11 @@ A routed data node reports the original birth's quorum position and witnessed lo
 Control checks the peer, actor and exact row before deleting under its observed tag.
 The ensuing read selects any concurrent winner.
 An omitted horizon never retires.
+
+## Disaggregated analytical readers and cold-tier configuration
+
+Host engine configuration (`rtdb-host::config`) accepts optional `domainStorage.coldTier` settings (`enabled`, `warmWindowDays`, `indexedRowGroupRows`, `archiveRowGroupRows`, `maxPatchRatioBps`) and validates them at startup, refusing zero Row Group counts or patch ratios above 10,000 bps with `rtdb.host/invalid-node-config`.
+`rtdb-host::maintenance` constructs `rtdb_maintenance::ColdTierPolicy` and `rtdb_maintenance::MergeConfig` from that configuration for `DomainJobs` on nodes and workers.
+Host engine configuration also accepts optional `analytical` Flight SQL reader settings (`mode: read_write | stateless_reader`, `analyticalMemoryBytes`, `parallelSlices`, `analyticalEndpoints`), refusing zero analytical memory budgets, zero slice counts, invalid endpoint URIs, or `stateless_reader` mode when Flight SQL is disabled.
+When `analytical.mode` is `stateless_reader`, `rtdb-host` opens `rtdb_session::Node` in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` over an isolated analytical `MemoryBudget` and `rtdb-read-tiers` `DiskCache`, opens storage read-only through `StatelessAnalyticalOpener` without writer tenures, Logkeeper write seats, or compaction and reclaim loops, refuses writable database attachment and writes, and advertises `MemberRole::Follower` through `MembershipAgent` with `StatelessDrain`.
+When `analytical.mode` is `read_write`, `rtdb-host` instantiates the `rtdb_cell::analytical_pool::AnalyticalReaderDirectory` Monitor Object, keeps it synchronized from live `PoolView` membership updates, and wires eligible live reader endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` so `GetFlightInfo` emits parallel `PartitionSlice` `FlightEndpoint` tickets across the live stateless reader pool.

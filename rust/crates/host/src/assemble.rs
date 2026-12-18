@@ -28,6 +28,20 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         }
         _ => {}
     }
+    match &spec.role {
+        Role::Node(sections) => {
+            sections.configuration.validate_analytical()?;
+            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
+        }
+        Role::Follower(sections) => {
+            sections.configuration.validate_analytical()?;
+            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
+        }
+        Role::Worker(sections) => {
+            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
+        }
+        _ => {}
+    }
     let mut supervision = HostDriver::supervise();
     if let Some(address) = spec.probe {
         let network = match &providers {

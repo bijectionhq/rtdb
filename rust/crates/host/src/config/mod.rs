@@ -40,6 +40,69 @@ pub struct FlightSettings {
 impl Default for FlightSettings {
     fn default() -> Self { Self { transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60) } }
 }
+
+/// Sealed execution role for Flight SQL analytical serving on a node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AnalyticalReaderMode {
+    /// Standard read-write coordinator node; plans parallel `PartitionSlice` tickets across live analytical readers.
+    #[default]
+    ReadWrite,
+    /// Disaggregated stateless analytical reader; holds no writer tenure or write seat and refuses all writes.
+    StatelessReader,
+}
+
+/// `analytical`: disaggregated Flight SQL analytical reader mode, isolated memory budget, and parallel slice routing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AnalyticalSettings {
+    pub mode: AnalyticalReaderMode,
+    pub analytical_memory_bytes: Option<u64>,
+    pub parallel_slices: Option<u32>,
+    pub analytical_endpoints: Vec<String>,
+}
+
+impl AnalyticalSettings {
+    pub(crate) fn is_stateless_reader(&self) -> bool {
+        matches!(self.mode, AnalyticalReaderMode::StatelessReader)
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        if let Some(bytes) = self.analytical_memory_bytes {
+            if bytes == 0 {
+                return Err(invalid("analytical.analyticalMemoryBytes must be positive"));
+            }
+            usize::try_from(bytes)
+                .map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
+        }
+        if matches!(self.parallel_slices, Some(0)) {
+            return Err(invalid("analytical.parallelSlices must be positive"));
+        }
+        for uri in &self.analytical_endpoints {
+            validate_analytical_endpoint_uri(uri)?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
+    if uri.is_empty() || uri.trim() != uri {
+        return Err(invalid("analytical.analyticalEndpoints entries must be non-empty URIs without surrounding whitespace"));
+    }
+    let parsed = url::Url::parse(uri)
+        .map_err(|_| invalid(format!("Invalid analytical endpoint URI '{uri}'")))?;
+    let valid_scheme = matches!(parsed.scheme(), "grpc" | "grpc+tls" | "grpc+tcp" | "http" | "https");
+    if !valid_scheme
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(invalid(format!(
+            "Analytical endpoint URI '{uri}' must use grpc, grpc+tls, grpc+tcp, http, or https with a host and no credentials, query, or fragment"
+        )));
+    }
+    Ok(())
+}
 #[derive(Clone, Debug)]
 pub struct MemoryCacheSettings { pub maximum_bytes: Option<usize>, pub maximum_ratio: f64 }
 impl Default for MemoryCacheSettings { fn default() -> Self { Self { maximum_bytes: None, maximum_ratio: 0.5 } } }
@@ -166,6 +229,7 @@ pub struct NodeConfiguration {
     pub generate_series_end_exclusive: bool,
     pub apple_sync: rtdb_store_fs::AppleSync,
     pub domain_storage: DomainSettings,
+    pub(crate) analytical: AnalyticalSettings,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -249,10 +313,12 @@ impl NodeConfiguration {
                 read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
+                analytical: AnalyticalSettings::default(),
             }
         } else {
             let pgwire = Some(fields.take("pgwire").map(pgwire).transpose()?.unwrap_or_default());
             let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"))?);
+            let analytical = analytical(fields.take_nullable("analytical"))?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
             let compactor = compactor(fields.take("compactor"), environment)?;
@@ -270,7 +336,7 @@ impl NodeConfiguration {
                 Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
                 None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
-            Self { playground: false, pgwire, grpc,
+            let config = Self { playground: false, pgwire, grpc,
                 installation_admin,
                 adapter_lifecycle: None,
                 adapter_heads: None,
@@ -278,7 +344,10 @@ impl NodeConfiguration {
                 remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
-            }
+                analytical,
+            };
+            config.validate_analytical()?;
+            config
         };
         fields.finish()?;
         Ok(configuration)
@@ -363,6 +432,51 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
         session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)? };
     fields.finish()?;
     Ok(config)
+}
+fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings> {
+    let Some(value) = value else {
+        return Ok(AnalyticalSettings::default());
+    };
+    let mut fields = YamlFields::new(value, "analytical")?;
+    let mode = match fields.string("mode")?.as_deref() {
+        None | Some("read_write") => AnalyticalReaderMode::ReadWrite,
+        Some("stateless_reader") => AnalyticalReaderMode::StatelessReader,
+        Some(other) => {
+            return Err(invalid(format!(
+                "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
+            )));
+        }
+    };
+    let analytical_memory_bytes = match fields.nullable_string("analyticalMemoryBytes")? {
+        Some(text) => Some(
+            text.parse::<u64>()
+                .map_err(|_| invalid("analytical.analyticalMemoryBytes must be a positive integer"))?,
+        ),
+        None => None,
+    };
+    let parallel_slices = match fields.nullable_string("parallelSlices")? {
+        Some(text) => Some(
+            text.parse::<u32>()
+                .map_err(|_| invalid("analytical.parallelSlices must be a positive integer"))?,
+        ),
+        None => None,
+    };
+    let analytical_endpoints = match fields.sequence("analyticalEndpoints")? {
+        Some(values) => values
+            .iter()
+            .map(|value| scalar_string(value, "analytical.analyticalEndpoints"))
+            .collect::<Result<Vec<_>>>()?,
+        None => Vec::new(),
+    };
+    fields.finish()?;
+    let settings = AnalyticalSettings {
+        mode,
+        analytical_memory_bytes,
+        parallel_slices,
+        analytical_endpoints,
+    };
+    settings.validate()?;
+    Ok(settings)
 }
 
 fn memory_cache(value: Yaml) -> Result<MemoryCacheSettings> {
@@ -539,5 +653,60 @@ mod tests {
         assert_eq!(tracing(None).unwrap().service_name, "rtdb");
         let ModuleSettings::CloudWatch { namespace } = module(parse_yaml("!CloudWatch {}").unwrap()).unwrap() else { panic!("expected CloudWatch") };
         assert_eq!(namespace, "rtdb.metrics");
+    }
+
+    #[test]
+    fn analytical_config_validates_modes_memory_slices_and_endpoint_uris() {
+        let decode = |yaml: &str| NodeConfiguration::from_engine(
+            parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH,
+        );
+        let defaults = decode("{}").unwrap();
+        assert_eq!(defaults.analytical, AnalyticalSettings::default());
+        assert_eq!(defaults.serving_role(), rtdb_database::serving::ServingRole::ReadWrite);
+        assert!(!defaults.is_stateless_analytical_reader());
+
+        let reader = decode(
+            "analytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864, parallelSlices: 2}",
+        ).unwrap();
+        assert!(reader.is_stateless_analytical_reader());
+        assert_eq!(reader.serving_role(), rtdb_database::serving::ServingRole::StatelessAnalytical);
+        assert_eq!(reader.analytical_memory_bytes(16 << 20).unwrap(), Some(67_108_864));
+
+        let coordinator = decode(
+            "analytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://r1:50051', 'grpc+tls://r2:50051']}",
+        ).unwrap();
+        assert!(!coordinator.is_stateless_analytical_reader());
+        let flight_settings = coordinator.grpc.as_ref().unwrap().flight_sql.as_ref().unwrap();
+        let transport = coordinator
+            .flight_transport(flight_settings, Duration::from_secs(900), 16 << 20, &["grpc+tls://live-r0:50051".into()])
+            .unwrap();
+        assert_eq!(transport.analytical_mode, rtdb_flight_sql::AnalyticalMode::ReadWrite);
+        assert_eq!(transport.parallel_slices, 4);
+        assert_eq!(
+            transport.analytical_endpoints,
+            vec![
+                "grpc+tls://live-r0:50051".to_owned(),
+                "grpc+tls://r1:50051".to_owned(),
+                "grpc+tls://r2:50051".to_owned(),
+            ]
+        );
+
+        for bad in [
+            "analytical: {mode: unknown_mode}",
+            "analytical: {mode: stateless_reader, analyticalMemoryBytes: 0}",
+            "analytical: {mode: stateless_reader, analyticalMemoryBytes: -1}",
+            "analytical: {mode: read_write, parallelSlices: 0}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['   ']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['not-a-uri']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['ftp://r1:50051']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['grpc+tls://']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['grpc+tls://user@r1:50051']}",
+            "analytical: {mode: read_write, analyticalEndpoints: ['grpc+tls://r1:50051#frag']}",
+            "flightSql: null\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864}",
+        ] {
+            let error = decode(bad).unwrap_err();
+            assert_eq!(error.code, crate::errors::INVALID_NODE_CONFIG, "{bad}");
+        }
     }
 }

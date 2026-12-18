@@ -32,18 +32,43 @@ pub(crate) struct NodeParts {
     pub(crate) registers: DueStore,
 }
 
+/// Sealed process node state held by [`HostHandle`]: either a read-write node with writer residency
+/// (`Agent`), or a stateless analytical reader serving read-only Flight SQL with no writer tenure.
+#[derive(Clone)]
+enum HostNodeParts {
+    ReadWrite(NodeParts),
+    StatelessAnalytical {
+        server: ServerHandle,
+        pool: Pool,
+    },
+}
+
 /// Passive: one running process's lifecycle and controls.
 #[derive(Clone)]
 pub struct HostHandle {
     commands: mpsc::UnboundedSender<Command>,
     lifecycle: HostLifecycle,
-    node: Option<NodeParts>,
+    node: Option<HostNodeParts>,
     control_membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,
 }
 
 impl HostHandle {
     pub(crate) fn new(commands: mpsc::UnboundedSender<Command>, lifecycle: HostLifecycle, node: Option<NodeParts>) -> Self {
-        Self { commands, lifecycle, node, control_membership: None }
+        Self { commands, lifecycle, node: node.map(HostNodeParts::ReadWrite), control_membership: None }
+    }
+
+    pub(crate) fn new_stateless_analytical(
+        commands: mpsc::UnboundedSender<Command>,
+        lifecycle: HostLifecycle,
+        server: ServerHandle,
+        pool: Pool,
+    ) -> Self {
+        Self {
+            commands,
+            lifecycle,
+            node: Some(HostNodeParts::StatelessAnalytical { server, pool }),
+            control_membership: None,
+        }
     }
 
     pub(crate) fn with_control_membership(
@@ -55,7 +80,11 @@ impl HostHandle {
     }
 
     pub fn pool(&self) -> Option<&Pool> {
-        self.node.as_ref().map(|parts| parts.agent.pool())
+        match &self.node {
+            Some(HostNodeParts::ReadWrite(parts)) => Some(parts.agent.pool()),
+            Some(HostNodeParts::StatelessAnalytical { pool, .. }) => Some(pool),
+            None => None,
+        }
     }
 
     /// Waits until this control host's membership view observes available placement capacity for `pool`.
@@ -92,20 +121,45 @@ impl HostHandle {
 
     /// The node's serving engine; `None` for a process of another role.
     pub fn server(&self) -> Option<&ServerHandle> {
-        self.node.as_ref().map(|node| &node.server)
+        match &self.node {
+            Some(HostNodeParts::ReadWrite(node)) => Some(&node.server),
+            Some(HostNodeParts::StatelessAnalytical { server, .. }) => Some(server),
+            None => None,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn has_writer_agent(&self) -> bool {
+        matches!(self.node, Some(HostNodeParts::ReadWrite(_)))
     }
 
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn node_agent(&self) -> &Arc<Agent> {
-        &self.node.as_ref().expect("a node fixture").agent
+        match &self.node {
+            Some(HostNodeParts::ReadWrite(parts)) => &parts.agent,
+            _ => panic!("a read-write node fixture"),
+        }
     }
 
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on
     /// this node. Control admits a create only after the node publishes its membership.
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
         rtdb_cell_records::name::DatabaseName::parse(name)?;
-        let node = self.node.as_ref()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a node attaches a database"))?;
+        let node = match &self.node {
+            Some(HostNodeParts::ReadWrite(node)) => node,
+            Some(HostNodeParts::StatelessAnalytical { .. }) => {
+                return Err(Anomaly::from_code(
+                    crate::errors::ATTACH_ROLE,
+                    "A stateless analytical reader holds no writer tenure and cannot attach a writable database",
+                ));
+            }
+            None => {
+                return Err(Anomaly::from_code(
+                    crate::errors::ATTACH_ROLE,
+                    "Only a node attaches a database",
+                ));
+            }
+        };
         self.lifecycle().serving().await?;
         let agent = &node.agent;
         let db_id = match bound(&node.registers, agent.pool(), name).await? {

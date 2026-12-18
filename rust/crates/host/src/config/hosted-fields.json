@@ -1,4 +1,7 @@
 {
+  "analytical": {
+    "mode": true, "analyticalMemoryBytes": true, "parallelSlices": true, "analyticalEndpoints": [true]
+  },
   "authn": {"$tags": {
     "!SingleRootUser": {"password": true, "insecureLocal": true},
     "!UserList": {
@@ -25,7 +28,8 @@
     "collectionInterval": true, "jobInterval": true,
     "legalErasureBound": true, "eraseRewriteBound": true, "eraseWindow": true, "eraseInflight": true, "eraseRewriteThroughput": true,
     "eraseRetirement": {"witnessWindow": true, "decisionLease": true, "skew": true, "producers": [true]},
-    "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
+    "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true},
+    "coldTier": {"enabled": true, "warmWindowDays": true, "indexedRowGroupRows": true, "archiveRowGroupRows": true, "maxPatchRatioBps": true}
   },
   "flightSql": {
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,

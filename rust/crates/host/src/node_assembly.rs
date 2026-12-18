@@ -86,6 +86,17 @@ pub async fn open_with_memory(
     Node::open_with_memory(options, services, memory, assembly).await
 }
 
+/// Opens the session node runtime and installs its sealed serving role (`ReadWrite` or `StatelessAnalytical`).
+pub(crate) async fn open_with_role(
+    options: NodeOptions,
+    services: NodeServices,
+    memory: Arc<MemoryBudget>,
+    role: rtdb_database::serving::ServingRole,
+) -> Result<(Node, NodeDriver)> {
+    let (node, driver) = open_with_memory(options, services, memory).await?;
+    Ok((node.with_serving_role(role), driver))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
