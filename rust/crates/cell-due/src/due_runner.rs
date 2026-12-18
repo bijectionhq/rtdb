@@ -40,7 +40,7 @@ use crate::due::{
     DuePurpose, DueReporter, DueSet, ReportPosition,
     RowDeadlineDue,
 };
-use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueBucket, DueWork, RangeRevisions};
+use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, QueueScan, DueBucket, DueWork, RangeRevisions};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::due_store::DueStore;

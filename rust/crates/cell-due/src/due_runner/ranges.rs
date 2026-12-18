@@ -49,12 +49,12 @@ impl DueRunner {
         }
     }
 
-    /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::rebuild`] publishes what its
+    /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
     /// summary announced and pages its queue; nothing else in the pool is listed. The tenure ends when the node no longer
     /// ranks first for the shard (asked before every batch and again before every fire in it), when a review stops it, or
     /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
     ///
-    /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
+    /// [`DueRegisters::repair_page`]: crate::due_queue::DueRegisters::repair_page
     pub(super) async fn run_bucket(
         self: Arc<Self>, shard: DueBucket, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
     ) {
@@ -68,20 +68,13 @@ impl DueRunner {
             (ranges.get(&shard).copied(), children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied())))
         };
         let mut seen = revisions(&review_range.borrow_and_update());
-        let mut repair_at = match timers.rebuild(&self.pool, &shard).await {
-            Ok(work) => {
-                deadlines.extend(work.into_iter().map(|work| (work.key(), work)));
-                None
-            }
-            Err(error) => {
-                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard");
-                Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY)
-            }
-        };
+        let mut repair_at = Some(self.monotonic.now().into_tokio());
+        let mut scan = QueueScan::Acquire;
+        let mut rescan = false;
         let mut cursor = None;
-        let mut merge = split;
+        let mut merge = false;
         loop {
-            if merge && split && deadlines.is_empty() {
+            if merge && split && cursor.is_none() && deadlines.is_empty() {
                 if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
                     tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
                     repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
@@ -119,13 +112,13 @@ impl DueRunner {
                         }
                         if let Err(error) = self.fire_work(&work, split).await {
                             tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
-                            cursor = None;
+                            rescan |= cursor.is_some();
                             repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
                         }
                     }
                     if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
                         tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
-                        cursor = None;
+                        rescan |= cursor.is_some();
                         repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
                     }
                     merge = true;
@@ -144,7 +137,7 @@ impl DueRunner {
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        cursor = None;
+                        rescan |= cursor.is_some();
                         repair_at = Some(self.monotonic.now().into_tokio());
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
@@ -154,7 +147,7 @@ impl DueRunner {
                 } => {
                     let Ok(latest) = changed else { break; };
                     if latest.0 != seen.0 {
-                        cursor = None;
+                        rescan |= cursor.is_some();
                         repair_at = Some(self.monotonic.now().into_tokio());
                     }
                     merge |= latest.1 != seen.1;
@@ -166,12 +159,17 @@ impl DueRunner {
                         None => std::future::pending().await,
                     }
                 } => {
-                    match timers.repair_page(&self.pool, &shard, cursor.clone(), next).await {
+                    match timers.repair_page(&self.pool, &shard, cursor.clone(), scan).await {
                         Ok(page) => {
                             cursor = page.through.clone();
-                            repair_at = cursor.as_ref().map(|_| self.monotonic.now().into_tokio());
+                            rescan |= page.rescan;
                             apply_repair_page(&mut deadlines, page);
                             merge = cursor.is_none();
+                            repair_at = (cursor.is_some() || rescan).then(|| self.monotonic.now().into_tokio());
+                            if cursor.is_none() {
+                                scan = QueueScan::Repair;
+                                rescan = false;
+                            }
                         }
                         Err(error) => {
                             tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");

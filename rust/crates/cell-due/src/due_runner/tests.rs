@@ -316,11 +316,11 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, |_, _| true).await.unwrap();
     assert_eq!(next.deadlines[0].timer, row);
 
-    let rebuilt = timers.rebuild(&pool, &bucket).await.unwrap();
+    let rebuilt = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap().work;
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].marker, home);
     assert_eq!(store.list(&prefix, None, 3).await.unwrap(), [rebuilt[0].key()]);
-    let repaired = timers.repair_page(&pool, &bucket, None, None).await.unwrap();
+    let repaired = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
     assert_eq!(repaired.work, rebuilt);
     assert!(repaired.through.is_none());
     assert_eq!(timers.due(&pool, &bucket, 0, 1).await.unwrap(), rebuilt);
@@ -333,7 +333,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
     assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Absent);
     assert!(store.list(&prefix, None, 3).await.unwrap().is_empty());
-    assert!(timers.rebuild(&pool, &bucket).await.unwrap().is_empty());
+    assert!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap().work.is_empty());
 }
 
 #[tokio::test]
@@ -403,7 +403,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
     let ceiling = i64::try_from(DueRunnerConfig::default().escalation_ceiling.as_millis()).unwrap();
     let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
-    let rebuilt = registers.timers().rebuild(&Pool::new("p"), &successor.prefix()).await.unwrap();
+    let rebuilt = registers.timers().repair_page(&Pool::new("p"), &successor.prefix(), None, QueueScan::Acquire).await.unwrap().work;
     let next = rebuilt.into_iter().find(|work| work.marker == successor).expect("the next owner reconciles it from its shard");
     old.fire_work(&next, false).await.unwrap();
     assert_eq!(*exec.purposes.lock(), vec![db, db]);
@@ -597,7 +597,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     });
     let mut recovered = Vec::new();
     for bucket in DueBucket::roots() {
-        recovered.extend(timers.rebuild(&pool, &bucket).await.unwrap());
+        recovered.extend(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap().work);
     }
     assert_eq!(recovered, [claim.work.clone()]);
     restarted.fire_work(&old, false).await.unwrap();
@@ -608,7 +608,10 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let purpose = DuePurpose::AfterErase(archive);
     assert!(purpose.is_pool_level());
     assert_eq!(*exec.fired.lock(), [purpose]);
-    let retained = timers.rebuild(&pool, &marker.prefix()).await.unwrap();
+    let mut retained = Vec::new();
+    for bucket in DueBucket::roots() {
+        retained.extend(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap().work);
+    }
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].marker.at, next);
     *exec.outcome.lock() = FireOutcome::Done;

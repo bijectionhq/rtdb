@@ -512,6 +512,11 @@ The tick uses the existing lifecycle roll and settles the reseal before an idle 
 ArmedDeadlines and FiredDeadlines decode the pool, table selection, purpose and paging inputs before dispatch.
 The authorized route applies the existing continuation digest to the decoded selection.
 The due time-index selector classifies recognized retired erase and scope keys separately from live invitations and malformed keys.
+On acquisition the shard runner enters its ordinary selection loop immediately with a rebuild page due.
+Each turn repairs up to 128 announcements and scans up to 128 time-index keys, yielding to ready batches of at most 64 between pages.
+A change during a scan requests a new pass after the current one so a revision stream cannot repeatedly reset the cursor before later work.
+A new tenure starts from the first page.
+The deadline map still grows with the queue, the summary is read whole and contention can retry conditional writes.
 Bucket rebuild conditionally deletes each retired time-index entry at its exact observed storage version and reports the successful retirement as an unsupported extension.
 Bucket repair and armed deadline scans skip any remaining retired keys without claiming them or changing their subject registers.
 The bucket summary tracks the earliest admitted invitation, and malformed keys still stop the scan.

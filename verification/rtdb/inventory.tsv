@@ -1066,7 +1066,7 @@ verification/rtdb/RTDB/Core/Temporal/Segments.lean	-	lean	keep	r-w4-temporal	RTD
 verification/rtdb/RTDB/Core/Temporal/Span.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Span (mem_inter, half_open) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal import composition [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Values.lean	-	lean	keep	r-w1-core	RTDB.Core.Values (unsigned_word_fits_in_its_bytes, first_different_byte_orders_equal_width_words) [spec/transaction.allium; rtdb-fold-core]	design	active
-verification/rtdb/RTDB/Due/Report.lean	-	lean	keep	pass-C	RTDB.Due.Report (joinSets_left, joinSets_right, Repair.scavenged_cannot_win) [spec/control-plane.allium; rtdb-writer]	design	active
+verification/rtdb/RTDB/Due/Report.lean	-	lean	keep	pass-C	RTDB.Due.Report (joinSets_left, joinSets_right, Repair.scavenged_cannot_win, Repair.page_progress, Repair.two_batches_cover_a_ready_page) [spec/control-plane.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Erase/AdapterRetry.lean	-	lean	keep	r-w7-erase	RTDB.Erase.AdapterRetry (record_attempt_keeps_first, record_attempt_preserves) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/Controls.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Controls (arm_untimed, a_timely_cas_can_follow_a_late_commit_readback) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/CustodyDestroy.lean	-	lean	keep	r-w7-erase	RTDB.Erase.CustodyDestroy (a_nonfinal_disposal_waits_exactly_on_its_origin, a_final_disposal_waits_on_the_whole_family) [spec/erasure.allium; rtdb-erasure]	design	active
