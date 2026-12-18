@@ -163,6 +163,8 @@
     {
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
+        "a staged birth uses the immutable mount and the payload admission path": "if let Some\\(fork\\) = &self\\.fork_staging && KeyFamily::of\\(key\\)\\? == KeyFamily::RootOfPositions \\{\\s*if !crate::unit_name::exclusive_database\\(key\\)\\.is_some_and\\(\\|db\\| fork\\.is_for\\(db\\)\\) \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*return crate::publication::publish_fork_staged_bytes\\(\\s*&self\\.inner\\.immutable\\.fork_uploads\\(\\), key, bytes, fork,\\s*\\)\\.await\\.map\\(drop\\);",
+        "recovery selects the recorded mount before opening a provider reply": "let key = &obligation\\.upload\\(\\)\\.key;\\s*let space = match KeyFamily::of\\(key\\)\\? \\{\\s*KeyFamily::RootOfPositions => self\\.inner\\.immutable\\.fork_uploads\\(\\),\\s*family if family\\.sealed\\(\\) => self\\.inner\\.units\\.fork_uploads\\(\\),\\s*_ => return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\),\\s*\\};\\s*obligation\\.settle\\(&space\\)\\.await",
         "a staged claim checks its child and attempt before publication": "if let Some\\(staging\\) = &self\\.fork_staging \\{\\s*staging\\.ensure_open_for\\(tag\\.database\\(\\)\\)\\.await\\.map_err\\(\\|error\\| Error::Remote \\{[^}]*\\}\\)\\?;\\s*\\}\\s*tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\)\\.await\\?;"
       }
     },

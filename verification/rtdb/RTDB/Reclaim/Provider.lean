@@ -882,6 +882,20 @@ def debtRow : Attempt := ⟨2, 6, [
       some (.attached sibling), .interrupted⟩),
     (13, ⟨.attached sibling, .readBack .fenced true true, some (.attached sibling), .applied⟩)]⟩]⟩
 
+-- A birth can be the only transfer. Its immutable mount is part of
+-- qualifiedKey even if a unit has the same relative key and content.
+def birth : Handle := { original with qualifiedKey := 100 }
+def birthOnly : Attempt := ⟨2, 6, [⟨birth, true, [
+  (5, owned birth .interrupted),
+  (7, ⟨.attached birth, openReply birth original (.concurrent birth),
+    some (.attached birth), .applied⟩),
+  (8, owned birth .appliedReplyLost)]⟩]⟩
+
+theorem birth_requires_its_mount :
+    birthOnly.blocks 6 = true ∧ birthOnly.blocks 7 = true ∧ birthOnly.blocks 8 = false ∧
+    authorize .finished (.allocated birth) birth = none := by
+  decide
+
 -- B sorts before page one's id 2. B entered after an interrupted pre-close
 -- scan started, then paid before A. C announces after retirement and fails
 -- the marker check. Its empty Writing row may still cause a positive scan.

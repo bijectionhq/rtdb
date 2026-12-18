@@ -489,6 +489,10 @@ ForkStaging::drain reserves one of at most 64 ids before ForkSpace::settle_attac
 Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and indefinite_sibling a permanently ambiguous last handle.
 BlobStore leaves bind transfer and completion replies to the native token and expected content, and cancellation to the token.
 ForkSpace opens ForkReply before using the outcome.
+Both staged fork birth callers pass the child-checked attempt through put_birth_root and Passthrough::write to UnitStore::put.
+The RootOfPositions write and ForkUploadSettler recovery select the immutable mount, while sealed bytes and files use the units mount.
+Fork.Pages.birth_requires_its_mount keeps a birth-only attempt blocking through an interruption and a mismatched reply.
+Independent claims and lineage edits still require coverage or quiescence.
 Fork.foreign_native_unpaid and completion_needs_request cover cross-operation replies, while attached_discharge_is_exact consumes Logkeeper.MutationSettlement.authorized_discharge.
 Only an unsent allocation can rely on allocation release alone.
 ForkObligation::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.

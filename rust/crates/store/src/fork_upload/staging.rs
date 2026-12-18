@@ -126,9 +126,11 @@ impl WritingForkStaging {
         }
     }
 
+    pub fn is_for(&self, child: Uuid) -> bool { self.staging.child == Db(child).to_string() }
+
     /// Reject a claim or birth for another child before it can enter the metadata store.
     pub async fn ensure_open_for(&self, child: Uuid) -> Result<()> {
-        if self.staging.child != Db(child).to_string() { return Err(staging_pending()); }
+        if !self.is_for(child) { return Err(staging_pending()); }
         self.ensure_open().await
     }
 

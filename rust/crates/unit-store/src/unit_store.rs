@@ -425,7 +425,7 @@ impl UnitStore {
         Ok(self.inner.head_fresh(key, &ctx).await?.size)
     }
 
-    /// The same store, forwarding `staging` on every upload to its backing provider.
+    /// The same store, staging sealed uploads and immutable root publications for this fork.
     pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
         Self { fork_staging: Some(staging), ..self.clone() }
     }
@@ -802,7 +802,7 @@ impl LineageStore {
     /// The confined store, as a unit store.
     pub fn units(&self) -> &UnitStore { &self.units }
 
-    /// The confined store, forwarding `staging` on every upload to its backing provider.
+    /// The confined store, staging sealed uploads and immutable root publications for this fork.
     pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
         Self { units: self.units.with_fork_staging(staging), lineage: self.lineage }
     }
@@ -984,6 +984,14 @@ impl UnitStore {
     /// key holding other bytes is `Error::ConflictingObject`.
     pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         raw_family(key)?;
+        if let Some(fork) = &self.fork_staging && KeyFamily::of(key)? == KeyFamily::RootOfPositions {
+            if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
+                return Err(Error::InvalidKey(key.to_string()));
+            }
+            return crate::publication::publish_fork_staged_bytes(
+                &self.inner.immutable.fork_uploads(), key, bytes, fork,
+            ).await.map(drop);
+        }
         self.inner.publish(key, bytes).await
     }
 
@@ -1242,7 +1250,13 @@ impl ScanWindow {
 #[async_trait]
 impl ForkUploadSettler for UnitStore {
     async fn settle_fork_upload(&self, obligation: &ForkObligation) -> Result<UploadReceipt> {
-        obligation.settle(&self.inner.units.fork_uploads()).await
+        let key = &obligation.upload().key;
+        let space = match KeyFamily::of(key)? {
+            KeyFamily::RootOfPositions => self.inner.immutable.fork_uploads(),
+            family if family.sealed() => self.inner.units.fork_uploads(),
+            _ => return Err(Error::InvalidKey(key.to_string())),
+        };
+        obligation.settle(&space).await
     }
 }
 

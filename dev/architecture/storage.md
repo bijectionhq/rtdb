@@ -16,7 +16,16 @@ The same frame codec seals and opens process-local scratch blocks.
 Before a staged claim or birth the caller reads the attempt for the intended child.
 An already closed attempt cannot start a claim on re-entry.
 This check costs one register read per staged claim and is separate from the authorization CAS before payload transfer.
-An in-flight metadata request can still outlive that read.
+An in-flight claim can still outlive that read.
+Both ordinary and prepared forks call `put_birth_root` with a staged store.
+Its final `Passthrough::write` enters `UnitStore::put` for a root owned by this child.
+The store uses the same durable intent, allocation, authorization, transfer and settlement as a sealed unit, even for an attempt that publishes only its birth.
+The key family selects the existing immutable mount for this root and the units mount for sealed payloads on both send and recovery.
+A suspended writer returning after cleanup must pass admission before transfer or already have a recorded handle whose future sends were accounted for.
+An unfenced ambiguous transfer blocks physical clearance even if a retry finds a birth.
+Other raw writes, including collection claims, family records and lineage edits, retain their own register protocols.
+A complete physical inventory assumes those writers have quiesced or their work is separately covered.
+Staging exhaustion alone cannot rule out a late register write.
 The native leaf binds a `ForkReply` to the namespace, qualified key, operation and opaque allocation token, plus the content request on transfer and completion.
 Decorators forward that reply unchanged.
 The mounted `ForkSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.

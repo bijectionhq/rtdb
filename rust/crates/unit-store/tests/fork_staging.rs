@@ -42,21 +42,29 @@ enum Scenario {
     Success,
     LostPayloadReply,
     LatePayloadReply,
+    DrainedBeforeSend,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Payload {
+    SealedBytes,
+    SealedFile,
+    Birth,
 }
 
 #[tokio::test]
 async fn fork_payload_waits_for_durable_intent_and_admission() {
-    for file in [false, true] {
+    for payload in [Payload::SealedBytes, Payload::SealedFile, Payload::Birth] {
         for scenario in [
             Scenario::AttachRefused, Scenario::Closed, Scenario::LostAttachReply,
-            Scenario::Success, Scenario::LostPayloadReply, Scenario::LatePayloadReply,
+            Scenario::Success, Scenario::LostPayloadReply, Scenario::LatePayloadReply, Scenario::DrainedBeforeSend,
         ] {
-            check_first_payload(file, scenario).await;
+            check_first_payload(payload, scenario).await;
         }
     }
 }
 
-async fn check_first_payload(file: bool, scenario: Scenario) {
+async fn check_first_payload(payload: Payload, scenario: Scenario) {
     let blob = MemoryBlobStore::new("ns-fork-staging");
     let probe = Probe::new();
     let mut recording = None;
@@ -90,8 +98,13 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
     let writer = staging.start(prepared).await.unwrap();
     assert!(provider.attempt.set((staging.clone(), attempt)).is_ok());
 
-    let key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000001111/u0").unwrap();
-    let name = UnitName::new(key.clone()).unwrap();
+    let birth = rtdb_unit_store::passthrough::Passthrough::root_object(
+        child, "00000000000000000000/00000000000000000000",
+    ).unwrap();
+    let key = match payload {
+        Payload::Birth => birth.key().clone(),
+        Payload::SealedBytes | Payload::SealedFile => ObjectKey::new(format!("~objects/{child}/u0")).unwrap(),
+    };
     let plaintext = Bytes::from_static(b"fork-staged-sealed-unit");
     let mut source = tempfile::NamedTempFile::new().unwrap();
     source.write_all(&plaintext).unwrap();
@@ -99,12 +112,22 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
     let fork_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let tag = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
     let (_keys, publication) = fork_units.publication(tag);
+    let staged = units.with_fork_staging(writer.clone());
     let write = async {
-        if file {
+        if payload == Payload::Birth {
+            let other = rtdb_unit_store::passthrough::Passthrough::root_object(
+                Uuid::from_u128(0x1112), "00000000000000000000/00000000000000000000",
+            ).unwrap();
+            assert!(matches!(other.write(&staged, plaintext.clone()).await, Err(Error::InvalidKey(_))));
+            return birth.write(&staged, plaintext.clone()).await.map(|()| plaintext.len() as u64);
+        }
+        let name = UnitName::new(key.clone()).unwrap();
+        let stored = if payload == Payload::SealedFile {
             publication.put_unit_file(&name, &FIXED, source.path()).await
         } else {
             publication.put_unit(&name, &FIXED, plaintext.clone()).await
-        }
+        };
+        stored.map(|unit| unit.length)
     };
     let control = async {
         provider.allocated.notified().await;
@@ -123,7 +146,7 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
                 staging.drain(attempt, &units).await.unwrap();
             }
             Scenario::LostAttachReply => provider.lose_reply_after.store(2, Ordering::SeqCst),
-            Scenario::Success | Scenario::LostPayloadReply | Scenario::LatePayloadReply => {}
+            Scenario::Success | Scenario::LostPayloadReply | Scenario::LatePayloadReply | Scenario::DrainedBeforeSend => {}
         }
         provider.release_allocation.notify_one();
 
@@ -137,8 +160,13 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
         assert_eq!(expected.sha256, armed.digest);
         assert_eq!(armed, &ForkUpload { fence: ForkUploadFence::Attached(token), ..unarmed.clone() });
         assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
-        if scenario == Scenario::LatePayloadReply {
+        if matches!(scenario, Scenario::LatePayloadReply | Scenario::DrainedBeforeSend) {
             staging.close_expired(attempt, 51).await.unwrap();
+        }
+        if scenario == Scenario::DrainedBeforeSend {
+            assert_eq!(staging.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+            let observed = staging.observe_identified(attempt).await.unwrap().unwrap();
+            staging.settle_identified(attempt, &observed).await.unwrap();
         }
         provider.release_transfer.notify_one();
     };
@@ -160,6 +188,16 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
                 staging.drain(attempt, &units).await.unwrap();
             }
         }
+        Scenario::DrainedBeforeSend => {
+            assert!(result.is_err());
+            assert!(staging.observe(attempt).await.unwrap().is_none());
+            assert!(matches!(units.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+            if payload == Payload::Birth {
+                assert!(birth.write(&staged, plaintext.clone()).await.is_err());
+                assert!(matches!(spaces.immutable.head(&key, &ctx).await, Err(Error::MissingObject(_))));
+            }
+            return;
+        }
         Scenario::LatePayloadReply => {
             assert!(result.is_err());
             assert!(writer.finish().await.is_err());
@@ -174,12 +212,12 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
             let ForkStagingPhase::Draining { uploads } = phase else { panic!("attempt is open"); };
             let token = provider.token.lock().unwrap().clone().unwrap();
             assert_eq!(uploads[&token.id()].fence, ForkUploadFence::Attached(token));
-            staging.drain(attempt, &units).await.unwrap();
+            let reopened = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+            assert_eq!(reopened.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
             assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
         }
         Scenario::Success | Scenario::LostAttachReply => {
-            let stored = result.unwrap();
-            assert_eq!(stored.length, plaintext.len() as u64);
+            assert_eq!(result.unwrap(), plaintext.len() as u64);
             assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 1);
             assert_eq!(provider.lose_reply_after.load(Ordering::SeqCst), 0);
             writer.finish().await.unwrap();
@@ -259,7 +297,12 @@ impl BlobStore for RecordingProvider {
         let phase = staging.observe(*attempt).await.unwrap().unwrap().value;
         let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("attempt is closed"); };
         let upload = &uploads[&id];
-        assert_eq!(key.as_str().strip_prefix("data/test-domain/units/"), Some(upload.key.as_str()));
+        let prefix = if upload.key.as_str().starts_with("db/") {
+            "data/test-domain/immutable/"
+        } else {
+            "data/test-domain/units/"
+        };
+        assert_eq!(key.as_str().strip_prefix(prefix), Some(upload.key.as_str()));
         assert_eq!(upload.length, size);
         assert_eq!(upload.fence, ForkUploadFence::Unarmed);
         let token = self.inner.allocate_fork(key, id, size).await?;

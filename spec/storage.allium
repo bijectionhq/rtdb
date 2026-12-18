@@ -114,6 +114,11 @@
 -- Any one closes admission even after the control plane forgets an attached disposition.
 -- A failed read refuses the callback and an unstarted Preparing row cannot transfer.
 -- Both ordinary and prepared fork births pass the staged store to birth publication and check Writing for the intended child after acquiring their time witness.
+-- UnitStore::put routes a staged RootOfPositions through the same admission, attachment and transfer as sealed units.
+-- Check the database in the root path against the staging child before provider work.
+-- Publication and recovery both use the immutable mount for birth objects and the units mount for sealed payloads.
+-- A birth alone can leave a physical obligation after a lost reply.
+-- Raw collection claims and lineage edits are separate register operations whose quiescence cannot be inferred from exhausting transfer slots.
 -- The domain, child and fresh attempt name the register, whose ordered slots bind unique operation, relative key, size and digest.
 -- ForkSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
 -- Each operation names one single-use allocation and is never recycled, including after a lost allocation reply.

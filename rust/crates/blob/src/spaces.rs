@@ -453,6 +453,8 @@ impl UnitSpace {
 pub struct ImmutableSpace(MountedSpace);
 
 impl ImmutableSpace {
+    pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
+
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { store, prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)? }))
     }

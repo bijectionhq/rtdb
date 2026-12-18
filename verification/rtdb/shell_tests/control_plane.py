@@ -2455,6 +2455,16 @@ class ControlPlaneShellTests(ShellCase):
                 ("staging.ensure_open().await?;", "staging.ensure_open_for(parent.0).await?;", ""),
             )
         self.check_rejected_replacements(
+            shell, "a staged birth uses the immutable mount and the payload admission path",
+            "&self.inner.immutable.fork_uploads(), key, bytes, fork,",
+            ("&self.inner.units.fork_uploads(), key, bytes, fork,",),
+        )
+        self.check_rejected_replacements(
+            shell, "recovery selects the recorded mount before opening a provider reply",
+            "KeyFamily::RootOfPositions => self.inner.immutable.fork_uploads(),",
+            ("KeyFamily::RootOfPositions => self.inner.units.fork_uploads(),",),
+        )
+        self.check_rejected_replacements(
             shell, "a staged claim checks its child and attempt before publication",
             "staging.ensure_open_for(tag.database())", ("staging.ensure_open()",),
         )
