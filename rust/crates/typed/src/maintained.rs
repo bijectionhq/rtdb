@@ -647,7 +647,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, Side};
+    use super::{Cell, DeltaJoin, F64, Groups, Join, Reduction, Refusal, Side};
 
     #[test]
     fn only_first_and_last_peer_change_left_presence() {
