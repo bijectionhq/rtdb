@@ -2047,6 +2047,9 @@ rule ClaimDueInvitation {
     -- A fire first claims its invitation: one CAS of the subject index retires the invitation's generation and indexes a successor generation one escalation ceiling ahead.
     -- Only the runner whose CAS retires the generation acts, so a generation is fired at most once, whichever tenures, of one node or of an old and a new owner, race for it.
     -- The successor is announced in its shard summary before that CAS and published after it, so the item is never without an invitation; the retired row is removed only after the CAS.
+    -- Repair of an announcement that finds a different indexed generation first rewrites the unchanged subject under its current tag.
+    -- The fresh tag fences an in-flight retime before an early row can be scavenged as stale.
+    -- An absent subject already excludes any pending retime, since a retime requires an existing revision and no tag recurs.
     -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
     -- The act is never cut short: while it runs, its runner renews the claim every quarter of the escalation ceiling, re-timing the successor one ceiling ahead in a CAS that keeps the claim (its node, shard and re-arm) and the failure count, so the successor never comes due while a live act runs, even under wall-clock skew of up to three quarters of the ceiling.
     -- A renewal that finds the claim retired (the item was cleared or disposed), or renewals that keep failing until half the claim is left, stop the act, because the item is no longer the runner's to act on; nothing is settled.

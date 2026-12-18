@@ -803,6 +803,25 @@ impl DueRegisters<'_> {
         }).await
     }
 
+    /// A repair may run between announce and the retime CAS. Publishing an unindexed
+    /// successor would let a runner discard it as stale before that CAS wins. Fence the
+    /// old tag first. A retime always matches an existing subject and tags never recur.
+    async fn repair_announcement(&self, pool: &Pool, shard: &DueBucket, key: &str, at: Millis) -> Result<()> {
+        if let Some(work) = DueWork::select(pool, shard, key)?.ready() {
+            let subject = subject_key(pool, work.marker.subject())?;
+            let item = work.marker.index_key();
+            while let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await? {
+                if index.value.get(&item).is_some_and(|entry| entry.generation == work.generation) {
+                    break;
+                }
+                if cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
+                    break;
+                }
+            }
+        }
+        self.publish(pool, shard, key, at).await
+    }
+
     async fn publish(&self, pool: &Pool, shard: &DueBucket, key: &str, at: Millis) -> Result<()> {
         self.store.create(key, encode_envelope(DUE_FORMAT, &())?).await?;
         self.change_summary(pool, shard, |value| {
@@ -949,7 +968,7 @@ impl DueRegisters<'_> {
         check_component(pool.as_str())?;
         let Some(observed) = self.summary(pool, shard).await? else { return Ok(Vec::new()); };
         for (key, at) in &observed.publishing {
-            self.publish(pool, shard, key, *at).await?;
+            self.repair_announcement(pool, shard, key, *at).await?;
         }
         const PAGE: usize = 256;
         let prefix = queue_prefix(pool, shard);
@@ -988,7 +1007,7 @@ impl DueRegisters<'_> {
         };
         let earliest = value.next_due.into_iter().chain(value.publishing.first_key_value().map(|(_, at)| *at)).min();
         for (key, at) in value.publishing.into_iter().take(REPAIR_PAGE) {
-            self.publish(pool, shard, &key, at).await?;
+            self.repair_announcement(pool, shard, &key, at).await?;
         }
         // An earlier due in a changed range can precede the cursor. In the same range revision,
         // a page of only retired invitations must still advance toward the first admitted due.
@@ -1088,7 +1107,7 @@ impl DueRegisters<'_> {
         let Some(observed) = self.summary(pool, shard).await? else { return Ok(None); };
         if !observed.due(until) { return Ok(None); }
         for (key, at) in observed.publishing.into_iter().take_while(|(_, at)| *at <= until).take(limit) {
-            self.publish(pool, shard, &key, at).await?;
+            self.repair_announcement(pool, shard, &key, at).await?;
         }
         let prefix = queue_prefix(pool, shard);
         let mut due = Vec::new();
@@ -1902,6 +1921,32 @@ mod tests {
         assert!(timers.due(&pool, &marker.prefix(), 60_019, 8).await.unwrap().is_empty());
         let due: Vec<_> = timers.due(&pool, &won[0].work.bucket().clone(), 60_020, 8).await.unwrap();
         assert_eq!(due, [won[0].work.clone()], "the claim's successor fires when the claim lapses");
+    }
+
+    #[tokio::test]
+    async fn early_repair_fences_a_successor_before_it_can_be_scavenged() {
+        let registers = DueStore::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(3));
+        timers.arm(&marker, "n").await.unwrap();
+        let first = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        let subject = subject_key(&pool, marker.subject()).unwrap();
+        let mut observed = read_env::<MarkerIndex>(timers.store, &subject, DUE_FORMAT).await.unwrap().unwrap();
+        let generation = uuid::Uuid::new_v4();
+        let later = marker.retimed(40, generation);
+        let work = DueWork { shard: later.prefix(), marker: later, generation };
+        let mut entry = observed.value.remove(&marker.index_key()).unwrap();
+        entry.generation = generation;
+        entry.shard = work.shard.clone();
+        observed.value.insert(work.marker.index_key(), entry);
+        assert!(timers.announce(&work).await.unwrap());
+        assert!(timers.rebuild(&pool, &work.shard).await.unwrap().contains(&work));
+        assert!(!timers.current(&work).await.unwrap());
+        assert!(cas_env(timers.store, &subject, Some(&observed.tag), &observed.value, DUE_FORMAT)
+            .await.unwrap().applied().is_none());
+        assert!(timers.current(&first).await.unwrap());
+        assert!(timers.retime(&first, 40, Attempt::Wait).await.unwrap().is_some());
     }
 
     #[tokio::test]

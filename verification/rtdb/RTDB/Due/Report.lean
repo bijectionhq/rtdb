@@ -325,6 +325,40 @@ theorem a_row_deadline_fires_once_after_resume (r : Nat) (instant : Int) (n : Na
   | zero => simp [rowFiresWith, fire]
   | succ n ih => simp [List.replicate_succ, rowFiresWith, fire, ih]
 
+/-- The two index CAS operations racing after announcement of a fresh generation.
+Tags are revision ordinals under X-2, so replacing an unchanged value advances the tag too.
+The queue may expose the announcement before the retimer runs. -/
+namespace Repair
+
+structure Subject where
+  revision : Nat
+  indexed : Nat
+  deriving DecidableEq
+
+def replace (s : Subject) (expected successor : Nat) : Subject :=
+  if s.revision = expected then ⟨s.revision + 1, successor⟩ else s
+
+def fence (s : Subject) (announced : Nat) : Subject :=
+  if s.indexed = announced then s else replace s s.revision s.indexed
+
+theorem scavenged_cannot_win (s : Subject) (expected announced : Nat)
+    (readBefore : expected ≤ s.revision) (stale : s.indexed ≠ announced) :
+    (replace (fence s announced) expected announced).indexed = s.indexed ∧
+    (replace (fence s announced) expected announced).indexed ≠ announced := by
+  have fresh : s.revision + 1 ≠ expected := by omega
+  simp [fence, stale, replace, fresh]
+
+theorem winning_successor_survives_repair (s : Subject) (announced : Nat) :
+    (fence (replace s s.revision announced) announced).indexed = announced := by
+  simp [fence, replace]
+
+theorem without_fence_a_scavenged_generation_can_win :
+    let s : Subject := ⟨7, 1⟩
+    s.indexed ≠ 2 ∧ (replace s 7 2).indexed = 2 ∧ (replace (fence s 2) 7 2).indexed = 1 := by
+  decide
+
+end Repair
+
 /-! ## Controls
 
 Each control is one rule with its guard ablated; the theorem exhibits the law it breaks. -/
