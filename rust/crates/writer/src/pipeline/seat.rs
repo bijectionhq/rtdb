@@ -67,7 +67,7 @@ pub(super) struct WriterState {
     pub(super) opening_root: Option<OpeningRoot>,
     /// The roots this writer may not register as published while one is its newest: the one it opened with that no record
     /// shows published ([`super::WriterCore::withhold_unpublished_root`]), and each it appends, until the chain's erase
-    /// jobs ran or are armed for it.
+    /// jobs ran or are armed for it and the register returned its exact identity as winner.
     pub(super) withheld_roots: Vec<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     /// The log position through which the most recent writer open reused a pre-warmed read-only prefix, skipping cold
     /// root hydration and replaying only `(prewarmed_through..=head]`.

@@ -54,7 +54,7 @@ impl RegisteredRetainedRoot {
         let target = (self.through.0, self.digest);
         loop {
             let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;
-            if let Err(error) = Self::require(store, self.database, self.through, self.digest).await {
+            if let Err(error) = Self::require_published(store, self.database, self.through, self.digest).await {
                 pin.cancel(store).await?;
                 return Err(error);
             }
@@ -273,7 +273,9 @@ mod tests {
         let db = Uuid::from_u128(1);
         let (published, pending) = ((4, [3; 32]), (7, [4; 32]));
         CollectionRecords::new(&store).write_root_register(db, 1, [published], Some(pending)).await.unwrap();
-        assert!(RegisteredRetainedRoot::require(&store, db, Lsn(7), pending.1).await.is_ok(), "collection still protects it");
+        let held = RegisteredRetainedRoot::require(&store, db, Lsn(7), pending.1).await.unwrap();
+        assert_eq!(held.pin_fork(&store, Uuid::from_u128(2), 10).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+        assert!(lineage::edges(&store, db).await.unwrap().is_empty());
         assert_eq!(RegisteredRetainedRoot::require_published(&store, db, Lsn(7), pending.1).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
         assert!(RegisteredRetainedRoot::require_published(&store, db, Lsn(4), published.1).await.is_ok());
     }

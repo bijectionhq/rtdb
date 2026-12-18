@@ -30,10 +30,19 @@
 -- The boundary root it completes has through = E and Sealed evidence: S's header from the seat tail and the fence certificate G's genesis carries, over Logkeeper's chain at E.
 -- The boundary root is never built from Committed evidence over S's writer seal, whose commit can lie below E.
 -- The root register holds the boundary root before its RootPublish, and keeps every root at a current tail boundary.
+-- Every hot replacement selects retained winners from the exact register version it conditionally replaces, again after each conflict.
+-- The writer supplies the applied floor predecessor, the seat floor predecessor and the retained segment boundaries, never their previously observed digests.
+-- A simultaneous writerless recovery may publish under the same epoch.
+-- At the same position the first published identity stays published and a different proposed identity stays pending.
+-- Pending attempts on a retained boundary survive same-epoch edits, while takeover fences their publishers and keeps the opened withheld image and current staging attempt.
+-- A newer epoch refuses the old writer and releases its first-split scan hold.
+-- The committed parked head replaces the hot inventory with its own single root.
 -- A claim opens from the newest certified root object listed, which an erase may have overtaken before its RootPublish. Replaying the log above it applies that erase, so it is a sound replay base, not a published root.
 -- Unless the register publishes the opened root or a retained segment's genesis names it, it stays registered pending beside the newest published root until a root published over it registers as published: no loss, fork, drop or handover rests on it.
 -- The chain's erase jobs then run from the start of every ledger over the root that replaces it, before that root registers as published (writer WriterCore::withhold_unpublished_root). An idle writer cuts that root for this alone; an imported birth root is exempt, since it alone records the family erases its database owes.
 -- Every root a writer publishes registers as published only once the chain's erase jobs ran or are armed as due items for it. Until then it stays pending though its RootPublish landed, and a park refuses.
+-- Every append path, including an idle time publication, attempts registration before returning success.
+-- The writer clears withholding only after coverage and a successful register answer for that exact identity.
 -- A writer whose replayed log published files that neither the opened root nor a later RootPublish names owes the chain's erase jobs from the start of every ledger to its next root (WriterCore::owe_erases_over_replayed_files): the mark those files were masked under was lost with the writer that published them, and a job that ran before passed them over.
 -- A boundary cut that froze nothing publishes its root before the claim returns; a failure leaves it pending for the flush loop and the claim still serves.
 -- A roll in place publishes its boundary root at once, uploading what the cut froze, since an idle writer starts no flush and the next forced roll would supersede it.
@@ -78,6 +87,8 @@
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 -- Fork and restore admit an exact physical catalog identity from the retained-root inventory K11 walks: the root register or an open fork edge.
+-- Awake selection and provisional fork pin admission recheck publication or an already admitted edge.
+-- A pending or scan-only identity supplies protection for collection but no new fork authority.
 -- A stored root object or checkpoint alone cannot authorize installing that catalog.
 -- Restore admits the catalog by the publication's physical identity and checks its coverage on the version line.
 -- A registered Home image and its catalog publication share the same physical position.

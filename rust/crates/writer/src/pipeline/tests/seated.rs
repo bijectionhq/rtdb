@@ -4296,6 +4296,24 @@ async fn still_holding_subject(cell: &Cell, names: &[String]) -> Vec<String> {
     holding
 }
 
+#[tokio::test]
+async fn a_direct_head_publication_is_registered_before_the_next_flush() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let epoch = writer.authority().unwrap();
+    let through = writer.state().head;
+    let at = writer.flush_writer().publish_current_root(epoch).await.unwrap();
+    let newest = writer.state().newest_root().unwrap();
+    assert_eq!((newest.at, newest.root_publish.through.0), (at, through.0));
+    let expected = newest.root_publish.root;
+    assert_eq!(registered_at(&cell, through).await, (vec![expected], 1));
+    assert_eq!(writer.forks().retained_root(Some(through.0)).await.unwrap(), (through.0, expected));
+}
+
 /// 13 N13-10: a database with nothing to write and a catalog its newest root already names still replaces a withheld
 /// root in its next reclaim pass. The control pass, with nothing withheld, cuts nothing.
 #[tokio::test]

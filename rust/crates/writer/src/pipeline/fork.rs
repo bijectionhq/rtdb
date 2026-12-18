@@ -364,7 +364,6 @@ impl Forks<'_> {
         let writer_epoch = self.database.authority()?;
         let mut flush = self.database.flush_writer();
         let at = flush.publish_current_root(writer_epoch).await?;
-        self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         let (_, publish) = self.database.fork_history().newest_retained(None)
             .filter(|(record, publish)| *record == at && publish.covers_version(frontier))
@@ -374,7 +373,7 @@ impl Forks<'_> {
     }
 
     async fn registered_root(&self, through: rtdb_value::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
-        RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
+        RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
     }
 
     /// Where a fork or restore at system time `time` starts: the newest root, flushed and published through the head

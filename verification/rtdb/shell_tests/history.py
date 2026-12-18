@@ -935,6 +935,25 @@ class HistoryShellTests(ShellCase):
             shell = "registered-retained-roots" if law.startswith("the cold fork") else "retained-root-after-purge"
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_hot_publication_uses_the_cas_winner_before_fork(self):
+        for law, original, mutant in (
+            ("each contested writer edit uses its own epoch checked register and tag",
+             "let (next, answer) = edit(&current);", "let (next, answer) = edit(&initial);"),
+            ("hot retention takes boundary winners and same epoch pending roots from that register",
+             "next.live.extend_from_slice(&next.pending);", ""),
+            ("the writer withholds before append and clears only for its covered winner",
+             "if covered && winner == Some(root) {", "if covered {"),
+            ("the writer withholds before append and clears only for its covered winner",
+             "if covered && winner == Some(root) {", "if winner == Some(root) {"),
+            ("awake selection requires publication of the exact digest",
+             "RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root)",
+             "RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root)"),
+            ("provisional pins recheck publication before admission",
+             "Self::require_published(store, self.database, self.through, self.digest)",
+             "Self::require(store, self.database, self.through, self.digest)"),
+        ):
+            self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
+
     def test_retained_root_installation_cannot_use_an_unregistered_listing(self):
         shell = "registered-retained-roots"
         self.check_forbidden_replacements(
