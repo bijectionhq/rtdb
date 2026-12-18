@@ -69,6 +69,17 @@ impl FuseComponent {
     }
 }
 
+pub(crate) fn valid_weights(weights: impl Iterator<Item = F64>) -> bool {
+    let mut positive = false;
+    for weight in weights {
+        if !weight.0.is_finite() || weight.0 < 0.0 {
+            return false;
+        }
+        positive |= weight.0 > 0.0;
+    }
+    positive
+}
+
 pub type ComponentRanks = Vec<Option<u32>>;
 
 /// Score one row from an admitted fusion, with one slot per component.
@@ -125,9 +136,7 @@ impl Query {
                 super::check_within(*within)?;
             }
         }
-        if components.iter().any(|component| !component.weight.0.is_finite() || component.weight.0 < 0.0)
-            || components.iter().all(|component| component.weight.0 == 0.0)
-        {
+        if !valid_weights(components.iter().map(|component| component.weight)) {
             return Err("Fusion weights must be finite and nonnegative, with at least one positive weight".into());
         }
         if !self.staged.is_empty() || self.section_after.is_some()

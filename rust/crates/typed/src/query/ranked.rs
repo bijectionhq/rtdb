@@ -307,6 +307,13 @@ pub(super) enum RankOrder {
     Spatial,
 }
 
+/// The shared ordering prefix. Only the snapshot can contain multiple valid slices.
+pub(crate) fn fused_order<'a>(
+    score: F64, table: Option<&'a TableName>, place: &'a [u8], id: &'a [u8],
+) -> (std::cmp::Reverse<F64>, Option<&'a TableName>, &'a [u8], &'a [u8]) {
+    (std::cmp::Reverse(score), table, place, id)
+}
+
 impl RankOrder {
     fn compare_prefix(self, score: Rank, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
         let other_id = other.id.as_slice();
@@ -315,8 +322,8 @@ impl RankOrder {
             Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.rank(), other_id, other_place)),
             Self::Descending => other.score.cmp(&score.score)
                 .then_with(|| (id, place).cmp(&(other_id, other_place))),
-            Self::Fused => other.score.cmp(&score.score)
-                .then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),
+            Self::Fused => fused_order(score.score, table, place, id)
+                .cmp(&fused_order(other.score, other.table.as_ref(), other_place, other_id)),
         }
     }
 

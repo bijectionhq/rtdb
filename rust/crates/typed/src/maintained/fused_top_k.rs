@@ -27,7 +27,7 @@ use std::{
 use crate::{
     filter::Keyset,
     model::{F64, TableName, Value},
-    query::{ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fusion_score},
+    query::{ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fused_order, fusion_score, valid_weights},
 };
 
 use super::{
@@ -188,12 +188,8 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         {
             return Err(RefillReason::InvalidSeed);
         }
-        if legs.iter().any(|leg| {
-            !leg.weight.0.is_finite()
-                || leg.weight.0 < 0.0
-                || leg.kind.limit() != MAX_FUSE_WINDOW as usize
-                || leg.kind.is_poisoned()
-        }) || legs.iter().all(|leg| leg.weight.0 == 0.0)
+        if !valid_weights(legs.iter().map(|leg| leg.weight))
+            || legs.iter().any(|leg| leg.kind.limit() != MAX_FUSE_WINDOW as usize || leg.kind.is_poisoned())
         {
             return Err(RefillReason::InvalidSeed);
         }
@@ -618,12 +614,9 @@ fn recompute_fused<R: Clone + PartialEq>(
         ranked.push(FusedTopEntry { table, place, id, score, ranks, row });
     }
 
-    // Match RTDB RankOrder::Fused: score descending, then (table, place, id) ascending.
     ranked.sort_by(|left, right| {
-        right
-            .score
-            .cmp(&left.score)
-            .then_with(|| (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id)))
+        fused_order(left.score, Some(&left.table), &left.place, &left.id)
+            .cmp(&fused_order(right.score, Some(&right.table), &right.place, &right.id))
     });
     // Truncate to `limit` BEFORE applying `require_all`, matching RTDB `fuse_rank` +
     // Bijection `engine.rs` (`if require_all && ranks.iter().any(Option::is_none)`).

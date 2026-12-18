@@ -570,9 +570,7 @@ impl RankedStateSpec {
                     return Err(RefillReason::MemoryBound);
                 }
                 validate_ranked_projection(projection)?;
-                if legs.iter().any(|leg| !leg.weight.0.is_finite() || leg.weight.0 < 0.0)
-                    || legs.iter().all(|leg| leg.weight.0 == 0.0)
-                {
+                if !crate::query::valid_weights(legs.iter().map(|leg| leg.weight)) {
                     return Err(RefillReason::InvalidSeed);
                 }
                 for leg in legs {
@@ -2926,13 +2924,9 @@ fn ingest_ranked_page_inner(
             let Some(vec_served) = vector_served else {
                 return Err(RefillReason::InvalidSeed);
             };
-            let requested_exact = match vec_served.mode {
-                Nearness::Exact => true,
-                Nearness::Approximate { recall } => recall.0 == 1.0,
-            };
             if meta.index_version.router_generation.is_some()
                 || !vec_served.exact
-                || !requested_exact
+                || !vec_served.mode.requires_exact()
             {
                 return Err(RefillReason::RouterCalibrated);
             }
@@ -3208,12 +3202,16 @@ fn validate_vector_leg(leg: &VectorLegSpec) -> Result<(), RefillReason> {
 
 fn validate_text_leg(leg: &TextLegSpec) -> Result<(), RefillReason> {
     validate_predicate(&leg.predicate)?;
-    let query = TextQuery::analyzed(leg.analyzer.0, &leg.query_text)
-        .map_err(|_| RefillReason::InvalidSeed)?;
-    if TextTermSpec::from_query(&query).is_none() {
-        return Err(RefillReason::InvalidSeed);
+    leg.analysis().map(|_| ())
+}
+
+impl TextLegSpec {
+    fn analysis(&self) -> Result<(TextQuery, Vec<TextTermSpec>), RefillReason> {
+        let query = TextQuery::analyzed(self.analyzer.0, &self.query_text)
+            .map_err(|_| RefillReason::InvalidSeed)?;
+        let terms = TextTermSpec::from_query(&query).ok_or(RefillReason::InvalidSeed)?;
+        Ok((query, terms))
     }
-    Ok(())
 }
 
 fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32, RefillReason> {
@@ -3288,9 +3286,7 @@ fn build_seed_legs(
             Ok(())
         }
         RankedStateSpec::Text { leg, limit, lookahead, .. } => {
-            let query = TextQuery::analyzed(leg.analyzer.0, &leg.query_text)
-                .map_err(|_| RefillReason::InvalidSeed)?;
-            let terms = TextTermSpec::from_query(&query).ok_or(RefillReason::InvalidSeed)?;
+            let (query, terms) = leg.analysis()?;
             let columns = ranked(&leg.predicate)?;
             let fetch_projection = columns.fetch.clone();
             let retained_projection = columns.retained.clone();
@@ -3345,10 +3341,7 @@ fn build_seed_legs(
                         done: false,
                     }),
                     FusedLegSpecKind::Text(t) => {
-                        let query = TextQuery::analyzed(t.analyzer.0, &t.query_text)
-                            .map_err(|_| RefillReason::InvalidSeed)?;
-                        let terms =
-                            TextTermSpec::from_query(&query).ok_or(RefillReason::InvalidSeed)?;
+                        let (query, terms) = t.analysis()?;
                         out.push(SeedLegState::Text {
                             leg: t.clone(),
                             query,

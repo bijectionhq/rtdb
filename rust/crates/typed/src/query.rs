@@ -39,7 +39,8 @@ pub use ranked::{
     checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,
     checked_ranked_position_bytes, checked_row_page_bytes,
 };
-pub(crate) use ranked::check_ranked_cut;
+pub(crate) use ranked::{check_ranked_cut, fused_order};
+pub(crate) use fuse::valid_weights;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
 pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRowScorer};
