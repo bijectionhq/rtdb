@@ -61,8 +61,8 @@
         "src/log/maintenance/fence.rs"
       ],
       "require": {
-        "each attempt derives the recovered end from its own fenced quorum": "let\\s+quorum\\s+=\\s+self\\.quorum\\(\\);(?s:.*?)if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{(?s:.*?)let\\s+end\\s+=\\s+fenced\\s+\\.iter\\(\\)\\s+\\.map\\(\\|\\(_,\\s+s\\)\\|\\s+s\\.accepted\\)\\s+\\.max\\(\\)\\s+\\.unwrap_or\\(segment\\.genesis\\.predecessor_end\\(\\)\\);",
-        "recovery verifies its certificate against the chosen segment chain and end": "certificate\\.admits\\(segment,\\s+end,\\s+\\&chain,\\s+logkeeper_contract::Admit::Fenced,\\s+self\\.heads\\.verifier\\.as_ref\\(\\)\\)\\?;"
+        "each attempt derives the recovered end from its own fenced quorum": "let\\s+quorum\\s+=\\s+self\\.quorum\\(\\);(?s:.*?)if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{(?s:.*?)let certificate = FenceCertificate \\{\\s+replies: fenced\\.iter\\(\\)\\s+\\.map\\(\\|\\(keeper, state\\)\\| state\\.signed_fenced\\(\\*keeper\\)\\.ok_or\\(Refusal::InvalidFence\\)\\)\\s+\\.collect::<ReadResult<Vec<_>>>\\(\\)\\?,\\s+\\};\\s+let verifier = self\\.heads\\.verifier\\.as_ref\\(\\);\\s+let \\(end, chain, enough\\) = certificate\\.check\\(segment, verifier\\)\\?;\\s+if !enough \\{\\s+return Err\\(Refusal::InvalidFence\\);\\s+\\}",
+        "recovery verifies its certificate against the chosen segment chain and end": "(?s)let \\(end, chain, enough\\) = certificate\\.check\\(segment, verifier\\)\\?;.*?let seal = tip\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if seal\\.last != end \\|\\| seal\\.chain != chain \\|\\| !seal\\.span_valid\\(segment\\.genesis\\.base\\)\\s+\\|\\| !seal_verifies\\(&segment\\.genesis, segment\\.id, &seal\\)\\s+\\{\\s+return Err\\(Refusal::Corrupted\\);"
       }
     },
     {

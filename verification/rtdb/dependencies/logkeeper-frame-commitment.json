@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["contract/src/roles.rs"],
+      "require": {
+        "the signed path uses the original entire packet and exact position": "(?s)pub fn authenticated_position\\(.*?self\\.validate_origin\\(origin, verifier\\)\\?;\\s+self\\.packet_position\\(origin, batch, pos, verifier\\.replication\\(\\)\\).*?fn packet_position\\(.*?if pos < self\\.at\\(\\) \\|\\| pos > self\\.last\\(\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+let seal = &batch\\.seal;\\s+if seal\\.previous_last\\.0 != self\\.at\\(\\)\\.0 - 1 \\|\\| seal\\.last != self\\.last\\(\\)\\s+\\|\\| seal\\.plain_root != self\\.plain_root\\(\\)\\s+\\|\\| self\\.commitment\\(\\)\\.sealed_chain\\(\\)\\.is_some_and\\(\\|pair\\| pair != \\(seal\\.previous, seal\\.chain\\)\\)\\s+\\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let path = batch\\.path\\(pos\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let commit = batch\\.commits\\[\\(pos\\.0 - self\\.at\\(\\)\\.0\\) as usize\\];\\s+if !seal\\.verifies_plain_commitment_with_replication\\(\\s+&origin\\.genesis\\.header\\(\\), pos, &commit, &path, replication,\\s+\\) \\{\\s+return Err\\(Refusal::Corrupted\\);",
+        "an installed cut cannot split the packet or substitute a batch": "(?s)fence\\.admits\\(origin, \\*end, chain, crate::Admit::Fenced, verifier\\)\\?;.*?if \\*end < self\\.at\\(\\) \\{\\s+return Ok\\(AppendRecovery::Excluded \\{ through: \\*end \\}\\);\\s+\\}\\s+if \\*end < self\\.last\\(\\) \\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let batch = log\\.plain_batch\\(origin, self\\.at\\(\\)\\)\\.await\\?;\\s+self\\.packet_position\\(origin, &batch, self\\.at\\(\\), replication\\)\\?;.*?if tip\\.equivocates\\(seal\\).*?Ok\\(AppendRecovery::Included\\(batch\\)\\)"
+      }
+    },
+    {
       "paths": [
         "contract/src/plain.rs"
       ],

@@ -177,12 +177,12 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_certifies_its_own_fence_end(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        end = ".map(|(_, s)| s.accepted)\n            .max()"
-        verifies = "certificate.admits(segment, end, &chain, logkeeper_contract::Admit::Fenced, self.heads.verifier.as_ref())?;"
+        end = "certificate.check(segment, verifier)?"
+        verifies = "seal.chain != chain || "
         certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
-            ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
+            ("each attempt derives the recovered end from its own fenced quorum", end, "other.check(segment, verifier)?"),
             ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.quorum();", "let quorum = 1;"),
             ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
             ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
@@ -205,4 +205,21 @@ class LogkeeperShellTests(ShellCase):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
                 source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+            )
+
+    def test_logkeeper_recovery_binds_the_original_signed_span(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        packet = "the signed path uses the original entire packet and exact position"
+        cut = "an installed cut cannot split the packet or substitute a batch"
+        for law, original, changed in (
+            (packet, "seal.last != self.last()", "seal.last < self.last()"),
+            (packet, "batch.path(pos)", "batch.path(self.at())"),
+            (packet, "batch.commits[(pos.0 - self.at().0) as usize]", "batch.commits[0]"),
+            (cut, "if *end < self.last() {", "if false {"),
+            (cut, "self.packet_position(origin, &batch, self.at(), replication)?;", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-frame-commitment", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_FRAME_COMMITMENT,
             )
