@@ -757,14 +757,32 @@ impl SegmentLog {
         let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
+        let live_bounds = seat.log.clock_bounds();
+        let rate_only = logkeeper_contract::ClockBounds {
+            max_behind_us: 0,
+            max_ahead_us: 0,
+            max_rate_ppm: live_bounds.max_rate_ppm,
+        };
+        // Enforce cluster consistency under each keeper's own signed skew bounds
+        // (never letting a looser local config mask keeper disagreement), then
+        // derive conservative live online bounds under `configured ∪ observed`.
+        let _ = stamps.online_bounds(
+            &segment.genesis.header(),
+            nonce,
+            seat.log.verifier.as_ref(),
+            round_duration_us,
+            rate_only,
+        ).map_err(crate::time::unwitnessed)?;
         let online = stamps.online_bounds(
             &segment.genesis.header(),
             nonce,
             seat.log.verifier.as_ref(),
             round_duration_us,
-            seat.log.clock_bounds(),
+            live_bounds,
         ).map_err(crate::time::unwitnessed)?;
-        seat.log.observe_clock_bounds(online.clock_bounds());
+        if let Some(signed) = stamps.clock_bounds() {
+            seat.log.observe_clock_bounds(signed);
+        }
         let mut chains = std::collections::BTreeMap::new();
         chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
         for stamp in &stamps.stamps {
@@ -792,32 +810,25 @@ impl SegmentLog {
         record: &[u8], sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        if sample.database != self.database || sample.stamps.segment != seat.segment().id {
+        let stand = seat.stand();
+        if sample.database != self.database || sample.stamps.segment != stand.segment.id {
             return Err(crate::no_writer());
         }
-        let stand = seat.stand();
-        let bounds = seat.log.clock_bounds();
-        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         let mut rounds = seat.witnessed.unfolded_rounds(at);
-        let mut lo = sample.lower().0;
-        for round in &rounds {
-            let per_answer: Vec<(i64, logkeeper_contract::ClockBounds)> = round
-                .stamps
-                .stamps
-                .iter()
-                .map(|s| (s.at_us, s.clock_bounds.union(bounds).unwrap_or(bounds)))
-                .collect();
-            if let Ok(append_lo) = logkeeper_contract::quorum_offline_lower_per_answer(&per_answer, faulty) {
-                lo = lo.max(append_lo.as_micros());
-            }
-        }
         rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
-        let tail = rounds.iter().map(|round| round.stamps.segment).filter(|id| *id != stand.segment.id)
+        let tail: std::collections::BTreeMap<_, _> = rounds.iter().map(|round| round.stamps.segment).filter(|id| *id != stand.segment.id)
             .collect::<std::collections::BTreeSet<_>>().into_iter()
             .map(|id| stand.tail.iter().find(|segment| segment.id == id)
                 .map(|segment| (id, segment.genesis.header())).ok_or_else(crate::no_writer))
             .collect::<Result<_>>()?;
-        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(lo), rounds, tail };
+        let proven = rtdb_history::frame_header::derive_idle_witness(
+            &stand.segment.genesis.header(),
+            (!tail.is_empty()).then_some(&tail),
+            &rounds,
+            at,
+            seat.log.verifier.as_ref(),
+        ).ok_or_else(invalid_entry)?;
+        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(proven.as_micros()), rounds, tail };
         let plain = PreparedPlain::new(epoch, record, Vec::new())?;
         self.seal_plain(&stand, at, coordinates, plain, false, header).await
     }
@@ -881,12 +892,11 @@ impl SegmentLog {
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
             }
             HeaderInput::Idle { time, rounds, tail } => {
-                let bounds = seat.log.clock_bounds();
                 let encode = |digest| {
                     let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: rounds.clone(),
                         time: ContinuingTime::Idle(time), coordinates, digest,
                         commitment: HeaderCommitment::idle_tail(tail.clone()) });
-                    header.checked_idle_witness_with_bounds(&genesis.header(), lsn, seat.log.verifier.as_ref(), bounds).ok_or_else(invalid_entry)?;
+                    header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref()).ok_or_else(invalid_entry)?;
                     Ok(header)
                 };
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
@@ -942,11 +952,10 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         if frame.opening.header.idle_witness().is_some() {
             let seat = self.seated_on()?;
-            if frame.opening.header.checked_idle_witness_with_bounds(
+            if frame.opening.header.checked_idle_witness(
                 &segment.genesis.header(),
                 at,
                 seat.log.verifier.as_ref(),
-                seat.log.clock_bounds(),
             ).is_none() {
                 return Err(SegmentLogError::Corrupted);
             }
@@ -1507,7 +1516,8 @@ pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Frame
 
 fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWitness> + '_ {
     let folded = header.idle_witness().zip(header.idle_rounds().last()).and_then(|(lo, fresh)| {
-        let bound = logkeeper_contract::SafeLowerBound::from_widened(lo.0, logkeeper_contract::ClockBounds::DEFAULT)?;
+        let bounds = header.idle_rounds_clock_bounds()?;
+        let bound = logkeeper_contract::SafeLowerBound::from_widened(lo.0, bounds)?;
         Some(crate::FoldedWitness::from_idle_lower(fresh.through, bound))
     });
     folded.into_iter()
@@ -2038,8 +2048,11 @@ mod tests {
         let stored = commitment::StoredFrame { opening, ciphertext }.encode().unwrap();
         assert_eq!(stored.len() - ciphertext.len(), 1_023);
         assert_eq!(FrameHeader::decode(&encoded).unwrap(), same_segment);
-        assert_eq!(same_segment.checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), Some(Timestamp(widened_lo)));
         assert_eq!(same_segment.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(widened_lo)));
+        assert_eq!(
+            same_segment.checked_idle_witness_bound(&genesis, at, &identities),
+            logkeeper_contract::SafeLowerBound::from_widened(widened_lo, bounds),
+        );
         for stamp in &fresh.stamps.stamps {
             let cert = &stamp.signature.chain()[0];
             assert_eq!(encoded.windows(cert.len()).filter(|bytes| *bytes == cert.as_slice()).count(), 1);
@@ -2054,28 +2067,465 @@ mod tests {
         assert_eq!(rolled_bytes.len(), encoded.len() + 4 + prior.bytes().len());
         let decoded = FrameHeader::decode(&rolled_bytes).unwrap();
         assert_eq!(decoded, rolled);
-        assert_eq!(decoded.checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), Some(Timestamp(widened_lo)));
+        assert_eq!(decoded.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(widened_lo)));
 
-        // An un-widened raw timestamp fails checked_idle_witness_with_bounds under DEFAULT bounds.
+        // An un-widened raw timestamp fails checked_idle_witness under signed DEFAULT bounds.
         let FrameHeader::Continuing(mut raw_unwidened) = singleton.clone() else { unreachable!() };
         raw_unwidened.time = ContinuingTime::Idle(Timestamp(raw_lo));
-        assert_eq!(FrameHeader::Continuing(raw_unwidened).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
+        assert_eq!(FrameHeader::Continuing(raw_unwidened).checked_idle_witness(&genesis, at, &identities), None);
 
         let mut corrupt = fresh.clone();
         corrupt.stamps.stamps[0].chain[0] ^= 1;
-        assert_eq!(header(vec![old_round, corrupt], tail).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
+        assert_eq!(header(vec![old_round, corrupt], tail).checked_idle_witness(&genesis, at, &identities), None);
         let FrameHeader::Continuing(mut high) = singleton else { unreachable!() };
         high.time = ContinuingTime::Idle(Timestamp(widened_lo + 300));
-        assert_eq!(FrameHeader::Continuing(high).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
+        assert_eq!(FrameHeader::Continuing(high).checked_idle_witness(&genesis, at, &identities), None);
         let already_accepted = round(&genesis, at, at, Some([8; 32]), raw_lo);
-        assert_eq!(header(vec![already_accepted], None).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
+        assert_eq!(header(vec![already_accepted], None).checked_idle_witness(&genesis, at, &identities), None);
 
         let plain = encode_entry(7, &[], b"record").unwrap();
         assert_eq!(plain.len() - b"record".len(), 16);
         let folded = unframe_frame_payload(&plain, &decoded).unwrap().witnessed;
         assert_eq!(folded.iter().map(|witness| witness.safe_lower().as_micros()).collect::<Vec<_>>(), vec![widened_lo]);
+        assert_eq!(folded[0].durable_fact().widened_under(), bounds);
         let duplicate = encode_entry(7, &folded, b"record").unwrap();
         assert!(unframe_frame_payload(&duplicate, &decoded).is_err());
+    }
+
+    #[test]
+    fn derive_idle_witness_handles_mixed_inverse_rollover_and_tampering() {
+        use logkeeper_contract::{
+            CellId, ClockBounds, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PositionState,
+            SegmentHeader, SignedPosition, Zone,
+        };
+        use rtdb_history::frame_header::{
+            ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, derive_idle_witness,
+        };
+        use rtdb_value::timestamp::Timestamp;
+
+        let identities = logkeeper_testkit::TestIdentities::new();
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(4) };
+        let genesis = SegmentHeader {
+            writer_binding: [5; 32],
+            format: LOG_FORMAT,
+            feed_key: FeedKey::for_database(db.db),
+            db,
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: [2; 32],
+            base: Lsn(5),
+            predecessor_digest: [3; 32],
+            masking_base: Lsn(0),
+            nonce: 1,
+            last_allowed: Lsn(100),
+            members: (1..=3)
+                .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap() })
+                .collect(),
+        };
+        let signers: Vec<_> = genesis
+            .members
+            .iter()
+            .map(|member| identities.issue(member.keeper, member.zone.clone()))
+            .collect();
+        let make_round = |segment: &SegmentHeader,
+                          through: Lsn,
+                          accepted: Lsn,
+                          nonce: Option<[u8; 32]>,
+                          readings: &[(usize, i64, ClockBounds)]| {
+            let stamps = readings
+                .iter()
+                .map(|&(idx, at_us, bounds)| {
+                    SignedPosition::sign(
+                        &signers[idx],
+                        segment.id(),
+                        PositionState::Open,
+                        accepted,
+                        [7; 32],
+                        at_us,
+                        bounds,
+                        nonce.unwrap_or([0; 32]),
+                    )
+                    .unwrap()
+                })
+                .collect();
+            IdleRound { through, stamps: Stamps { segment: segment.id(), nonce, stamps } }
+        };
+
+        let at = Lsn(12);
+        let b_1_5s = ClockBounds::DEFAULT;
+        let b_3s = ClockBounds::new(500_000, 3_000_000, 500);
+        let b_4s = ClockBounds::new(500_000, 4_000_000, 1_000);
+        let b_6s = ClockBounds::new(500_000, 6_000_000, 1_500);
+
+        // 1. Inverse bounds: keepers sign 3s (> DEFAULT 1.5s); derived bound uses signed 3s
+        //    and idle_intervals preserves the 3s provenance (F15-P8-9).
+        let raw = 50_000_000_i64;
+        let fresh_3s = make_round(&genesis, at, Lsn(11), Some([9; 32]), &[(0, raw, b_3s), (1, raw + 100, b_3s)]);
+        let derived_3s = derive_idle_witness(&genesis, None, std::slice::from_ref(&fresh_3s), at, &identities).unwrap();
+        assert_eq!(derived_3s.as_micros(), raw - 3_000_000);
+        assert_eq!(derived_3s.clock_bounds(), b_3s);
+        let hdr_3s = FrameHeader::Continuing(ContinuingHeader {
+            segment: genesis.id(),
+            idle_rounds: vec![fresh_3s.clone()],
+            time: ContinuingTime::Idle(Timestamp(derived_3s.as_micros())),
+            coordinates: FrameCoordinates::default(),
+            digest: [4; 32],
+            commitment: None,
+        });
+        assert_eq!(hdr_3s.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_3s));
+        let plain = encode_entry(1, &[], b"beacon").unwrap();
+        let folded = unframe_frame_payload(&plain, &hdr_3s).unwrap().witnessed;
+        assert_eq!(folded[0].safe_lower().as_micros(), raw - 3_000_000);
+        assert_eq!(folded[0].durable_fact().widened_under(), b_3s);
+
+        // 2. Strict equality tampering: +/- 1 us or tampered signed ClockBounds MUST fail.
+        for delta in [-1_i64, 1_i64, 1_500_000_i64] {
+            let FrameHeader::Continuing(mut bad) = hdr_3s.clone() else { unreachable!() };
+            bad.time = ContinuingTime::Idle(Timestamp(derived_3s.as_micros() + delta));
+            assert_eq!(FrameHeader::Continuing(bad).checked_idle_witness(&genesis, at, &identities), None);
+        }
+        let mut tampered_bounds = fresh_3s.clone();
+        tampered_bounds.stamps.stamps[0].clock_bounds = b_1_5s;
+        assert_eq!(
+            derive_idle_witness(&genesis, None, std::slice::from_ref(&tampered_bounds), at, &identities),
+            None,
+        );
+
+        // 3. Mixed keeper bounds across a 3-keeper quorum (f = 1):
+        //    k0: (raw + 1.5s, 1.5s) -> raw; k1: (raw + 3s, 4s) -> raw - 1s; k2 (faulty): (raw + 50s, 1.5s) -> raw + 48.5s.
+        //    sorted_lo = [raw - 1s, raw, raw + 48.5s]; index n - 1 - f = 1 -> raw, union = b_4s.
+        let mixed_fresh = make_round(
+            &genesis,
+            at,
+            Lsn(11),
+            Some([10; 32]),
+            &[(0, raw + 1_500_000, b_1_5s), (1, raw + 3_000_000, b_4s), (2, raw + 50_000_000, b_1_5s)],
+        );
+        let derived_mixed =
+            derive_idle_witness(&genesis, None, std::slice::from_ref(&mixed_fresh), at, &identities).unwrap();
+        assert_eq!(derived_mixed.as_micros(), raw);
+        assert_eq!(derived_mixed.clock_bounds(), b_4s);
+
+        // 4. Rolled-over predecessor tail with wider signed bounds (6s) and higher widened lower bound
+        //    than the fresh round: derive_idle_witness takes max lower and unions 6s provenance.
+        let prior = SegmentHeader { base: Lsn(1), nonce: 2, ..genesis.clone() };
+        let prior_raw = raw + 8_000_000;
+        let prior_append = make_round(
+            &prior,
+            Lsn(4),
+            Lsn(4),
+            None,
+            &[(0, prior_raw, b_6s), (1, prior_raw + 500, b_6s)],
+        );
+        let fresh_lower = make_round(
+            &genesis,
+            at,
+            Lsn(11),
+            Some([11; 32]),
+            &[(0, raw + 1_500_000, b_1_5s), (1, raw + 1_500_500, b_1_5s)],
+        );
+        let tail_map: std::collections::BTreeMap<_, _> = [(prior.id(), prior.clone())].into_iter().collect();
+        let rolled_rounds = vec![prior_append.clone(), fresh_lower.clone()];
+        let derived_rolled =
+            derive_idle_witness(&genesis, Some(&tail_map), &rolled_rounds, at, &identities).unwrap();
+        assert_eq!(derived_rolled.as_micros(), prior_raw - 6_000_000);
+        assert_eq!(derived_rolled.clock_bounds(), b_6s);
+        let rolled_hdr = FrameHeader::Continuing(ContinuingHeader {
+            segment: genesis.id(),
+            idle_rounds: rolled_rounds,
+            time: ContinuingTime::Idle(Timestamp(derived_rolled.as_micros())),
+            coordinates: FrameCoordinates::default(),
+            digest: [6; 32],
+            commitment: HeaderCommitment::idle_tail(tail_map.clone()),
+        });
+        assert_eq!(rolled_hdr.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_rolled));
+        let folded_rolled = unframe_frame_payload(&plain, &rolled_hdr).unwrap().witnessed;
+        assert_eq!(folded_rolled[0].safe_lower().as_micros(), prior_raw - 6_000_000);
+        assert_eq!(folded_rolled[0].durable_fact().widened_under(), b_6s);
+
+        // 5. Extra unused tail entry and non-monotonic append rounds MUST be rejected.
+        let extra = SegmentHeader { base: Lsn(2), nonce: 3, ..genesis.clone() };
+        let mut bloated_tail = tail_map;
+        bloated_tail.insert(extra.id(), extra);
+        assert_eq!(
+            derive_idle_witness(
+                &genesis,
+                Some(&bloated_tail),
+                &[prior_append.clone(), fresh_lower.clone()],
+                at,
+                &identities,
+            ),
+            None,
+        );
+        assert_eq!(
+            derive_idle_witness(
+                &genesis,
+                Some(&[(prior.id(), prior)].into_iter().collect()),
+                &[prior_append.clone(), prior_append, fresh_lower],
+                at,
+                &identities,
+            ),
+            None,
+        );
+    }
+
+    struct PassthroughProtection;
+
+    #[async_trait::async_trait]
+    impl commitment::RecordProtection for PassthroughProtection {
+        async fn seal(
+            &self,
+            _: Lsn,
+            _: rtdb_history::frame_header::FrameAddress,
+            header: commitment::SealHeader<'_>,
+            plain: &[u8],
+        ) -> Result<(
+            rtdb_history::frame_header::FrameOpening,
+            Bytes,
+            Option<rtdb_history::frame_header::RestoredRecordOpening>,
+        )> {
+            let commitment::SealHeader::Continuing(encode) = header else {
+                panic!("PassthroughProtection only seals continuing frames");
+            };
+            let header = encode([0; 32])?;
+            Ok((
+                rtdb_history::frame_header::FrameOpening { header, record_leaf: [0; 32] },
+                Bytes::copy_from_slice(plain),
+                None,
+            ))
+        }
+
+        async fn open(
+            &self,
+            _: Lsn,
+            _: &rtdb_history::frame_header::FrameOpening,
+            _: &[u8; 32],
+            sealed: &[u8],
+            _: &dyn rtdb_format::log_record::RecordFacts,
+            _: commitment::OpeningPurpose,
+        ) -> Result<Option<Bytes>> {
+            Ok(Some(Bytes::copy_from_slice(sealed)))
+        }
+
+        async fn open_restore_opening(
+            &self,
+            _: Lsn,
+            _: &rtdb_history::frame_header::FrameOpening,
+            _: &[u8; 32],
+            _: &[u8],
+            _: &dyn rtdb_format::log_record::RecordFacts,
+        ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+            Ok(None)
+        }
+
+        async fn puncture(
+            &self,
+            _: Lsn,
+            _: &rtdb_history::frame_header::FrameOpening,
+            _: &[u8],
+            _: &dyn rtdb_format::log_record::RecordFacts,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        async fn fault(&self, _: &SegmentRef, _: Lsn, _: BatchSeal) {}
+    }
+
+    #[tokio::test]
+    async fn idle_beacon_seal_reopen_and_offline_verify_agree_across_config_and_observed_bounds() {
+        use logkeeper_contract::{CellId, ClockBounds, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::{FaultLog, MemoryLog};
+        use rtdb_value::timestamp::Timestamp;
+        use std::time::Duration;
+
+        let db = Uuid::from_u128(904);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|p| p.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let t1 = 100_000_000_i64;
+        {
+            let mut w = world.lock().unwrap();
+            w.silence([1; 32]);
+            w.silence([2; 32]);
+            w.set_time(t1);
+            w.set_clock_bounds(ClockBounds::DEFAULT); // keepers sign 1.5s ahead
+        }
+
+        // 1. Configured 3s vs signed 1.5s (F14-1 core pair):
+        //    live sample stays conservative (raw - 3s); sealed Beacon, reopen, and offline
+        //    certificate check all derive exact signed (raw - 1.5s).
+        let configured_3s = ClockBounds::new(500_000, 3_000_000, 500);
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let db_log = crate::PoolLog::over(
+            Arc::new(FaultLog::new(inner)),
+            world.lock().unwrap().segment_keys(),
+            verifier.clone(),
+            crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_3s),
+            scope.clone(),
+        ).database(db);
+        let cold = db_log.heads.birth(
+            &db_log.db,
+            logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = first.value.segment().unwrap();
+        let epoch = crate::WriterEpoch(first.version.0);
+        let seat1 = SeatedLog {
+            log: db_log.clone(),
+            writer: Arc::new(crate::seat::Seat::new(w1, Vec::new(), std::time::Instant::now)),
+            epoch,
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let log = SegmentLog::new(db)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(seat1.clone());
+
+        let sample = log.sample_idle_time().await.unwrap();
+        assert_eq!(sample.lower(), Timestamp(t1 - 3_000_000));
+        let framed = log
+            .frame_idle_beacon(Lsn(1), FrameCoordinates::default(), epoch, b"beacon-1", sample)
+            .await
+            .unwrap();
+        let stored = commitment::StoredFrame::decode(&framed.record.bytes).unwrap();
+        assert_eq!(stored.opening.header.idle_witness(), Some(Timestamp(t1 - 1_500_000)));
+        assert_eq!(
+            stored.opening.header.checked_idle_witness(&s1.genesis.header(), Lsn(1), verifier.as_ref()),
+            Some(Timestamp(t1 - 1_500_000)),
+        );
+        assert_eq!(framed.witnessed[0].safe_lower().as_micros(), t1 - 1_500_000);
+        assert_eq!(framed.witnessed[0].durable_fact().widened_under(), ClockBounds::DEFAULT);
+        log.append(vec![(Lsn(1), framed.record)]).await.unwrap();
+
+        // 2. Changed observed maxima (observed rises to 5s, then keepers return to 1.5s):
+        //    reopening Lsn(1) still succeeds, live sample stays conservative (raw - 5s), and
+        //    sealing Lsn(2) agrees with offline verification at signed (raw - 1.5s).
+        let signed_5s = ClockBounds::new(500_000, 5_000_000, 500);
+        let t2 = 120_000_000_i64;
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(t2);
+            w.set_clock_bounds(signed_5s);
+        }
+        let sample_5s = log.sample_idle_time().await.unwrap();
+        assert_eq!(sample_5s.lower(), Timestamp(t2 - 5_000_000));
+        assert_eq!(db_log.clock_bounds().max_ahead_us, 5_000_000);
+        let page1 = log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        assert_eq!(page1.records.len(), 1);
+        let unframed1 = unframe(&page1.records[0].1).unwrap();
+        assert_eq!(unframed1.witnessed[0].safe_lower().as_micros(), t1 - 1_500_000);
+        assert_eq!(unframed1.witnessed[0].durable_fact().widened_under(), ClockBounds::DEFAULT);
+
+        let t3 = 140_000_000_i64;
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(t3);
+            w.set_clock_bounds(ClockBounds::DEFAULT);
+        }
+        let sample_after_obs = log.sample_idle_time().await.unwrap();
+        assert_eq!(sample_after_obs.lower(), Timestamp(t3 - 5_000_000));
+        let framed2 = log
+            .frame_idle_beacon(Lsn(2), FrameCoordinates::default(), epoch, b"beacon-2", sample_after_obs)
+            .await
+            .unwrap();
+        let stored2 = commitment::StoredFrame::decode(&framed2.record.bytes).unwrap();
+        assert_eq!(
+            stored2.opening.header.checked_idle_witness(&s1.genesis.header(), Lsn(2), verifier.as_ref()),
+            Some(Timestamp(t3 - 1_500_000)),
+        );
+        log.append(vec![(Lsn(2), framed2.record)]).await.unwrap();
+
+        // 3. Cut/reopen under a different node deployment config (10s ahead) AND inverse bounds
+        //    (configured 500ms vs signed 4s on a rolled successor segment):
+        //    both historical Lsn(1..=2) Beacons reopen cleanly and the new segment widens by 4s.
+        let inner_reopen = MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let configured_500ms = ClockBounds::new(500_000, 500_000, 500);
+        let db_log_reopen = crate::PoolLog::over(
+            Arc::new(FaultLog::new(inner_reopen)),
+            world.lock().unwrap().segment_keys(),
+            verifier.clone(),
+            crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_500ms),
+            scope.clone(),
+        ).database(db);
+        let Sealed::Hot { head: second, writer: w2 } = db_log_reopen.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log_reopen.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s2 = second.value.segment().unwrap();
+        let epoch2 = crate::WriterEpoch(second.version.0);
+        let log_reopen = SegmentLog::new(db)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(SeatedLog {
+                log: db_log_reopen.clone(),
+                writer: Arc::new(crate::seat::Seat::new(w2, vec![s1.clone()], std::time::Instant::now)),
+                epoch: epoch2,
+                witnessed: Arc::new(crate::WitnessedTime::new()),
+            });
+        let reopened_tail = log_reopen.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        assert_eq!(reopened_tail.records.len(), 2);
+
+        let signed_4s = ClockBounds::new(500_000, 4_000_000, 500);
+        let t4 = 160_000_000_i64;
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(t4);
+            w.set_clock_bounds(signed_4s);
+        }
+        let inverse_sample = log_reopen.sample_idle_time().await.unwrap();
+        assert_eq!(inverse_sample.lower(), Timestamp(t4 - 4_000_000));
+        assert_eq!(db_log_reopen.clock_bounds().max_ahead_us, 4_000_000);
+        let framed3 = log_reopen
+            .frame_idle_beacon(s2.genesis.base, FrameCoordinates::default(), epoch2, b"beacon-3", inverse_sample)
+            .await
+            .unwrap();
+        let stored3 = commitment::StoredFrame::decode(&framed3.record.bytes).unwrap();
+        assert_eq!(
+            stored3.opening.header.checked_idle_witness(&s2.genesis.header(), s2.genesis.base, verifier.as_ref()),
+            Some(Timestamp(t4 - 4_000_000)),
+        );
+        assert_eq!(framed3.witnessed[0].durable_fact().widened_under(), signed_4s);
+
+        // 4. Tight signed-bounds cluster disagreement is NOT masked by a wider local config:
+        //    keepers sign 1.5s ahead / 500ms behind (2s band), node has 10s config, and keeper skew
+        //    exceeds the 2s signed band across all subsets of size n - f.
+        let inner_wide = MemoryLog::handle(
+            &world, [3; 32], NodeId(3), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let configured_10s = ClockBounds::new(10_000_000, 10_000_000, 500);
+        let db_log_wide = crate::PoolLog::over(
+            Arc::new(FaultLog::new(inner_wide)),
+            world.lock().unwrap().segment_keys(),
+            verifier,
+            crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_10s),
+            scope,
+        ).database(db);
+        let Sealed::Hot { head: third, writer: w3 } = db_log_wide.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log_wide.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s3 = third.value.segment().unwrap();
+        let members = s3.genesis.header().members;
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(180_000_000);
+            w.set_clock_bounds(ClockBounds::DEFAULT);
+            // Spread 3 keepers by 3s each (0, +3s, +6s): every 2-of-3 subset has spread >= 3s > 2s signed band.
+            w.skew(members[0].keeper, 0);
+            w.skew(members[1].keeper, 3_000_000);
+            w.skew(members[2].keeper, 6_000_000);
+        }
+        let log_wide = SegmentLog::new(db)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(SeatedLog {
+                log: db_log_wide,
+                writer: Arc::new(crate::seat::Seat::new(w3, vec![s1, s2], std::time::Instant::now)),
+                epoch: crate::WriterEpoch(third.version.0),
+                witnessed: Arc::new(crate::WitnessedTime::new()),
+            });
+        assert!(log_wide.sample_idle_time().await.is_err());
     }
 
     #[tokio::test]

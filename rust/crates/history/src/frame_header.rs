@@ -2,7 +2,7 @@
 
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
@@ -421,6 +421,65 @@ impl ContinuingHeader {
     }
 }
 
+/// Single pure derivation of an idle Beacon's authenticated X-7 widened lower
+/// bound from its committed signed rounds (`[unfolded_appends..., fresh]`).
+///
+/// Every round (`fresh` and each unfolded append round, including rolled-over
+/// predecessor tail segments) is verified against its segment header and
+/// `verifier`, and each keeper reading is widened purely by its own
+/// Ed25519-signed [`logkeeper_contract::ClockBounds`]. Neither process state
+/// nor node deployment configuration participates in the derivation, so writer
+/// sealing, log reopen/replay, and offline certificate verification derive the
+/// exact same [`logkeeper_contract::SafeLowerBound`].
+pub fn derive_idle_witness(
+    genesis: &SegmentHeader,
+    tail: Option<&BTreeMap<SegmentId, SegmentHeader>>,
+    rounds: &[IdleRound],
+    at: Lsn,
+    verifier: &dyn IdentityVerifier,
+) -> Option<logkeeper_contract::SafeLowerBound> {
+    let (fresh, appends) = rounds.split_last()?;
+    if !fresh.check(genesis, at, verifier)
+        || !appends.windows(2).all(|pair| pair[0].through < pair[1].through)
+    {
+        return None;
+    }
+    let fresh_nonce = fresh.stamps.nonce.as_ref()?;
+    let fresh_bound = fresh
+        .stamps
+        .authenticated_offline_bounds(genesis, fresh_nonce, verifier)
+        .ok()?
+        .lower_bound();
+    let mut proven_lo = fresh_bound.as_micros();
+    let mut union_bounds = fresh_bound.clock_bounds();
+    let mut referenced_older = BTreeSet::new();
+    for round in appends {
+        let segment = round.stamps.segment;
+        let header = if segment == genesis.id() {
+            Some(genesis)
+        } else {
+            referenced_older.insert(segment);
+            tail.and_then(|tail| tail.get(&segment))
+        }?;
+        if !round.check_append(genesis, header, at, verifier) {
+            return None;
+        }
+        let append_bound = round
+            .stamps
+            .authenticated_append_lower_bound(header, verifier)
+            .ok()?;
+        proven_lo = proven_lo.max(append_bound.as_micros());
+        union_bounds = union_bounds.union(append_bound.clock_bounds())?;
+    }
+    if !referenced_older
+        .into_iter()
+        .eq(tail.into_iter().flat_map(|t| t.keys().copied()))
+    {
+        return None;
+    }
+    logkeeper_contract::SafeLowerBound::from_widened(proven_lo, union_bounds)
+}
+
 impl FrameHeader {
     pub fn is_genesis(&self) -> bool {
         matches!(self, Self::Genesis { .. })
@@ -505,52 +564,42 @@ impl FrameHeader {
         }
     }
 
-    /// Verifies an idle Beacon header's signed rounds under `ClockBounds::DEFAULT`.
-    /// Prefer [`Self::checked_idle_witness_with_bounds`] when the segment's
-    /// configured [`logkeeper_contract::ClockBounds`] is available.
-    pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
-        // Passing `ClockBounds::EXACT` as the zero-floor identity of `union` derives
-        // the widened lower bound purely from each stamp's authenticated signed `clock_bounds`.
-        self.checked_idle_witness_with_bounds(genesis, at, verifier, logkeeper_contract::ClockBounds::EXACT)
+    /// Componentwise union of the authenticated keeper-signed [`logkeeper_contract::ClockBounds`]
+    /// across every stamp in [`Self::idle_rounds`], or `None` if no idle rounds or invalid bounds
+    /// are present.
+    pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_contract::ClockBounds> {
+        let bounds: Vec<logkeeper_contract::ClockBounds> = self
+            .idle_rounds()
+            .iter()
+            .flat_map(|round| round.stamps.stamps.iter().map(|stamp| stamp.clock_bounds))
+            .collect();
+        logkeeper_contract::ClockBounds::union_all(&bounds)
     }
 
-    /// Verifies an idle Beacon header's signed rounds and checks that its
-    /// authenticated `ContinuingTime::Idle` lower bound equals the exact X-7
-    /// widened lower bound (`a[n - 1 - f] - bounds.max_ahead_us`) across the
-    /// fresh round and every unfolded append round.
-    pub fn checked_idle_witness_with_bounds(
+    /// Verifies an idle Beacon header's signed rounds purely from each stamp's
+    /// authenticated keeper-signed [`logkeeper_contract::ClockBounds`] and
+    /// checks that `ContinuingTime::Idle` equals the exact derived lower bound.
+    pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
+        self.checked_idle_witness_bound(genesis, at, verifier).map(|bound| Timestamp(bound.as_micros()))
+    }
+
+    /// Verifies an idle Beacon header's signed rounds and returns its
+    /// authenticated [`logkeeper_contract::SafeLowerBound`] (carrying the union
+    /// of the signed keeper bounds) iff `ContinuingTime::Idle` equals the exact
+    /// derived lower bound from [`derive_idle_witness`].
+    pub fn checked_idle_witness_bound(
         &self,
         genesis: &SegmentHeader,
         at: Lsn,
         verifier: &dyn IdentityVerifier,
-        bounds: logkeeper_contract::ClockBounds,
-    ) -> Option<Timestamp> {
+    ) -> Option<logkeeper_contract::SafeLowerBound> {
         let Self::Continuing(next) = self else { return None };
         let lo = self.idle_witness()?;
-        let (fresh, appends) = self.idle_rounds().split_last()?;
-        let tail = next.idle_tail();
-        if self.segment() != genesis.id()
-            || !fresh.check(genesis, at, verifier)
-            || !appends.windows(2).all(|pair| pair[0].through < pair[1].through)
-        {
+        if self.segment() != genesis.id() {
             return None;
         }
-        let fresh_nonce = fresh.stamps.nonce.as_ref()?;
-        let mut proven = fresh
-            .stamps
-            .offline_bounds(genesis, fresh_nonce, verifier, bounds)
-            .ok()?
-            .earliest_end_us();
-        for round in appends {
-            let segment = round.stamps.segment;
-            let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) }?;
-            if !round.check_append(genesis, header, at, verifier) {
-                return None;
-            }
-            let append_lo = round.stamps.append_lower_bound(header, verifier, bounds).ok()?.as_micros();
-            proven = proven.max(append_lo);
-        }
-        (proven == lo.0).then_some(lo)
+        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, verifier)?;
+        (proven.as_micros() == lo.0).then_some(proven)
     }
 
     /// The version, header variant and hiding digest precede the time and coordinate flags.
