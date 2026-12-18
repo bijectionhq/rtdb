@@ -518,6 +518,12 @@ The historical `lastTx` bound and sample are unnecessary for receipt lookup at a
 `Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.
 `serialized_install` places the selected mutations between the actual earlier and later changes, and `owner_checkpoint` carries both projections across a cut.
 `non_idempotent_application` demonstrates that an illegal second record would double the accumulator.
+`System.Multi.Record` uses one partial owner codec on the authenticated frame.
+`transaction` binds the batch time, mapped version and actual operations, and `decoded` gives the event projection used by the journal.
+`SpeculativeHead::predecessor` supplies the read cut while `adapter_resolve/judgment.rs` sets global guard coverage through the preceding version.
+`Valid.serialized`, `original` and `Valid.writes` derive the replay order and the full operation list for the slot from the final historical input and the preceding fold.
+These laws do not reconstruct mutations from a retained answer.
+`equal_answers` and the native codec regressions in `transact/outcome.rs` separate those observations.
 The model takes the actual resolver's demand set, window configuration, guard result and faithful owner decode as inputs.
 Its selected mutations exclude refusal housekeeping and the proof does not verify codecs, quorum evidence or the resolver implementation.
 

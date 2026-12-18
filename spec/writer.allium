@@ -116,6 +116,15 @@
 -- Before taking the grant, the writer checks the staged write's transaction basis, receipt identity and absence from the deciding set.
 -- A mismatch leaves the grant, conflict window and deciding set untouched.
 -- A joined waiter reads its own anchored receipt after publication and never contributes a second application.
+-- The final read round uses the predecessor row cut and time, including earlier speculative transactions.
+-- Global guard evaluation covers the preceding database version, including controls since the last row decision.
+-- A mapped authenticated record determines the retained event, ordered application operations and affected catalog instruction together.
+-- Replay installs the operations of the selected arm in order, even when the answer alone cannot identify them.
+-- A recorded refusal occupies its slot without application writes and may carry internal retirement work.
+-- A successful empty keyed batch still occupies its slot.
+-- A control with no such decision consumes its position without supplying a new receipt.
+-- Only the original decision uses its admission sample and resolved read round to justify the grant.
+-- Recovery never infers those inputs from a retained receipt.
 -- A missing read, unrecorded refusal or failed admission contributes no journal decision.
 -- A recorded frameless refusal occupies the slot without selecting any application arm.
 -- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.

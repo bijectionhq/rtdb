@@ -954,6 +954,33 @@ mod tests {
     }
 
     #[test]
+    fn native_receipt_bytes_do_not_determine_ordered_effects() -> Result<()> {
+        use super::super::receipts::StoredReceipt;
+        use rtdb_format::log_record::AlignedRecordFacts;
+
+        let encode = |effects: Vec<Effect>| -> Result<_> {
+            let mut tx = record(effects.clone(), Metadata::default());
+            tx.receipt.outcome = Outcome::Then;
+            tx.receipt.erasure = None;
+            let bytes = TransactionRecord::Tx(tx).encode()?;
+            let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&bytes, &AlignedRecordFacts)?;
+            assert_eq!(decoded.effects(), effects.as_slice());
+            let row = StoredReceipt::of(decoded.receipt.clone(), &decoded)?.encode()?;
+            Ok((bytes, row))
+        };
+        let put = |id| Effect::Put {
+            table: TableRef::new("public", "docs"),
+            valid: Interval::ALL,
+            cells: StructFields::from([("_id".to_owned(), Value::I64(id))]),
+        };
+        let (forward, first) = encode(vec![put(1), put(2)])?;
+        let (reverse, second) = encode(vec![put(2), put(1)])?;
+        assert_ne!(forward, reverse);
+        assert_eq!(first, second);
+        Ok(())
+    }
+
+    #[test]
     fn an_aligned_record_round_trips_its_effects_receipt_and_admission() {
         let mut tx = record(every_effect(), Metadata::default());
         tx.census_moment = Timestamp(35);
