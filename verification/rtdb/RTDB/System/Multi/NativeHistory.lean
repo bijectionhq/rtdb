@@ -84,20 +84,28 @@ private def record (seg last : Nat) (w : Writer) (kind : Kind) : Writer :=
 private def group (w : Writer) (seg : Nat) (entries : List Kind) : Writer :=
   entries.foldl (record seg (w.tip + entries.length)) w
 
-private def predecessor (stream : StreamBasis) : Writer :=
+private def imported (stream : StreamBasis) : Writer :=
   let cold : Writer := ⟨stream, 0, stream.offset, 0, []⟩
-  group (group cold 1 [.imported]) 1 [.authorization, .sibling]
+  group cold 1 [.imported]
+
+private def predecessor (stream : StreamBasis) : Writer :=
+  group (imported stream) 1 [.authorization, .sibling]
 
 private def frozen (w : Writer) := w.entries.flatMap fun f => predecessorChanges f.kind
 
 /-- The nonempty boundary path. The file frontier stays on the last row,
 and root coverage stays on the fenced tip even as appends advance the writer. -/
+private def boundary (w : Writer) (seg : Nat) :=
+  group w seg [.boundary w.tip w.lastRow]
+
+private def publishCut (w current : Writer) (seg : Nat) (rows : List Change)
+    (dropSketches : Bool) : Writer :=
+  let tables := group current seg ((files rows).map fun t => .publish t w.lastRow)
+  let clean := if dropSketches then group tables seg [.sketchesDropped] else tables
+  group clean seg [.rootPublish w.tip (w.tip + w.stream.offset)]
+
 private def complete (w : Writer) (dropSketches : Bool) : Writer :=
-  let cut := group w 2 [.boundary w.tip w.lastRow]
-  let uploaded := files (frozen w)
-  let tables := group cut 2 (uploaded.map fun t => .publish t w.lastRow)
-  let clean := if dropSketches then group tables 2 [.sketchesDropped] else tables
-  group clean 2 [.rootPublish w.tip (w.tip + w.stream.offset)]
+  publishCut w (boundary w 2) 2 (frozen w) dropSketches
 
 def produce (image : HistoryA.ImageBinding) (birth : Option HistoryA.Birth)
     (base : Nat) (dropSketches : Bool) : Option (List Frame) := do
@@ -288,7 +296,7 @@ variable (row : Nat → R)
 
 private def initial : State R := Sys.init (fun _ => row 0) (fun _ _ => row 0)
 
-private def early : Run (initial row) :=
+private def born : Run (initial row) :=
   let k := push (start (initial row)) (.createKey _ 1 1 (some 0) rfl (by
     change 1 ∉ ([] : List Nat)
     decide))
@@ -299,8 +307,10 @@ private def early : Run (initial row) :=
     ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
   let birth := write w 1 oldGen 4 (row 1) rfl rfl (show 1 ≤ 6 by decide)
   let ack := accept birth 1 oldGen 1 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 1)
-  let first := commit ack 1 oldGen 4 1 rfl rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl 1) (Nat.le_refl 1)
-  let auth := write first 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 6 by decide)
+  commit ack 1 oldGen 4 1 rfl rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl 1) (Nat.le_refl 1)
+
+private def early : Run (initial row) :=
+  let auth := write (born row) 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 6 by decide)
   let pair := write auth 1 oldGen 4 (row 3) rfl rfl (show 3 ≤ 6 by decide)
   let u := accept pair 1 oldGen 2 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_succ 2)
   let v := accept u 1 oldGen 3 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 3)
