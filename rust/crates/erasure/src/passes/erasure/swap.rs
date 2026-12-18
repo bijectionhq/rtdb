@@ -7,7 +7,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
-use rtdb_unit_store::keyrings::{KeyringRegions, L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
@@ -137,7 +137,7 @@ impl<'a> EraseSwap<'a> {
 
     async fn record_unbounded_key_lease(&self, issuer: Uuid) -> Result<()> {
         let now = self.time.witness_scope().await?;
-        let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
         CollectionRecords::new(self.storage.store().as_ref())
             .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
             .await
@@ -534,7 +534,7 @@ impl<'a> EraseSwap<'a> {
 
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
     /// judged. Each is late where a keeper-witnessed lower bound on now, asked after it landed, is past
-    /// `erase_by − L_KEY`: a reused interval is widened down for the time since, so it bounds now all the same. With no
+    /// `erase_by − rate-adjusted key lease`: a reused interval is widened down for the time since, so it bounds now all the same. With no
     /// witness or with an interval spanning the deadline, this pass records the landing as unjudged for retry.
     pub(super) async fn judge_punctures(
         &self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
@@ -543,9 +543,15 @@ impl<'a> EraseSwap<'a> {
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = self.time.witness_scope().await;
         let progress = EraseProgressRecords::new(marking, domain);
-        let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
-        let witness = witnessed.as_ref().ok().map(|now| Witness { lower: now.lower(), upper: now.upper() });
-        let verdict = judge_deadline(deadline, witness);
+        let sample = witnessed.ok();
+        let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });
+        let verdict = match sample {
+            Some(now) => {
+                let wait = i64::try_from(now.key_lease_wait().as_micros()).unwrap_or(i64::MAX);
+                judge_deadline(Timestamp(erase_by.0.saturating_sub(wait)), witness)
+            }
+            None => DeadlineVerdict::Unjudged,
+        };
         if let Some(kind @ IncidentKind::PunctureUnjudged) = classify_deadline_incident(verdict) {
             if outcome.punctured > 0 {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));

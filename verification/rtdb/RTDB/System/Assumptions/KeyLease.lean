@@ -37,6 +37,58 @@ theorem epoch_key_lease_expires_after_forget
   have nanos := floorMicros_elapsed_lower_bound localElapsed
   omega
 
+/-- The non-overflowing branch of key_lease_wait_us.
+The division rounds up before adding LEASE_PRECISION_US. -/
+def keyLeaseWait (lease : Duration) (rate : Nat) : Nat :=
+  let scale := partsPerMillion - rate
+  (lease.microseconds * partsPerMillion + scale - 1) / scale + 1000
+
+private theorem key_lease_wait_covers_rounding (lease : Duration) {rate : Nat}
+    (valid : rate ≤ 5000) :
+    (lease.microseconds + 1) * partsPerMillion ≤
+      keyLeaseWait lease rate * (partsPerMillion - rate) := by
+  let scale := partsPerMillion - rate
+  let numerator := lease.microseconds * partsPerMillion + scale - 1
+  have large : 995000 ≤ scale := by unfold scale partsPerMillion; omega
+  have fraction := Nat.mod_lt numerator (show 0 < scale by omega)
+  have division := Nat.mod_add_div numerator scale
+  rw [Nat.mul_comm scale (numerator / scale)] at division
+  change _ ≤ (numerator / scale + 1000) * scale
+  rw [Nat.add_mul, Nat.add_mul]
+  have unround : numerator + 1 = lease.microseconds * partsPerMillion + scale := by
+    unfold numerator
+    omega
+  unfold partsPerMillion at unround ⊢
+  omega
+
+/-- A reader acquired before regional agreement cannot use its cached key at a
+later decryption once the stored deadline is past. The effective rate covers
+the reader's clock under X-5. The upper and lower bounds come from X-7. -/
+theorem regional_reader_expired
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (reader : env.Process) (lease : Duration) {requested settled upper lower now startNanos useNanos rate : Nat}
+    (before : requested ≤ settled) (postSettlement : settled ≤ upper)
+    (past : upper + keyLeaseWait lease rate ≤ lower) (witnessed : lower ≤ now)
+    (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
+    (requestSample : env.monotonicReading reader requested = startNanos / 1000)
+    (useSample : env.monotonicReading reader now = useNanos / 1000) :
+    ¬ Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
+  have elapsed : keyLeaseWait lease rate ≤ now - settled := by omega
+  have scale : partsPerMillion - rate ≤ partsPerMillion - params.rateErrorPpm := by omega
+  have wait := Nat.le_trans (key_lease_wait_covers_rounding lease valid) (Nat.mul_le_mul elapsed scale)
+  have expired := epoch_key_lease_expires_after_forget shared reader lease before
+    (show settled ≤ now by omega) requestSample useSample wait
+  intro live
+  have short : useNanos - startNanos < lease.microseconds * 1000 := live.2
+  omega
+
+example : keyLeaseWait (ofMillis 30_000) 5000 = 30_151_754 := by decide
+
+example : RateBound 5000 30_000_000 29_850_000 ∧
+    Serve.Lease.valid 0 29_850_000_000 30_000_000_000 := by
+  unfold RateBound Serve.Lease.valid
+  decide
+
 /-- After the rate-adjusted interval, the key lease has expired at decryption given the original authorization and clock samples. -/
 theorem destroyed_segment_key_lease_cannot_authorize_decryption
     (shared : Assumptions params env crashRestart storage objectStore deterministic)

@@ -375,7 +375,7 @@ pub struct EraseOutcome {
     pub sketch_pages: usize,
     /// The index sections it rewrote without the erased versions' entries.
     pub index_sections: usize,
-    /// When the punctures landed, where that was after `erase_by − L_KEY`.
+    /// When the punctures landed, where that was after `erase_by − rate-adjusted key lease`.
     pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
@@ -445,7 +445,7 @@ fn a_claimed_sweep_with_no_work_records_completion_only_if_no_pages_were_lost() 
 /// that ran the pass logs it and fires again; the work it reports is already done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureIncident {
-    /// The erase job's punctures for the erase at `position` of `issuer` landed at `landed`, after `erase_by − L_KEY`.
+    /// The erase job's punctures for the erase at `position` of `issuer` landed at `landed`, after `erase_by − rate-adjusted key lease`.
     PunctureLate { issuer: Uuid, position: u64, erase_by: Timestamp, landed: Timestamp },
     /// A disposed database's object, condemned by an erase due at `erase_by`, is still reached by the live database
     /// `reader` past that deadline.
@@ -505,7 +505,7 @@ impl ErasureIncident {
         let (kind, database) = match self {
             Self::PunctureLate { issuer, position, erase_by, landed } => {
                 tracing::error!(metric = IncidentKind::PunctureLate.metric(), %issuer, position, erase_by = erase_by.0,
-                    landed = landed.0, "An erase's punctures landed after erase_by - L_KEY");
+                    landed = landed.0, "An erase's punctures landed after erase_by - rate-adjusted key lease");
                 (IncidentKind::PunctureLate, Some(*issuer))
             }
             Self::ReachedPastDeadline { object, erase_by, reader } => {
@@ -1026,7 +1026,7 @@ impl Collector {
         crate::progress::EraseProgressRecords::new(marking, domain)
             .write(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
                 keyrings: evidence.keyrings_digest(),
-                lease_until: rtdb_log::WitnessedDeadline::after(self.time.witness_scope().await?, rtdb_unit_store::keyrings::L_KEY)?.as_micros(),
+                lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
             }).await?;
         Ok(true)
     }

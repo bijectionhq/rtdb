@@ -109,11 +109,16 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
         "as of before that version, neither the inherited nor the child's own erased version is read");
 }
 
-/// The erase's `erase_by − L_KEY`, by which its punctures land.
+/// The erase's `erase_by − rate-adjusted key lease`, by which its punctures land.
 async fn puncture_deadline(cell: &Cell) -> i64 {
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let erase_by = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
-    erase_by.0 - i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap()
+    erase_by.0 - key_lease_wait(cell).await
+}
+
+async fn key_lease_wait(cell: &Cell) -> i64 {
+    let now = cell.keeper_time(DATABASE).witness_scope().await.unwrap();
+    i64::try_from(now.key_lease_wait().as_micros()).unwrap()
 }
 
 #[tokio::test]
@@ -3318,7 +3323,7 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
     ));
-    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    cell.advance_by(key_lease_wait(&cell).await + 1_000);
     assert_eq!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Settled,
@@ -3392,7 +3397,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
     ));
-    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    cell.advance_by(key_lease_wait(&cell).await + 1_000);
     assert_eq!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Settled,
@@ -3591,7 +3596,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
         ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
     ));
 
-    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    cell.advance_by(key_lease_wait(&cell).await + 1_000);
     assert_eq!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Settled,
@@ -3654,7 +3659,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     late_tag.release_all().await.unwrap();
     cell.storage.units().keys().retire(late_ring).await.unwrap();
     let now = cell.keeper_time(DATABASE).witness_scope().await.unwrap();
-    let lease_deadline = rtdb_log::WitnessedDeadline::after(now, rtdb_unit_store::keyrings::L_KEY).unwrap();
+    let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now).unwrap();
     records.record_retired_key_leases(DATABASE, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now)).await.unwrap();
 
     // Before L_KEY expires: review_images holds on KeyLease (NOT Unregistered and NOT Upload).
@@ -3668,7 +3673,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     assert!(!cell.stored(&census_page).await, "superseded census snapshot reclaimed in live writer epoch");
     assert!(!cell.stored(&late_page).await, "late-completed retired-keyring catalog page swept by collection");
 
-    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    cell.advance_by(key_lease_wait(&cell).await + 1_000);
     assert_eq!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Settled,

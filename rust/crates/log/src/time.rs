@@ -596,6 +596,22 @@ mod tests {
     }
 
     #[test]
+    fn regional_key_deadline_covers_slow_readers_until_the_lower_bound_reaches_it() {
+        let bounds = ClockBounds::new(120_000_000, 120_000_000, 5_000).unwrap();
+        let sample = |lo, hi| Witnessed::from_verified_with_policy_and_origin(
+            Timestamp(lo), Timestamp(hi), ClockBounds::DEFAULT, bounds,
+            EvidenceOrigin::Online { round_duration_us: 10 },
+        ).unwrap();
+        let deadline = WitnessedDeadline::after_key_lease(sample(90, 100)).unwrap();
+        let until = 100 + 30_150_754 + 1_000;
+        assert_eq!(deadline.as_micros(), until);
+        assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), Verdict::NotYet);
+        assert_eq!(deadline.judge(sample(until - 1, until)), Verdict::Undetermined);
+        assert_eq!(deadline.judge(sample(until, until)), Verdict::Past);
+        assert!(WitnessedDeadline::after_key_lease(sample(i64::MAX - 1, i64::MAX)).is_err());
+    }
+
+    #[test]
     fn witnessed_rejects_inverted_interval() {
         let err = Witnessed::from_verified_with_bounds(Timestamp(200), Timestamp(100), ClockBounds::DEFAULT).unwrap_err();
         assert_eq!(err.code.name, "rtdb.clock/unwitnessed");

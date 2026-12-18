@@ -818,6 +818,9 @@ rule FamilyEraseCompletesInTwoPhases {
     -- An issuer-only pass needs no claim unless an earlier pass named other members.
     -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
     -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
+    -- For each image, swap and staged payload, add the boot-clock lease inflated by the round's effective rate bound and timer precision to the witnessed upper bound.
+    -- Sample after regional settlement and retain the deadline until a witnessed lower bound reaches it.
+    -- The puncture budget reserves the same adjusted lease interval before erase_by.
     -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.
     -- Negative evidence uses the file's Bloom filter and exact unit set, fail-safe.
     -- A database whose retained roots supply only negative evidence is clear, and one with no live root is retired.
@@ -1089,7 +1092,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The interval between that witness and the conditional write must fit inside the margin.
 -- Audit and retry follow the previous data identity through each metadata replacement and preserve outside-subtree readers.
 -- Missing key evidence cannot stand for a positively punctured object.
--- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with an upper-bound-plus-L_KEY deadline sampled after regional agreement.
+-- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with an rate-adjusted key lease deadline sampled after regional agreement.
 -- ImagesRetired for a live member covers exactly that digest and a witnessed lower bound reaching every recorded deadline for it.
 -- A later intent even on the same ring reopens this physical surface.
 -- Purged can report pending surfaces until these reviews complete and cannot then be archived as settled.

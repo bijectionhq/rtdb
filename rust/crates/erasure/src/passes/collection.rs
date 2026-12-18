@@ -41,7 +41,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pa
 use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::{KeyringRegions, L_KEY};
+use rtdb_unit_store::keyrings::KeyringRegions;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
@@ -1293,7 +1293,7 @@ impl Reclamation<'_> {
             return Ok(());
         }
         let now = self.time.witness_scope().await?;
-        let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
         let leases: Vec<RetiredKeyLease> = scopes.iter().copied()
             .map(|scope| RetiredKeyLease { scope, lease_deadline })
             .collect();

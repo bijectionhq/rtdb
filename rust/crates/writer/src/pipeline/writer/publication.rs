@@ -33,7 +33,7 @@ async fn record_unbounded_key_lease(
     store: &Arc<UnitStore>, database: Uuid, time: &rtdb_log::KeeperTime,
 ) -> Result<()> {
     let now = time.witness_scope().await?;
-    let lease_deadline = rtdb_log::WitnessedDeadline::after(now, rtdb_unit_store::keyrings::L_KEY)?;
+    let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;
     CollectionRecords::new(store)
         .record_retired_key_leases(
             database,
