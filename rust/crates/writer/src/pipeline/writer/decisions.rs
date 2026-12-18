@@ -1121,7 +1121,8 @@ async fn resolve_reads(
                 if let Some(check) = reservation {
                     order_local_candidate(&candidate, check, &reads, &head, buffers).await?;
                 }
-                admission.hold_staged(candidate.write().retained_batch_bytes())?;
+                drop(reads);
+                let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
                 return Ok(Resolution::Complete(SpeculationDecision::Append(candidate), admission));
             }
             decided => return Ok(Resolution::Complete(decided, admission)),

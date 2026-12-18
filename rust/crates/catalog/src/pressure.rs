@@ -107,7 +107,7 @@ impl UnpublishedBudget {
             .map_err(WritePressure::into_anomaly)?;
         let reservation = self.reserve(batch)?;
         drop(live);
-        Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0, ceiling: None })
+        Ok(Admission { scope: Scope::Unpublished { budget: Arc::clone(self), batch }, reservation, charged: 0, ceiling: None })
     }
 
     fn reserve(&self, bytes: u64) -> Result<MemoryReservation> {
@@ -144,7 +144,7 @@ pub struct Admission {
 #[derive(Debug)]
 enum Scope {
     /// A batch's admission: growth is checked against `U`.
-    Unpublished(Arc<UnpublishedBudget>),
+    Unpublished { budget: Arc<UnpublishedBudget>, batch: u64 },
     /// A read's: growth is checked by the budget the reservation was taken from, and never touches `U`.
     Read,
     /// A typed read's, checked as [`Scope::Read`] is. It holds the rows it fetched together with the groups, hits and
@@ -176,7 +176,7 @@ impl Admission {
     /// refuses past it the same way, whichever path charges.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
         let charged = self.charged.checked_add(bytes).ok_or_else(|| match &self.scope {
-            Scope::Unpublished(_) => WritePressure::UnpublishedBytes.into_anomaly(),
+            Scope::Unpublished { .. } => WritePressure::UnpublishedBytes.into_anomaly(),
             Scope::Read | Scope::Typed => Anomaly::from_code(
                 crate::errors::READ_ADMISSION,
                 "A read's charge exceeds addressable memory",
@@ -187,7 +187,7 @@ impl Admission {
         }
         if charged > self.reserved() {
             match &self.scope {
-                Scope::Unpublished(budget) => budget.grow(&mut self.reservation, charged)?,
+                Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, charged)?,
                 Scope::Read | Scope::Typed => self.reservation.grow_to(usize::try_from(charged)
                     .map_err(|_| Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"))?)?,
             }
@@ -201,7 +201,7 @@ impl Admission {
     /// A typed read charges them, so its speculative ceiling bounds them too.
     pub fn hold_prefetched(&mut self, more: usize) -> Result<()> {
         if matches!(self.scope, Scope::Typed) { return self.charge(more as u64); }
-        let unpublished = matches!(self.scope, Scope::Unpublished(_));
+        let unpublished = matches!(self.scope, Scope::Unpublished { .. });
         let Some(target) = self.reservation.bytes().checked_add(more) else {
             return Err(if unpublished {
                 WritePressure::UnpublishedBytes.into_anomaly()
@@ -219,7 +219,7 @@ impl Admission {
     /// charged to it, and what `U` has left. A read's admission bounds nothing it stages.
     pub fn staging_room(&self) -> u64 {
         match &self.scope {
-            Scope::Unpublished(budget) => {
+            Scope::Unpublished { budget, .. } => {
                 let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
                 self.reserved().saturating_sub(self.charged).saturating_add(free)
             }
@@ -233,9 +233,21 @@ impl Admission {
         let to = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
         if to <= self.reserved() { return Ok(()); }
         match &self.scope {
-            Scope::Unpublished(budget) => budget.grow(&mut self.reservation, to),
+            Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, to),
             Scope::Read | Scope::Typed => Ok(()),
         }
+    }
+
+    /// After dropping the decision's read set, keep the request and staged rows funded through apply.
+    /// Check the peak first, while read charges still count against the unpublished limit.
+    pub fn finish_staged(mut self, bytes: u64) -> Result<Self> {
+        self.hold_staged(bytes)?;
+        if let Scope::Unpublished { batch, .. } = self.scope {
+            let retained = batch.max(bytes);
+            self.reservation.shrink_to(usize::try_from(retained).expect("held reservation fits usize"))?;
+            self.charged = 0;
+        }
+        Ok(self)
     }
 
     /// Returns charged read bytes once the decision or operator that needed them has finished.
@@ -259,7 +271,7 @@ impl rtdb_typed::read::Admission for Admission {
     fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
     fn headroom(&self) -> Option<u64> {
         let room = match &self.scope {
-            Scope::Unpublished(_) => self.staging_room(),
+            Scope::Unpublished { .. } => self.staging_room(),
             Scope::Read | Scope::Typed => self.reserved().saturating_sub(self.charged)
                 .saturating_add(self.reservation.budget().available_bytes() as u64),
         };
@@ -345,6 +357,23 @@ mod tests {
         assert_eq!(budget.unpublished(), 100);
         let refused = admission.hold_staged(66).unwrap_err();
         assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes));
+    }
+
+    #[test]
+    fn finishing_a_decision_returns_only_read_credit_and_checks_the_peak() {
+        let budget = UnpublishedBudget::new(LIMITS).unwrap();
+        let mut first = budget.admit(10, 0).unwrap();
+        first.charge(75).unwrap();
+        let first = first.finish_staged(25).unwrap();
+        assert_eq!((first.charged(), budget.unpublished()), (0, 25));
+        let mut second = budget.admit(30, 0).unwrap();
+        second.charge(60).unwrap();
+        let second = second.finish_staged(5).unwrap();
+        assert_eq!((second.reserved(), budget.unpublished()), (30, 55));
+        let mut third = budget.admit(1, 0).unwrap();
+        third.charge(40).unwrap();
+        assert_eq!(third.finish_staged(6).unwrap_err().overload(), Some(Overload::UnpublishedBytes));
+        assert_eq!(budget.unpublished(), 55);
     }
 
     #[test]

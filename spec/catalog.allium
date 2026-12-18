@@ -28,6 +28,8 @@
 -- Local history pruning uses the retained catalog's safe floor.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
 -- New files admitted from a fork invalidate inherited pruning evidence.
+-- Unpublished admission checks the combined peak of decision reads and staged rows before releasing read credit.
+-- The reservation then covers at least the larger of the original request and the staged rows until apply.
 -- Catalog admission requires each live file's trie key and retains its parsed data-through version.
 -- A fork or restore read judges an inherited file by its admitted data-through version.
 -- Every new data segment carries a filter of the erased-unit digests attached to its written put versions.

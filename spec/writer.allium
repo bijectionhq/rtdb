@@ -590,6 +590,7 @@ rule GroupCommitQueuedWrites {
     -- A failed refresh or an exhausted allowance pins the ordered turn through further read rounds, as do serial decisions and orders requiring publication or fence drain checks.
     -- An ordered read failure takes no position.
     -- Each preparation owns its read budget and each pinned round charges the same write admission.
+    -- After dropping the completed decision's read set the writer releases its temporary read credit.
     -- Only the ordered decision can install a candidate.
     -- The decision is the one the writer would take reading every key at its head.
     -- A decision that lands a row carrying a unit reads that unit's erased-unit marker (erasure.allium ErasedUnitsStayClosed); an erase staged since the snapshot touched it, so a write prefetched before the erase is refused Erased, alone, while its batch-mates decide as before.
