@@ -9,8 +9,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_maintenance::jobs::SuccessorSource;
-use rtdb_store::register::{Cell, Db, RegisterStore};
-use rtdb_typed::reservation::ChargingLimits;
+use rtdb_store::register::RegisterStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys};
 use rtdb_lineage::lineage_secrets;
@@ -18,9 +17,11 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+use crate::parked_floor::{ParkedFloor, ParkedFloorParts};
 use crate::pipeline::WriterCore;
 use crate::reclaim::DomainReclaim;
 use crate::{WriterOptions, WriterHandle};
+pub use crate::policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
 
 /// What every database an opener opens shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -79,27 +80,6 @@ impl DatabaseSettings {
         }
     }
 }
-
-/// Narrow port for reading a database's monotone keeper-witnessed census read fence
-/// (`ControlFamily::CensusFence`, owned by `rtdb-cell`).
-#[async_trait::async_trait]
-pub trait CensusFenceReader: Send + Sync {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
-}
-
-/// Reads the absolute stock policy assigned by the cell's control authority to one database.
-#[async_trait::async_trait]
-pub trait ReservationLimitsReader: Send + Sync {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>>;
-}
-
-#[derive(Clone)]
-pub enum ReservationPolicy {
-    Fixed(Option<ChargingLimits>),
-    Controlled(Arc<dyn ReservationLimitsReader>),
-}
-
-
 
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone, Default)]
@@ -565,6 +545,35 @@ impl DatabaseOpener {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
     }
 
+    /// Builds a standalone parked-floor reader backed by this opener's domain stores and settings,
+    /// decoupled from writer construction.
+    pub fn parked_floor(&self) -> ParkedFloor {
+        ParkedFloor::new(ParkedFloorParts {
+            domain: self.domain.clone(),
+            units: self.units.clone(),
+            store: Arc::clone(&self.store),
+            keys: Arc::clone(&self.keys),
+            incidents: Arc::clone(&self.incidents),
+            monotonic: Arc::clone(&self.settings.monotonic),
+            wall: Arc::clone(&self.settings.wall),
+            memory: Arc::clone(&self.settings.memory),
+            cache_bytes: self.settings.cache_bytes,
+            buffer_bytes: self.settings.buffer_bytes,
+            buffer_budget: Arc::clone(self.buffers.budget()),
+            page_cache: Arc::clone(&self.page_cache),
+            lineage_secrets: Arc::clone(&self.settings.lineage_secrets),
+            fold_meta_limits: self.settings.fold_meta_limits,
+            adapter_receipt_retention: self.settings.adapter_receipt_retention,
+            erase_ledger_bytes: self.settings.erase_ledger_bytes,
+            successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
+            masking_marks: self.ports.masking_marks.clone(),
+            row_deadline_store: self.ports.row_deadline_store.clone(),
+            due_reporter: self.ports.due_reporter.clone(),
+            frame_facts: self.frame_facts(),
+            head_codec: self.head_codec(),
+        })
+    }
+
     /// The newest root object of `db` in this domain's units: a root it cut, or the birth root it was created with.
     pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdImage>> {
         rtdb_fold_persisted::durable_roots::newest_object(self.store.as_ref(), db).await
@@ -577,8 +586,8 @@ impl DatabaseOpener {
     }
 }
 
-/// Each database the opener opens asks the domain's [`DomainReclaim`] through this port, passing the opener, through
-/// which collection reads a parked database's floor.
+/// Each database the opener opens asks the domain's [`DomainReclaim`] through this port, supplying a standalone
+/// [`ParkedFloor`] reader so collection inspects parked floors independently of the opener.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
@@ -588,12 +597,12 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     async fn collect(
         &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        self.reclaim.collect(self, log, head).await
+        self.reclaim.collect(&self.parked_floor(), log, head).await
     }
 
 
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reclaim.run_erasures(self, time, issuer).await
+        self.reclaim.run_erasures(&self.parked_floor(), time, issuer).await
     }
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
@@ -603,7 +612,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     async fn dispose_ended(
         &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
-        self.reclaim.dispose_ended(self, pool, ended).await
+        self.reclaim.dispose_ended(&self.parked_floor(), pool, ended).await
     }
 
 }
@@ -681,13 +690,13 @@ mod tests {
         }
 
         async fn collect(
-            &self, _: &DatabaseOpener, _: &rtdb_log::DatabaseLog,
+            &self, _: &ParkedFloor, _: &rtdb_log::DatabaseLog,
             _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         ) -> Result<()> {
             unreachable!()
         }
 
-        async fn run_erasures(&self, _: &DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+        async fn run_erasures(&self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
             unreachable!()
         }
     }

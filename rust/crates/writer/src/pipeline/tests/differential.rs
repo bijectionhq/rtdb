@@ -225,10 +225,10 @@ struct NoopCollection;
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     async fn collect(
-        &self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::DatabaseLog,
+        &self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> { Ok(()) }
-    async fn run_erasures(&self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {

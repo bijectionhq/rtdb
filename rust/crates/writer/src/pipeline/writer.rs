@@ -86,6 +86,14 @@ pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES,
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
+#[derive(Clone, Copy)]
+pub struct AnchoredReceipt<'a> {
+    pub key: &'a rtdb_value::retry_identity::RetryIdentity,
+    pub namespace: Option<[u8; 32]>,
+    pub anchor: rtdb_value::id::Place,
+    pub wanted: rtdb_tx::transact::ReceiptMatch,
+}
+
 enum Submission {
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
@@ -2608,11 +2616,11 @@ impl Writes<'_> {
     pub(super) async fn anchored_receipt(
         &mut self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
-        self.base_anchored_receipt(crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted }).await
+        self.base_anchored_receipt(AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
 
-    async fn base_anchored_receipt(&mut self, query: crate::runtime::AnchoredReceipt<'_>) -> Result<Receipt> {
-        let crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted } = query;
+    async fn base_anchored_receipt(&mut self, query: AnchoredReceipt<'_>) -> Result<Receipt> {
+        let AnchoredReceipt { key, namespace, anchor, wanted } = query;
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }

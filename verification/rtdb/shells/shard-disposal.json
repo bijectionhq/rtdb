@@ -23,7 +23,7 @@
         "rust/crates/cell/src/erasure_bridge.rs"
       ],
       "require": {
-        "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async\\s+fn\\s+dispose_ended\\([\\s\\S]*?match\\s+self\\.dispose\\(opener,\\s+pool,\\s+ended\\)\\.await\\?\\s+\\{\\s+DisposalStep::Gone\\s+=>\\s+DisposalProgress::Gone,\\s+DisposalStep::Deferred\\s+\\|\\s+DisposalStep::Remaining\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DisposalProgress::Pending,"
+        "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async\\s+fn\\s+dispose_ended\\([\\s\\S]*?match\\s+self\\.reach\\.dispose\\(&self\\.erasure_for\\(floor\\),\\s+pool,\\s+ended\\)\\.await\\?\\s+\\{\\s+DisposalStep::Gone\\s+=>\\s+DisposalProgress::Gone,\\s+DisposalStep::Deferred\\s+\\|\\s+DisposalStep::Remaining\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DisposalProgress::Pending,"
       }
     }
   ]

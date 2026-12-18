@@ -17,7 +17,7 @@ use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, reclaim::DomainReclaim};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, ParkedFloor, reclaim::DomainReclaim};
 use uuid::Uuid;
 
 /// Passive port answering whether a database's terminal decision retains its root through `through`.
@@ -94,6 +94,11 @@ impl DomainCollection {
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
     pub fn erasure(&self, opener: &DatabaseOpener) -> ErasureStorage {
+        self.erasure_for(&opener.parked_floor())
+    }
+
+    /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `floor`.
+    pub fn erasure_for(&self, floor: &ParkedFloor) -> ErasureStorage {
         ErasureStorage::new(
             self.domain.clone(),
             Arc::clone(&self.store),
@@ -103,11 +108,11 @@ impl DomainCollection {
             self.units.clone(),
             self.registers.clone(),
             Arc::clone(&self.incidents),
-            Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
+            Arc::new(OpenedParkedFloor { floor: floor.clone(), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        ).with_masking_marks(opener.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
-            .with_frame_facts(opener.frame_facts())
-            .with_head_codec(opener.head_codec())
+        ).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
+            .with_frame_facts(floor.frame_facts())
+            .with_head_codec(floor.head_codec())
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
@@ -169,15 +174,15 @@ impl DomainReclaim for DomainCollection {
         self.retirement_windows.map(rtdb_erase_ledger::retirement::EnabledRetirement::windows)
     }
 
-    async fn collect(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-        self.reach.collect(&self.erasure(opener), log, head).await
+    async fn collect(&self, floor: &ParkedFloor, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+        self.reach.collect(&self.erasure_for(floor), log, head).await
     }
 
 
-    async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        let storage = self.erasure(opener);
+    async fn run_erasures(&self, floor: &ParkedFloor, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+        let storage = self.erasure_for(floor);
         let collector = rtdb_erasure::Collector::over(&storage, time.clone());
-        let collector = if let Some(reporter) = opener.due_reporter() {
+        let collector = if let Some(reporter) = floor.due_reporter() {
             collector.with_follow_ups(Arc::new(FollowUpDues { reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned() }))
         } else {
             collector
@@ -190,9 +195,9 @@ impl DomainReclaim for DomainCollection {
         self.reach.behind().of(database)
     }
 
-    async fn dispose_ended(&self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+    async fn dispose_ended(&self, floor: &ParkedFloor, pool: &PoolLog, ended: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
         use rtdb_writer::reclaim::DisposalProgress;
-        Ok(match self.dispose(opener, pool, ended).await? {
+        Ok(match self.reach.dispose(&self.erasure_for(floor), pool, ended).await? {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
         })
@@ -245,11 +250,11 @@ impl Default for ReadOnlyReclaim {
 
 #[async_trait::async_trait]
 impl DomainReclaim for ReadOnlyReclaim {
-    async fn collect(&self, _: &DatabaseOpener, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
+    async fn collect(&self, _: &ParkedFloor, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
-    async fn run_erasures(&self, _: &DatabaseOpener, _: &KeeperTime, _: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
     }
 }
@@ -264,17 +269,16 @@ impl SuccessorSource for ReadOnlyReclaim {
     }
 }
 
-/// A parked database's floor, read by opening it at its head through the domain's opener.
+/// A parked database's floor, read independently of the writer opener through [`ParkedFloor`].
 struct OpenedParkedFloor {
-    opener: DatabaseOpener,
+    floor: ParkedFloor,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
 }
 
 #[async_trait::async_trait]
 impl ParkedFloorReader for OpenedParkedFloor {
     async fn retention_floor(&self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: Timestamp) -> Result<RestorableFloor> {
-        let database = self.opener.reader_at_head(log.clone(), head.clone(), self.opener.store().as_ref(), None).await?;
-        database.retention_floor(Some(witnessed)).await
+        self.floor.retention_floor(log, head, witnessed).await
     }
 
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {

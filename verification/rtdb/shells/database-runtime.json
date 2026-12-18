@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let opening = crate::runtime::AuthenticatedOpening::from_head\\(db\\.database_id\\(\\), &db\\.head\\(\\)\\.meta\\);\\s*finish\\(db, status, reply, Ok\\(opening\\)\\);"
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedHeadMeta\\(reply\\) => \\{\\s*let meta = Arc::clone\\(&db\\.head\\(\\)\\.meta\\);\\s*finish\\(db, status, reply, Ok\\(meta\\)\\);"
       }
     },
     {

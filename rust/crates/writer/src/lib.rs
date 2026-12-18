@@ -8,12 +8,16 @@ pub mod incidents;
 pub mod flush_cut;
 pub mod image_export;
 pub mod opener;
+pub mod parked_floor;
+pub mod policy;
 pub mod publication;
 pub mod runtime;
 mod pipeline;
 pub mod speculation;
 
-pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, ReservationLimitsReader, ReservationPolicy};
+pub use opener::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts};
+pub use parked_floor::{ParkedFloor, ParkedFloorParts};
+pub use policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
     Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };

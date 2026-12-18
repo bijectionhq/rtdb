@@ -13,11 +13,11 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::ForkCut;
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, ParkedFloor, PoolPorts, WriterHandle};
 
 use super::cell_logs::CellLogs;
 
-struct TestParkedFloor(DatabaseOpener);
+struct TestParkedFloor(ParkedFloor);
 
 #[async_trait::async_trait]
 impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
@@ -27,8 +27,7 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         witnessed: rtdb_value::timestamp::Timestamp,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
-        let database = self.0.reader_at_head(log.clone(), head.clone(), self.0.store().as_ref(), None).await?;
-        database.retention_floor(Some(witnessed)).await
+        self.0.retention_floor(log, head, witnessed).await
     }
 
     async fn retains_terminal_root(&self, _: uuid::Uuid, _: u64) -> rtdb_value::error::Result<bool> {
@@ -36,36 +35,35 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
     }
 }
 
-/// The domain's passes over `opener`'s units, reading at most `erase_audit_pages` pages for one erase audit and retiring
+/// The domain's passes over `floor`'s units, reading at most `erase_audit_pages` pages for one erase audit and retiring
 /// objects through the leaf's retirement.
-fn erasure_storage(opener: &DatabaseOpener, collection: &TestCollection, erase_audit_pages: usize) -> rtdb_erasure::ErasureStorage {
-    erasure_storage_at(opener, collection, erase_audit_pages, Arc::clone(opener.store()), opener.units().clone())
+fn erasure_storage(floor: &ParkedFloor, collection: &TestCollection, erase_audit_pages: usize) -> rtdb_erasure::ErasureStorage {
+    erasure_storage_at(floor, collection, erase_audit_pages, Arc::clone(floor.store()), floor.units().clone())
 }
 
 fn erasure_storage_at(
-    opener: &DatabaseOpener, collection: &TestCollection, erase_audit_pages: usize, store: Arc<UnitStore>, units: UnitStore,
+    floor: &ParkedFloor, collection: &TestCollection, erase_audit_pages: usize, store: Arc<UnitStore>, units: UnitStore,
 ) -> rtdb_erasure::ErasureStorage {
-    let settings = opener.settings();
     rtdb_erasure::ErasureStorage::new(
-        opener.domain(),
+        floor.domain(),
         store,
-        Arc::clone(opener.keys()),
+        Arc::clone(floor.keys()),
         rtdb_erasure::ErasureOptions {
-            cache_bytes: settings.cache_bytes,
-            memory: Arc::clone(&settings.memory),
-            buffer_bytes: settings.buffer_bytes,
-            monotonic: Arc::clone(&settings.monotonic),
-            wall: Arc::clone(&settings.wall),
+            cache_bytes: floor.cache_bytes(),
+            memory: Arc::clone(floor.memory()),
+            buffer_bytes: floor.buffer_bytes(),
+            monotonic: Arc::clone(floor.monotonic()),
+            wall: Arc::clone(floor.wall()),
             disposal_pace: Duration::from_secs(60),
-            lineage_secrets: Arc::clone(&settings.lineage_secrets),
-            erase_ledger_bytes: settings.erase_ledger_bytes,
+            lineage_secrets: Arc::clone(floor.lineage_secrets()),
+            erase_ledger_bytes: floor.erase_ledger_bytes(),
             erase_audit_pages,
         },
         collection.families.clone(),
         units,
         collection.registers.clone(),
-        Arc::clone(opener.incidents()),
-        Arc::new(TestParkedFloor(opener.clone())),
+        Arc::clone(floor.incidents()),
+        Arc::new(TestParkedFloor(floor.clone())),
         collection.objects.clone(),
     )
 }
@@ -95,16 +93,16 @@ impl TestCollection {
 impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
     async fn collect(
         &self,
-        opener: &DatabaseOpener,
+        floor: &ParkedFloor,
         log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> rtdb_value::error::Result<()> {
-        let erasure = erasure_storage(opener, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
+        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
         self.reach.collect(&erasure, log, head).await
     }
 
-    async fn run_erasures(&self, opener: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: uuid::Uuid) -> rtdb_value::error::Result<()> {
-        let erasure = erasure_storage(opener, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
+    async fn run_erasures(&self, floor: &ParkedFloor, time: &rtdb_log::KeeperTime, issuer: uuid::Uuid) -> rtdb_value::error::Result<()> {
+        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
         self.reach.run_erasures(&erasure, time, issuer).await
     }
 }
@@ -249,12 +247,12 @@ impl Cell {
 
     /// [`Self::erasure`], reading at most `pages` pages for one erase audit.
     pub fn erasure_auditing(&self, pages: usize) -> rtdb_erasure::ErasureStorage {
-        erasure_storage(&self.storage, &self.collection, pages)
+        erasure_storage(&self.storage.parked_floor(), &self.collection, pages)
     }
 
     pub fn erasure_from_node(&self, keyrings: Arc<UnitKeyrings>) -> rtdb_erasure::ErasureStorage {
         let units = self.node(keyrings);
-        erasure_storage_at(&self.storage, &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units)
+        erasure_storage_at(&self.storage.parked_floor(), &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units)
     }
 
     pub fn ledger_lists(&self) -> u64 {

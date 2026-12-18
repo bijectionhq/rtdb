@@ -45,9 +45,10 @@ pub trait WriterReclaim: Send + Sync {
 
 }
 
-/// The domain's collection and erase passes, as a [`crate::DatabaseOpener`]'s databases ask for them through
-/// [`WriterReclaim`], and the successors its erase jobs recorded, which every database's heads and jobs read its files
-/// through. Each call names the opener, through which collection opens a parked database to read its floor.
+/// The domain's collection and erase passes, as a writer asks for them through [`WriterReclaim`],
+/// and the successors its erase jobs recorded, which every database's heads and jobs read its files
+/// through. Each call supplies a standalone [`crate::parked_floor::ParkedFloor`] reader so
+/// collection reads a parked database's floor independently of the writer opener.
 #[async_trait::async_trait]
 pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
@@ -56,13 +57,13 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.
     async fn collect(
-        &self, opener: &crate::DatabaseOpener, log: &rtdb_log::DatabaseLog,
+        &self, floor: &crate::parked_floor::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()>;
 
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
-    async fn run_erasures(&self, opener: &crate::DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
+    async fn run_erasures(&self, floor: &crate::parked_floor::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
     /// standing, so every database of it is on track and none is throttled.
@@ -71,11 +72,11 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
         Arc::default()
     }
 
-    /// [`WriterReclaim::dispose_ended`] over `opener`. A domain that disposes of no database leaves the disposal pending.
+    /// [`WriterReclaim::dispose_ended`] over `floor`. A domain that disposes of no database leaves the disposal pending.
     async fn dispose_ended(
-        &self, opener: &crate::DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+        &self, floor: &crate::parked_floor::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<DisposalProgress> {
-        let _ = (opener, pool, ended);
+        let _ = (floor, pool, ended);
         Ok(DisposalProgress::Pending)
     }
 

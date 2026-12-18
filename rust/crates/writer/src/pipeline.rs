@@ -12,7 +12,7 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
-use crate::{runtime, speculation::SpeculativeHead};
+use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
@@ -132,7 +132,7 @@ pub struct WriterOptions {
     /// `None` leaves them listing the ledgers on every read.
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
-    pub census_fence_reader: Option<Arc<dyn crate::opener::CensusFenceReader>>,
+    pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
@@ -662,7 +662,7 @@ impl WriterCore {
         follower.set_recorded_cut(recorded_cut);
         Ok(FollowerSeed {
             follower,
-            services: Arc::new(runtime::FollowedServices {
+            services: Arc::new(FollowedServices {
                 archive: crate::cut_evidence::ArchiveSource {
                     store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
                 },
@@ -897,10 +897,28 @@ fn follower_unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
+/// Read-only services for the same database as the replica's prefix.
+pub struct FollowedServices {
+    pub archive: crate::cut_evidence::ArchiveSource,
+    pub protection: Arc<crate::record_protection::LogRecordProtection>,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    pub unpublished_bytes: u64,
+    pub erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
+    pub erase_ledger_bytes: u64,
+}
+
+impl FollowedServices {
+    pub fn masked(&self, head: &HeadState) -> HeadState {
+        erasure::mask_applied_head(head, &self.erasure_reader, self.erase_ledger_bytes)
+    }
+}
+
 /// Passive follower fold and read services handed to the replica.
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
-    pub services: Arc<runtime::FollowedServices>,
+    pub services: Arc<FollowedServices>,
 }
 
 fn missing_receipt() -> Anomaly {

@@ -14,7 +14,7 @@ use rtdb_history::{
 };
 use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::{SealedFrame, SignedHomeBoundary}};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
-use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt, ReceiptMatch}};
+use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt}};
 use rtdb_typed::{
     erase::binding::DescendantBindingReader,
     reservation::Turn,
@@ -24,7 +24,6 @@ use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
-    id::Place,
     labels::{DecisionVisibility, LabelScope},
     timestamp::Timestamp,
 };
@@ -33,6 +32,7 @@ use uuid::Uuid;
 use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
 use rtdb_tx::adapter::AdapterSubmitOptions;
 
+pub use crate::pipeline::writer::AnchoredReceipt;
 
 mod followed;
 pub use followed::FollowedServices;
@@ -120,7 +120,8 @@ pub struct BaseCapabilities {
 
 impl BaseCapabilities {
     pub async fn authenticated(stream: Arc<WriterHandle>) -> Result<Self> {
-        let opening = stream.authenticated_runtime_opening().await?;
+        let meta = stream.authenticated_head_meta().await?;
+        let opening = AuthenticatedOpening::from_head(stream.database_id(), &meta);
         Ok(Self { opening, stream, reader: None })
     }
 
@@ -175,14 +176,6 @@ pub struct AdmittedAdapterWrite {
 pub struct AppliedWrite {
     pub receipt: Receipt,
     pub frame: Option<SealedFrame>,
-}
-
-#[derive(Clone, Copy)]
-pub struct AnchoredReceipt<'a> {
-    pub key: &'a rtdb_value::retry_identity::RetryIdentity,
-    pub namespace: Option<[u8; 32]>,
-    pub anchor: Place,
-    pub wanted: ReceiptMatch,
 }
 
 #[async_trait]

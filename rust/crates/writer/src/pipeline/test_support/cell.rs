@@ -290,7 +290,7 @@ impl Cell {
             }),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::default() },
         });
-        let passes = erasure_storage(&passes_opener, registers, objects.clone());
+        let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
@@ -382,7 +382,7 @@ impl Cell {
     }
 }
 
-struct WriterParkedFloor(DatabaseOpener);
+struct WriterParkedFloor(crate::ParkedFloor);
 
 #[async_trait::async_trait]
 impl ParkedFloorReader for WriterParkedFloor {
@@ -392,8 +392,7 @@ impl ParkedFloorReader for WriterParkedFloor {
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         witnessed: Timestamp,
     ) -> Result<rtdb_log::restorable_floor::RestorableFloor> {
-        let database = self.0.reader_at_head(log.clone(), head.clone(), self.0.store().as_ref(), None).await?;
-        database.retention_floor(Some(witnessed)).await
+        self.0.retention_floor(log, head, witnessed).await
     }
 
     async fn retains_terminal_root(&self, _: Uuid, _: u64) -> Result<bool> {
@@ -401,35 +400,34 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
-    let settings = opener.settings();
+fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
     ErasureStorage::new(
-        opener.domain(),
-        Arc::clone(opener.store()),
-        Arc::clone(opener.keys()),
+        floor.domain(),
+        Arc::clone(floor.store()),
+        Arc::clone(floor.keys()),
         ErasureOptions {
-            cache_bytes: settings.cache_bytes,
-            memory: Arc::clone(&settings.memory),
-            buffer_bytes: settings.buffer_bytes,
-            monotonic: Arc::clone(&settings.monotonic),
-            wall: Arc::clone(&settings.wall),
+            cache_bytes: floor.cache_bytes(),
+            memory: Arc::clone(floor.memory()),
+            buffer_bytes: floor.buffer_bytes(),
+            monotonic: Arc::clone(floor.monotonic()),
+            wall: Arc::clone(floor.wall()),
             disposal_pace: Duration::from_secs(60),
-            lineage_secrets: Arc::clone(&settings.lineage_secrets),
-            erase_ledger_bytes: settings.erase_ledger_bytes,
+            lineage_secrets: Arc::clone(floor.lineage_secrets()),
+            erase_ledger_bytes: floor.erase_ledger_bytes(),
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
         },
         rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(
-            Arc::clone(opener.store()), Arc::clone(opener.units().keys().lineages()),
+            Arc::clone(floor.store()), Arc::clone(floor.units().keys().lineages()),
         ),
-        opener.units().clone(),
+        floor.units().clone(),
         registers,
-        Arc::clone(opener.incidents()),
-        Arc::new(WriterParkedFloor(opener.clone())),
+        Arc::clone(floor.incidents()),
+        Arc::new(WriterParkedFloor(floor.clone())),
         objects,
     )
 }
 
-/// The passes over whichever opener asks, as the cell's collection runs them.
+/// The passes over whichever floor reader asks, as the cell's collection runs them.
 struct DomainCollection {
     reach: ByReachability,
     objects: ObjectRetirement,
@@ -439,21 +437,21 @@ struct DomainCollection {
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
     async fn collect(
-        &self, opener: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
+        &self, floor: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        self.reach.collect(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), log, head).await
+        self.reach.collect(&erasure_storage(floor, self.registers.clone(), self.objects.clone()), log, head).await
     }
 
 
-    async fn run_erasures(&self, opener: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reach.run_erasures(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), time, issuer).await
+    async fn run_erasures(&self, floor: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+        self.reach.run_erasures(&erasure_storage(floor, self.registers.clone(), self.objects.clone()), time, issuer).await
     }
 
     async fn dispose_ended(
-        &self, opener: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+        &self, floor: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
-        let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
+        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
         Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
     }
 }
@@ -482,19 +480,19 @@ struct FixtureCollection(ErasureStorage);
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
     async fn collect(
-        &self, _: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
+        &self, _: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
         ByReachability::without_retirement().collect(&self.0, log, head).await
     }
 
 
-    async fn run_erasures(&self, _: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
     }
 
     async fn dispose_ended(
-        &self, _: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+        &self, _: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
         Ok(disposal_progress(ByReachability::without_retirement().dispose(&self.0, pool, ended).await?))
     }

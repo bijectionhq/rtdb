@@ -287,7 +287,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await.map(drop)
+        self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)
     }
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {

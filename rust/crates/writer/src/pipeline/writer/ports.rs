@@ -50,7 +50,7 @@ pub(super) enum WriterControl {
     },
         TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
-    AuthenticatedRuntimeOpening(Reply<crate::runtime::AuthenticatedOpening>),
+    AuthenticatedHeadMeta(Reply<Arc<rtdb_fold_persisted::history::DbHead>>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
     AnswerCustody {
         capture: Box<dyn FnOnce(&super::super::WriterCore) -> Result<Box<dyn std::any::Any + Send>> + Send>,
@@ -287,7 +287,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::BaseReceiptAt { key, namespace, anchor, wanted, reply } => {
-                let query = crate::runtime::AnchoredReceipt { key: &key, namespace, anchor, wanted };
+                let query = super::AnchoredReceipt { key: &key, namespace, anchor, wanted };
                 let result = db.writes().base_anchored_receipt(query).await;
                 finish(db, status, reply, result);
             }
@@ -310,9 +310,9 @@ impl WriterControl {
                 let result = db.state().capture_basis(db.head());
                 finish(db, status, reply, result);
             }
-            Self::AuthenticatedRuntimeOpening(reply) => {
-                let opening = crate::runtime::AuthenticatedOpening::from_head(db.database_id(), &db.head().meta);
-                finish(db, status, reply, Ok(opening));
+            Self::AuthenticatedHeadMeta(reply) => {
+                let meta = Arc::clone(&db.head().meta);
+                finish(db, status, reply, Ok(meta));
             }
             Self::ReplayedHead(reply) => {
                 let result = async {
@@ -819,8 +819,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
 
-    pub(crate) async fn base_anchored_receipt(&self, query: crate::runtime::AnchoredReceipt<'_>) -> Result<Receipt> {
-        let crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted } = query;
+    pub(crate) async fn base_anchored_receipt(&self, query: super::AnchoredReceipt<'_>) -> Result<Receipt> {
+        let super::AnchoredReceipt { key, namespace, anchor, wanted } = query;
         let key = key.clone();
         self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
     }
@@ -853,8 +853,8 @@ impl WriterHandle {
         self.call_control(WriterControl::AppliedHead).await
     }
 
-    pub(crate) async fn authenticated_runtime_opening(&self) -> Result<crate::runtime::AuthenticatedOpening> {
-        self.call_control(WriterControl::AuthenticatedRuntimeOpening).await
+    pub(crate) async fn authenticated_head_meta(&self) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
+        self.call_control(WriterControl::AuthenticatedHeadMeta).await
     }
 
     pub async fn replayed_head(&self) -> Result<(Version, HeadState)> {
