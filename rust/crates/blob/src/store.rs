@@ -1,3 +1,4 @@
+use logkeeper_proto::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::ops::Range;
 
@@ -11,7 +12,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
 };

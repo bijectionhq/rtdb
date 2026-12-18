@@ -306,15 +306,6 @@ impl std::fmt::Debug for ForkUploadToken {
     }
 }
 
-/// Evidence returned by a cancellation of a native fork handle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForkCancellation {
-    Fenced,
-    /// No empty allocation remains. Does not rule out an already issued transfer.
-    AllocationReleased,
-    Unconfirmed,
-}
-
 /// Opaque, namespace-bound fence token minted privately by a provider leaf on `stage`
 /// (Pass L §3.1, invariant 8).
 /// Generic code treats `opaque` as bytes and never branches on provider names.

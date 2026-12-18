@@ -380,10 +380,9 @@ impl ForkStaging {
             .await.map_err(|_| staging_pending())??;
         let outcome = receipt.into_outcome(&upload).ok_or_else(staging_pending)?;
         use crate::fork_upload::UploadOutcome;
-        use rtdb_blob::ForkCancellation;
         let paid = match (&upload.fence, outcome) {
             (ForkUploadFence::Allocated(_), UploadOutcome::Allocation(evidence)) =>
-                matches!(evidence, ForkCancellation::Fenced | ForkCancellation::AllocationReleased),
+                evidence.releases_allocation(),
             (ForkUploadFence::Attached(_), UploadOutcome::Transfer(result)) =>
                 match settle_cancel_obligation(CancelAuthority::LogicallyClosed, result) {
                     CancelObligation::PhysicallyDischarged(_) => true,

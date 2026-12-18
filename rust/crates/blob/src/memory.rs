@@ -16,6 +16,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
+use logkeeper_proto::ForkCancellation;
 use crate::{
     error::{Error, Result},
     io_region::ReadContext,
@@ -23,7 +24,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
-        DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId,
+        DeleteOutcome, EraseOutcome, ExpectedObject, ForkUploadId,
         ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
         UploadOperationId, UploadToken, sha256,
     },

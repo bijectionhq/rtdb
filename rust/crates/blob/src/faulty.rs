@@ -1,6 +1,7 @@
 //! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
+use logkeeper_proto::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::ops::Range;
 
@@ -18,7 +19,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
     store::BlobStore,

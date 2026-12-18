@@ -1,3 +1,4 @@
+use logkeeper_proto::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::{ops::Range, path::Path, sync::Arc};
 
@@ -10,7 +11,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
     profile::ProviderProfile,
@@ -260,7 +261,7 @@ impl UnitSpace {
         let published = match self.0.store.transfer_fork(token, payload, expected).await? {
             CreateOutcome::Created(tag) => Published { digest, size, tag, version: None },
             CreateOutcome::Occupied => {
-                if self.0.store.cancel_fork(token).await? != ForkCancellation::Fenced {
+                if !self.0.store.cancel_fork(token).await?.fences_transfer() {
                     return Err(Error::Closed("fork upload could not be fenced after a concurrent write".into()));
                 }
                 verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await?
@@ -324,8 +325,7 @@ impl UnitSpace {
             None => lookup().await,
         };
         let provider_fenced = match cancelled {
-            Ok(ForkCancellation::Fenced) => true,
-            Ok(ForkCancellation::AllocationReleased | ForkCancellation::Unconfirmed) => false,
+            Ok(answer) => answer.fences_transfer(),
             Err(error) => {
                 return match completed {
                     Ok(Some(_)) => Ok(logkeeper_proto::CancelSettlement::Committed),

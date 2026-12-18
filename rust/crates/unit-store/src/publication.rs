@@ -321,7 +321,7 @@ async fn publish_fork_staged(
             // provider can reclaim an empty session whose cancellation is lost.
             if fork.record_allocation(&upload, token.clone()).await.is_err() {
                 match units.cancel_fork(key, upload.id, &token).await {
-                    Ok(rtdb_blob::ForkCancellation::Fenced | rtdb_blob::ForkCancellation::AllocationReleased) => {}
+                    Ok(answer) if answer.releases_allocation() => {}
                     outcome => tracing::warn!(%key, operation = %upload.id.0, ?outcome, "Empty fork session needs provider cleanup"),
                 }
             }

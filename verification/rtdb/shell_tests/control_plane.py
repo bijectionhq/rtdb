@@ -2496,7 +2496,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "ForkCancellation::Unconfirmed) => false,", ("ForkCancellation::Unconfirmed) => true,",)
+            "Ok(answer) => answer.fences_transfer(),", ("Ok(answer) => answer.releases_allocation(),",)
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",

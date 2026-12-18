@@ -2,6 +2,7 @@
 //! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
+use logkeeper_proto::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::{
     collections::BTreeMap,
@@ -18,7 +19,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
+    object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::BlobStore,
 };
 

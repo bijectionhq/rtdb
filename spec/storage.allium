@@ -122,6 +122,7 @@
 -- Allocated records exact native custody before a separate Writing CAS to Attached authorizes the first payload.
 -- A failed custody write gets one cleanup-only retry, including while Draining still owns the unarmed slot, then direct cancellation if custody cannot be saved.
 -- Failed authorization leaves the recorded session for the due worker.
+-- Logkeeper ForkCancellation supplies releases_allocation for both empty cleanup paths and fences_transfer for authorized payloads.
 -- A closed Allocated slot accepts Fenced or AllocationReleased, never an object observation.
 -- S3 NoSuchUpload after abort and Azure local allocation release prove no empty allocation remains.
 -- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.

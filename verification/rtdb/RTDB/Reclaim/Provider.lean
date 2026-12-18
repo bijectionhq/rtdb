@@ -144,38 +144,34 @@ theorem authorization_requires_custody (phase : Phase) (slot : Slot) (h : Handle
       (∃ deadline, phase = .writing deadline) ∧ slot = .allocated h := by
   cases phase <;> cases slot <;> simp [authorize] <;> split <;> simp_all
 
-inductive Cancellation
-  | unconfirmed | allocationReleased | fenced
-deriving DecidableEq
-
 -- The closed register supplies the slot. The adapter supplies the scoped observation.
-def discharge (slot : Slot) (receipt : Handle) (cancel : Cancellation)
+def discharge (slot : Slot) (receipt : Handle) (cancel : ForkCancellation)
     (present content operation : Bool) : Bool :=
   match slot with
   | .unarmed => false
-  | .allocated h => decide (h = receipt ∧ cancel ≠ .unconfirmed)
+  | .allocated h => decide (h = receipt) && cancel.releasesAllocation
   | .attached h =>
     decide (h = receipt) && cancelPhysicallySettled
-      (settleCancelledUpload (decide (cancel = .fenced)) present content operation)
+      (settleCancelledUpload cancel.fencesTransfer present content operation)
 
 theorem release_is_not_a_fence (h : Handle) (present content : Bool) :
     discharge (.allocated h) h .allocationReleased present content false = true ∧
     discharge (.attached h) h .allocationReleased present content false = false ∧
     discharge (.attached h) h .fenced false false false = true := by
   cases present <;> cases content <;>
-    simp [discharge, settleCancelledUpload, settleStagedUpload, cancelPhysicallySettled]
+    simp [discharge, ForkCancellation.fencesTransfer, ForkCancellation.releasesAllocation,
+      settleCancelledUpload, settleStagedUpload, cancelPhysicallySettled]
 
 theorem stale_cleanup_cannot_pay (h other : Handle) (different : h ≠ other)
-    (c : Cancellation) (p d op : Bool) :
+    (c : ForkCancellation) (p d op : Bool) :
     discharge (.allocated h) other c p d op = false ∧
     discharge (.attached h) other c p d op = false := by
   simp [discharge, different]
 
-theorem attached_discharge_is_exact (h : Handle) (c : Cancellation) (p d op : Bool) :
+theorem attached_discharge_is_exact (h : Handle) (c : ForkCancellation) (p d op : Bool) :
     discharge (.attached h) h c p d op = true ↔
       c = .fenced ∨ (p = true ∧ d = true ∧ op = true) := by
-  cases c <;> cases p <;> cases d <;> cases op <;>
-    simp [discharge, settleCancelledUpload, settleStagedUpload, cancelPhysicallySettled]
+  simpa [discharge] using authorized_discharge c p d op
 
 theorem fenced_conflict_only_pays_debt (owed : List Handle) (h : Handle) :
     h ∉ pay owed h (settleCancelledUpload true true false false) := by
@@ -289,9 +285,9 @@ inductive Visit
   | reserved
   | dispatched
   | interruptedAfterReply
-  | allocation (cancel : Cancellation)
+  | allocation (cancel : ForkCancellation)
   | concurrent (creator : Handle)
-  | readBack (cancel : Cancellation) (present content : Bool)
+  | readBack (cancel : ForkCancellation) (present content : Bool)
 
 def paidAt (h : Handle) (slot : Slot) : Visit → Bool
   | .reserved | .dispatched | .interruptedAfterReply => false
@@ -309,9 +305,9 @@ theorem concurrent_exact (h creator : Handle) :
     paidAt h (.attached h) (.concurrent creator) = true ↔ creator = h := by
   simp [paidAt, attached_discharge_is_exact]
 
-theorem empty_custody (h : Handle) (c : Cancellation) :
+theorem empty_custody (h : Handle) (c : ForkCancellation) :
     paidAt h (.allocated h) (.allocation c) = true ↔ c ≠ .unconfirmed := by
-  simp [paidAt, discharge]
+  simp [paidAt, discharge, ForkCancellation.releasesAllocation]
 
 /-- The actual outcome of the exact conditional replacement. An unknown
 reply can correspond to either history. No client infers which from timeout. -/
@@ -354,7 +350,7 @@ theorem exact_removal (h creator : Handle) (receipt : Slot) (current : Option Sl
 -- A negative lookup overlapping cancellation never produces readBack.
 -- A fresh, completed observation after the exact fence may establish any
 -- content result. Positive ownership alone uses concurrent instead.
-theorem readback_payment (h : Handle) (c : Cancellation) (p d : Bool)
+theorem readback_payment (h : Handle) (c : ForkCancellation) (p d : Bool)
     (receipt : Slot) (current : Option Slot) (payment : Payment) :
     removes h (.attached h) ⟨receipt, .readBack c p d, current, payment⟩ = true ↔
       receipt = .attached h ∧ c = .fenced ∧ current = some (.attached h) ∧
@@ -456,7 +452,7 @@ replies for the reserved slot with release of an unsent allocation, a verified
 creator, or an exact fence with fresh read-back. The register is responsive
 and the conditional replacement wins, whether or not its reply returns. -/
 inductive Service (h : Handle) : Slot → Resolution → Prop where
-  | allocated (c : Cancellation) (released : c ≠ .unconfirmed) (p : Payment)
+  | allocated (c : ForkCancellation) (released : c ≠ .unconfirmed) (p : Payment)
       (won : p.landed = true) :
       Service h (.allocated h) ⟨.allocated h, .allocation c, some (.allocated h), p⟩
   | completed (p : Payment) (won : p.landed = true) :
