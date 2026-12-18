@@ -113,6 +113,8 @@ message Publication {
         // The 32-byte salt lives strictly inside the erasure-puncturable `PageDirectory`, never in
         // un-erased catalog pages, preserving RTDB's cryptographic-erasure law.
         optional bytes dir_commitment = 13;
+        // Exact single owner observed across all final rows, bound to the data seal.
+        optional bytes cold_unit = 14;
     }
 
     // One index section: the projection identity (32 bytes) and table generation it holds the entries of, and its object.

@@ -95,7 +95,26 @@ impl EventFileWriter {
     }
 }
 
+#[derive(Default)]
+enum Ownership {
+    #[default]
+    Empty,
+    Pure(rtdb_value::unit_digest::UnitDigest),
+    Shared,
+}
+
+impl Ownership {
+    fn observe(&mut self, units: &[rtdb_value::unit_digest::UnitDigest]) {
+        *self = match (&*self, units) {
+            (Self::Empty, [unit]) => Self::Pure(*unit),
+            (Self::Pure(previous), [unit]) if previous == unit => Self::Pure(*unit),
+            _ => Self::Shared,
+        };
+    }
+}
+
 struct FinalWriter<'a> {
+    ownership: Ownership,
     data: EventFileWriter,
     metadata: MetadataBuilder,
     units: SegmentUnits,
@@ -130,6 +149,7 @@ impl FinalWriter<'_> {
                 self.earliest_retry_horizon = Some(self.earliest_retry_horizon.map_or(horizon, |min| min.min(horizon)));
             }
             let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
+            self.ownership.observe(&units);
             zm_builder.observe_event_ref_with_units(&event, self.label_column, &units);
         }
         self.zone_maps.push(zm_builder.finish());
@@ -340,6 +360,7 @@ impl StreamingTrie {
 }
 
 pub(crate) struct Normalized {
+    pub(crate) compartment: Option<rtdb_value::unit_digest::UnitDigest>,
     pub(crate) data: SpilledFile,
     pub(crate) format: DataFormat,
     pub(crate) metadata: SpilledFile,
@@ -387,6 +408,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
     let zone_map_salt = derive_zone_map_salt(&unit_salt);
     let mut output = FinalWriter {
+        ownership: Ownership::Empty,
         data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory)?,
         metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
         units: SegmentUnits::for_table(table),
@@ -435,6 +457,10 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     .with_iid_prefixes(iids);
     let evidence = output.units.finish()?;
     Ok(Normalized {
+        compartment: match output.ownership {
+            Ownership::Pure(unit) if matches!(format, DataFormat::Parquet) => Some(unit),
+            _ => None,
+        },
         data,
         format,
         metadata,
@@ -546,6 +572,22 @@ fn normalize_pages(
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn exclusive_ownership_requires_every_final_row() {
+        use rtdb_value::unit_digest::UnitDigest;
+        let a = UnitDigest::of(b"a");
+        let b = UnitDigest::of(b"b");
+        for mixed in [vec![], vec![b], vec![a, b]] {
+            let mut ownership = Ownership::Empty;
+            ownership.observe(&[a]);
+            ownership.observe(&[a]);
+            assert!(matches!(ownership, Ownership::Pure(unit) if unit == a));
+            ownership.observe(&mixed);
+            ownership.observe(&[a]);
+            assert!(matches!(ownership, Ownership::Shared));
+        }
+    }
 
     #[test]
     fn layout_keeps_the_legacy_upper_bound_without_a_representable_next_cell() {

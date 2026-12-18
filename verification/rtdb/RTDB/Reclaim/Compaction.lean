@@ -300,4 +300,21 @@ theorem lock_free_from_fresh_refusals (attempt : Nat → StaleAttempt)
 #print axioms publish_keeps_ledger_names_open
 #print axioms orphans_unreachable
 
+/-- The final writer checks the singleton attachment on every emitted event. -/
+def pureRows (unit : Nat) : List (List Nat) → Prop
+  | [] => True
+  | row :: rest => row = [unit] ∧ pureRows unit rest
+
+theorem pureRows_exclusive {unit : Nat} {rows : List (List Nat)}
+    (pure : pureRows unit rows) {row : List Nat} (present : row ∈ rows) :
+    row = [unit] := by
+  induction rows with
+  | nil => simp at present
+  | cons first rest ih =>
+    rcases List.mem_cons.mp present with same | later
+    · exact same.trans pure.1
+    · exact ih pure.2 later
+
+example : ¬ pureRows 1 [[1], [], [1]] := by simp [pureRows]
+
 end RTDB.Reclaim.Compaction

@@ -38,6 +38,16 @@ pub fn compartment_keyring_id(lineage: LineageId, compartment_unit: UnitDigest) 
     KeyringId { lineage, keyring }
 }
 
+/// Separate each immutable run, including simultaneous jobs and sibling forks.
+/// An erasure digest alone grants no authority over another publication.
+pub fn cold_object_scope(unit: UnitDigest, key: &str) -> UnitDigest {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb/cold-object/v1\0");
+    hash.update(unit.0);
+    hash.update(key.as_bytes());
+    UnitDigest(hash.finalize().into())
+}
+
 /// Deterministically derives the dedicated [`SpaceId`] for a `KeyService`-backed generation series
 /// belonging to `compartment_unit` inside `domain`.
 pub fn compartment_key_space(domain: SpaceId, compartment_unit: UnitDigest) -> SpaceId {
@@ -314,6 +324,14 @@ mod tests {
         let tenant_a = UnitDigest::of(b"tenant-a");
         let tenant_b = UnitDigest::of(b"tenant-b");
         let absent = UnitDigest::of(b"tenant-absent");
+
+        let a = super::cold_object_scope(tenant_a, "first");
+        let b = super::cold_object_scope(tenant_a, "sibling");
+        let first = scope.ensure_compartment_key(a).await.unwrap();
+        let sibling = scope.ensure_compartment_key(b).await.unwrap();
+        assert_ne!(first, sibling);
+        scope.retire_compartment_key(a).await.unwrap();
+        assert_eq!(scope.ensure_compartment_key(b).await.unwrap(), sibling);
 
         // Absent compartment fails closed.
         assert!(!scope.is_compartment_key_retired_in_all_regions(absent).await.unwrap());

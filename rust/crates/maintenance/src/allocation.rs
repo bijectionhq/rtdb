@@ -24,12 +24,17 @@ impl FreshNames {
 impl SegmentCompactor {
     /// Writes a finished output file using `pager` under a fresh name, sealed if the store seals, and describes it by that
     /// name, the digest of the bytes stored and its plaintext length.
-    pub(crate) async fn put_fresh(&self, names: &mut FreshNames, pager: &'static dyn Paging, file: ScratchFile) -> Result<publication::PhysicalObject> {
+    pub(crate) async fn put_fresh(&self, names: &mut FreshNames, pager: &'static dyn Paging, file: ScratchFile, owner: Option<rtdb_value::unit_digest::UnitDigest>) -> Result<publication::PhysicalObject> {
         let name = names.next();
         let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-        let stored = self.store.put_unit_scratch(&unit, pager, &file).await.map_err(|error| {
+        let isolated = owner.map(|owner| {
+            self.store.cold_publication(rtdb_keys::compartment::cold_object_scope(owner, unit.key().as_str()))
+        }).transpose()?;
+        let store = isolated.as_ref().map_or(self.store.as_ref(), |(store, _)| store);
+        let stored = store.put_unit_scratch(&unit, pager, &file).await.map_err(|error| {
             rtdb_value::error::Anomaly::from(error).with_context("key", unit.key().to_string().into()).with_context("operation", "put_file".into())
         })?;
+        if let Some((_, keys)) = isolated { keys.publish().await?; }
         Ok(publication::PhysicalObject {
             sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.history_name().into()),

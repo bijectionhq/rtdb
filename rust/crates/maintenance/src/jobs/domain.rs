@@ -447,6 +447,7 @@ impl DomainJobs {
         }
         let tries = catalog.tries(table).await?;
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
+        let mut compartment_units = std::collections::BTreeMap::new();
         let mut eligible_tries = Vec::new();
         let mut input_by_key = std::collections::BTreeMap::new();
         for file in tries.files() {
@@ -465,6 +466,13 @@ impl DomainJobs {
             }
             let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
                 .with_first(file.first);
+            if let Some(unit) = file.descriptor.cold_compartment()? {
+                let actual = self.store.seal_of(&trie.data_key()).await?;
+                if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {
+                    return Err(crate::invalid("Cold data header disagrees with published seal"));
+                }
+                compartment_units.insert(trie.key.clone(), unit);
+            }
             input_by_key.insert(trie.key.clone(), file.meta.object.name);
             eligible_tries.push(trie);
         }
@@ -472,7 +480,6 @@ impl DomainJobs {
             return Ok(None);
         }
         let trie_refs: Vec<&rtdb_catalog::CatalogTrie> = eligible_tries.iter().collect();
-        let compartment_units = std::collections::BTreeMap::new();
         let runs = select_offloadable_cold_runs(
             &trie_refs,
             &policy,

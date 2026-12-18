@@ -17,6 +17,22 @@ pub fn sealed_under(seal: Option<(UnitSeal, u32)>) -> Option<publication::Sealed
 }
 
 impl publication::File {
+    pub fn cold_compartment(&self) -> Result<Option<rtdb_value::unit_digest::UnitDigest>> {
+        use rtdb_keys::compartment::{cold_object_scope, compartment_keyring_id};
+        let Some(raw) = &self.cold_unit else { return Ok(None) };
+        let unit = rtdb_value::unit_digest::UnitDigest(raw.as_slice().try_into()
+            .map_err(|_| invalid_publication("Invalid cold unit digest"))?);
+        let data = self.data.as_ref().ok_or_else(|| missing("compartment data"))?;
+        let seal = data.sealed.as_ref().and_then(|sealed| sealed.seal()).ok_or_else(|| missing("compartment seal"))?;
+        let key = rtdb_value::object::published_object_key(data.checked_name("compartment data")?)?;
+        let expected = compartment_keyring_id(seal.lineage, cold_object_scope(unit, &key));
+        if seal.keyring != expected.keyring || seal.object != 0 || self.run_index.is_some() || self.unit_count != Some(1) {
+            return Err(invalid_publication("Cold owner disagrees with data seal or unit evidence"));
+        }
+        Ok(Some(unit))
+    }
+
+
     /// The exact descriptor bytes retained by a catalog image.
     pub fn descriptor_body(&self) -> Vec<u8> {
         self.encode_to_vec()
@@ -79,6 +95,7 @@ impl publication::File {
     }
 
     fn check(&self) -> Result<()> {
+        self.cold_compartment()?;
         self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
         for artefact in &self.artefacts { artefact.check()?; }
         for section in &self.sections {

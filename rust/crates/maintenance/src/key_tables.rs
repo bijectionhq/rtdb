@@ -64,6 +64,7 @@ impl SegmentCompactor {
             .with_epoch(job.output.epoch());
             let target = self.config.target_for_trie(&key, output.max_recency())?;
             let Normalized {
+                compartment,
                 data: data_file,
                 format,
                 metadata: meta_file,
@@ -86,14 +87,15 @@ impl SegmentCompactor {
                 DataFormat::ArrowIpc => &ARROW_FILE,
                 DataFormat::Parquet => &PARQUET_FILE,
             };
-            let data = self.put_fresh(&mut names, data_pager, data_file).await?;
+            let data = self.put_fresh(&mut names, data_pager, data_file, compartment).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = self.put_fresh(&mut names, &FIXED, meta_file).await?;
+            let meta = self.put_fresh(&mut names, &FIXED, meta_file, None).await?;
             let unit_count = (!unit_set.is_empty()).then_some(unit_set.len() as u64);
             let unit_set = rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
             files.push(publication::File {
+                cold_unit: compartment.map(|unit| unit.0.to_vec()),
                 unit_set,
                 unit_count,
                 data: Some(data),

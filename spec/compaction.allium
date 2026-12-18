@@ -148,10 +148,9 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Level-0 and current (`rc`) compaction outputs stay in Arrow IPC at the warm page size, and historical (`r<date>`) runs within the configured warm window stay in Arrow IPC.
 -- A historical (`r<date>`) run whose newest recency bound ages strictly past the warm window graduates to cold Parquet without keeping a dual Arrow IPC copy.
 -- Cold Parquet Row Group sizing targets 16,384 rows for indexed tables and 65,536 rows for append-heavy archive runs, with target cold file sizes in 128 to 256 MiB.
--- When compartment clustering is enabled, cold compaction partitions entities whose retained versions all bind to a single erasure unit into dedicated compartment outputs while keeping unattached, multi-unit, cross-compartment, and below-threshold entities in a shared output.
--- Every compartment output and the shared output preserve canonical ascending `_iid`, descending `_system_from`, descending ordinal, and ascending `_valid_from` order, and never split one entity's versions across files.
--- Closing an erasure compartment retires its pure single-compartment cold units in constant time through `keyhome` key retirement with zero S3 data rewrite, while shared multi-subject cold units route to Row-Group redaction.
--- Compartment cold manifests leave the catalog only after `rtdb-reclaim` confirms that the compartment's `keyhome` unit key is retired across every region.
+-- Only nonempty Parquet runs whose final normalized events each attach exactly the same one unit qualify for a dedicated data key.
+-- Mixed or unattached rows exclude the whole run even if a fingerprint or Bloom filter suggests a singleton.
+-- Offload checks the descriptor against the immutable name, keyring and uploaded header before carrying ownership into the manifest.
 -- Compaction reads mixed Arrow IPC and Parquet inputs behind the unified `EventFile` boundary and normalizes outputs through `EventFileWriter`, sealing Arrow IPC outputs under `ARROW_FILE` and cold Parquet outputs under `PARQUET_FILE`.
 -- Aged historical runs offload from the hot `CatalogTrie` into immutable sealed `ColdManifest` objects on object storage before their summaries enter `ColdArchiveRoot`.
 -- Live `DomainJobs` compaction passes default to `ColdTierPolicy::default()`, choose `ColdTableProfile::Indexed` (16,384 rows) for tables with accelerators or staged side indexes and `ColdTableProfile::Archive` (65,536 rows) for unindexed archive tables, and judge cold eligibility solely from keeper-witnessed `DbHead::witnessed_lo` (never wall clock).

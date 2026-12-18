@@ -430,6 +430,19 @@ impl UnitStore {
         Self { fork_staging: Some(staging), ..self.clone() }
     }
 
+    /// Keep the writer's upload claim and lineage while isolating a pure run.
+    pub fn cold_publication(
+        &self, scope: rtdb_value::unit_digest::UnitDigest,
+    ) -> Result<(Self, Arc<PublicationKeys>)> {
+        let sealing = self.sealing.as_ref().ok_or_else(|| Error::InvalidKey("unsealed cold publication".into()))?;
+        let keys = Arc::new(PublicationKeys::for_compartment(Arc::clone(&self.keys), sealing.keys.lineage(), scope));
+        let store = Self {
+            sealing: Some(Sealing { keys: Arc::clone(&keys), tag: sealing.tag.clone() }),
+            ..self.clone()
+        };
+        Ok((store, keys))
+    }
+
     /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
     /// evidence with `tag` before upload.
     pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<UnitStore> {
