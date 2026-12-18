@@ -445,20 +445,20 @@ impl NodeServing {
         }
     }
 
-    /// Rolls `db` if its writer must (`LifecycleActs::roll`), in place unless its segment may be fenced, logging a
-    /// failure: the writer tick's and an append error's check. A roll covers the segment it left at once, as an open does.
-    async fn reseal(&self, db: Db) {
+    /// Rolls `db` if `expected` is still held and must roll (`LifecycleActs::roll_seat`), in place unless its segment
+    /// may be fenced, logging a failure: the writer tick's and an append error's check. A roll covers the segment it
+    /// left at once, as an open does.
+    async fn reseal_for(&self, db: Db, expected: &Arc<Seat>) {
         // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
         let db_id = DatabaseId::from(db.0);
-        let serving_before = self.residency.holdings.lock().get(&db_id).map(|(seated, _)| Arc::clone(&seated.seat));
         let name = catalog_name(db_id);
         let attachments = Arc::clone(&self.attachments);
         let reopening: Reopening = Box::new(move || attachments.reopen(&name));
-        match self.acts.roll(db, reopening).await {
+        match self.acts.roll_seat(db, expected, reopening).await {
             Ok(Rolled::InPlace) => {
                 tracing::info!(%db, "The writer rolled onto a fresh segment");
                 let serving = self.residency.holdings.lock().get(&db_id)
-                    .filter(|(seated, _)| serving_before.as_ref().is_none_or(|prior| Arc::ptr_eq(&seated.seat, prior)))
+                    .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
                     .map(|(seated, _)| Arc::clone(&seated.seat));
                 if let Some(serving) = serving {
                     self.cover_rolled(db, serving).await;
@@ -779,12 +779,16 @@ impl NodeServing {
             tenancy.usage = Usage::Parking;
             Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&seated.seat) }
         };
-        let parked = self.acts.park(Db(db_id.uuid())).await;
+        let parked = self.acts.park_seat(Db(db_id.uuid()), expected).await;
         drop(parking);
-        if parked.is_err() {
-            self.settle_unparked(Db(db_id.uuid())).await;
+        match parked {
+            Ok(Some(_)) => Ok(true),
+            Ok(None) => Ok(false),
+            Err(error) => {
+                self.settle_unparked(Db(db_id.uuid())).await;
+                Err(error)
+            }
         }
-        parked.map(|_| true)
     }
 
     /// `due`, most unflushed bytes first (§9 Q7).
@@ -881,6 +885,21 @@ impl NodeServing {
         self.plan_jobs_for(db_id, None).await
     }
 
+    /// Publishes an obligation only if `expected_epoch` (when `Some`) still owns the local holding.
+    pub(super) async fn plan_jobs_for_epoch(&self, db_id: DatabaseId, expected_epoch: Option<u64>) -> Result<()> {
+        let expected = match expected_epoch {
+            None => None,
+            Some(epoch) => {
+                let held = self.residency.holdings.lock().get(&db_id)
+                    .filter(|(seated, _)| seated.writer_epoch == epoch)
+                    .map(|(seated, _)| Arc::clone(&seated.seat));
+                let Some(seat) = held else { return Ok(()) };
+                Some(seat)
+            }
+        };
+        self.plan_jobs_for(db_id, expected.as_ref()).await
+    }
+
     async fn plan_jobs_for(&self, db_id: DatabaseId, expected: Option<&Arc<Seat>>) -> Result<()> {
         let held = self.residency.holdings.lock().get(&db_id)
             .filter(|(seated, tenancy)| {
@@ -944,7 +963,7 @@ impl NodeServing {
             tracing::debug!(%db, code = %error.code.name, "A writer tick could not read the head");
         }
         if self.needs_reseal_for(db, &serving) {
-            self.reseal(db).await;
+            self.reseal_for(db, &serving).await;
         }
         self.needs_reseal_for(db, &serving)
     }

@@ -185,7 +185,8 @@ impl Mover {
 
     /// Two-phase planned handoff to `candidate`: Phase 1 warms the target's read-only tail follower to `head - ε`
     /// while this node still serves writes; only after [`PreWarmReady`] (and if uncancelled) does Phase 2 fence
-    /// this writer and ask `candidate` to seal the successor epoch.
+    /// this writer — strictly verifying that this node still holds `ready`'s exact `(predecessor_epoch, segment)`
+    /// under the database turn — and ask `candidate` to seal the successor epoch.
     pub async fn hand_over_prewarmed(
         &self,
         db_id: DatabaseId,
@@ -202,7 +203,15 @@ impl Mover {
             return Err(PreWarmAbort::Cancelled.into_anomaly(db_id));
         }
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
-        self.hand_over(db_id, candidate, budget).await?;
+        self.hand_over_for(
+            db_id,
+            candidate,
+            budget,
+            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure {
+                writer_epoch: ready.predecessor_epoch,
+                segment: ready.segment,
+            },
+        ).await?;
         Ok(ready)
     }
 
@@ -297,9 +306,23 @@ impl Mover {
     /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
+        self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
+    }
+
+    async fn hand_over_for(
+        &self,
+        db_id: DatabaseId,
+        candidate: &WriterPeer,
+        budget: DispatchBudget,
+        target: crate::lifecycle::acts::MoveFenceTarget,
+    ) -> Result<()> {
         if budget.expired() { return Err(dispatch_unavailable()); }
-        self.residency.plan_jobs(db_id).await?;
-        let Some(fenced) = self.residency.acts().move_writer(Db(db_id.uuid()), budget).await? else { return Ok(()) };
+        let expected_epoch = match target {
+            crate::lifecycle::acts::MoveFenceTarget::AnyHeld => None,
+            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure { writer_epoch, .. } => Some(writer_epoch),
+        };
+        self.residency.plan_jobs_for_epoch(db_id, expected_epoch).await?;
+        let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(()) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         match self.dialer.request_writer_peer(candidate, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),

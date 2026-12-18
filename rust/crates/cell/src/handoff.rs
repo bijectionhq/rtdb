@@ -114,11 +114,23 @@ impl Default for PreWarmConfig {
 pub struct PreWarmReady {
     pub db_id: DatabaseId,
     pub head_version: HeadVersion,
+    /// Writer epoch of the Phase-1 source tenure observed when pre-warm started.
+    pub predecessor_epoch: u64,
     pub segment: SegmentId,
     pub through: Lsn,
     pub head_at_ready: Lsn,
     pub lag_batches: u64,
     pub elapsed: Duration,
+}
+
+impl PreWarmReady {
+    /// Whether `other` describes the exact same `(db_id, head_version, predecessor_epoch, segment)` origin.
+    pub fn matches_origin(&self, other: &Self) -> bool {
+        self.db_id == other.db_id
+            && self.head_version == other.head_version
+            && self.predecessor_epoch == other.predecessor_epoch
+            && self.segment == other.segment
+    }
 }
 
 /// Why Phase 1 of [`PreWarmedHandoff`] aborted before Phase 2 cutover.
@@ -219,7 +231,8 @@ impl PreWarmedSeat {
         }
         let installed_mismatch = {
             let installed = won.writer.installed_head();
-            won.version != installed.version
+            installed.pool != won.log.db.pool
+                || won.version != installed.version
                 || !installed.value.segment().is_some_and(|segment| segment.id == won.segment().id)
         };
         if installed_mismatch
@@ -235,7 +248,29 @@ impl PreWarmedSeat {
                 ),
             ));
         }
-        let successor_epoch = WriterEpoch(won.version.0);
+        // Verify the observed head carries a strictly newer writer epoch on this segment BEFORE calling
+        // `open_writer_with_grant` so a same-epoch roll cannot open or mutate state on the target handle.
+        let observed = match won.log.observe_head().await {
+            Ok(observed) => observed,
+            Err(error) => {
+                let _ = self.handle.shutdown().await;
+                return Err(log_error(error));
+            }
+        };
+        let scoped = won.log.scoped_heads.is_some();
+        if observed.writer_epoch <= self.predecessor_epoch
+            || !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, scoped)
+        {
+            let _ = self.handle.shutdown().await;
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: observed epoch {} does not strictly exceed predecessor epoch {} on the won segment",
+                    self.ready.db_id, observed.writer_epoch, self.predecessor_epoch
+                ),
+            ));
+        }
+        let successor_epoch = WriterEpoch(observed.writer_epoch);
         if let Err(error) = self.handle.open_writer_with_grant(won, grant).await {
             let _ = self.handle.shutdown().await;
             return Err(error);
@@ -322,48 +357,61 @@ impl LocalPreWarmTarget {
         debug_assert_eq!(handle.status().role, Role::Follower);
         let probe = FreshProbe::new(self.log.database(db.0));
 
-        loop {
-            if cancel.is_cancelled() {
-                return Err(PreWarmAbort::Cancelled);
-            }
-            let current_head = read_log.head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
-            if current_head.version != expected_version {
-                return Err(PreWarmAbort::HeadMoved {
-                    expected: expected_version,
-                    observed: current_head.version,
-                });
-            }
-            if let Err(error) = handle.refresh().await {
-                if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
-                    return Err(PreWarmAbort::SegmentFenced);
+        let result: std::result::Result<PreWarmReady, PreWarmAbort> = async {
+            loop {
+                if cancel.is_cancelled() {
+                    return Err(PreWarmAbort::Cancelled);
                 }
-                return Err(PreWarmAbort::Failed(error));
+                let current_head = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
+                if current_head.head.pool != read_log.db.pool {
+                    return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
+                }
+                if current_head.head.version != expected_version || current_head.writer_epoch != predecessor_epoch {
+                    return Err(PreWarmAbort::HeadMoved {
+                        expected: expected_version,
+                        observed: current_head.head.version,
+                    });
+                }
+                if let Err(error) = handle.refresh().await {
+                    if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+                        return Err(PreWarmAbort::SegmentFenced);
+                    }
+                    return Err(PreWarmAbort::Failed(error));
+                }
+                let through = handle.watch_applied().position();
+                let live_head = probe
+                    .cut()
+                    .await
+                    .map_err(PreWarmAbort::Failed)?
+                    .position();
+                let lag_batches = live_head.0.saturating_sub(through.0);
+                if lag_batches <= config.max_lag_batches {
+                    return Ok(PreWarmReady {
+                        db_id,
+                        head_version: expected_version,
+                        predecessor_epoch,
+                        segment,
+                        through,
+                        head_at_ready: live_head,
+                        lag_batches,
+                        elapsed: started.elapsed(),
+                    });
+                }
+                if started.elapsed() >= config.timeout {
+                    return Err(PreWarmAbort::TimedOut { through, head: live_head });
+                }
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(PreWarmAbort::Cancelled),
+                    _ = tokio::time::sleep(config.poll_interval) => {}
+                }
             }
-            let through = handle.watch_applied().position();
-            let live_head = probe
-                .cut()
-                .await
-                .map_err(PreWarmAbort::Failed)?
-                .position();
-            let lag_batches = live_head.0.saturating_sub(through.0);
-            if lag_batches <= config.max_lag_batches {
-                let ready = PreWarmReady {
-                    db_id,
-                    head_version: expected_version,
-                    segment,
-                    through,
-                    head_at_ready: live_head,
-                    lag_batches,
-                    elapsed: started.elapsed(),
-                };
-                return Ok(PreWarmedSeat { handle, ready, predecessor_epoch });
-            }
-            if started.elapsed() >= config.timeout {
-                return Err(PreWarmAbort::TimedOut { through, head: live_head });
-            }
-            tokio::select! {
-                _ = cancel.cancelled() => return Err(PreWarmAbort::Cancelled),
-                _ = tokio::time::sleep(config.poll_interval) => {}
+        }
+        .await;
+        match result {
+            Ok(ready) => Ok(PreWarmedSeat { handle, ready, predecessor_epoch }),
+            Err(abort) => {
+                let _ = handle.shutdown().await;
+                Err(abort)
             }
         }
     }
@@ -400,9 +448,33 @@ impl PreWarmedTargetHost {
         self.staged.lock().remove(&db_id)
     }
 
+    /// Takes the staged Phase-1 read-only seat ONLY if it still matches `ready`'s exact
+    /// `(db_id, head_version, predecessor_epoch, segment)` origin, preventing stale callbacks
+    /// from stealing a newer staged seat.
+    pub fn take_staged_for(&self, ready: &PreWarmReady) -> Option<PreWarmedSeat> {
+        let mut staged = self.staged.lock();
+        if staged.get(&ready.db_id).is_some_and(|seat| seat.ready.matches_origin(ready)) {
+            staged.remove(&ready.db_id)
+        } else {
+            None
+        }
+    }
+
     /// Discards any staged read-only seat for `db_id` cleanly.
     pub fn discard(&self, db_id: DatabaseId) {
         self.staged.lock().remove(&db_id);
+    }
+
+    /// Discards the staged read-only seat ONLY if it still matches `ready`'s exact origin,
+    /// returning whether a matching staged seat was removed.
+    pub fn discard_for(&self, ready: &PreWarmReady) -> bool {
+        let mut staged = self.staged.lock();
+        if staged.get(&ready.db_id).is_some_and(|seat| seat.ready.matches_origin(ready)) {
+            staged.remove(&ready.db_id);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn staged_ready(&self, db_id: DatabaseId) -> Option<PreWarmReady> {
@@ -420,7 +492,10 @@ impl PreWarmPort for PreWarmedTargetHost {
     ) -> std::result::Result<PreWarmReady, PreWarmAbort> {
         let seat = self.target.pre_warm_seat(db_id, config, cancel).await?;
         let ready = seat.ready();
-        self.staged.lock().insert(db_id, seat);
+        let replaced = self.staged.lock().insert(db_id, seat);
+        if let Some(previous) = replaced {
+            let _ = previous.handle.shutdown().await;
+        }
         Ok(ready)
     }
 }
@@ -874,5 +949,92 @@ mod tests {
             .err()
             .expect("activation must refuse a Won head belonging to another database");
         assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+    }
+
+    #[tokio::test]
+    async fn prewarmed_target_host_origin_checks_reject_stale_take_and_discard_callbacks() {
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x706);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+
+        let target = PreWarmedTargetHost::new(cell.logs().observer_pool(), cell.storage().clone());
+        let stale_ready = target
+            .pre_warm(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+
+        // Takeover to B advances head_version and writer_epoch; target stages a fresh pre-warm for B.
+        let writer_b = cell.writer(id, 2).await;
+        writer_b.transact(put_row(2)).await.unwrap();
+        let fresh_ready = target
+            .pre_warm(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(fresh_ready.predecessor_epoch > stale_ready.predecessor_epoch);
+        assert_ne!(fresh_ready.segment, stale_ready.segment);
+
+        // Stale callbacks referencing A's PreWarmReady must neither discard nor steal B's staged seat.
+        assert!(!target.discard_for(&stale_ready));
+        assert!(target.take_staged_for(&stale_ready).is_none());
+        assert_eq!(target.staged_ready(db_id), Some(fresh_ready));
+
+        // Only the exact matching origin claims the staged seat.
+        let claimed = target.take_staged_for(&fresh_ready).expect("fresh origin claims staged seat");
+        assert_eq!(claimed.ready(), fresh_ready);
+        let _ = claimed.handle().shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn prewarmed_seat_refuses_same_epoch_observed_head_before_opening_writer() {
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x707);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+
+        let target = LocalPreWarmTarget::new(cell.logs().observer_pool(), cell.storage().clone());
+        let mut seat = target
+            .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        let parked_cut = writer_a.watch_applied().position();
+        let fenced = writer_a.fence_for_move().await.unwrap();
+        let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
+        let sealed = log_b
+            .heads
+            .seal(SealEnvelope::new(
+                &log_b.db,
+                fenced.version(),
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap();
+        let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
+        let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await.unwrap();
+
+        // Even if `won.version > ready.head_version`, an observed head whose epoch does not exceed
+        // `predecessor_epoch` (e.g. a same-epoch roll or superseded head) is refused before `open_writer_with_grant`.
+        let handle_probe = Arc::clone(seat.handle());
+        seat.predecessor_epoch = won.version.0;
+        let err = seat
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .await
+            .err()
+            .expect("same-epoch activation must be refused before opening writer");
+        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+        assert!(!matches!(handle_probe.status().role, Role::Writer(_)));
     }
 }

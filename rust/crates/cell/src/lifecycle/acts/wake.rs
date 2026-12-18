@@ -115,11 +115,32 @@ impl LifecycleActs {
         self.heads.roll(db, reopening).await
     }
 
+    /// Rolls `db` under its turn ONLY if `expected` is still the held seat, ignoring delayed
+    /// chore callbacks from a superseded or replaced tenure (`A -> B -> A`).
+    pub async fn roll_seat(
+        &self, db: Db, expected: &std::sync::Arc<crate::seat::Seat>, reopening: Reopening,
+    ) -> Result<Rolled> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+            return Ok(Rolled::Kept);
+        }
+        self.heads.roll(db, reopening).await
+    }
+
     /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
     pub async fn move_writer(&self, db: Db, budget: DispatchBudget) -> Result<Option<Handed>> {
+        self.move_writer_for(db, MoveFenceTarget::AnyHeld, budget).await
+    }
+
+    /// Fences the local writer under the database turn subject to `target` (for pre-warmed cutovers,
+    /// verifying that the held seat and observed head still belong to the pre-warmed epoch and segment).
+    pub async fn move_writer_for(
+        &self, db: Db, target: MoveFenceTarget, budget: DispatchBudget,
+    ) -> Result<Option<Handed>> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
-        self.heads.fence_for_move(db).await
+        self.heads.fence_for_move(db, target).await
     }
 
     /// Releases the writer this node holds of `db`, under the turn: a serving region that could not start leaves

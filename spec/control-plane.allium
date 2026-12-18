@@ -651,8 +651,9 @@ rule PreWarmedHandoffPhaseOneLeavesSourceServing {
 }
 
 rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
-    -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady.
-    -- The target activates its writer seat only after winning a strictly newer fenced writer epoch on the same logical database and pool (`won.segment().genesis.db == won.log.db`), reusing its pre-warmed prefix only when the opening root matches or was applied on the same branch (`Committed::contains_root_publish`) and the prefix tip frame verifies against the won branch (`Committed::verify_branch_prefix`).
+    -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady (`predecessor_epoch`, `head_version`, `segment`) and verifies under the database turn (`MoveFenceTarget::ExpectedTenure`) that the held seat and observed head still match that exact `(predecessor_epoch, segment)`, refusing `HEAD_MOVED` without fencing a rolled or returning (`A -> B -> A`) tenure.
+    -- The target staging host matches `(db_id, head_version, predecessor_epoch, segment)` (`take_staged_for`, `discard_for`) so stale callbacks cannot claim or evict a newer staged seat, and shuts down any aborted or replaced read-only handle cleanly.
+    -- The target activates its writer seat only after verifying matching database, pool, and an observed head whose `writer_epoch` strictly exceeds `predecessor_epoch` on the won segment before calling `open_writer_with_grant`, reusing its pre-warmed prefix only when the opening root matches or was applied on the same branch (`Committed::contains_root_publish`) and the prefix tip frame verifies against the won branch (`Committed::verify_branch_prefix`).
     -- A changed branch discards the pre-warmed prefix cleanly and rehydrates from the new branch's cold root rather than serving stale state or faulting.
     when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, parked_cut, target)
     requires: prewarm.prewarm_ready

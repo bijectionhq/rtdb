@@ -324,7 +324,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.release(db).await;
     }
 
-    async fn fence_for_move(&self, db: Db) -> Result<Option<Handed>> {
-        self.seats.fence_for_move(db).await
+    async fn fence_for_move(&self, db: Db, target: crate::lifecycle::acts::MoveFenceTarget) -> Result<Option<Handed>> {
+        self.seats.fence_for_move(db, target).await
     }
 }

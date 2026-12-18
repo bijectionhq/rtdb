@@ -17,6 +17,17 @@ impl LifecycleActs {
         self.park_locked(db, &tenancy).await
     }
 
+    /// Idle park of `expected` under the database turn: returns `Ok(None)` without touching a
+    /// replacement tenure if `expected` was already released or replaced (`A -> B -> A`).
+    pub async fn park_seat(&self, db: Db, expected: &std::sync::Arc<crate::seat::Seat>) -> Result<Option<SealOutcome>> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+            return Ok(None);
+        }
+        self.park_locked(db, &tenancy).await.map(Some)
+    }
+
     /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
     pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
         let (version, _, current) = self.heads.read_standing(db).await?;

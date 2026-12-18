@@ -105,8 +105,11 @@ impl HeadAuthority for Trace {
         self.events.lock().push("release".into());
     }
 
-    async fn fence_for_move(&self, _db: Db) -> Result<Option<Handed>> {
-        self.events.lock().push("fence-for-move".into());
+    async fn fence_for_move(&self, _db: Db, target: MoveFenceTarget) -> Result<Option<Handed>> {
+        self.events.lock().push(match target {
+            MoveFenceTarget::AnyHeld => "fence-for-move".into(),
+            MoveFenceTarget::ExpectedTenure { writer_epoch, .. } => format!("fence-for-move:e{writer_epoch}"),
+        });
         Ok(None)
     }
 
@@ -1501,4 +1504,62 @@ async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
 
     acts.move_writer(db, DispatchBudget::standard()).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["fence-for-move"]);
+}
+
+#[tokio::test]
+async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_same_node_return() {
+    use rtdb_cell_membership::dispatch::DispatchBudget;
+    use rtdb_value::timestamp::Timestamp;
+    use rtdb_writer::SeatGrant;
+    use crate::{
+        residency::{Opened, Seated, TenancyState},
+        seat::{Seat, SeatKind},
+        test_support::hosted_cell::HostedCell,
+    };
+
+    let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(109);
+    let db = Db(id);
+    cell.create(id).await;
+    let old_seat = Arc::new(Seat::new(cell.reader(id).await));
+    let new_seat = Arc::new(Seat::new(cell.reader(id).await));
+
+    let tenancy = residency.tenancy(db);
+    tenancy.swap_state(TenancyState::Held(Seated {
+        writer_epoch: 7,
+        grant: SeatGrant::Serving { retired_through: 0 },
+        seat: Arc::clone(&old_seat),
+        opened: Opened { feed_key: Vec::new(), rolled: false },
+        kind: SeatKind::Serving,
+    }));
+    // Simulate A -> B -> A replacement: the node now holds a brand-new Seat at epoch 9.
+    tenancy.swap_state(TenancyState::Held(Seated {
+        writer_epoch: 9,
+        grant: SeatGrant::Serving { retired_through: 0 },
+        seat: Arc::clone(&new_seat),
+        opened: Opened { feed_key: Vec::new(), rolled: false },
+        kind: SeatKind::Serving,
+    }));
+
+    // Delayed idle park and chore roll from epoch 7's `old_seat` must be no-ops and leave epoch 9 untouched.
+    assert!(acts.park_seat(db, &old_seat).await.unwrap().is_none());
+    assert!(matches!(
+        acts.roll_seat(db, &old_seat, crate::lifecycle::seats::no_reopening()).await,
+        Ok(Rolled::Kept)
+    ));
+    assert!(trace.events.lock().is_empty());
+    assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch == 9 && Arc::ptr_eq(&seated.seat, &new_seat)));
+
+    // Only a matching `new_seat` executes `roll_seat`, and `move_writer_for` forwards its exact tenure target.
+    assert!(matches!(
+        acts.roll_seat(db, &new_seat, crate::lifecycle::seats::no_reopening()).await,
+        Ok(Rolled::Kept)
+    ));
+    acts.move_writer_for(
+        db,
+        MoveFenceTarget::ExpectedTenure { writer_epoch: 9, segment: logkeeper_contract::SegmentId(99) },
+        DispatchBudget::standard(),
+    ).await.unwrap();
+    assert_eq!(*trace.events.lock(), vec!["roll", "fence-for-move:e9"]);
 }

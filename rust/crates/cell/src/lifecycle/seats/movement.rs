@@ -4,8 +4,36 @@ use super::*;
 
 impl Seats {
     /// Stops serving and returns the held writer's checked predecessor only after its fence confirms.
-    pub async fn fence_for_move(&self, db: Db) -> Result<Option<Handed>> {
-        let Some(serving) = self.held(db) else { return Ok(None) };
+    /// When `target` is [`MoveFenceTarget::ExpectedTenure`], verifies under the database turn that
+    /// both the held seat and observed head still match `(writer_epoch, segment)` before stopping
+    /// or fencing, refusing `HEAD_MOVED` if the writer rolled, moved away, or returned on a newer epoch.
+    pub async fn fence_for_move(
+        &self,
+        db: Db,
+        target: crate::lifecycle::acts::MoveFenceTarget,
+    ) -> Result<Option<Handed>> {
+        let serving = match target {
+            crate::lifecycle::acts::MoveFenceTarget::AnyHeld => {
+                let Some(serving) = self.held(db) else { return Ok(None) };
+                serving
+            }
+            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure { writer_epoch, segment } => {
+                let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
+                    return Err(head_moved(db, "the pre-warmed writer is no longer held"));
+                };
+                if seated.writer_epoch != writer_epoch {
+                    return Err(head_moved(db, "the held writer epoch changed during pre-warm"));
+                }
+                let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                if observed.writer_epoch != writer_epoch
+                    || observed.head.value.segment().is_none_or(|current| current.id != segment)
+                    || !self.in_tenure(&observed, &seated.seat, seated.writer_epoch)
+                {
+                    return Err(head_moved(db, "the pre-warmed head moved before cutover"));
+                }
+                seated.seat
+            }
+        };
         self.residency.stop_serving(db).await;
         let fenced = serving.fence_for_move().await;
         self.release(db).await;
@@ -235,5 +263,120 @@ impl Seats {
         guard.check().await?;
         destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_due::due_store::DueStore;
+    use uuid::Uuid;
+    use crate::{
+        lifecycle::acts::MoveFenceTarget,
+        residency::{Opened, Residency, Seated, TenancyState},
+        test_support::hosted_cell::HostedCell,
+    };
+
+    struct TestDatabases {
+        opener: rtdb_writer::DatabaseOpener,
+        collection: Arc<crate::erasure_bridge::DomainCollection>,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    }
+
+    impl TestDatabases {
+        fn of(cell: &HostedCell) -> Self {
+            Self {
+                opener: cell.storage().clone(),
+                collection: Arc::clone(cell.collection()),
+                jobs: Arc::clone(cell.logs().jobs()),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl WriterDatabases for TestDatabases {
+        async fn writer_database(&self, db: DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+            self.opener.writer_database(db.uuid()).await
+        }
+        async fn reader_database(&self, db: DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+            self.opener.reader_database(db.uuid()).await
+        }
+        async fn newest_root(&self, db: DatabaseId) -> Result<Option<RootImage>> {
+            self.opener.newest_root(db.uuid()).await
+        }
+        fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
+        fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
+        fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    }
+
+    #[tokio::test]
+    async fn expected_tenure_fence_for_move_refuses_stale_prewarm_across_same_node_return() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x708);
+        let db = Db(id);
+        cell.create(id).await;
+
+        // Node 1 acquires epoch A1, then B takes over (epoch B), then node 1 returns on the same node (epoch A2).
+        let writer_a1 = cell.writer(id, 1).await;
+        let obs_a1 = cell.logs().observer(id).observe_head().await.unwrap();
+        let seg_a1 = obs_a1.head.value.segment().expect("hot A1").id;
+        let epoch_a1 = obs_a1.writer_epoch;
+
+        let _writer_b = cell.writer(id, 2).await;
+        let writer_a2 = cell.writer(id, 1).await;
+        let obs_a2 = cell.logs().observer(id).observe_head().await.unwrap();
+        let epoch_a2 = obs_a2.writer_epoch;
+        assert!(epoch_a2 > epoch_a1);
+        let me = match &obs_a2.head.value {
+            Head::Hot { writer, .. } => *writer,
+            other => panic!("expected Hot A2, got {other:?}"),
+        };
+
+        let residency = Arc::new(Residency::new(8, 4));
+        let seats = Seats::new(SeatsParts {
+            cell: Cell::new("cell"),
+            pool: Pool::new("pool"),
+            node: NodeId::new("node-1"),
+            me,
+            own: cell.logs().observer_pool(),
+            databases: Arc::new(TestDatabases::of(&cell)),
+            registers: DueStore::in_memory(),
+            residency: Arc::clone(&residency),
+        });
+        let seat_a2 = Arc::new(Seat::new(writer_a2));
+        let tenancy = residency.tenancy(db);
+        tenancy.swap_state(TenancyState::Held(Seated {
+            writer_epoch: epoch_a2,
+            grant: SeatGrant::Serving { retired_through: 0 },
+            seat: Arc::clone(&seat_a2),
+            opened: Opened { feed_key: Vec::new(), rolled: false },
+            kind: SeatKind::Serving,
+        }));
+
+        // 1. Stale Phase-1 PreWarmReady from A1 must refuse HEAD_MOVED without fencing A2.
+        let err = seats
+            .fence_for_move(db, MoveFenceTarget::ExpectedTenure { writer_epoch: epoch_a1, segment: seg_a1 })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::HEAD_MOVED);
+        assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch == epoch_a2 && Arc::ptr_eq(&seated.seat, &seat_a2)));
+        assert_eq!(seat_a2.writer().status().role, Role::Writer(WriterEpoch(epoch_a2)));
+
+        // 2. Even if stale A1 were still cached in residency while the head already moved to A2, observed head rejects it.
+        let seat_a1 = Arc::new(Seat::new(writer_a1));
+        tenancy.swap_state(TenancyState::Held(Seated {
+            writer_epoch: epoch_a1,
+            grant: SeatGrant::Serving { retired_through: 0 },
+            seat: Arc::clone(&seat_a1),
+            opened: Opened { feed_key: Vec::new(), rolled: false },
+            kind: SeatKind::Serving,
+        }));
+        let err = seats
+            .fence_for_move(db, MoveFenceTarget::ExpectedTenure { writer_epoch: epoch_a1, segment: seg_a1 })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::HEAD_MOVED);
+        let _ = seat_a1.shutdown().await;
+        let _ = seat_a2.shutdown().await;
     }
 }

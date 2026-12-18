@@ -385,7 +385,19 @@ pub trait HeadAuthority: Send + Sync {
     async fn release(&self, db: Db);
     /// The old writer's half of a planned move ([`Seats::fence_for_move`](crate::lifecycle::seats::Seats::fence_for_move)):
     /// returns the exact predecessor the local writer successfully fenced.
-    async fn fence_for_move(&self, db: Db) -> Result<Option<Handed>>;
+    async fn fence_for_move(&self, db: Db, target: MoveFenceTarget) -> Result<Option<Handed>>;
+}
+
+/// Which local writer tenure [`HeadAuthority::fence_for_move`] is permitted to fence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveFenceTarget {
+    /// Fence whatever active writer this node currently holds for the database.
+    AnyHeld,
+    /// Fence ONLY if the held seat and observed head still match this exact `(writer_epoch, segment)`.
+    ExpectedTenure {
+        writer_epoch: u64,
+        segment: logkeeper_contract::SegmentId,
+    },
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single

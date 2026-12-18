@@ -347,7 +347,7 @@ impl HeadAuthority for FakeHeads {
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
-    async fn fence_for_move(&self, _db: Db) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
+    async fn fence_for_move(&self, _db: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
 }
 
 struct DirectDispatcher {
