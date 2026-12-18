@@ -23,6 +23,10 @@ impl ProbeRound {
         Self { reader, probes: BTreeMap::new() }
     }
 
+    pub(in crate::pipeline) fn is_empty(&self) -> bool {
+        self.probes.is_empty()
+    }
+
     pub(in crate::pipeline) fn evidence(&self) -> AdoptionEvidence {
         AdoptionEvidence { probes: self.probes.clone(), ..Default::default() }
     }

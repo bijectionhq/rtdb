@@ -344,7 +344,7 @@ impl Writes<'_> {
             Planned::Append(write) => {
                 let position = stream.version(write.at)?.0;
                 let (_, receipts) = self.commit_one(authority, write).await?;
-                receipt_for(receipts, position, &key.key)
+                receipt_for(receipts, position, key.key.as_bytes())
             }
         }
     }
@@ -532,7 +532,7 @@ impl Writes<'_> {
     /// Distinct keys can pass a miss until a pinned request closes the group.
     pub(super) async fn decide_group(
         &mut self,
-        requests: Vec<DecisionInput<'_>>,
+        mut requests: Vec<DecisionInput<'_>>,
     ) -> Vec<GroupDecision> {
         let mut missed = false;
         let features = self.database.write_view().write_features();
@@ -542,7 +542,19 @@ impl Writes<'_> {
         let family_mask_read = self.database.family_hold_mask_read();
         let mut clock = GroupClock::default();
         let mut deferred_drops: Vec<(ReadSet, ReadSet)> = Vec::new();
-        for input in requests {
+        let installed = if requests.len() >= 4 && closure.is_ok() {
+            self.try_parallel_adapter_wave(
+                &mut requests,
+                &mut decisions,
+                &mut deferred_drops,
+                &mut clock,
+                features,
+                &family_mask_read,
+            ).await
+        } else {
+            0
+        };
+        for input in requests.into_iter().skip(installed) {
             if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -641,6 +653,248 @@ impl Writes<'_> {
             tokio::spawn(async move { drop(deferred_drops); });
         }
         decisions
+    }
+
+    /// Deterministically orders a contiguous prefix of strictly disjoint, pre-resolved plain adapter
+    /// writes, runs their CPU-intensive order rebinding (`SplitSubmitFrame`, `StoredReceipt`, Arrow
+    /// `RecordBatch`es, `$changes` IID hashes, and census pre-computation) concurrently across CPU
+    /// cores, and sequentially folds census and advances `DbHead` in exact commit order.
+    #[allow(clippy::too_many_arguments)]
+    async fn try_parallel_adapter_wave(
+        &mut self,
+        requests: &mut [DecisionInput<'_>],
+        decisions: &mut Vec<GroupDecision>,
+        deferred_drops: &mut Vec<(ReadSet, ReadSet)>,
+        clock: &mut GroupClock,
+        base_features: &'static [&'static str],
+        family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
+    ) -> usize {
+        if self.database.require_locally_clear().is_err() { return 0; }
+        let Ok(writer_epoch) = self.database.authority() else { return 0; };
+        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
+        if writer.pipeline.meta().placed() { return 0; }
+        let stream = self.database.state().stream;
+        let durable_cut = self.database.durable_transactions().cut();
+        let generation = writer.pipeline.generation();
+
+        let Ok(member_clock) = clock.acquire_for_member(
+            self.database,
+            requests[0].request,
+            writer_epoch.epoch,
+            stream,
+            requests[0].append_witness,
+            requests[0].prefetched.as_mut(),
+        ).await else { return 0; };
+        let now = member_clock.now;
+        let census_moment = member_clock.census_moment;
+        let use_append_witness = matches!(member_clock.witness, MemberWitness::AppendBound { .. });
+
+        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
+        if writer.pipeline.generation() != generation { return 0; }
+        let room = writer.pipeline.max_in_flight().saturating_sub(writer.pipeline.in_flight());
+        if room < 4 { return 0; }
+        let initial_predecessor = writer.pipeline.predecessor();
+        let reservation_now = self.database.reservation_now().max(now);
+
+        struct WaveCandidate {
+            index: usize,
+            identity: TxKey,
+            admission: Admission,
+            charge: u64,
+            staging_room: u64,
+        }
+
+        let mut wave_identities = BTreeSet::new();
+        let mut wave_footprints = rtdb_fold_persisted::persisted::FootprintIndex::default();
+        let mut candidates: Vec<WaveCandidate> = Vec::with_capacity(requests.len().min(room));
+
+        for (index, input) in requests.iter().enumerate() {
+            if candidates.len() >= room { break; }
+            if use_append_witness && !input.append_witness { break; }
+            let request = input.request;
+            let Some(prepared) = input.prefetched.as_ref() else { break; };
+            if prepared.mark.generation != generation || prepared.durable.cut() != durable_cut {
+                break;
+            }
+            let authority = input.order.authority();
+            let namespace = authority.map(|scope| scope.receipt_namespace);
+            let receipt_key = TransactState::anchored_receipt_read_key(
+                &request.key, request.receipt_namespace(namespace), request.anchor,
+            );
+            if !prepared.durable.contains(&receipt_key) { break; }
+            let Some(resolved) = prepared.resolved.as_ref() else { break; };
+            if resolved.mark != prepared.mark || !resolved.is_parallel_adapter_eligible() { break; }
+            if needs_erasure_admit(request)
+                || request.fence_premises().is_some_and(|premises| !premises.claims.is_empty())
+            {
+                break;
+            }
+            if !matches!(self.database.check_local_turn(request, reservation_now), Ok(None)) {
+                break;
+            }
+            if !matches!(
+                self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await,
+                Ok(None)
+            ) {
+                break;
+            }
+            let Ok((admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared)) else {
+                break;
+            };
+            if !request_matched { break; }
+            let Some(writer) = self.database.seat.phase.serving() else { break; };
+            if request.admit_key(now, writer.pipeline.meta()).is_err() { break; }
+            let charge = (prepared.reads.bytes() as u64).saturating_add(
+                if prepared.reads.cut() == initial_predecessor { prepared.admission.charged() } else { 0 },
+            );
+            let staging_room = admission.staging_room().saturating_sub(charge);
+            let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { base_features };
+            let write_ctx = rtdb_tx::decide::WriteContext::new(features, input.claims, authority)
+                .with_visibility(input.order.visibility())
+                .with_counter_epoch(writer_epoch.epoch);
+            let Some((identity, _)) = writer.pipeline.validate_preresolved_for_parallel(
+                resolved,
+                &prepared.reads,
+                request,
+                write_ctx,
+                writer_epoch.epoch,
+                staging_room,
+                &wave_identities,
+                &wave_footprints,
+            ) else {
+                break;
+            };
+            wave_identities.insert(identity.clone());
+            wave_footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
+            candidates.push(WaveCandidate {
+                index,
+                identity,
+                admission,
+                charge,
+                staging_room,
+            });
+        }
+
+        if candidates.len() < 4 {
+            return 0;
+        }
+
+        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
+        let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
+        let Ok(grants) = writer.grant_batch_at_floor(stream, census_moment.max(now), candidates.len()) else {
+            return 0;
+        };
+        let memory = Arc::clone(writer.pipeline.durable().memory());
+        let mut pred = writer.pipeline.predecessor();
+        let mut tx_basis = writer.pipeline.tx_basis();
+        let db_id = pred.basis.database_id();
+
+        struct ParallelJob {
+            append: Box<rtdb_tx::transact::RebindableAppend>,
+            frame: Frame,
+            predecessor: rtdb_value::coord::TimedCut,
+            tx_basis: Option<rtdb_value::position::TransactionKey>,
+        }
+
+        let mut job_plans = Vec::with_capacity(candidates.len());
+        for (cand, grant) in candidates.iter().zip(grants.iter().copied()) {
+            let Ok(assigned) = grant.time.assigned() else { return 0; };
+            let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
+            let cut = rtdb_value::coord::TimedCut {
+                basis: Basis::new(db_id, grant.version.0),
+                system_time: assigned,
+            };
+            let Ok(tx_id) = i64::try_from(grant.version.0) else { return 0; };
+            let next_tx_basis = Some(rtdb_value::position::TransactionKey {
+                tx_id: rtdb_value::position::TxId(tx_id),
+                system_time: assigned,
+            });
+            job_plans.push((cand.index, frame, pred, tx_basis));
+            pred = cut;
+            tx_basis = next_tx_basis;
+        }
+
+        let mut jobs: Vec<ParallelJob> = Vec::with_capacity(job_plans.len());
+        for (index, frame, predecessor, tx_basis) in job_plans {
+            let resolved = requests[index].prefetched.as_mut()
+                .expect("validated prefetched")
+                .resolved.take()
+                .expect("validated resolved");
+            jobs.push(ParallelJob {
+                append: resolved.into_append(),
+                frame,
+                predecessor,
+                tx_basis,
+            });
+        }
+
+        let avail = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+        let worker_count = (jobs.len() / 8).clamp(2, avail.min(8));
+        let chunk_size = jobs.len().div_ceil(worker_count);
+        let mut job_iter = jobs.into_iter();
+        let mut tasks = Vec::with_capacity(worker_count);
+        loop {
+            let chunk: Vec<ParallelJob> = job_iter.by_ref().take(chunk_size).collect();
+            if chunk.is_empty() { break; }
+            let mem = Arc::clone(&memory);
+            tasks.push(tokio::spawn(async move {
+                chunk.into_iter().map(|job| {
+                    job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, &mem)
+                }).collect::<Vec<_>>()
+            }));
+        }
+        let mut results: Vec<Result<Option<rtdb_tx::transact::ReboundAdapterPayload>>> =
+            Vec::with_capacity(candidates.len());
+        for task in tasks {
+            match task.await {
+                Ok(chunk_results) => results.extend(chunk_results),
+                Err(_) => return 0,
+            }
+        }
+
+        // Sequentially fold census + advance DbHead + stage in exact commit order.
+        let mut installed = 0usize;
+        for ((cand, grant), outcome) in candidates.into_iter().zip(grants.into_iter()).zip(results.into_iter()) {
+            let payload = match outcome {
+                Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.staging_room => payload,
+                _ => break,
+            };
+            let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
+            let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
+            let Ok((ceiling, decided_wall_us)) = member_clock.append_ceiling(&grant) else { break; };
+            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload) {
+                Ok(candidate) => candidate,
+                Err(_) => break,
+            };
+            let mut admission = cand.admission;
+            if admission.charge(cand.charge).is_err() { break; }
+            if admission.hold_staged(candidate.write().retained_batch_bytes()).is_err() { break; }
+            let planned = match stage_ordered(
+                writer,
+                SpeculationDecision::Append(candidate),
+                grant,
+                writer_epoch,
+                stream,
+                family_mask_read.clone(),
+            ) {
+                Ok(planned) => planned,
+                Err(_) => break,
+            };
+            if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = requests[cand.index].prefetched.take() {
+                drop(snap_admission);
+                deferred_drops.push((durable, reads));
+            }
+            let planned = planned
+                .mark_plain_put_without_deadlines(requests[cand.index].request)
+                .with_ceiling(ceiling, decided_wall_us)
+                .holding(admission);
+            decisions.push(GroupDecision::Decided(Ok(planned)));
+            installed += 1;
+        }
+        if installed > 0 {
+            tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = installed as u64, parallel_rebound_writes = installed as u64);
+        }
+        installed
     }
 }
 
@@ -1124,7 +1378,7 @@ impl WriterCore {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
-        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
+        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, request.key.as_bytes())?;
         if erases {
             // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
             // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
@@ -1288,7 +1542,8 @@ mod tests {
         ]).await;
         let mut decisions = decisions.into_iter();
         for offset in 0..2 {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = decisions.next().unwrap() else { panic!("expected an append") };
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decisions.next().unwrap() else { panic!("expected an append") };
+            write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next.0 + offset));
             if offset == 1 {
                 let Some(EntryBatch::Application(tx)) = EntryBatch::read(
@@ -1465,9 +1720,10 @@ mod tests {
         assert_eq!(decisions.len(), 16);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else {
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else {
                 panic!("expected fast-path append at {offset}");
             };
+            write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
             assert!(write.witness_ceiling.is_some());
             fast_entries.push(write.entry.sections);
@@ -1496,9 +1752,10 @@ mod tests {
         }).collect();
         let slow_decisions = fresh_db.writes().decide_group(slow_inputs).await;
         for (offset, (fast_entry, slow)) in fast_entries.into_iter().zip(slow_decisions).enumerate() {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = slow else {
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = slow else {
                 panic!("expected slow-path append at {offset}");
             };
+            write.materialize_entry().unwrap();
             assert_eq!(fast_entry, write.entry.sections, "entry mismatch at group index {offset}");
         }
         assert_eq!(
@@ -1685,9 +1942,10 @@ mod tests {
         assert_eq!(decisions.len(), 12);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else {
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else {
                 panic!("expected fast-path append at {offset}");
             };
+            write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
             assert!(write.witness_ceiling.is_some(), "typed adapter submit {offset} must use 1-RTT witness ceiling");
             fast_entries.push(write.entry.sections);
@@ -1713,9 +1971,10 @@ mod tests {
         }).collect();
         let slow_decisions = fresh_db.writes().decide_group(slow_inputs).await;
         for (offset, (fast_entry, slow)) in fast_entries.into_iter().zip(slow_decisions).enumerate() {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = slow else {
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = slow else {
                 panic!("expected slow-path append at {offset}");
             };
+            write.materialize_entry().unwrap();
             assert_eq!(fast_entry, write.entry.sections, "typed adapter entry mismatch at group index {offset}");
         }
         assert_eq!(
@@ -1857,7 +2116,8 @@ mod tests {
         let decisions = db.writes().decide_group(inputs).await;
         let mut writes = Vec::with_capacity(decisions.len());
         for decision in decisions {
-            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append"); };
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected append"); };
+            write.materialize_entry().unwrap();
             writes.push(write);
         }
         assert!(writes[0].entry.sections.section(<rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME).is_some());

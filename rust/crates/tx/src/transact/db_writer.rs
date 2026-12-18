@@ -204,6 +204,8 @@ impl<'a> Reads<'a> {
 
     pub(crate) fn head(&self) -> &HeadState { self.head }
 
+    pub(crate) fn cut(&self) -> Cut { self.set.cut() }
+
     /// Records that the decision keys `id`'s row of placed `table` at `iid` for a read or a write other than a put or a
     /// delete: see [`Self::note_keyed`].
     pub(crate) fn note_placed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> Result<()> {

@@ -68,18 +68,25 @@ impl DeadlineEdits {
         {
             return Ok(None);
         }
-        let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
-            let rewind = if has_index {
-                write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
-                    at: write.version, position: restore.position, cap: Timestamp(restore.cap),
-                })
-            } else {
-                None
+        let decoded_tx;
+        let tx: &rtdb_tx::transact::ResolvedTransact = if let Some(staged) = write.staged_tx.as_deref() {
+            staged
+        } else {
+            let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
+                let rewind = if has_index {
+                    write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
+                        at: write.version, position: restore.position, cap: Timestamp(restore.cap),
+                    })
+                } else {
+                    None
+                };
+                return Ok((rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
+                    removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
+                    ..Self::transaction(RowRemovals::default(), Vec::new())
+                }));
             };
-            return Ok((rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
-                removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
-                ..Self::transaction(RowRemovals::default(), Vec::new())
-            }));
+            decoded_tx = tx;
+            &decoded_tx
         };
         if let Some(retired) = tx.reaction_retirements() {
             // The refused firing's only owner edits: no row, deadline, reaction observation or lane advance applies.
@@ -90,11 +97,11 @@ impl DeadlineEdits {
                 ..Self::transaction(RowRemovals::default(), Vec::new())
             }));
         }
-        let mut application = Self::of_transaction(&tx)?;
+        let mut application = Self::of_transaction(tx)?;
         if let Some(owner) = reactions {
-            let decision = owner.decide(&tx, write.reaction_edits)?;
+            let decision = owner.decide(tx, write.reaction_edits)?;
             let registry = decision.registry().unwrap_or(&owner.registry);
-            let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), &tx, owner.head.snapshot().lineage_keys());
+            let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), tx, owner.head.snapshot().lineage_keys());
             for (address, principal, edit) in decision.lane_edits() {
                 owner.require_keyed_custody()?;
                 if !owner.can_arm { return Err(timer_unavailable()); }
@@ -115,7 +122,7 @@ impl DeadlineEdits {
         } else if write.reaction_edits {
             return Err(timer_unavailable());
         }
-        let automatic = AutomaticExpiryEdits::of_transaction(&tx, write.automatic_expiries.clone(), restore)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(tx, write.automatic_expiries.clone(), restore)?;
         if automatic.is_empty() { return Ok(application); }
         Ok(Some(Self {
             automatic,
@@ -171,12 +178,11 @@ impl DeadlineEdits {
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
         let removals = tx.row_removals();
-        let row_deadlines = match tx.adapter_frame().map(SubmitFrame::decode).transpose()? {
-            Some(frame) => match frame.outcome() {
-                BatchOutcome::Writes { branch, row_deadlines, .. } if !row_deadlines.is_empty() => Some((*branch, row_deadlines.clone())),
-                BatchOutcome::Writes { .. } | BatchOutcome::Refused(_) => None,
-            },
-            None => None,
+        let row_deadlines = match tx.receipt().adapter.as_ref() {
+            Some(rtdb_typed::submit::Evidence::Applied { branch, row_deadlines, .. }) if !row_deadlines.is_empty() => {
+                Some((*branch, row_deadlines.clone()))
+            }
+            _ => None,
         };
         let Some((branch, row_deadlines)) = row_deadlines else {
             return Ok((!removals.is_empty()).then(|| Self::transaction(removals, Vec::new())));

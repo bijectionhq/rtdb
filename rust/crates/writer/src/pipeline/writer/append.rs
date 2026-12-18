@@ -28,8 +28,22 @@ pub(in crate::pipeline) struct Append {
     /// automatic expiries, or reaction retirements, allowing `DeadlineBatch::from_writes` to skip
     /// re-decoding `TxBatch` when no reaction enrollments are active.
     pub(super) skip_deadline_decode: bool,
+    /// Deferred `TxBatch` protobuf encoding and SHA-256 binding digest, materialized in parallel inside `encode_group`.
+    pub(super) deferred_entry: Option<rtdb_tx::replay::DeferredEntry>,
+    /// In-memory resolved transaction for this append, avoiding redundant `TxBatch` protobuf decodes on the write path.
+    pub(super) staged_tx: Option<Arc<rtdb_tx::transact::ResolvedTransact>>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::pipeline) _admission: Option<Admission>,
+}
+
+impl Append {
+    /// Materializes `entry.sections` if its `TxBatch` encoding was deferred off the writer actor.
+    pub(in crate::pipeline) fn materialize_entry(&mut self) -> Result<()> {
+        if let Some(deferred) = self.deferred_entry.take() {
+            self.entry.sections = deferred.materialize()?;
+        }
+        Ok(())
+    }
 }
 
 pub(in crate::pipeline) struct Authority {
@@ -77,6 +91,26 @@ impl Sealed {
     }
 }
 
+/// Encodes one captured continuing frame, materializing any deferred `TxBatch` encoding and
+/// supplying precomputed `ContinuingHints` to avoid redundant `TxBatch` protobuf decodes.
+async fn encode_one_captured(
+    mut write: Append, capture: CapturedFrame, last: Lsn,
+) -> Result<Sealed> {
+    write.materialize_entry()?;
+    let hints = match write.staged_tx.as_deref() {
+        Some(tx) if matches!(write.entry.record, Record::Beacon) => {
+            let basis = rtdb_value::coord::Cut::new(
+                capture.log().database.into_bytes(),
+                capture.coordinates().version(capture.at())?.0,
+            );
+            Some(rtdb_tx::log_entry::tx_continuing_hints(tx, basis)?)
+        }
+        _ => None,
+    };
+    let frame = rtdb_tx::log_entry::encode_captured_with_hints(capture, &mut write.entry, hints).await?;
+    Ok(Sealed::new(write, frame, last))
+}
+
 /// Join contiguous chunks in submission order, even when a later seal finishes first.
 /// Record protection can await key assignment, so drive it on the existing runtime.
 async fn encode_group(
@@ -90,9 +124,8 @@ async fn encode_group(
     const MIN_FRAMES_PER_WORKER: usize = 4;
     if count < MIN_FRAMES_PER_WORKER {
         let mut sealed = Vec::with_capacity(count);
-        for (mut write, capture) in inputs {
-            let frame = rtdb_tx::log_entry::encode_captured(capture, &mut write.entry).await?;
-            sealed.push(Sealed::new(write, frame, last));
+        for (write, capture) in inputs {
+            sealed.push(encode_one_captured(write, capture, last).await?);
         }
         return Ok(sealed);
     }
@@ -106,9 +139,8 @@ async fn encode_group(
         let runtime = tokio::runtime::Handle::current();
         tasks.push(tokio::task::spawn_blocking(move || runtime.block_on(async move {
             let mut sealed = Vec::with_capacity(chunk.len());
-            for (mut write, capture) in chunk {
-                let frame = rtdb_tx::log_entry::encode_captured(capture, &mut write.entry).await?;
-                sealed.push(Sealed::new(write, frame, last));
+            for (write, capture) in chunk {
+                sealed.push(encode_one_captured(write, capture, last).await?);
             }
             Ok::<_, Anomaly>(sealed)
         })));
@@ -227,15 +259,19 @@ impl Authority {
             if !places_version(self.stream, &write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let has_tx_batch = write.entry.sections.section(TxBatch::NAME).is_some();
+            let is_deferred = write.deferred_entry.is_some();
+            let has_tx_batch = is_deferred || write.entry.sections.section(TxBatch::NAME).is_some();
             if has_tx_batch
-                && (write.skip_deadline_decode
+                && (is_deferred
+                    || write.skip_deadline_decode
+                    || write.staged_tx.is_some()
                     || !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?)
             {
                 application_batch = true;
             }
             has_reaction_edits |= write.reaction_edits;
             if let Some(reporter) = &self.due_reporter
+                && !is_deferred
                 && (has_tx_batch || !matches!(write.entry.record, Record::Beacon))
             {
                 crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
@@ -347,8 +383,14 @@ impl Authority {
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
             for write in &writes {
-                let earliest = record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
-                    .map_err(AttemptError::BeforeAppend)?;
+                let earliest = if let Some(tx) = write.staged_tx.as_deref()
+                    && matches!(write.entry.record, Record::Beacon)
+                {
+                    Some(tx.census_moment())
+                } else {
+                    record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
+                        .map_err(AttemptError::BeforeAppend)?
+                };
                 if earliest.is_some_and(|ts| ts < fence) {
                     return Err(AttemptError::BeforeAppend(census_fence_advanced()));
                 }
@@ -799,6 +841,7 @@ impl Writes<'_> {
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
+        write.materialize_entry()?;
         if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
             return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error)));
         }

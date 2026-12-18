@@ -302,7 +302,7 @@ impl Turn<'_> {
     }
 }
 
-/// Soft byte bound per submit group, keeping groups well below Logkeeper's 4 MiB `APPEND_BYTES`.
+/// Soft byte bound per submit group, keeping groups below Logkeeper's 4 MiB `APPEND_BYTES`.
 const MAX_GROUP_BYTES: u64 = 2 * 1024 * 1024;
 
 /// A resident slot is reusable only after a successful ordered publication.
@@ -437,7 +437,20 @@ async fn drive(
             let (waiters, batch) = match unclaimed.pop_front() {
                 Some(unclaimed) => unclaimed,
                 None => {
-                    let Some(resolved) = ResolvedGroup::drain(&mut staged, capacity) else { break };
+                    if staged.is_empty() { break; }
+                    // When an append batch is already in flight syncing on Logkeeper, hold partial
+                    // groups in `staged` until either the batch reaches full capacity/bytes (to
+                    // pipeline a full second batch) or the in-flight batch lands (to flush everything
+                    // accumulated during the sync in one coalesced fsync instead of fragmenting).
+                    if !flight.is_empty() {
+                        let staged_bytes: u64 = staged.iter().map(|s| estimated_write_bytes(&s.work)).sum();
+                        if staged.len() < capacity && staged_bytes < MAX_GROUP_BYTES {
+                            break;
+                        }
+                    }
+                    let Some(resolved) = ResolvedGroup::drain_bounded(
+                        &mut staged, capacity, MAX_GROUP_BYTES, estimated_write_bytes,
+                    ) else { break };
                     let (waiters, writes, through) = resolved.into_parts();
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
@@ -1182,6 +1195,48 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
     positions.sort_unstable();
     positions.dedup();
 
+    // O(1) fast path via `SpeculativeHead::footprint_index`: if the retained interval covers `min_pos`
+    // and no schema-wide write occurred after it, fresh non-retry receipts advance without scanning `written`.
+    let indexed_min = positions.iter().copied().find(|&min_pos| {
+        pipeline.has_retained_range(SnapshotMark { generation, position: min_pos }, durable_pos)
+            && !pipeline.footprint_index().has_everything_after(min_pos)
+    });
+    let mut needs_fallback_scan = false;
+    if let Some(min_pos) = indexed_min {
+        let index = pipeline.footprint_index();
+        for work in queued.iter_mut() {
+            let Some(prepared) = work.prefetched.as_mut() else { continue };
+            let from = prepared.durable.cut();
+            if from == durable_cut { continue; }
+            let from_pos = from.basis.position();
+            if prepared.mark.generation == generation && from_pos >= min_pos && from_pos < durable_pos {
+                let namespace = work.request.receipt_namespace(
+                    work.origin.transaction().authority().map(|scope| scope.receipt_namespace),
+                );
+                let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
+                if !index.receipt_iid_touched_after(iid, from_pos)
+                    && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
+                {
+                    let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+                    match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
+                        Ok(current) => {
+                            prepared.durable = current;
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot");
+                            continue;
+                        }
+                    }
+                }
+            }
+            needs_fallback_scan = true;
+        }
+        if !needs_fallback_scan {
+            return;
+        }
+    }
+
     let summary = positions.into_iter().find_map(|min_pos| {
         let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
         let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
@@ -1225,7 +1280,7 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
             );
             let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
             if receipt_pos.get(&iid).is_none_or(|&pos| pos <= from_pos)
-                && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, &work.request.key, durable_cut)
+                && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
             {
                 let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
                 match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {

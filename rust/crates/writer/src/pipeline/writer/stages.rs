@@ -19,6 +19,17 @@ impl ResolvedGroup {
     /// Drains the longest contiguous prefix from `staged` within `capacity` that shares the front's
     /// writer epoch. Returns `None` when `staged` is empty or `capacity` is zero.
     pub(super) fn drain(staged: &mut VecDeque<Staged>, capacity: usize) -> Option<Self> {
+        Self::drain_bounded(staged, capacity, u64::MAX, |_| 0)
+    }
+
+    /// Drains the longest contiguous prefix from `staged` within `capacity` and `max_bytes`
+    /// (always admitting at least the front item) that shares the front's writer epoch.
+    pub(super) fn drain_bounded(
+        staged: &mut VecDeque<Staged>,
+        capacity: usize,
+        max_bytes: u64,
+        estimate_bytes: impl Fn(&Work) -> u64,
+    ) -> Option<Self> {
         let front = staged.front()?;
         if capacity == 0 {
             return None;
@@ -27,10 +38,16 @@ impl ResolvedGroup {
         let mut position = front.write.at;
         let mut writes = Vec::with_capacity(staged.len().min(capacity));
         let mut waiters = Vec::with_capacity(staged.len().min(capacity));
+        let mut batch_bytes = 0u64;
         while writes.len() < capacity
             && staged.front().is_some_and(|next| next.write.at == position && next.write.entry.epoch == epoch)
         {
+            let next_bytes = estimate_bytes(&staged.front().expect("checked queue").work);
+            if !writes.is_empty() && batch_bytes.saturating_add(next_bytes) > max_bytes {
+                break;
+            }
             let Staged { work, write } = staged.pop_front().expect("checked queue");
+            batch_bytes = batch_bytes.saturating_add(next_bytes);
             position = Lsn(write.at.0.saturating_add(1));
             writes.push(write);
             waiters.push(work);

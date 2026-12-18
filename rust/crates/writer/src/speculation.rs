@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch}};
+use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch}};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::{Entry, SegmentLog}};
@@ -70,6 +70,16 @@ impl PreResolved {
     pub(crate) fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
         self.append.admission_bytes(request)
     }
+
+    pub(crate) fn is_parallel_adapter_eligible(&self) -> bool {
+        self.append.is_parallel_adapter_eligible()
+    }
+
+    pub(crate) fn footprint(&self) -> &ReadFootprint { self.append.footprint() }
+
+    pub(crate) fn write(&self) -> &StagedWrite { self.append.write() }
+
+    pub(crate) fn into_append(self) -> Box<rtdb_tx::transact::RebindableAppend> { self.append }
 }
 
 struct ResolverContext {
@@ -255,6 +265,7 @@ pub(crate) struct UnpublishedDecision {
     pending: InFlight,
     footprint: ReadFootprint,
     entry: rtdb_history::Entry,
+    deferred: Option<rtdb_tx::replay::DeferredEntry>,
 }
 
 impl UnpublishedDecision {
@@ -274,6 +285,10 @@ pub struct SpeculativeHead {
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
+    /// Cached incremental speculative head `(durable_pos, in_flight_applied, head)` so repeated
+    /// `publish_snapshot` calls during a burst append only the newly staged delta instead of rebuilding
+    /// `LiveTable`s over the entire in-flight suffix on every arrival wave.
+    speculative_cache: std::sync::Mutex<Option<(u64, usize, HeadState)>>,
 }
 
 impl SpeculativeHead {
@@ -287,7 +302,14 @@ impl SpeculativeHead {
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
             deadline_index: None,
+            speculative_cache: std::sync::Mutex::new(None),
         })
+    }
+
+    fn invalidate_speculative_cache(&self) {
+        if let Ok(mut guard) = self.speculative_cache.lock() {
+            *guard = None;
+        }
     }
 
     pub(crate) fn with_deadline_index(
@@ -314,6 +336,7 @@ impl SpeculativeHead {
     /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
     pub(crate) fn next_generation(&mut self) {
         self.conflicts.next_generation();
+        self.invalidate_speculative_cache();
     }
 
     pub(crate) fn generation(&self) -> SpeculativeGeneration { self.conflicts.generation() }
@@ -357,11 +380,13 @@ impl SpeculativeHead {
 
     /// Replaces the physical representation of the acknowledged prefix at exactly the cut already folded.
     pub(crate) fn rebase_acknowledged(&mut self, head: HeadState) -> Result<()> {
+        self.invalidate_speculative_cache();
         self.durable.rebase(head)
     }
 
     /// A witness advances the clock lower bound without changing the rows read at a snapshot.
     pub(crate) fn fold_witness(&mut self, lo: Timestamp) -> Result<()> {
+        self.invalidate_speculative_cache();
         self.durable.fold_control(|meta| Ok(meta.witnessed(lo)))?;
         self.update_staged_meta(|meta| Ok(Arc::new(meta.witnessed(lo))))
     }
@@ -413,6 +438,14 @@ impl SpeculativeHead {
 
     pub(crate) fn in_flight(&self) -> usize { self.in_flight.len() }
 
+    pub(crate) fn max_in_flight(&self) -> usize { self.max_in_flight }
+
+    pub(crate) fn footprint_index(&self) -> &FootprintIndex { self.conflicts.footprint_index() }
+
+    pub(crate) fn has_retained_range(&self, mark: SnapshotMark, through: u64) -> bool {
+        self.conflicts.has_retained_range(mark, through)
+    }
+
     /// The head a decision of `request` reads at.
     pub fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }
@@ -430,11 +463,39 @@ impl SpeculativeHead {
 
     fn speculative(&self) -> Result<HeadState> {
         let Some(last) = self.in_flight.back() else { return self.durable_read() };
+        let durable_pos = self.durable.cut().basis.position();
+        let in_flight_len = self.in_flight.len();
+        if let Ok(guard) = self.speculative_cache.lock()
+            && let Some((cached_pos, cached_len, cached_head)) = guard.as_ref()
+            && *cached_pos == durable_pos
+            && *cached_len <= in_flight_len
+        {
+            if *cached_len == in_flight_len {
+                return Ok(cached_head.clone());
+            }
+            if cached_head.snapshot().max_layers() < 8 {
+                let delta: Vec<Arc<StagedWrite>> = self.in_flight.iter().skip(*cached_len)
+                    .map(|decision| Arc::clone(&decision.write))
+                    .collect();
+                let next_snapshot = cached_head.snapshot().with_staged(&delta)?;
+                let next_head = HeadState::new(next_snapshot, Arc::clone(cached_head.catalog()), Arc::clone(&last.meta))
+                    .with_applied_version(cached_head.applied_version());
+                drop(guard);
+                if let Ok(mut guard) = self.speculative_cache.lock() {
+                    *guard = Some((durable_pos, in_flight_len, next_head.clone()));
+                }
+                return Ok(next_head);
+            }
+        }
         let root = self.root();
         let staged = self.in_flight.iter().map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
-        Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
-            .with_applied_version(root.applied_version()))
+        let head = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
+            .with_applied_version(root.applied_version());
+        if let Ok(mut guard) = self.speculative_cache.lock() {
+            *guard = Some((durable_pos, in_flight_len, head.clone()));
+        }
+        Ok(head)
     }
 
     pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
@@ -465,9 +526,85 @@ impl SpeculativeHead {
     }
 
     /// The transaction key of the newest staged write, or the durable head's while nothing is staged.
-    fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
+    pub(crate) fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
         self.in_flight.back().map(|last| last.write.tx_key())
             .or_else(|| self.durable.head().snapshot().tx_basis())
+    }
+
+    /// Validates whether `resolved` + `reads` is eligible for parallel order-rebinding alongside
+    /// other strictly disjoint writes in the same wave. Returns `Some((identity, receipt_iid))` on pass.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn validate_preresolved_for_parallel(
+        &self,
+        resolved: &PreResolved,
+        reads: &ReadSet,
+        request: &GuardedWrite,
+        write_ctx: WriteContext<'_>,
+        epoch: rtdb_value::coord::WriterEpoch,
+        staging_room: u64,
+        wave_identities: &BTreeSet<TxKey>,
+        wave_footprints: &FootprintIndex,
+    ) -> Option<(TxKey, rtdb_value::id::Iid)> {
+        if !resolved.is_parallel_adapter_eligible() { return None; }
+        let predecessor = self.predecessor();
+        let meta = self.meta();
+        let snapshot = self.durable.head().snapshot();
+        let window = rtdb_tx::time_window::TimeWindow::of(request);
+        if request.adapter.is_none()
+            || window.not_before.is_some() || request.window.not_before.is_some() || request.window.before.is_some()
+            || request.retry_horizon().is_some()
+            || !resolved.context.matches(write_ctx, epoch, &self.durable)
+            || reads.cut().basis.position() != resolved.mark.position
+            || meta.placed() || !resolved.append.catalog_matches(meta)
+            || resolved.append.write().tables().keys().any(|table| !snapshot.placement(table).is_home())
+            || resolved.keys.iter().any(|key| !reads.contains(key))
+            || resolved.append.write().retained_batch_bytes() > staging_room
+            || request.uses_erasure()
+            || request.publication_live_until().is_some() || request.fence_read_count().is_some()
+        {
+            return None;
+        }
+        let history = self.conflicts.retained_range(resolved.mark, predecessor.basis.position())?;
+        if history.len() == 0 && reads.cut() != predecessor { return None; }
+        let index = self.conflicts.footprint_index();
+        if index.has_non_home_after(resolved.mark.position) {
+            return None;
+        }
+        let namespace = request.receipt_namespace(write_ctx.authority.map(|scope| scope.receipt_namespace));
+        let identity = TxKey { namespace, key: request.key.clone() };
+        if self.is_deciding(&identity) || wave_identities.contains(&identity) { return None; }
+        let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let receipt_iid = resolved.append.write().tables().get(&receipts_table)
+            .and_then(|w| w.batch())
+            .and_then(|b| b.header(0).ok())
+            .map(|h| h.iid)?;
+        // Must have at most its own receipt in `reads` (matching `only_receipt_touched`),
+        // and be completely disjoint from both the retained history and earlier writes in this wave.
+        match reads.receipts_match_only(request.anchor, namespace, request.key.as_bytes()) {
+            true => {}
+            false => return None,
+        }
+        if !index.reads_disjoint_after(reads, resolved.mark.position, Some(receipt_iid)) {
+            return None;
+        }
+        if !wave_footprints.reads_disjoint_after(reads, 0, Some(receipt_iid)) {
+            return None;
+        }
+        Some((identity, receipt_iid))
+    }
+
+    /// Sequentially folds census and advances `DbHead` for one payload produced by
+    /// [`rtdb_tx::transact::RebindableAppend::rebind_adapter_parallel`].
+    pub(crate) fn finalize_parallel_rebound(
+        &self,
+        identity: TxKey,
+        frame: Frame,
+        payload: rtdb_tx::transact::ReboundAdapterPayload,
+    ) -> Result<UnpublishedDecision> {
+        self.require_append_room()?;
+        self.require_after_decided(frame.position.0)?;
+        let (prepared, write, footprint) = payload.finish_meta(self.meta())?;
+        Self::unpublished_with_footprint(identity, frame, prepared, write, footprint)
     }
 
     /// Validate every dependency against the retained suffix before consuming the provisional append.
@@ -613,9 +750,9 @@ impl SpeculativeHead {
             return Err(order_error("The prepared cut does not match the candidate's decision version"));
         }
         let meta = Arc::clone(prepared.meta());
-        let (batch, entry) = StagedBatch::from_decision(prepared)?;
+        let (batch, deferred, entry) = StagedBatch::from_decision_deferred(prepared)?;
         let pending = InFlight { position: frame.position.0, key: identity, batch, write, meta, cut };
-        Ok(UnpublishedDecision { pending, footprint, entry })
+        Ok(UnpublishedDecision { pending, footprint, entry, deferred })
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -629,12 +766,15 @@ impl SpeculativeHead {
     }
 
     /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
-    pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> rtdb_history::Entry {
-        let UnpublishedDecision { pending, footprint, entry } = candidate;
+    pub(crate) fn stage_decided(
+        &mut self, candidate: UnpublishedDecision,
+    ) -> (rtdb_history::Entry, Option<rtdb_tx::replay::DeferredEntry>, Arc<ResolvedTransact>) {
+        let UnpublishedDecision { pending, footprint, entry, deferred } = candidate;
+        let tx = pending.batch.transaction_arc();
         self.conflicts.record_written(footprint, Arc::clone(&pending.write));
         self.conflicts.mark_deciding(pending.key.clone());
         self.in_flight.push_back(pending);
-        entry
+        (entry, deferred, tx)
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
@@ -653,6 +793,7 @@ impl SpeculativeHead {
         let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
         let entry = pending.batch.settle_erased_staging(entry, edit)?;
         pending.meta = meta;
+        self.invalidate_speculative_cache();
         Ok(entry)
     }
 
@@ -712,8 +853,12 @@ impl SpeculativeHead {
         let witnessed = folded.meta.witnessed_lo();
         applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
         self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
-        for entry in self.in_flight.drain(..count) {
+        let drained: Vec<InFlight> = self.in_flight.drain(..count).collect();
+        for entry in &drained {
             self.conflicts.retire_deciding(&entry.key);
+        }
+        if drained.len() >= 16 && let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move { drop(drained); });
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
         if let Some(lo) = witnessed {
@@ -723,6 +868,7 @@ impl SpeculativeHead {
                 }
             }
         }
+        self.invalidate_speculative_cache();
         Ok(receipts)
     }
 
@@ -737,6 +883,9 @@ impl SpeculativeHead {
             self.conflicts.retire_deciding(&entry.key);
             self.in_flight.pop_front();
             released.push(receipt);
+        }
+        if !released.is_empty() {
+            self.invalidate_speculative_cache();
         }
         Ok(released)
     }
@@ -901,7 +1050,11 @@ mod tests {
                 SpeculationDecision::Append(candidate) => {
                     let position = candidate.cut().basis.position();
                     admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                    let entry = head_state.stage_decided(candidate);
+                    let (entry, deferred, _) = head_state.stage_decided(candidate);
+                    let entry = match deferred {
+                        Some(deferred) => deferred.materialize()?,
+                        None => entry,
+                    };
                     return Ok(Decision::Append { position, entry });
                 }
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),

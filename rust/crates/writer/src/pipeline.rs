@@ -264,6 +264,18 @@ impl Speculation {
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
     }
 
+    fn grant_batch_at_floor(
+        &self, stream: FrameCoordinates, floor: Timestamp, count: usize,
+    ) -> Result<Vec<Grant>> {
+        if count == 0 { return Ok(Vec::new()); }
+        if stream.version(self.next)? <= self.sequencer.last() {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
+        }
+        let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
+        let requests = vec![GrantRequest::observed(floor, false); count];
+        self.sequencer.grant(stream, after, &requests)
+    }
+
     /// Checks the append position and computes the following position before changing the sequencer.
     fn after_grant(&self, stream: FrameCoordinates, grant: Grant, position: Version) -> Result<Lsn> {
         if position != grant.version {

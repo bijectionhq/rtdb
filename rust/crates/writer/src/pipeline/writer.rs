@@ -80,8 +80,8 @@ use super::{
     sequencer::Sequencer,
 };
 
-const SUBMISSION_QUEUE_CAPACITY: usize = 256;
-const MAX_ADAPTIVE_GROUP_SIZE: usize = 256;
+const SUBMISSION_QUEUE_CAPACITY: usize = 2048;
+const MAX_ADAPTIVE_GROUP_SIZE: usize = 1024;
 
 pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
@@ -336,7 +336,7 @@ impl Work {
             return false;
         }
         let namespace = self.request.receipt_namespace(order.authority().map(|authority| authority.receipt_namespace));
-        matches!(durable.receipt(self.request.anchor, namespace.as_ref(), &self.request.key), Ok(None))
+        matches!(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()), Ok(None))
     }
 
     fn can_prepare_time(&self, durable: &ReadSet) -> bool {
@@ -790,7 +790,12 @@ impl WriterHandle {
                 ..Default::default()
             };
             let claims = self.verify_claims(&request, None).await;
-            let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {
+            let attempt_request = if probes.is_empty() {
+                request.clone()
+            } else {
+                request.clone().with_binding_adoption(probes.evidence())
+            };
+            let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, seal, options: attempt, reply,
             });
             let (result, progress) = tokio::join!(submitted, progress);
@@ -2265,18 +2270,29 @@ impl Planned {
         use rtdb_value::schema::Schema;
 
         if let Self::Append(write) = &mut self
-            && request.adapter.is_none()
-            && request.then.catalog.is_empty()
-            && request.otherwise.catalog.is_empty()
-            && request.then.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
-            && request.otherwise.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
             && write.automatic_expiries.is_empty()
             && write.head_removals.is_empty()
             && !write.reaction_edits
             && write.entry.sections.section(ReactionRetirements::NAME).is_none()
-            && write.entry.sections.section(TxBatch::NAME).is_some()
+            && (write.deferred_entry.is_some() || write.entry.sections.section(TxBatch::NAME).is_some())
         {
-            write.skip_deadline_decode = true;
+            let plain_sql = request.adapter.is_none()
+                && request.then.catalog.is_empty()
+                && request.otherwise.catalog.is_empty()
+                && request.then.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
+                && request.otherwise.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }));
+            let plain_adapter = write.staged_tx.as_deref().is_some_and(|tx| {
+                tx.reaction_retirements().is_none()
+                    && tx.row_removals().is_empty()
+                    && matches!(
+                        tx.receipt().adapter.as_ref(),
+                        Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
+                            if row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
+                    )
+            });
+            if plain_sql || plain_adapter {
+                write.skip_deadline_decode = true;
+            }
         }
         self
     }
@@ -2515,7 +2531,7 @@ impl Writes<'_> {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let (_, receipts) = self.commit_one(authority, write).await?;
-        receipt_for(receipts, position, &key.key)
+        receipt_for(receipts, position, key.key.as_bytes())
     }
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
@@ -2939,6 +2955,8 @@ impl Writes<'_> {
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             skip_deadline_decode: false,
+            deferred_entry: None,
+            staged_tx: None,
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
@@ -3095,7 +3113,7 @@ fn stage_ordered(
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
     let automatic_expiries = candidate.write().automatic_expiries().clone();
-    let entry = writer.pipeline.stage_decided(candidate);
+    let (entry, deferred_entry, staged_tx) = writer.pipeline.stage_decided(candidate);
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         genesis: None,
@@ -3107,6 +3125,8 @@ fn stage_ordered(
         decided_wall_us: None,
         family_mask_read,
         skip_deadline_decode: false,
+        deferred_entry,
+        staged_tx: Some(staged_tx),
         _admission: None,
         head_removals: Default::default(),
         automatic_expiries,
@@ -3140,7 +3160,7 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
 pub fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
     receipts
         .into_iter()
-        .find(|receipt| receipt.basis.position() == position && receipt.key == key)
+        .find(|receipt| receipt.basis.position() == position && receipt.key.as_bytes() == key)
         .ok_or_else(missing_receipt)
 }
 

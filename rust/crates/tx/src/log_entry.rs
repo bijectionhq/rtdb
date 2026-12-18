@@ -221,10 +221,37 @@ pub fn capture_continuing(
     log.capture_frame(at, stream.require_aligned()?, folds_witness(&entry.sections))
 }
 
+/// Precomputed continuing frame metadata for a writer-authored application transaction,
+/// eliminating redundant `TxBatch` protobuf decodes in `continuing_body`.
+#[derive(Clone, Copy, Debug)]
+pub struct ContinuingHints {
+    pub time: ContinuingTime,
+    pub masks: bool,
+}
+
+/// Computes exact `ContinuingHints` directly from an in-memory `ResolvedTransact`.
+pub fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
+    if !tx.dated_units().is_empty() && tx.receipt().basis != frame_basis {
+        return Err(crate::errors::invalid_record());
+    }
+    Ok(ContinuingHints {
+        time: ContinuingTime::Committed(tx.receipt().system_time),
+        masks: tx.effects().iter().any(effect_masks),
+    })
+}
+
 /// Encode using only the captured seat inputs and this entry.
 pub async fn encode_captured(frame: CapturedFrame, entry: &mut Entry<Record>) -> Result<PreparedFrame> {
+    encode_captured_with_hints(frame, entry, None).await
+}
+
+/// Encode using only the captured seat inputs, this entry, and optional precomputed hints
+/// for a writer-authored plain `Record::Beacon` application batch.
+pub async fn encode_captured_with_hints(
+    frame: CapturedFrame, entry: &mut Entry<Record>, hints: Option<ContinuingHints>,
+) -> Result<PreparedFrame> {
     let coordinates = frame.coordinates();
-    let body = continuing_body(frame.log(), frame.at(), coordinates, entry)?;
+    let body = continuing_body_with_hints(frame.log(), frame.at(), coordinates, entry, hints)?;
     let frame = frame.seal(entry.epoch, &body.payload, body.masks, body.header).await?;
     entry.witnessed = frame.witnessed.clone();
     entry.coordinates = coordinates;
@@ -240,6 +267,27 @@ struct ContinuingPayload {
 fn continuing_body(
     log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
 ) -> Result<ContinuingPayload> {
+    continuing_body_with_hints(log, at, coordinates, entry, None)
+}
+
+fn continuing_body_with_hints(
+    log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
+    hints: Option<ContinuingHints>,
+) -> Result<ContinuingPayload> {
+    if let Some(hints) = hints
+        && matches!(entry.record, Record::Beacon)
+        && entry.sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_none()
+        && !entry.sections.sections().iter().any(|section| matches!(section.family(),
+            <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
+            | <rtdb_fold_persisted::history::lineage_mask::LineageMask as Schema>::NAME))
+    {
+        let payload = encode_continuing(&entry.record, &entry.sections)?;
+        return Ok(ContinuingPayload {
+            payload,
+            masks: hints.masks,
+            header: HeaderInput::Continuing { time: hints.time },
+        });
+    }
     let time = match &entry.record {
         Record::Beacon | Record::Reservation(_) => {
             let basis = Basis::new(log.database.into_bytes(), coordinates.version(at)?.0);
@@ -701,13 +749,13 @@ pub fn committed_write_admission(
     record: &Record, sections: &HistoryEntry, key: &[u8], facts: &dyn RecordFacts,
 ) -> Result<Option<rtdb_format::event::EventAdmission>> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)?
-        && tx.receipt().key == key
+        && tx.receipt().key.as_bytes() == key
     {
         return Ok(tx.into_write_admission());
     }
     for transaction in record_projection(record, facts)?.transactions() {
         let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
-        if tx.receipt().key == key {
+        if tx.receipt().key.as_bytes() == key {
             return Ok(tx.into_write_admission());
         }
     }

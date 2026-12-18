@@ -50,7 +50,7 @@ mod candidate;
 mod fences;
 mod outcome;
 pub(crate) mod decide;
-mod entry;
+pub(crate) mod entry;
 mod dated_work;
 use rtdb_typed::erase::dated_work::DatedUnitAdmission;
 pub(crate) use entry::has_trust_batch;
@@ -74,7 +74,7 @@ pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retai
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
 pub use state::{
-    AlignedReceiptReplay, Applied, PreparedAppend, RebindableAppend, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
+    AlignedReceiptReplay, Applied, PreparedAppend, RebindableAppend, ReboundAdapterPayload, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
 

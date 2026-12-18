@@ -544,21 +544,25 @@ impl TransactionRecord {
     /// record's metadata.
     pub fn entry(&self, sections: &MetadataSections) -> Result<Entry> {
         let Self::Tx(tx) = self;
-        tx.check_owner_sections()?;
-        if sections.metadata()? != tx.metadata {
-            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
-        }
-        let mut entry = sections.encode()?;
-        if let Some(admission) = &tx.write_admission {
-            entry.push(Framed::encode(admission)?.into_untyped());
-        }
-        if let Some(retirements) = &tx.reaction_retirements {
-            entry.push(Framed::encode(retirements)?.into_untyped());
-        }
-        let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
-        entry.push(Framed::encode(&batch)?.into_untyped());
-        Entry::new(entry)
+        encode_tx_entry(tx, sections)
     }
+}
+
+pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections) -> Result<Entry> {
+    tx.check_owner_sections()?;
+    if sections.metadata()? != tx.metadata {
+        return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
+    }
+    let mut entry = sections.encode()?;
+    if let Some(admission) = &tx.write_admission {
+        entry.push(Framed::encode(admission)?.into_untyped());
+    }
+    if let Some(retirements) = &tx.reaction_retirements {
+        entry.push(Framed::encode(retirements)?.into_untyped());
+    }
+    let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
+    entry.push(Framed::encode(&batch)?.into_untyped());
+    Entry::new(entry)
 }
 
 /// A batch carried by a continuing entry.

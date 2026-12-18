@@ -150,8 +150,76 @@ struct AdapterTableMeta {
     rows: Vec<MeasuredCensusRow>,
 }
 
+struct SplitSubmitFrame {
+    /// Pre-encoded field 1 (`database_id`), immutable across order rebinding.
+    field1: Vec<u8>,
+    /// Pre-encoded fields 7..=20 (principal, retry_key, fingerprint, outcome, fences, metadata_digest), immutable across order rebinding.
+    middle: Vec<u8>,
+}
+
+impl SplitSubmitFrame {
+    fn from_proto(mut frame: crate::family::proto::SubmitFrame) -> Self {
+        use prost::Message as _;
+        let head = crate::family::proto::SubmitFrame {
+            database_id: frame.database_id.take(),
+            ..Default::default()
+        };
+        let field1 = head.encode_to_vec();
+        frame.predecessor_position = None;
+        frame.predecessor_time = None;
+        frame.position = None;
+        frame.time = None;
+        frame.observed = None;
+        frame.effective_observed = None;
+        frame.system_time_hint = None;
+        frame.system_time_lead = None;
+        frame.ordering_predecessor_time = None;
+        let middle = frame.encode_to_vec();
+        Self { field1, middle }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_rebound(
+        &self,
+        predecessor_position: Option<u64>,
+        predecessor_time: Option<i64>,
+        position: Option<u64>,
+        time: Option<i64>,
+        observed: Option<i64>,
+        effective_observed: Option<i64>,
+        system_time_hint: Option<i64>,
+        system_time_lead: Option<u64>,
+        ordering_predecessor_time: Option<i64>,
+    ) -> Vec<u8> {
+        use prost::Message as _;
+        let order_head = crate::family::proto::SubmitFrame {
+            predecessor_position,
+            predecessor_time,
+            position,
+            time,
+            observed,
+            ..Default::default()
+        };
+        let order_tail = crate::family::proto::SubmitFrame {
+            effective_observed,
+            system_time_hint,
+            system_time_lead,
+            ordering_predecessor_time,
+            ..Default::default()
+        };
+        let mut out = Vec::with_capacity(
+            self.field1.len() + order_head.encoded_len() + self.middle.len() + order_tail.encoded_len(),
+        );
+        out.extend_from_slice(&self.field1);
+        order_head.encode(&mut out).expect("in-memory Vec encode never fails");
+        out.extend_from_slice(&self.middle);
+        order_tail.encode(&mut out).expect("in-memory Vec encode never fails");
+        out
+    }
+}
+
 struct AdapterRebindable {
-    proto_frame: crate::family::proto::SubmitFrame,
+    split_frame: SplitSubmitFrame,
     tables: Vec<AdapterTableMeta>,
     /// Indices into `tx.effects` for `$places` / `$units` puts whose `valid` is `[cut.system_time, MAX)`.
     index_effect_indices: Vec<usize>,
@@ -190,7 +258,12 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
         && adapter.unique_claims.is_none()
         && !adapter.closed_ancestors
         && adapter.binding_retirement.is_none()
-        && adapter.binding_adoption.is_none()
+        && adapter.binding_adoption.as_ref().is_none_or(|adoption| {
+            adoption.frontiers.is_empty()
+                && adoption.births.is_empty()
+                && adoption.probes.is_empty()
+                && adoption.unavailable_births.is_empty()
+        })
         && adapter.hold_family.is_none()
 }
 
@@ -530,12 +603,13 @@ impl PreparedAppend {
         let Ok(proto_frame) = crate::family::proto::SubmitFrame::decode(frame_bytes) else {
             return Ok(None);
         };
+        let split_frame = SplitSubmitFrame::from_proto(proto_frame);
 
         // Read typed definitions from the prefetched ReadSet and verify every referenced table is non-temporal,
         // non-expiring, unplaced, has no staged/text/vector/spatial/_written indexes, and no SQL constraints.
         let view_reads = Reads::new(reads, head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head, cut: head.cut(), reads: &view_reads };
-        let Ok(definitions) = super::adapter_resolve::definitions(&view) else { return Ok(None) };
+        let Ok(definitions) = super::adapter_resolve::definitions_arc(&view) else { return Ok(None) };
         let old_pos = self.position;
         let old_time = self.cut.system_time;
         let old_tx_id = write.tx_key().tx_id;
@@ -761,7 +835,7 @@ impl PreparedAppend {
             footprint,
             tables: data_tables,
             kind: RebindableKind::Adapter(Box::new(AdapterRebindable {
-                proto_frame,
+                split_frame,
                 tables: table_metas,
                 index_effect_indices,
                 changes_effect_offsets,
@@ -782,7 +856,13 @@ impl PreparedAppend {
 impl RebindableAppend {
     pub fn write(&self) -> &StagedWrite { &self.write }
 
+    pub fn footprint(&self) -> &rtdb_fold_persisted::persisted::ReadFootprint { &self.footprint }
+
     pub fn tables(&self) -> &[TableRef] { &self.tables }
+
+    pub fn is_parallel_adapter_eligible(&self) -> bool {
+        matches!(&self.kind, RebindableKind::Adapter(adapter) if adapter.unchanged_bases.is_empty())
+    }
 
     pub fn catalog_matches(&self, meta: &DbHead) -> bool {
         meta.changed_catalog() == self.prepared.meta.changed_catalog()
@@ -944,235 +1024,366 @@ impl RebindableAppend {
                 Ok(Some((prepared, Arc::new(write), footprint)))
             }
             RebindableKind::Adapter(adapter_state) => {
-                let AdapterRebindable {
-                    mut proto_frame,
-                    tables,
-                    index_effect_indices,
-                    changes_effect_offsets,
-                    sliced_sections,
-                    keyed_row_addresses,
-                    unchanged_bases,
-                    before_bound,
-                    lineage_keys,
-                } = *adapter_state;
-                let TransactionRecord::Tx(tx) = &mut prepared.record;
-                if frame.position.0 != predecessor.basis.position().saturating_add(1)
-                    || meta.placed()
-                    || frame.witnessed_lower != Some(now)
-                    || prepared.cut.basis.database_id() != predecessor.basis.database_id()
-                    || request.adapter.is_none()
-                    || request.write_admission != tx.write_admission
-                    || request.key != tx.receipt.key
-                    || request.anchor != tx.anchor()
-                    || request.admit_key(now, meta).is_err()
-                    || (!request_matched && !same_rebindable_request(request, &original_request))
-                {
-                    return Ok(None);
-                }
-                let Some(time) = frame.time else { return Ok(None) };
-                let Some(census_moment) = frame.census_moment else { return Ok(None) };
-                let predecessor_time = (predecessor.basis.position() > 0).then_some(predecessor.system_time);
-                if time.predecessor < predecessor_time {
-                    return Ok(None);
-                }
-                let cut = Cut {
-                    basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
-                    system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
-                };
-                if cut.system_time == Timestamp::MAX
-                    || cut.system_time < snapshot_cut.system_time
-                    || predecessor_time.is_some_and(|prev| cut.system_time < prev)
-                {
-                    return Ok(None);
-                }
-                if before_bound.is_some_and(|before| cut.system_time >= before) {
-                    return Ok(None);
-                }
-                // Check every Guard::Unchanged basis is still within the readable history window at the new predecessor.
-                if !unchanged_bases.is_empty() {
-                    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
-                    for &since in &unchanged_bases {
-                        if since > predecessor.basis.position() { return Ok(None); }
-                        let after = if since == 0 {
-                            Timestamp::MIN
-                        } else if since == predecessor.basis.position() {
-                            predecessor.system_time
-                        } else if since == snapshot_cut.basis.position() {
-                            snapshot_cut.system_time
-                        } else {
-                            let Some(batch_time) = reads.batch_time(since)? else { return Ok(None) };
-                            batch_time
-                        };
-                        if rtdb_typed::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) {
-                            return Ok(None);
-                        }
-                    }
-                }
-                let from_commit = Interval::new(cut.system_time, Timestamp::MAX)?;
-                let (effective_observed, system_time_hint) = match time.request {
-                    TimeReq::Observed(observed) => (Some(observed), None),
-                    TimeReq::Hint { hint, observed } => (Some(observed), Some(hint)),
-                };
-                proto_frame.predecessor_position = Some(frame.position.0 - 1);
-                proto_frame.predecessor_time = predecessor_time.map(|t| t.0);
-                proto_frame.position = Some(frame.position.0);
-                proto_frame.time = Some(cut.system_time.0);
-                proto_frame.observed = Some(now.0);
-                proto_frame.effective_observed = effective_observed;
-                proto_frame.system_time_hint = system_time_hint;
-                proto_frame.system_time_lead = time.lead;
-                proto_frame.ordering_predecessor_time = time.predecessor.map(|t| t.0);
-                let encoded_frame = proto_frame.encode_to_vec();
-
-                let old_position = prepared.position;
-                let old_system_time = prepared.cut.system_time;
-                let basis_bytes = cut.basis.to_bytes();
-                let key = db_writer::tx_key(cut)?;
-
-                // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
-                tx.rebind_adapter_order(
-                    cut, now, census_moment, encoded_frame, from_commit,
-                    &changes_effect_offsets, &index_effect_indices, None,
-                );
-                let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
-                let mut data_tables = Vec::new();
-                let mut index_tables = Vec::new();
-                let mut changes_tables = Vec::new();
-                for table_meta in &tables {
-                    match &table_meta.rebind {
-                        AdapterTableRebind::Data => data_tables.push(table_meta.table.clone()),
-                        AdapterTableRebind::Index => index_tables.push(table_meta.table.clone()),
-                        AdapterTableRebind::Changes { pos_offsets } => {
-                            changes_tables.push((&table_meta.table, pos_offsets.as_slice()));
-                        }
-                    }
-                }
-                let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
-                    &data_tables,
-                    &index_tables,
-                    &changes_tables,
-                    key,
-                    tx_basis,
-                    old_position,
-                    old_system_time,
-                    &receipt_encoded,
-                    &basis_bytes,
-                    &lineage_keys,
-                    &sliced_sections,
-                    memory,
+                let Some(payload) = Self::rebind_adapter_body(
+                    prepared, write, footprint, *adapter_state, snapshot_cut, original_request,
+                    request, request_matched, Some(reads), frame, now, predecessor, Some(meta), tx_basis, memory,
                 )? else {
                     return Ok(None);
                 };
-
-                // Rebuild RowAddresses if admitted, using the rebound headers from write.tables().
-                let rebound_addresses = if let Some(keyed_rows) = keyed_row_addresses {
-                    let mut row_slots = Vec::new();
-                    for table_meta in &tables {
-                        if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
-                            for header in batch.headers() {
-                                row_slots.push(rtdb_fold_persisted::sections::RowSlot {
-                                    table: table_meta.table.clone(),
-                                    writer_receipt: rtdb_format::event::writer_change_key(&table_meta.table, *header),
-                                });
-                            }
-                        }
-                    }
-                    row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
-                    let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
-                        cut.basis.database_id(), frame.position, row_slots,
-                    )?.with_keyed_rows(keyed_rows)?;
-                    prepared.sections.row_addresses = Some(addresses.clone());
-                    tx.appended = Some(prepared.sections.clone());
-                    Some(addresses)
-                } else {
-                    None
-                };
-
-                let mut next_meta = meta.advance_at(cut, census_moment)?;
-                let new_pos_bytes = frame.position.0.to_be_bytes();
-                let census = next_meta.census_fold_mut();
-                for table_meta in tables {
-                    let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
-                    match table_meta.rebind {
-                        AdapterTableRebind::Data => {
-                            if !include_census { continue; }
-                            for row in table_meta.rows {
-                                let row_id = (table_meta.table_id, row.iid);
-                                match row.kind {
-                                    MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
-                                        census.apply_measured_put(
-                                            row_id, bucket, &counter_slots, counter, size,
-                                            cut.system_time, row.valid_time, frame.position.0, row.ordinal,
-                                        )?;
-                                    }
-                                    MeasuredCensusKind::Delete => {
-                                        census.apply_measured_delete(row_id, cut.system_time, row.valid_time)?;
-                                    }
-                                    MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                                }
-                            }
-                        }
-                        AdapterTableRebind::Index => {
-                            if !include_census { continue; }
-                            for row in table_meta.rows {
-                                let row_id = (table_meta.table_id, row.iid);
-                                match row.kind {
-                                    MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
-                                        census.apply_measured_put(
-                                            row_id, bucket, &counter_slots, counter, size,
-                                            cut.system_time, from_commit, frame.position.0, row.ordinal,
-                                        )?;
-                                    }
-                                    MeasuredCensusKind::Delete => {
-                                        census.apply_measured_delete(row_id, cut.system_time, from_commit)?;
-                                    }
-                                    MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                                }
-                            }
-                        }
-                        AdapterTableRebind::Changes { .. } => {
-                            let table_iids = lineage_keys.table(&table_meta.table);
-                            let mut new_rows = BTreeMap::new();
-                            for row in table_meta.rows {
-                                let MeasuredCensusKind::ChangesPut { mut key, pos_offset, counter_value, size } = row.kind else {
-                                    return Ok(None);
-                                };
-                                key[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
-                                let iid = table_iids.of(&EntityId::Binary(key.clone()));
-                                if include_census {
-                                    let register = census.aggregate().register();
-                                    let bucket = register.bucket(&table_meta.table, &key);
-                                    let (counter_slots, counter) = if register.counters().is_empty() {
-                                        (Vec::new(), 0)
-                                    } else {
-                                        let slots: Vec<u8> = register.counters().iter().enumerate()
-                                            .filter(|(_, c)| c.table == table_meta.table && c.key == key)
-                                            .map(|(idx, _)| idx as u8)
-                                            .collect();
-                                        let val = if slots.is_empty() { 0 } else { counter_value.unwrap_or(0) };
-                                        (slots, val)
-                                    };
-                                    census.apply_measured_put(
-                                        (table_meta.table_id, iid), bucket, &counter_slots, counter, size,
-                                        cut.system_time, from_commit, frame.position.0, row.ordinal,
-                                    )?;
-                                }
-                                new_rows.entry(iid).or_insert_with(|| Some(key));
-                            }
-                            footprint.rebind_table_rows(&table_meta.table, new_rows);
-                        }
-                    }
-                }
-                if let Some(addresses) = rebound_addresses {
-                    next_meta.record_row_addresses(addresses)?;
-                }
-                footprint.rebind_position(frame.position.0);
-                prepared.meta = Arc::new(next_meta);
-                prepared.cut = cut;
-                prepared.position = frame.position.0;
-                Ok(Some((prepared, Arc::new(write), footprint)))
+                payload.finish_meta(meta).map(Some)
             }
         }
+    }
+
+    /// Runs the CPU-intensive, order-independent part of adapter order rebinding (frame re-encoding,
+    /// receipt encoding, Arrow `RecordBatch` rebinding, `$changes` IID re-hashing, and census op
+    /// pre-computation) without requiring `&DbHead` or `&GuardedWrite`, so a wave of disjoint
+    /// pre-resolved writes whose request identity and key admission were already verified can
+    /// rebind concurrently on Tokio's worker pool before sequentially folding census and `DbHead`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rebind_adapter_parallel(
+        self,
+        frame: Frame,
+        now: Timestamp,
+        predecessor: Cut,
+        tx_basis: Option<rtdb_value::position::TransactionKey>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ReboundAdapterPayload>> {
+        let Self {
+            prepared, write, footprint, kind, snapshot_cut, original_request, ..
+        } = self;
+        let RebindableKind::Adapter(adapter_state) = kind else {
+            return Ok(None);
+        };
+        if !adapter_state.unchanged_bases.is_empty() {
+            return Ok(None);
+        }
+        let req_clone = original_request;
+        Self::rebind_adapter_body(
+            prepared, write, footprint, *adapter_state, snapshot_cut, req_clone.clone(),
+            &req_clone, true, None, frame, now, predecessor, None, tx_basis, memory,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rebind_adapter_body(
+        mut prepared: PreparedAppend,
+        write: Arc<StagedWrite>,
+        mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+        adapter_state: AdapterRebindable,
+        snapshot_cut: Cut,
+        original_request: Box<GuardedWrite>,
+        request: &GuardedWrite,
+        request_matched: bool,
+        reads: Option<&ReadSet>,
+        frame: Frame,
+        now: Timestamp,
+        predecessor: Cut,
+        meta_for_checks: Option<&DbHead>,
+        tx_basis: Option<rtdb_value::position::TransactionKey>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ReboundAdapterPayload>> {
+        use crate::system_time::TimeReq;
+
+        let AdapterRebindable {
+            split_frame,
+            tables,
+            index_effect_indices,
+            changes_effect_offsets,
+            sliced_sections,
+            keyed_row_addresses,
+            unchanged_bases,
+            before_bound,
+            lineage_keys,
+        } = adapter_state;
+        let TransactionRecord::Tx(tx) = &mut prepared.record;
+        let check_meta = meta_for_checks.unwrap_or(&prepared.meta);
+        if frame.position.0 != predecessor.basis.position().saturating_add(1)
+            || check_meta.placed()
+            || frame.witnessed_lower != Some(now)
+            || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+            || request.adapter.is_none()
+            || request.write_admission != tx.write_admission
+            || request.key != tx.receipt.key
+            || request.anchor != tx.anchor()
+            || request.admit_key(now, check_meta).is_err()
+            || (!request_matched && !same_rebindable_request(request, &original_request))
+        {
+            return Ok(None);
+        }
+        let Some(time) = frame.time else { return Ok(None) };
+        let Some(census_moment) = frame.census_moment else { return Ok(None) };
+        let predecessor_time = (predecessor.basis.position() > 0).then_some(predecessor.system_time);
+        if time.predecessor < predecessor_time {
+            return Ok(None);
+        }
+        let cut = Cut {
+            basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
+            system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+        };
+        if cut.system_time == Timestamp::MAX
+            || cut.system_time < snapshot_cut.system_time
+            || predecessor_time.is_some_and(|prev| cut.system_time < prev)
+        {
+            return Ok(None);
+        }
+        if before_bound.is_some_and(|before| cut.system_time >= before) {
+            return Ok(None);
+        }
+        // Check every Guard::Unchanged basis is still within the readable history window at the new predecessor.
+        if !unchanged_bases.is_empty() {
+            let Some(reads) = reads else { return Ok(None) };
+            let window = i64::try_from(check_meta.readable_window().as_micros()).unwrap_or(i64::MAX);
+            for &since in &unchanged_bases {
+                if since > predecessor.basis.position() { return Ok(None); }
+                let after = if since == 0 {
+                    Timestamp::MIN
+                } else if since == predecessor.basis.position() {
+                    predecessor.system_time
+                } else if since == snapshot_cut.basis.position() {
+                    snapshot_cut.system_time
+                } else {
+                    let Some(batch_time) = reads.batch_time(since)? else { return Ok(None) };
+                    batch_time
+                };
+                if rtdb_typed::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) {
+                    return Ok(None);
+                }
+            }
+        }
+        let from_commit = Interval::new(cut.system_time, Timestamp::MAX)?;
+        let (effective_observed, system_time_hint) = match time.request {
+            TimeReq::Observed(observed) => (Some(observed), None),
+            TimeReq::Hint { hint, observed } => (Some(observed), Some(hint)),
+        };
+        let encoded_frame = split_frame.encode_rebound(
+            Some(frame.position.0 - 1),
+            predecessor_time.map(|t| t.0),
+            Some(frame.position.0),
+            Some(cut.system_time.0),
+            Some(now.0),
+            effective_observed,
+            system_time_hint,
+            time.lead,
+            time.predecessor.map(|t| t.0),
+        );
+
+        let old_position = prepared.position;
+        let old_system_time = prepared.cut.system_time;
+        let basis_bytes = cut.basis.to_bytes();
+        let key = db_writer::tx_key(cut)?;
+
+        // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
+        tx.rebind_adapter_order(
+            cut, now, census_moment, encoded_frame, from_commit,
+            &changes_effect_offsets, &index_effect_indices, None,
+        );
+        let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+        let mut data_tables = Vec::new();
+        let mut index_tables = Vec::new();
+        let mut changes_tables = Vec::new();
+        for table_meta in &tables {
+            match &table_meta.rebind {
+                AdapterTableRebind::Data => data_tables.push(table_meta.table.clone()),
+                AdapterTableRebind::Index => index_tables.push(table_meta.table.clone()),
+                AdapterTableRebind::Changes { pos_offsets } => {
+                    changes_tables.push((&table_meta.table, pos_offsets.as_slice()));
+                }
+            }
+        }
+        let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
+            &data_tables,
+            &index_tables,
+            &changes_tables,
+            key,
+            tx_basis,
+            old_position,
+            old_system_time,
+            &receipt_encoded,
+            &basis_bytes,
+            &lineage_keys,
+            &sliced_sections,
+            memory,
+        )? else {
+            return Ok(None);
+        };
+
+        // Rebuild RowAddresses if admitted, using the rebound headers from write.tables().
+        let rebound_addresses = if let Some(keyed_rows) = keyed_row_addresses {
+            let mut row_slots = Vec::new();
+            for table_meta in &tables {
+                if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
+                    for header in batch.headers() {
+                        row_slots.push(rtdb_fold_persisted::sections::RowSlot {
+                            table: table_meta.table.clone(),
+                            writer_receipt: rtdb_format::event::writer_change_key(&table_meta.table, *header),
+                        });
+                    }
+                }
+            }
+            row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+            let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
+                cut.basis.database_id(), frame.position, row_slots,
+            )?.with_keyed_rows(keyed_rows)?;
+            prepared.sections.row_addresses = Some(addresses.clone());
+            tx.appended = Some(prepared.sections.clone());
+            Some(addresses)
+        } else {
+            None
+        };
+
+        // Pre-compute every census operation and rebound `$changes` footprint rows using the
+        // immutable census register (verified identical to live `meta` by `catalog_matches`).
+        let register = prepared.meta.census_fold().aggregate().register();
+        let new_pos_bytes = frame.position.0.to_be_bytes();
+        let mut census_ops = Vec::new();
+        for table_meta in tables {
+            let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
+            match table_meta.rebind {
+                AdapterTableRebind::Data => {
+                    if !include_census { continue; }
+                    for row in table_meta.rows {
+                        let row_id = (table_meta.table_id, row.iid);
+                        match row.kind {
+                            MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
+                                census_ops.push(ReboundCensusOp::Put {
+                                    row_id, bucket, counter_slots, counter, size,
+                                    valid_time: row.valid_time, ordinal: row.ordinal,
+                                });
+                            }
+                            MeasuredCensusKind::Delete => {
+                                census_ops.push(ReboundCensusOp::Delete {
+                                    row_id, valid_time: row.valid_time,
+                                });
+                            }
+                            MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
+                        }
+                    }
+                }
+                AdapterTableRebind::Index => {
+                    if !include_census { continue; }
+                    for row in table_meta.rows {
+                        let row_id = (table_meta.table_id, row.iid);
+                        match row.kind {
+                            MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
+                                census_ops.push(ReboundCensusOp::Put {
+                                    row_id, bucket, counter_slots, counter, size,
+                                    valid_time: from_commit, ordinal: row.ordinal,
+                                });
+                            }
+                            MeasuredCensusKind::Delete => {
+                                census_ops.push(ReboundCensusOp::Delete {
+                                    row_id, valid_time: from_commit,
+                                });
+                            }
+                            MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
+                        }
+                    }
+                }
+                AdapterTableRebind::Changes { .. } => {
+                    let table_iids = lineage_keys.table(&table_meta.table);
+                    let mut new_rows = BTreeMap::new();
+                    for row in table_meta.rows {
+                        let MeasuredCensusKind::ChangesPut { mut key, pos_offset, counter_value, size } = row.kind else {
+                            return Ok(None);
+                        };
+                        key[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                        let iid = table_iids.of(&EntityId::Binary(key.clone()));
+                        if include_census {
+                            let bucket = register.bucket(&table_meta.table, &key);
+                            let (counter_slots, counter) = if register.counters().is_empty() {
+                                (Vec::new(), 0)
+                            } else {
+                                let slots: Vec<u8> = register.counters().iter().enumerate()
+                                    .filter(|(_, c)| c.table == table_meta.table && c.key == key)
+                                    .map(|(idx, _)| idx as u8)
+                                    .collect();
+                                let val = if slots.is_empty() { 0 } else { counter_value.unwrap_or(0) };
+                                (slots, val)
+                            };
+                            census_ops.push(ReboundCensusOp::Put {
+                                row_id: (table_meta.table_id, iid), bucket, counter_slots, counter, size,
+                                valid_time: from_commit, ordinal: row.ordinal,
+                            });
+                        }
+                        new_rows.entry(iid).or_insert_with(|| Some(key));
+                    }
+                    footprint.rebind_table_rows(&table_meta.table, new_rows);
+                }
+            }
+        }
+        footprint.rebind_position(frame.position.0);
+        Ok(Some(ReboundAdapterPayload {
+            prepared,
+            write: Arc::new(write),
+            footprint,
+            rebound_addresses,
+            census_ops,
+            cut,
+            census_moment,
+            frame_position: frame.position.0,
+        }))
+    }
+}
+
+enum ReboundCensusOp {
+    Put {
+        row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
+        bucket: usize,
+        counter_slots: Vec<u8>,
+        counter: i64,
+        size: rtdb_fold_persisted::census::RowSize,
+        valid_time: Interval,
+        ordinal: u64,
+    },
+    Delete {
+        row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
+        valid_time: Interval,
+    },
+}
+
+/// The pure, order-rebound payload produced by [`RebindableAppend::rebind_adapter_parallel`], ready
+/// to be folded sequentially onto the live [`DbHead`] in exact commit order.
+pub struct ReboundAdapterPayload {
+    prepared: PreparedAppend,
+    write: Arc<StagedWrite>,
+    footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+    rebound_addresses: Option<rtdb_fold_persisted::sections::RowAddresses>,
+    census_ops: Vec<ReboundCensusOp>,
+    cut: Cut,
+    census_moment: Timestamp,
+    frame_position: u64,
+}
+
+impl ReboundAdapterPayload {
+    pub fn retained_batch_bytes(&self) -> u64 { self.write.retained_batch_bytes() }
+
+    pub fn finish_meta(
+        mut self,
+        meta: &DbHead,
+    ) -> Result<(PreparedAppend, Arc<StagedWrite>, rtdb_fold_persisted::persisted::ReadFootprint)> {
+        let mut next_meta = meta.advance_at(self.cut, self.census_moment)?;
+        let census = next_meta.census_fold_mut();
+        for op in self.census_ops {
+            match op {
+                ReboundCensusOp::Put { row_id, bucket, counter_slots, counter, size, valid_time, ordinal } => {
+                    census.apply_measured_put(
+                        row_id, bucket, &counter_slots, counter, size,
+                        self.cut.system_time, valid_time, self.frame_position, ordinal,
+                    )?;
+                }
+                ReboundCensusOp::Delete { row_id, valid_time } => {
+                    census.apply_measured_delete(row_id, self.cut.system_time, valid_time)?;
+                }
+            }
+        }
+        if let Some(addresses) = self.rebound_addresses {
+            next_meta.record_row_addresses(addresses)?;
+        }
+        self.prepared.meta = Arc::new(next_meta);
+        self.prepared.cut = self.cut;
+        self.prepared.position = self.frame_position;
+        Ok((self.prepared, self.write, self.footprint))
     }
 }
 
@@ -1182,6 +1393,17 @@ impl PreparedAppend {
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
     pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.sections) }
     pub fn into_record(self) -> TransactionRecord { self.record }
+    pub(crate) fn into_parts(self) -> (TransactionRecord, MetadataSections) { (self.record, self.sections) }
+    pub(crate) fn can_defer_entry(&self) -> bool {
+        let TransactionRecord::Tx(tx) = &self.record;
+        let mut other = self.sections.clone();
+        other.row_addresses = None;
+        tx.metadata.is_empty()
+            && tx.receipt.erasure.is_none()
+            && tx.reaction_retirements.is_none()
+            && other == MetadataSections::default()
+            && tx.check_owner_sections().is_ok()
+    }
     pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
     pub fn update_meta(&mut self, update: impl FnOnce(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
         self.meta = update(&self.meta)?;

@@ -11,15 +11,15 @@ use rtdb_catalog::Admission;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
-use rtdb_fold_persisted::persisted::{ReadFootprint, ReadSet};
+use rtdb_fold_persisted::persisted::{FootprintIndex, ReadFootprint, ReadSet};
 use rtdb_tx::ledger::TxKey;
 use rtdb_value::coord::{SpeculativeGeneration, TimedCut as Cut};
 use rtdb_value::error::Result;
 use rtdb_value::id::{Iid, Place, TableRef};
 
 /// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
-pub(crate) const KEPT_DECISIONS: usize = 256;
-pub(crate) const KEPT_DECISION_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const KEPT_DECISIONS: usize = 2048;
+pub(crate) const KEPT_DECISION_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Which speculative head a [`super::DecisionSnapshot`] was taken of: the head's generation, which every change other than a
 /// staged decision or its acknowledgement ends, and the position its cut ends at.
@@ -69,6 +69,7 @@ pub(crate) struct ConflictWindow {
     /// What the latest decisions wrote, in position order, across both sides of the acknowledgement boundary.
     written: VecDeque<WrittenDecision>,
     written_bytes: u64,
+    footprint_index: FootprintIndex,
     max_decisions: usize,
     max_bytes: u64,
 }
@@ -88,9 +89,18 @@ impl ConflictWindow {
             live: Arc::new(()),
             written: VecDeque::new(),
             written_bytes: 0,
+            footprint_index: FootprintIndex::default(),
             max_decisions,
             max_bytes,
         }
+    }
+
+    pub(crate) fn footprint_index(&self) -> &FootprintIndex {
+        &self.footprint_index
+    }
+
+    pub(crate) fn has_retained_range(&self, mark: SnapshotMark, through: u64) -> bool {
+        self.retained_range(mark, through).is_some()
     }
 
     pub(crate) fn generation(&self) -> SpeculativeGeneration {
@@ -109,6 +119,7 @@ impl ConflictWindow {
         self.live = Arc::new(());
         self.written.clear();
         self.written_bytes = 0;
+        self.footprint_index.clear();
     }
 
     pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
@@ -126,11 +137,15 @@ impl ConflictWindow {
     /// Appends a decided write to the sliding window and evicts oldest entries exceeding count or byte bounds.
     pub(crate) fn record_written(&mut self, footprint: ReadFootprint, write: Arc<StagedWrite>) {
         let bytes = write.retained_batch_bytes();
+        self.footprint_index.record(&footprint, &write);
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write, bytes });
         while !self.written.is_empty() && (self.written.len() > self.max_decisions || self.written_bytes > self.max_bytes) {
             let removed = self.written.pop_front().expect("checked non-empty");
             self.written_bytes = self.written_bytes.saturating_sub(removed.bytes);
+        }
+        if let Some(oldest) = self.written.front() {
+            self.footprint_index.prune_before(oldest.footprint.position());
         }
     }
 
@@ -227,7 +242,9 @@ impl ConflictWindow {
         if history.len() == 0 && reads.cut() != premise.predecessor {
             return Ok(WindowVerdict::Conflict);
         }
-        if Self::has_non_home_write(history.clone(), premise.candidate_tables) {
+        if self.footprint_index.has_non_home_after(premise.mark.position)
+            && Self::has_non_home_write(history.clone(), premise.candidate_tables)
+        {
             return Ok(WindowVerdict::Conflict);
         }
         if self.is_deciding(premise.identity) {
@@ -236,8 +253,9 @@ impl ConflictWindow {
 
         // A receipt is conservatively stale even if no write changed its iid. Exclude
         // physical conflicts first, then let the caller advance only its visibility instant in memory.
-        match reads.only_receipt_touched(
+        match reads.only_receipt_touched_indexed(
             premise.mark.position,
+            &self.footprint_index,
             history.clone().map(|decision| &decision.footprint),
             premise.anchor,
             premise.identity.namespace,
@@ -251,7 +269,9 @@ impl ConflictWindow {
                     return Ok(WindowVerdict::Conflict);
                 };
                 let iid = batch.header(0)?.iid;
-                if Self::has_receipt_iid_conflict(history, &table, iid) {
+                if self.footprint_index.receipt_iid_touched_after(iid, premise.mark.position)
+                    && Self::has_receipt_iid_conflict(history, &table, iid)
+                {
                     return Ok(WindowVerdict::Conflict);
                 }
                 Ok(WindowVerdict::AdvanceReceipt)

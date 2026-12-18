@@ -141,7 +141,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     head: Head,
     key: RetryIdentity,
     publication_manifest: Option<[u8; 32]>,
-    definitions: BTreeMap<TableName, Defined>,
+    definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
@@ -181,7 +181,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest,
-            definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
@@ -202,11 +202,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             if let Some(StoredOperation::Put(stored)) = events.first().map(|event| &event.operation) {
                 let defined = cells::decode_definition(stored)?;
                 if defined.def.table != expiry.table { return Err(invalid_record()); }
-                predecessor.definitions.insert(expiry.table.clone(), defined);
+                std::sync::Arc::make_mut(&mut predecessor.definitions).insert(expiry.table.clone(), defined);
             }
             return Ok(predecessor);
         }
-        predecessor.definitions = definitions(view)?;
+        predecessor.definitions = definitions_arc(view)?;
         if let Some(keys) = view.reads.reaction_keys() {
             predecessor.reaction_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
         }
@@ -764,15 +764,47 @@ fn definition_coverage(
 
 /// Every typed table's definition at the head, `sys.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
 pub(in crate::transact) fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
-    definitions_at(view, view.cut)
+    definitions_arc(view).map(|defs| (*defs).clone())
+}
+
+#[derive(Default)]
+struct CachedDefinitions(std::sync::OnceLock<(u64, std::sync::Arc<BTreeMap<TableName, Defined>>)>);
+
+/// Cached variant of [`definitions`]: shares the decoded `sys.definitions` map across every concurrent
+/// resolver and rebind check on the same immutable [`rtdb_fold_persisted::snapshot::Snapshot`].
+pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<std::sync::Arc<BTreeMap<TableName, Defined>>> {
+    let registry = cells::definitions();
+    let rows = view.reads.range(&registry, &[], &[])?;
+    let can_cache = view.cut == view.head.cut() && view.reads.cut() == view.head.cut();
+    let generation = view.meta().table(&registry).map_or(0, |definition| definition.generation);
+    if can_cache {
+        let slot = view.head.snapshot().memo(CachedDefinitions::default);
+        if let Some((cached_gen, cached)) = slot.0.get() && *cached_gen == generation {
+            return Ok(std::sync::Arc::clone(cached));
+        }
+        let decoded = std::sync::Arc::new(decode_definitions_from_rows(view, view.cut, &registry, rows)?);
+        let _ = slot.0.set((generation, std::sync::Arc::clone(&decoded)));
+        return Ok(decoded);
+    }
+    decode_definitions_from_rows(view, view.cut, &registry, rows).map(std::sync::Arc::new)
 }
 
 pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
+    let rows = view.reads.range(&registry, &[], &[])?;
+    decode_definitions_from_rows(view, cut, &registry, rows)
+}
+
+fn decode_definitions_from_rows(
+    view: &View<'_>,
+    cut: Cut,
+    registry: &TableRef,
+    rows: &[(Vec<u8>, Vec<StoredEvent>)],
+) -> Result<BTreeMap<TableName, Defined>> {
     let mut definitions: BTreeMap<TableName, Defined> = [typed::legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
         .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
-    for (_, events) in view.reads.range(&registry, &[], &[])? {
-        let history = unmasked(view, &registry, events);
+    for (_, events) in rows {
+        let history = unmasked(view, registry, events);
         let Some(StoredOperation::Put(stored)) = history.iter()
             .find(|event| cut == view.cut || !event_after(event, cut)).map(|event| &event.operation) else { continue };
         let defined = cells::decode_definition(stored)?;
