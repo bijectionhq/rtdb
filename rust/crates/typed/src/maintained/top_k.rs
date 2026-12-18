@@ -46,10 +46,70 @@ pub enum RefillReason {
     ErasureInvalidated,
     /// A database restore ended the stream's baseline.
     RestoreInvalidated,
+    /// BM25 corpus-wide statistics (`N`, `length`, `df`) shifted while unseen candidates or published epochs prevent sound incremental rescoring.
+    CorpusStatsDrifted,
+    /// Table generation, index projection identity, or schema changed.
+    IndexVersionChanged,
+    /// A learned vector router lifecycle or calibration epoch changed.
+    RouterCalibrated,
+    /// A fused leg shift or cross-leg vector distance ceiling requires native recomputation.
+    FusedRankShift,
+    /// A joined partner table mutation may admit or disqualify ranked hits.
+    PartnerMutation,
+    /// An unseen row change lacked the prior row image needed to maintain exact counters or corpus statistics.
+    MissingPriorImage,
     /// The initial seed had duplicate keys or an invalid cutoff ordering.
     InvalidSeed,
     /// The operator was already poisoned by an earlier refill/refusal and must be discarded.
     Poisoned,
+}
+
+impl RefillReason {
+    /// Stable diagnostic code for structured logs and query profiles.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LookaheadExhausted => "lookahead-exhausted",
+            Self::ScoreDropBelowCutoff => "score-drop-below-cutoff",
+            Self::MemoryBound => "memory-bound",
+            Self::ErasureInvalidated => "erasure-invalidated",
+            Self::RestoreInvalidated => "restore-invalidated",
+            Self::CorpusStatsDrifted => "corpus-stats-drifted",
+            Self::IndexVersionChanged => "index-version-changed",
+            Self::RouterCalibrated => "router-calibrated",
+            Self::FusedRankShift => "fused-rank-shift",
+            Self::PartnerMutation => "partner-mutation",
+            Self::MissingPriorImage => "missing-prior-image",
+            Self::InvalidSeed => "invalid-seed",
+            Self::Poisoned => "poisoned",
+        }
+    }
+}
+
+/// Canonical `(id, place)` tie-breaker key matching RTDB `RankOrder::{Ascending, Descending, Spatial}`.
+pub type RankedRowKey = (Vec<u8>, Vec<u8>);
+
+/// Immutable index version identity bound to a maintained ranked operator.
+/// Any change in table generation, index projection identity, or router generation
+/// invalidates the operator immediately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedIndexVersion {
+    pub table_generation: u64,
+    pub projection_identity: [u8; 32],
+    /// Active learned router generation when approximate or router-dependent; `None` for exact-only reads.
+    pub router_generation: Option<u64>,
+}
+
+/// Prior visibility state of a mutated row before a commit batch, used to maintain
+/// exact vector counters and BM25 corpus statistics without guessing unseen rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PriorRowState<T> {
+    /// Row did not exist in the selected places before this commit (brand new insert).
+    Absent,
+    /// Exact prior row state computed from `FeedProjection::Full` `before` image.
+    Known(T),
+    /// Prior image was unavailable or ambiguous (e.g. missing `before` or multi-slice);
+    /// forces `RefillReason::MissingPriorImage` whenever exact counters or corpus stats depend on it.
+    Unknown,
 }
 
 impl std::fmt::Display for RefillReason {
@@ -114,15 +174,20 @@ pub struct RankedPlanEligibility {
 /// - Approximate vector plans (`VectorApproximate`) and fused plans with any approximate
 ///   vector component ALWAYS return `RecomputeOnly { approximate: true, calibrated: true }`,
 ///   never `MaintainedTopK`.
-/// - `VectorExact` and `VectorExactFallback(ExactFallback::ReaderLabels)` have `calibrated: false`
-///   because no learned router can ever serve them.
-/// - `VectorExactFallback(ExactFallback::NoActiveRouter)` has `calibrated: true` because a future
-///   router activation can change the answer.
-/// - Text BM25 and exact fused plans return `WakeOnlyWitness` because scores depend on corpus
-///   statistics or multi-component RRF ranks rather than row-local score alone.
-/// - Exact spatial distance/region plans are eligible for `MaintainedTopK` when `row_local_eligible`
-///   and `limit + lookahead <= MAX_MAINTAINED_TOP_K`, otherwise `WakeOnlyWitness { calibrated: false }`.
+/// - `VectorExactFallback(ExactFallback::ReaderLabels)` stays `WakeOnlyWitness { calibrated: false }`
+///   because per-row label visibility prevents raw-feed silent maintenance and no router can serve it.
+/// - `VectorExactFallback(ExactFallback::NoActiveRouter)` and fused plans with any router-dependent
+///   vector leg stay `WakeOnlyWitness { calibrated: true }` because a future router activation changes
+///   the read into approximate calibrated ANN.
+/// - Explicitly exact `VectorExact`, pattern-free `Text`, all-exact non-router-dependent `Fused`,
+///   and exact `SpatialDistance`/`SpatialRegion` plans are eligible for `MaintainedTopK` when
+///   `row_local_eligible && limit > 0 && lookahead > 0 && limit + lookahead <= MAX_MAINTAINED_TOP_K`,
+///   otherwise `WakeOnlyWitness { calibrated: false }`.
 pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMaintenance {
+    let bounded_eligible = || {
+        let total = plan.limit.saturating_add(plan.lookahead);
+        plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0 && total <= MAX_MAINTAINED_TOP_K
+    };
     match plan.kind {
         RankedPlanKind::VectorApproximate => RankedMaintenance::RecomputeOnly {
             approximate: true,
@@ -132,20 +197,21 @@ pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMainten
             approximate: true,
             calibrated: true,
         },
-        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector } => {
-            RankedMaintenance::WakeOnlyWitness { calibrated: has_router_dependent_vector }
+        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: true } => {
+            RankedMaintenance::WakeOnlyWitness { calibrated: true }
         }
-        RankedPlanKind::VectorExact => RankedMaintenance::WakeOnlyWitness { calibrated: false },
         RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels) => {
             RankedMaintenance::WakeOnlyWitness { calibrated: false }
         }
         RankedPlanKind::VectorExactFallback(ExactFallback::NoActiveRouter) => {
             RankedMaintenance::WakeOnlyWitness { calibrated: true }
         }
-        RankedPlanKind::Text => RankedMaintenance::WakeOnlyWitness { calibrated: false },
-        RankedPlanKind::SpatialDistance | RankedPlanKind::SpatialRegion => {
-            let total = plan.limit.saturating_add(plan.lookahead);
-            if plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0 && total <= MAX_MAINTAINED_TOP_K {
+        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: false }
+        | RankedPlanKind::VectorExact
+        | RankedPlanKind::Text
+        | RankedPlanKind::SpatialDistance
+        | RankedPlanKind::SpatialRegion => {
+            if bounded_eligible() {
                 RankedMaintenance::MaintainedTopK { limit: plan.limit, lookahead: plan.lookahead }
             } else {
                 RankedMaintenance::WakeOnlyWitness { calibrated: false }
@@ -383,6 +449,24 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
 
+    pub fn poison_reason(&self) -> Option<RefillReason> { self.poisoned }
+
+    pub fn contains_key(&self, key: &K) -> bool {
+        self.poisoned.is_none() && self.by_key.contains_key(key)
+    }
+
+    pub fn score_of(&self, key: &K) -> Option<&S> {
+        if self.poisoned.is_some() {
+            return None;
+        }
+        self.by_key.get(key)
+    }
+
+    /// Iterate every resident entry in deterministic rank order (`entries[..]` including lookahead).
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
+        self.entries.iter().map(|(rk, row)| (&rk.key, &rk.score, row))
+    }
+
     pub fn cutoff(&self) -> Option<(&S, &K)> {
         self.cutoff.as_ref().map(|bound| (&bound.score, &bound.key))
     }
@@ -432,6 +516,68 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.poison(RefillReason::RestoreInvalidated);
     }
 
+    /// Immediately zero all retained entries and poison with a specific [`RefillReason`].
+    pub fn invalidate_with(&mut self, reason: RefillReason) {
+        self.poison(reason);
+    }
+
+    /// Atomically rescore every resident entry when `self.complete == true` (zero unseen entries),
+    /// then apply consolidated commit changes under the new scoring function so any eviction and
+    /// cutoff tightening uses the exact new scores.
+    ///
+    /// If `!self.complete`, immediately poisons with [`RefillReason::CorpusStatsDrifted`] because
+    /// unseen entries beyond `cutoff` could overtake the retained window under global score drift.
+    pub fn rescore_complete_then_apply<Rescore, Measure>(
+        &mut self,
+        rescore: Rescore,
+        changes: impl IntoIterator<Item = TopKChange<S, K, R>>,
+        measure_bytes: Measure,
+    ) -> TopKStep<S, K, R>
+    where
+        Rescore: Fn(&K, &R) -> S,
+        Measure: Fn(&K, &S, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return TopKStep::NeedsRefill(RefillReason::Poisoned);
+        }
+        if !self.complete {
+            self.poison(RefillReason::CorpusStatsDrifted);
+            return TopKStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
+        }
+
+        let prev_top = self.snapshot();
+        let prev_truncated = self.truncated();
+
+        let old_entries = std::mem::take(&mut self.entries);
+        self.by_key.clear();
+        self.retained_bytes = 0;
+        for (old_rk, row) in old_entries {
+            let new_score = rescore(&old_rk.key, &row);
+            let size = entry_bytes(&measure_bytes, &old_rk.key, &new_score, &row);
+            if self.retained_bytes.checked_add(size).is_none_or(|total| total > self.max_bytes) {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            }
+            let new_rk = RankedKey::new(self.order, new_score.clone(), old_rk.key.clone());
+            self.by_key.insert(old_rk.key, new_score);
+            self.entries.insert(new_rk, row);
+            self.retained_bytes = self.retained_bytes.saturating_add(size);
+        }
+
+        let mut consolidated: BTreeMap<K, Option<(S, R)>> = BTreeMap::new();
+        for change in changes {
+            match change {
+                TopKChange::Upsert { key, score, row } => {
+                    consolidated.insert(key, Some((score, row)));
+                }
+                TopKChange::Delete { key } => {
+                    consolidated.insert(key, None);
+                }
+            }
+        }
+        self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
+    }
+
     fn poison(&mut self, reason: RefillReason) {
         self.entries.clear();
         self.by_key.clear();
@@ -478,6 +624,19 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
         let prev_top = self.snapshot();
         let prev_truncated = self.truncated();
+        self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
+    }
+
+    fn apply_consolidated<F>(
+        &mut self,
+        prev_top: Vec<(K, S, R)>,
+        prev_truncated: bool,
+        consolidated: BTreeMap<K, Option<(S, R)>>,
+        measure_bytes: F,
+    ) -> TopKStep<S, K, R>
+    where
+        F: Fn(&K, &S, &R) -> u64,
+    {
         let capacity = self.limit.saturating_add(self.lookahead);
         let mut dropped_below_cutoff = false;
         let mut upserts: Vec<(RankedKey<S, K>, R)> = Vec::new();
@@ -835,10 +994,22 @@ mod tests {
         );
         assert_eq!(
             check(RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: false }, true),
+            RankedMaintenance::MaintainedTopK { limit: 16, lookahead: 8 },
+        );
+        assert_eq!(
+            check(RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: false }, false),
             RankedMaintenance::WakeOnlyWitness { calibrated: false },
         );
         assert_eq!(
+            check(RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: true }, true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: true },
+        );
+        assert_eq!(
             check(RankedPlanKind::VectorExact, true),
+            RankedMaintenance::MaintainedTopK { limit: 16, lookahead: 8 },
+        );
+        assert_eq!(
+            check(RankedPlanKind::VectorExact, false),
             RankedMaintenance::WakeOnlyWitness { calibrated: false },
         );
         assert_eq!(
@@ -851,6 +1022,10 @@ mod tests {
         );
         assert_eq!(
             check(RankedPlanKind::Text, true),
+            RankedMaintenance::MaintainedTopK { limit: 16, lookahead: 8 },
+        );
+        assert_eq!(
+            check(RankedPlanKind::Text, false),
             RankedMaintenance::WakeOnlyWitness { calibrated: false },
         );
         assert_eq!(

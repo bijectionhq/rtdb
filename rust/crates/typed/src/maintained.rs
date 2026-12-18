@@ -2,16 +2,37 @@
 //! Apply consolidated changes under exclusive access. Discard the whole
 //! circuit on error, including any output already produced in this step.
 
+pub mod fused_top_k;
 pub mod relational;
+pub mod text_top_k;
 pub mod top_k;
+pub mod vector_top_k;
 
 use std::collections::BTreeMap;
 
 use rtdb_value::exact_sum::{LinearSum, Total};
 
+pub use fused_top_k::{
+    FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
+    JoinedPartnerChange, MaintainedExactFusedTopK, MaintainedRankedJoinGuard, PartnerGuardStep,
+};
 pub use relational::{
     JoinKeyMode, JoinKeyPair, JoinStepSpec, MaintainedRelation, PartnerScope, RelationBatch,
     RelationMeasure, RelationSpec,
+};
+pub use text_top_k::{
+    ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,
+    TextCorpusMode, TextQuery, TextRowAnalysis, TextStatistics, TextTermSpec, analyze_text_row,
+    analyze_text_str,
+};
+pub use top_k::{
+    ExactVectorCounter, MAX_MAINTAINED_TOP_K, MaintainedTopK, PriorRowState, RankedIndexVersion,
+    RankedKey, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RankedRowKey,
+    RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep, classify_ranked_maintenance,
+};
+pub use vector_top_k::{
+    ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
+    exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
 use crate::model::F64;
