@@ -20,19 +20,27 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}};
 
+use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
+use rtdb_format::parquet::{
+    ParquetEventFile, ParquetWriteOptions, write_patched_footer_padded,
+    write_redacted_row_group_padded,
+};
 use rtdb_format::zone_map::PageDirectoryZoneMaps;
 use rtdb_catalog::{CatalogTrie, FailSafe, SegmentEvidence, UnitSegmentIndex, UnitSet, proto::publication, read_unit_set, unit_fingerprint};
+use rtdb_store::ObjectRead;
 use rtdb_unit_store::page_view::{
-    affected_pages_from_zone_maps, decide_page_patch_with_existing, patch_ratio_exceeded,
+    PATCH_RATIO_DENOMINATOR, PageView, PatchPage, affected_pages_from_zone_maps,
+    decide_page_patch_with_existing, pack_patch_pages, parquet_footer_page,
+    parquet_row_group_page, patch_ratio_exceeded,
 };
 pub use rtdb_unit_store::page_view::{
     DEFAULT_MAX_PATCH_RATIO_BPS, PaddedPagePlan, PagePatchCandidate, PagePatchDecision,
     RewriteReason,
 };
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{coord::{SpaceId, Version}, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
 /// One live file that holds a closed unit, as the removal pass found it.
@@ -391,6 +399,188 @@ where
     Ok(decide_page_patch_with_existing(total_pages, existing_patched, &candidates, capped_bps))
 }
 
+/// Result of attempting in-place Row-Group [`PageView`] redaction on a sealed cold Parquet unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParquetPatchOutcome {
+    /// No Row Groups contained any closed erasure units; the base file stays untouched.
+    Unchanged,
+    /// Affected Row Groups and the Parquet footer were zero-padded to exact base lengths, sealed
+    /// into `patch_key`, and overlaid onto the base unit via `view`.
+    Patched {
+        view: PageView,
+        patch_key: ObjectKey,
+        patched_row_groups: Vec<u32>,
+        footer_page: u32,
+    },
+    /// At least one constraint failed (Row-Group or footer growth, patched share above threshold,
+    /// empty unit, or missing zone maps); caller must run a whole-file erasure rewrite.
+    FullRewrite(RewriteReason),
+}
+
+/// Attempts in-place Row-Group [`PageView`] redaction on a sealed cold Parquet file (`base_key`)
+/// using [`write_redacted_row_group_padded`] and [`write_patched_footer_padded`].
+///
+/// Falls back automatically to [`ParquetPatchOutcome::FullRewrite`] whenever either padded helper
+/// returns `None` (outgrown page or footer), cumulative patched Row Groups exceed
+/// `max_patch_ratio_bps` (default 25%), the unit is empty, or per-page zone maps are absent.
+#[allow(clippy::too_many_arguments)]
+pub async fn publish_parquet_row_group_patch<F>(
+    store: &UnitStore,
+    base_key: ObjectKey,
+    patch_key: ObjectKey,
+    existing_view: Option<&PageView>,
+    zone_maps: Option<&PageDirectoryZoneMaps>,
+    unit_set: Option<&UnitSet>,
+    closed_units: &[[u8; 32]],
+    max_patch_ratio_bps: u32,
+    options: ParquetWriteOptions,
+    mut redact_row_group: F,
+) -> Result<ParquetPatchOutcome>
+where
+    F: FnMut(u32, arrow_array::RecordBatch) -> Result<arrow_array::RecordBatch>,
+{
+    if let Some(view) = existing_view
+        && view.base() != &base_key
+    {
+        return Err(crate::invalid("Existing PageView base does not match target Parquet unit"));
+    }
+    if closed_units.is_empty() {
+        return Ok(ParquetPatchOutcome::Unchanged);
+    }
+    if let Some(set) = unit_set
+        && !closed_units.iter().any(|unit| set.contains(unit_fingerprint(unit)))
+    {
+        return Ok(ParquetPatchOutcome::Unchanged);
+    }
+    let Some(zone_maps) = zone_maps else {
+        return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::MissingZoneMaps));
+    };
+    let total_row_groups = zone_maps.pages.len();
+    if total_row_groups == 0 {
+        return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::EmptyUnit));
+    }
+    let affected = select_affected_row_groups(zone_maps, unit_set, closed_units);
+    if affected.is_empty() {
+        return Ok(ParquetPatchOutcome::Unchanged);
+    }
+    let total_rg_u32 = u32::try_from(total_row_groups).map_err(crate::invalid)?;
+    let mut combined: BTreeSet<u32> = existing_view
+        .map(|view| {
+            view.pages()
+                .keys()
+                .copied()
+                .filter(|&phys| phys >= 1 && phys <= total_rg_u32)
+                .map(|phys| phys - 1)
+                .collect()
+        })
+        .unwrap_or_default();
+    combined.extend(affected.iter().copied());
+    let capped_bps = max_patch_ratio_bps.min(PATCH_RATIO_DENOMINATOR as u32);
+    if patch_ratio_exceeded(combined.len(), total_row_groups, capped_bps) {
+        return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::PatchRatioExceeded {
+            patched_pages: combined.len(),
+            total_pages: total_row_groups,
+            max_ratio_bps: capped_bps,
+        }));
+    }
+
+    let bytes = match existing_view {
+        Some(view) => store.read_view(view).await?,
+        None => store.read_object(&base_key, ObjectRead::Whole).await?,
+    };
+    let mut parquet = ParquetEventFile::from_bytes(bytes)?;
+    if parquet.page_count() != total_row_groups {
+        return Err(crate::invalid("Parquet Row Group count differs from its PageDirectoryZoneMaps"));
+    }
+    let schema = parquet.full_schema();
+    let footer_page = parquet_footer_page(total_row_groups)
+        .ok_or_else(|| crate::invalid("Parquet Row Group count exceeds addressable page ordinal"))?;
+
+    let mut patched_meta = Vec::with_capacity(affected.len());
+    let mut patched_rgs = Vec::with_capacity(affected.len());
+    for &rg_u32 in &affected {
+        let rg_idx = usize::try_from(rg_u32).map_err(crate::invalid)?;
+        let range = parquet.page_range(rg_idx)?;
+        let orig_len_u64 = range
+            .end
+            .checked_sub(range.start)
+            .ok_or_else(|| crate::invalid("Parquet Row Group byte range is inverted"))?;
+        let orig_len = usize::try_from(orig_len_u64).map_err(crate::invalid)?;
+        let rg_ordinal = i16::try_from(rg_idx).map_err(crate::invalid)?;
+        let orig_batch = parquet.read_page(rg_idx)?;
+        let redacted_batch = redact_row_group(rg_u32, orig_batch)?;
+        let Some(padded) = write_redacted_row_group_padded(
+            schema.as_ref(),
+            &redacted_batch,
+            range.start,
+            orig_len,
+            rg_ordinal,
+            options,
+        )? else {
+            return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth {
+                page: rg_u32,
+                orig_len: orig_len_u64,
+                redacted_len: orig_len_u64.saturating_add(1),
+            }));
+        };
+        patched_meta.push((rg_idx, padded.metadata));
+        patched_rgs.push((rg_u32, padded.bytes));
+    }
+
+    let footer_range = parquet.layout().footer_page_range();
+    let orig_footer_len_u64 = footer_range
+        .end
+        .checked_sub(footer_range.start)
+        .ok_or_else(|| crate::invalid("Parquet footer byte range is inverted"))?;
+    let orig_footer_len = usize::try_from(orig_footer_len_u64).map_err(crate::invalid)?;
+    let Some(padded_footer) =
+        write_patched_footer_padded(parquet.parquet_metadata(), &patched_meta, orig_footer_len)?
+    else {
+        return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth {
+            page: footer_page,
+            orig_len: orig_footer_len_u64,
+            redacted_len: orig_footer_len_u64.saturating_add(1),
+        }));
+    };
+
+    let mut raw_pages = Vec::with_capacity(patched_rgs.len() + 1);
+    for (_, rg_bytes) in &patched_rgs {
+        raw_pages.push(rg_bytes.clone());
+    }
+    raw_pages.push(padded_footer);
+    let (payload, paging) = pack_patch_pages(&raw_pages);
+    let patch_unit = UnitName::new(patch_key.clone()).map_err(crate::invalid)?;
+    let _stored = store.put_unit(&patch_unit, &paging, payload).await?;
+
+    let mut overlay = existing_view.map(|view| view.pages().clone()).unwrap_or_default();
+    for (local_idx, (rg_u32, _)) in patched_rgs.iter().enumerate() {
+        let phys_page = parquet_row_group_page(*rg_u32)
+            .ok_or_else(|| crate::invalid("Parquet Row Group page ordinal overflow"))?;
+        overlay.insert(
+            phys_page,
+            PatchPage {
+                patch: patch_key.clone(),
+                page: u32::try_from(local_idx).map_err(crate::invalid)?,
+            },
+        );
+    }
+    let footer_local = u32::try_from(patched_rgs.len()).map_err(crate::invalid)?;
+    overlay.insert(
+        footer_page,
+        PatchPage {
+            patch: patch_key.clone(),
+            page: footer_local,
+        },
+    );
+    let view = PageView::new(base_key, overlay)?;
+    Ok(ParquetPatchOutcome::Patched {
+        view,
+        patch_key,
+        patched_row_groups: affected,
+        footer_page,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::erasure::EraseInflight;
@@ -602,5 +792,205 @@ mod tests {
             |_| Ok((8192, 4000)),
         ).unwrap();
         assert_eq!(missing, PagePatchDecision::FullRewrite(RewriteReason::MissingZoneMaps));
+    }
+
+    #[tokio::test]
+    async fn parquet_row_group_pageview_patch_redacts_in_place_and_falls_back_on_growth_or_ratio() {
+        use rtdb_format::{
+            EventFile,
+            batch::{EventBatch, copy_compaction_batch},
+            event::{EventPositionLayout, StoredEvent, StoredOperation},
+            parquet::{PARQUET_FILE, write_parquet_pages},
+            zone_map::{PageZoneMap, unit_bit},
+        };
+        use rtdb_value::{
+            id::Iid,
+            logical::{LogicalType, ScalarType},
+            ordered::StructFields,
+            position::TxId,
+            time::{EventPosition, Interval},
+            value::Value,
+        };
+
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(64 * 1024 * 1024);
+        let put_fields = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+            ("secret".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]);
+
+        let build_rg = |rg: u8, rows: usize, redact: bool, bloat: bool| -> arrow_array::RecordBatch {
+            let events: Vec<StoredEvent> = (0..rows)
+                .map(|idx| {
+                    let mut iid_bytes = [0u8; 16];
+                    iid_bytes[0] = rg;
+                    iid_bytes[15] = idx as u8;
+                    let operation = if redact {
+                        StoredOperation::Redacted
+                    } else {
+                        let text = if bloat {
+                            (0..64)
+                                .map(|chunk| format!("{:016x}", (idx as u64).wrapping_mul(6364136223846793005).wrapping_add(chunk as u64 * 1442695040888963407)))
+                                .collect::<String>()
+                        } else {
+                            format!("payload-rg{rg}-row{idx:03}-{:016x}-{:016x}", (idx as u64).wrapping_mul(999_983), (rg as u64 + 1).wrapping_mul(2_654_435_761))
+                        };
+                        StoredOperation::Put(StructFields::from([
+                            ("_id".into(), Value::I64((rg as i64) * 100 + idx as i64)),
+                            ("secret".into(), Value::Utf8(text)),
+                        ]))
+                    };
+                    StoredEvent {
+                        admission: None,
+                        position: Some(EventPosition { transaction: TxId((rg as i64) * 100 + idx as i64 + 1), ordinal: 0 }),
+                        origin: None,
+                        commit_position: 0,
+                        entity_key: None,
+                        iid: Iid(iid_bytes),
+                        system_from: Timestamp(1_000 + idx as i64),
+                        valid_time: Interval::ALL,
+                        recency: Some(Timestamp(2_000)),
+                        operation,
+                    }
+                })
+                .collect();
+            copy_compaction_batch(
+                &events,
+                Some(put_fields.clone()),
+                None,
+                true,
+                true,
+                Some(EventPositionLayout::Positioned),
+                &memory,
+            )
+            .unwrap()
+            .as_record_batch()
+            .clone()
+        };
+
+        let batches = [
+            build_rg(0, 16, false, false),
+            build_rg(1, 16, false, false),
+            build_rg(2, 16, false, false),
+            build_rg(3, 16, false, false),
+        ];
+        let options = ParquetWriteOptions::indexed_cold();
+        let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options).unwrap();
+
+        let base_key = ObjectKey::new("~objects/00000000000040008000000000000001/01").unwrap();
+        let base_unit = UnitName::new(base_key.clone()).unwrap();
+        let _stored = store.put_unit(&base_unit, &PARQUET_FILE, bytes::Bytes::from(parquet_bytes)).await.unwrap();
+
+        let salt = [0x91; 32];
+        let unit_rg1 = unit(1);
+        let bit_rg1 = unit_bit(&salt, &unit_rg1.0);
+        let unit_rg2 = (2u8..=255)
+            .map(unit)
+            .find(|u| unit_bit(&salt, &u.0) != bit_rg1)
+            .expect("distinct bloom bit for rg2");
+        let bit_rg2 = unit_bit(&salt, &unit_rg2.0);
+        let unit_other = (2u8..=255)
+            .map(unit)
+            .find(|u| (unit_bit(&salt, &u.0) & (bit_rg1 | bit_rg2)) == 0)
+            .expect("disjoint bloom bit for other rgs");
+        let zm_of = |u: &UnitDigest| PageZoneMap {
+            label_bloom_or_bitset: 0,
+            erasure_unit_bloom: unit_bit(&salt, &u.0),
+            all_erased_before_epoch: None,
+            min_valid_from: 0,
+            max_valid_to: 100,
+            flags: 0,
+            single_unit_salted_tag: None,
+        };
+        let zms = PageDirectoryZoneMaps {
+            zone_map_salt: salt,
+            pages: vec![zm_of(&unit_other), zm_of(&unit_rg1), zm_of(&unit_rg2), zm_of(&unit_other)],
+        };
+        let set = UnitSet::of_units([unit_rg1, unit_rg2, unit_other]);
+
+        // 1. Redacting 1 of 4 Row Groups (25% <= 25%) succeeds in place via padded PageView.
+        let patch_key = ObjectKey::new("~objects/00000000000040008000000000000001/02").unwrap();
+        let outcome = publish_parquet_row_group_patch(
+            &store,
+            base_key.clone(),
+            patch_key.clone(),
+            None,
+            Some(&zms),
+            Some(&set),
+            &[unit_rg1.0],
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |rg, _orig| {
+                assert_eq!(rg, 1);
+                Ok(build_rg(1, 16, true, false))
+            },
+        )
+        .await
+        .unwrap();
+        let view = match outcome {
+            ParquetPatchOutcome::Patched { view, patched_row_groups, footer_page, .. } => {
+                assert_eq!(patched_row_groups, vec![1]);
+                assert_eq!(footer_page, 5);
+                view
+            }
+            other => panic!("expected Patched outcome, got {other:?}"),
+        };
+
+        // Reading back through UnitStore::read_view yields a valid Parquet file with RG 1 redacted and RGs 0,2,3 intact.
+        let composed = store.read_view(&view).await.unwrap();
+        let mut reader = EventFile::open(Arc::from(composed.as_ref())).unwrap();
+        assert_eq!(reader.page_count(), 4);
+        let rg0 = EventBatch::new(reader.read_page(0).unwrap()).unwrap();
+        assert!(matches!(rg0.read_event(0).unwrap().operation, StoredOperation::Put(_)));
+        let rg1 = EventBatch::new(reader.read_page(1).unwrap()).unwrap();
+        assert_eq!(rg1.len(), 16);
+        assert!(matches!(rg1.read_event(0).unwrap().operation, StoredOperation::Redacted));
+        let rg2 = EventBatch::new(reader.read_page(2).unwrap()).unwrap();
+        assert!(matches!(rg2.read_event(0).unwrap().operation, StoredOperation::Put(_)));
+
+        // 2. Patching RG 2 on top of the existing overlay reaches 2/4 = 50% > 25% -> FullRewrite(PatchRatioExceeded).
+        let patch_key_2 = ObjectKey::new("~objects/00000000000040008000000000000001/03").unwrap();
+        let over_ratio = publish_parquet_row_group_patch(
+            &store,
+            base_key.clone(),
+            patch_key_2.clone(),
+            Some(&view),
+            Some(&zms),
+            Some(&set),
+            &[unit_rg2.0],
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |_rg, _orig| panic!("ratio check must short-circuit before redacting"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            over_ratio,
+            ParquetPatchOutcome::FullRewrite(RewriteReason::PatchRatioExceeded {
+                patched_pages: 2,
+                total_pages: 4,
+                max_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
+            })
+        );
+
+        // 3. When a replacement Row Group outgrows its original byte length -> FullRewrite(PageGrowth).
+        let grown = publish_parquet_row_group_patch(
+            &store,
+            base_key,
+            patch_key_2,
+            None,
+            Some(&zms),
+            Some(&set),
+            &[unit_rg1.0],
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |_rg, _orig| Ok(build_rg(1, 16, false, true)),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            grown,
+            ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth { page: 1, .. })
+        ));
     }
 }

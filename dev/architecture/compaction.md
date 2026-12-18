@@ -48,14 +48,16 @@ Every output preserves query answers at all admitted bases (`CompactionPreserves
 
 ## Cold-tier Parquet promotion and compartment-aligned erasure
 
-`rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`).
+`rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`, re-exporting canonical `rtdb_format::DataFormat`).
 Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
 Aged historical runs graduate to cold Parquet (single-copy, no dual-format retention) with a validated 128–256 MiB target file size and profile-selected Row Group granularity: `INDEXED_COLD_ROW_GROUP_ROWS` (16,384 rows) for indexed tables and `ARCHIVE_COLD_ROW_GROUP_ROWS` (65,536 rows) for append-heavy archive and series runs.
+Compaction input reading (`merge/input_io.rs`) opens mixed Arrow IPC and Parquet inputs behind `rtdb_format::EventFile`, while Stage 2 normalization (`merge/layout.rs`) writes through sealed `EventFileWriter` (`ArrowFileWriter` vs `ParquetEventWriter`), sealing cold Parquet outputs under `rtdb_format::parquet::PARQUET_FILE` in `key_tables.rs` and offloading aged runs into immutable `ColdManifest` objects via `publish_cold_manifest_offload`.
 
 When compartment clustering is enabled, `cluster_cold_rows` partitions entities whose retained versions all attach to one single erasure compartment (`CompartmentId`) into dedicated single-compartment runs while routing unattached, multi-unit, cross-compartment, and below-threshold entities to `shared_rows`.
 Every compartment run and `shared_rows` preserve entity atomicity and canonical `(iid ASC, system_from DESC, ordinal DESC, valid_from ASC)` order.
 When erasure units close, `plan_compartment_shred` emits a `CompartmentShredPlan` separating pure single-compartment cold runs eligible for O(1) cryptographic erasure via `keyhome` key retirement (zero S3 data-file rewrite) from shared multi-subject runs requiring Row-Group redaction.
-For shared runs, `unit_purge::plan_row_group_patch` narrows affected Row Groups through `UnitSet` and `PageDirectoryZoneMaps` and delegates to `PagePatchDecision` (25% default patched-page threshold and `redacted_len <= orig_len` zero-padded `PageView` vs full-file rewrite).
+`retire_compartment_cold_manifests` and `retire_shred_plan_compartments` gate O(1) catalog retirement (`TrieCatalog::retire_compartment_runs`) on `rtdb_reclaim::plan_compartment_retirement`, enforcing multi-region key retirement before retiring manifests.
+For shared runs, `unit_purge::plan_row_group_patch` and `unit_purge::publish_parquet_row_group_patch` narrow affected Row Groups through `UnitSet` and `PageDirectoryZoneMaps`, encode redacted Row Groups and the updated Parquet footer via `write_redacted_row_group_padded` and `write_patched_footer_padded`, seal them under `PatchPagesPaging`, and automatically fall back to `FullRewrite` whenever any padded helper reports growth or cumulative patched Row Groups exceed the 25% threshold.
 
 ## Owner record for the private Redacted format cut
 

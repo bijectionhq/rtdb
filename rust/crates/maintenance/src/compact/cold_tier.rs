@@ -14,24 +14,29 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_format::table_keys::TrieKey;
+use rtdb_blob::key::ObjectKey;
+use rtdb_catalog::{
+    CatalogTrie, ColdManifestSummary, ColdOffloadOutcome, ColdRunEntry, CompartmentRetirement,
+    MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
+};
+pub use rtdb_format::DataFormat;
+pub use rtdb_format::parquet::{ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS};
+use rtdb_format::parquet::{DEFAULT_ZSTD_LEVEL, ParquetWriteOptions};
+use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
 use rtdb_format::zone_map::{FLAG_ALL_ROWS_UNIT_BOUND, PageDirectoryZoneMaps, salted_unit_tag};
+use rtdb_reclaim::{ColdManifestRef, CompartmentRetirementDecision, plan_compartment_retirement};
 use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::calendar::CivilDate;
+use rtdb_value::coord::Version;
 use rtdb_value::error::Result;
-use rtdb_value::id::Iid;
+use rtdb_value::id::{Iid, TableRef};
 use rtdb_value::object::ObjectName;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::unit_digest::UnitDigest;
 
 use super::decision_step::cold_eligible;
-
-/// Target Row Group size for indexed warm/cold tables (fast selective point/range reads and finer `PageView` patching).
-pub const INDEXED_COLD_ROW_GROUP_ROWS: usize = 16_384;
-
-/// Target Row Group size for append-heavy cold archive and time-series runs (higher columnar compression ratio).
-pub const ARCHIVE_COLD_ROW_GROUP_ROWS: usize = 65_536;
 
 /// Default warm window before aged historical `r<date>` runs graduate to cold Parquet (14 days).
 pub const DEFAULT_WARM_WINDOW_MICROS: i64 = 14 * 86_400 * 1_000_000;
@@ -47,13 +52,6 @@ pub const MAX_TARGET_COLD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Default maximum share of patched pages (25% = 2,500 bps) before `PageView` falls back to a full-file rewrite.
 pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = rtdb_unit_store::page_view::DEFAULT_MAX_PATCH_RATIO_BPS;
-
-/// Physical file encoding selected for a compaction output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataFormat {
-    ArrowIpc,
-    Parquet,
-}
 
 /// Workload profile governing cold Parquet Row Group granularity for a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +99,36 @@ pub struct ColdTarget {
     pub format: DataFormat,
     pub row_group_rows: usize,
     pub compartment_clustered: bool,
+}
+
+impl ColdTarget {
+    /// Arrow IPC warm/hot target using `page_size` rows per page.
+    pub const fn arrow(page_size: usize) -> Self {
+        Self {
+            format: DataFormat::ArrowIpc,
+            row_group_rows: page_size,
+            compartment_clustered: false,
+        }
+    }
+
+    /// Cold Parquet write options matching this target's Row Group size (`16,384` indexed vs `65,536` archive).
+    pub const fn parquet_write_options(&self) -> ParquetWriteOptions {
+        if self.row_group_rows == ARCHIVE_COLD_ROW_GROUP_ROWS {
+            ParquetWriteOptions::archive_cold()
+        } else if self.row_group_rows == INDEXED_COLD_ROW_GROUP_ROWS {
+            ParquetWriteOptions::indexed_cold()
+        } else {
+            ParquetWriteOptions {
+                max_row_group_rows: self.row_group_rows,
+                zstd_level: DEFAULT_ZSTD_LEVEL,
+            }
+        }
+    }
+}
+
+/// Builds the canonical table data object key (`tables/<slug>/data/<trie>.arrow` or `.parquet`).
+pub fn cold_data_key(slug: &TableSlug, trie: &TrieKey, format: DataFormat) -> Result<ObjectKey> {
+    ObjectKey::new(slug.data_key_with_format(trie, format)).map_err(crate::invalid)
 }
 
 impl ColdTierPolicy {
@@ -500,12 +528,149 @@ pub fn zone_maps_pure_compartment(zone_maps: &PageDirectoryZoneMaps, unit: &Unit
     saw_non_empty
 }
 
+/// Projects one [`ColdManifestSummary`] into the pure Band-2 [`ColdManifestRef`] judged by
+/// `rtdb-reclaim`'s cold erasure settlement and O(1) compartment retirement decisions.
+pub fn cold_manifest_ref(summary: &ColdManifestSummary) -> ColdManifestRef {
+    ColdManifestRef {
+        manifest_key: summary.manifest_key.clone(),
+        min_system_from: summary.min_system_from,
+        max_system_from: summary.max_system_from,
+        min_recency: summary.min_recency,
+        max_recency: summary.max_recency,
+        run_count: summary.run_count,
+        byte_len: summary.byte_len,
+        erase_settled_through: summary.erase_settled_through,
+        compartment: summary.compartment,
+        max_through: summary.max_through,
+    }
+}
+
+/// Selects aged historical (`r<date>`, level > 0) hot runs from `tries` eligible to offload out of
+/// the active `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`] (capped at
+/// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest).
+pub fn select_offloadable_cold_runs(
+    tries: &[&CatalogTrie],
+    policy: &ColdTierPolicy,
+    now: Timestamp,
+    compartment_units: &BTreeMap<TrieKey, UnitDigest>,
+    erase_settled_through: Version,
+) -> Result<Vec<ColdRunEntry>> {
+    let warm_micros = policy.warm_window_micros()?;
+    let mut entries = Vec::new();
+    for trie in tries {
+        if entries.len() >= MAX_COLD_MANIFEST_RUNS {
+            break;
+        }
+        if trie.key.level() <= 0 {
+            continue;
+        }
+        let Some(date) = trie.key.recency() else {
+            continue;
+        };
+        let Some(ceiling) = partition_ceiling(date) else {
+            continue;
+        };
+        if !cold_eligible(ceiling.0, now.0, warm_micros) {
+            continue;
+        }
+        let (min_system_from, max_system_from) = match trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref()) {
+            Some(tm) => match (tm.min_system_from, tm.max_system_from) {
+                (Some(min_sys), Some(max_sys)) if min_sys <= max_sys => {
+                    (Timestamp(min_sys), Timestamp(max_sys))
+                }
+                _ => (Timestamp(0), ceiling),
+            },
+            None => (Timestamp(0), ceiling),
+        };
+        let min_recency = min_system_from.min(ceiling);
+        let max_recency = ceiling;
+        let compartment = compartment_units.get(&trie.key).copied();
+        entries.push(ColdRunEntry::from_catalog_trie(
+            trie,
+            min_system_from,
+            max_system_from,
+            min_recency,
+            max_recency,
+            compartment,
+            erase_settled_through,
+        )?);
+    }
+    Ok(entries)
+}
+
+/// Atomically builds a [`rtdb_catalog::ColdManifest`] from `runs`, publishes it as an immutable
+/// sealed CoW object in `store` via [`put_cold_manifest`], and returns the updated [`TrieCatalog`]
+/// outcome with those runs offloaded out of the hot `CatalogTrie`.
+pub async fn publish_cold_manifest_offload(
+    store: &UnitStore,
+    catalog: &TrieCatalog,
+    table: &TableRef,
+    runs: Vec<ColdRunEntry>,
+    manifest_key: ObjectKey,
+) -> Result<ColdOffloadOutcome> {
+    let outcome = catalog.offload_to_cold_manifest(table, runs, manifest_key.clone())?;
+    let _summary = put_cold_manifest(store, manifest_key, &outcome.manifest).await?;
+    Ok(outcome)
+}
+
+/// Executes O(1) crypto-shredding retirement of pure single-compartment cold manifests for
+/// `(table, compartment)` through `rtdb_reclaim::plan_compartment_retirement` and
+/// `TrieCatalog::retire_compartment_runs`.
+///
+/// Enforces `PunctureReachesEveryRegion`: manifests leave `ColdArchiveRoot` only once
+/// `key_retired_in_all_regions` is `true`, with zero S3 data-file rewrites.
+pub fn retire_compartment_cold_manifests(
+    catalog: &TrieCatalog,
+    table: &TableRef,
+    compartment: CompartmentId,
+    erase_cut: Version,
+    key_retired_in_all_regions: bool,
+) -> (TrieCatalog, CompartmentRetirementDecision, CompartmentRetirement) {
+    let refs: Vec<ColdManifestRef> = catalog
+        .cold_archive(table)
+        .map(|archive| archive.manifests.iter().map(cold_manifest_ref).collect())
+        .unwrap_or_default();
+    let decision = plan_compartment_retirement(&refs, compartment.0, erase_cut, key_retired_in_all_regions);
+    match &decision {
+        CompartmentRetirementDecision::RetireManifests(_) => {
+            let (next_catalog, retirement) = catalog.retire_compartment_runs(table, compartment.0, erase_cut);
+            (next_catalog, decision, retirement)
+        }
+        CompartmentRetirementDecision::AwaitKeyRetirement
+        | CompartmentRetirementDecision::NothingToRetire => {
+            (catalog.clone(), decision, CompartmentRetirement::default())
+        }
+    }
+}
+
+/// Retires every pure single-compartment target in `plan.crypto_shred` whose `keyhome` key is
+/// confirmed retired in all regions (`retired_in_all_regions`), leaving unretired compartments
+/// live and leaving shared multi-subject runs for Row-Group redaction.
+pub fn retire_shred_plan_compartments(
+    catalog: &TrieCatalog,
+    table: &TableRef,
+    plan: &CompartmentShredPlan,
+    erase_cut: Version,
+    retired_in_all_regions: &BTreeSet<UnitDigest>,
+) -> (TrieCatalog, Vec<(CompartmentId, CompartmentRetirementDecision, CompartmentRetirement)>) {
+    let compartments: BTreeSet<CompartmentId> = plan.crypto_shred.iter().map(|target| target.compartment).collect();
+    let mut current = catalog.clone();
+    let mut results = Vec::with_capacity(compartments.len());
+    for compartment in compartments {
+        let key_retired = retired_in_all_regions.contains(&compartment.0);
+        let (next, decision, retirement) =
+            retire_compartment_cold_manifests(&current, table, compartment, erase_cut, key_retired);
+        current = next;
+        results.push((compartment, decision, retirement));
+    }
+    (current, results)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::compact::decision_step::{Disposition, disposition_is_cold_candidate};
     use rtdb_format::zone_map::{PageZoneMap, unit_bit};
-    use rtdb_value::coord::Version;
     use rtdb_value::object::ObjectSpace;
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
@@ -752,5 +917,150 @@ mod tests {
             pages: vec![PageZoneMap::empty()],
         };
         assert!(!zone_maps_pure_compartment(&empty_file, &tenant_a));
+    }
+
+    #[test]
+    fn cold_target_write_options_and_table_slug_data_key_use_canonical_format() {
+        let indexed = ColdTarget {
+            format: DataFormat::Parquet,
+            row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
+            compartment_clustered: true,
+        };
+        assert_eq!(indexed.parquet_write_options(), ParquetWriteOptions::indexed_cold());
+
+        let archive = ColdTarget {
+            format: DataFormat::Parquet,
+            row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
+            compartment_clustered: true,
+        };
+        assert_eq!(archive.parquet_write_options(), ParquetWriteOptions::archive_cold());
+
+        let slug = TableSlug::recorded("public$orders").unwrap();
+        let trie = TrieKey::new(2, Some(CivilDate::from_epoch_day(10).unwrap()), vec![], Version(7)).unwrap();
+        let parquet_key = cold_data_key(&slug, &trie, DataFormat::Parquet).unwrap();
+        let arrow_key = cold_data_key(&slug, &trie, DataFormat::ArrowIpc).unwrap();
+        assert!(parquet_key.as_str().ends_with(".parquet"));
+        assert!(arrow_key.as_str().ends_with(".arrow"));
+    }
+
+    #[tokio::test]
+    async fn cold_manifest_offload_and_compartment_o1_crypto_shredding_round_trip() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_catalog::{proto::publication, read_cold_manifest};
+        use rtdb_value::object::PhysicalObjectName;
+
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(8 * 1024 * 1024);
+        let table = TableRef::new("public", "events");
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let phys_obj = |seq: u64, len: u64| Some(publication::PhysicalObject {
+            sealed: None,
+            name: Some(PhysicalObjectName { sequence: seq, ..producer }.history_name().into()),
+            sha256: Some(vec![seq as u8; 32]),
+            length: Some(len),
+            version: None,
+        });
+
+        let old_date = CivilDate::from_epoch_day(10).unwrap();
+        let warm_date = CivilDate::from_epoch_day(95).unwrap();
+        let old_key_a = TrieKey::new(2, Some(old_date), vec![0], Version(10)).unwrap();
+        let old_key_b = TrieKey::new(2, Some(old_date), vec![1], Version(12)).unwrap();
+        let warm_key = TrieKey::new(1, Some(warm_date), vec![], Version(20)).unwrap();
+
+        let make_trie = |key: &TrieKey, data_seq: u64, meta_seq: u64| {
+            let desc = publication::File {
+                data: phys_obj(data_seq, 128 * 1024 * 1024),
+                metadata: phys_obj(meta_seq, 4096),
+                trie_key: Some(key.to_string()),
+                ..Default::default()
+            };
+            CatalogTrie::published(&desc).unwrap()
+        };
+
+        let catalog = TrieCatalog::default()
+            .with_live_tries(
+                table.clone(),
+                vec![
+                    make_trie(&old_key_a, 1, 2),
+                    make_trie(&old_key_b, 3, 4),
+                    make_trie(&warm_key, 5, 6),
+                ],
+            )
+            .unwrap();
+
+        let tenant_a = CompartmentId::new(unit(b"tenant-a"));
+        let tenant_b = CompartmentId::new(unit(b"tenant-b"));
+        let compartments = BTreeMap::from([
+            (old_key_a.clone(), tenant_a.0),
+            (old_key_b.clone(), tenant_b.0),
+        ]);
+        let policy = ColdTierPolicy::default();
+        let now = Timestamp(100 * DAY_MICROS);
+
+        let tries: Vec<&CatalogTrie> = catalog.iter_tries(&table).collect();
+        let offloadable = select_offloadable_cold_runs(&tries, &policy, now, &compartments, Version(0)).unwrap();
+        // Warm run is skipped; only the two aged historical runs are selected.
+        assert_eq!(offloadable.len(), 2);
+
+        // Publish each pure single-compartment run into its own compartment-aligned ColdManifest.
+        let run_a = offloadable.iter().find(|e| e.trie_key == old_key_a).cloned().unwrap();
+        let run_b = offloadable.iter().find(|e| e.trie_key == old_key_b).cloned().unwrap();
+        let manifest_a_key = ObjectKey::new("~objects/00000000000040008000000000000001/10").unwrap();
+        let manifest_b_key = ObjectKey::new("~objects/00000000000040008000000000000001/11").unwrap();
+
+        let out_a = publish_cold_manifest_offload(&store, &catalog, &table, vec![run_a], manifest_a_key.clone())
+            .await
+            .unwrap();
+        let out_b = publish_cold_manifest_offload(&store, &out_a.catalog, &table, vec![run_b], manifest_b_key.clone())
+            .await
+            .unwrap();
+
+        // Both manifests read back cleanly from UnitStore and only the warm run remains hot.
+        let decoded_a = read_cold_manifest(&store, &manifest_a_key, &memory).await.unwrap();
+        assert_eq!(decoded_a.entries.len(), 1);
+        assert_eq!(decoded_a.entries[0].compartment_unit, Some(tenant_a.0));
+        assert_eq!(out_b.catalog.current_tries(&table).len(), 1);
+        assert_eq!(out_b.catalog.cold_archive(&table).unwrap().len(), 2);
+
+        // Plan O(1) compartment crypto-shredding for tenant_a.
+        let shred_plan = plan_compartment_shred(
+            &[
+                ColdRunDescriptor::single_compartment(obj(1), tenant_a, 128 * 1024 * 1024),
+                ColdRunDescriptor::single_compartment(obj(3), tenant_b, 128 * 1024 * 1024),
+            ],
+            &BTreeSet::from([tenant_a.0]),
+        );
+
+        // Before keyhome retirement finishes in all regions, manifests MUST remain live.
+        let (still_live, pending_results) = retire_shred_plan_compartments(
+            &out_b.catalog,
+            &table,
+            &shred_plan,
+            Version(15),
+            &BTreeSet::new(),
+        );
+        assert_eq!(pending_results.len(), 1);
+        assert_eq!(pending_results[0].1, CompartmentRetirementDecision::AwaitKeyRetirement);
+        assert!(pending_results[0].2.retired_manifests.is_empty());
+        assert_eq!(still_live.cold_archive(&table).unwrap().len(), 2);
+
+        // Once keyhome confirms retirement in all regions, tenant_a's manifest retires in O(1) with zero S3 rewrite.
+        let (after_retire, retired_results) = retire_shred_plan_compartments(
+            &still_live,
+            &table,
+            &shred_plan,
+            Version(15),
+            &BTreeSet::from([tenant_a.0]),
+        );
+        assert_eq!(retired_results.len(), 1);
+        assert_eq!(
+            retired_results[0].1,
+            CompartmentRetirementDecision::RetireManifests(vec![manifest_a_key])
+        );
+        assert_eq!(retired_results[0].2.retired_manifests.len(), 1);
+        assert_eq!(retired_results[0].2.remaining_manifests, 1);
+        let remaining_archive = after_retire.cold_archive(&table).unwrap();
+        assert_eq!(remaining_archive.len(), 1);
+        assert_eq!(remaining_archive.manifests[0].manifest_key, manifest_b_key);
     }
 }

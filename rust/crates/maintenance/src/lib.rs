@@ -18,7 +18,9 @@ pub use compact::cold_tier::{
     CompartmentShredPlan, CryptoShredTarget, DEFAULT_MAX_PATCH_RATIO_BPS,
     DEFAULT_TARGET_COLD_FILE_BYTES, DEFAULT_WARM_WINDOW_MICROS, DataFormat,
     INDEXED_COLD_ROW_GROUP_ROWS, MAX_TARGET_COLD_FILE_BYTES, MIN_TARGET_COLD_FILE_BYTES,
-    RowGroupRedactionTarget, cluster_cold_rows, plan_compartment_shred, zone_maps_pure_compartment,
+    RowGroupRedactionTarget, cluster_cold_rows, cold_data_key, cold_manifest_ref,
+    plan_compartment_shred, publish_cold_manifest_offload, retire_compartment_cold_manifests,
+    retire_shred_plan_compartments, select_offloadable_cold_runs, zone_maps_pure_compartment,
 };
 
 pub use derived_lane::{

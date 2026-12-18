@@ -426,6 +426,8 @@ entity PublicationReceipt {
 -- A page view has no sealed representation and refuses a sealed digest read.
 -- An in-place `PageView` redaction overlay is chosen only when every redacted page fits within its original plaintext byte length and the cumulative patched-page share stays at or below the configured ratio threshold (default 25 percent).
 -- Trailing zero-padding brings each smaller redacted page to its original plaintext byte length so `PageView`'s exact-length invariant holds and all downstream file offsets remain unchanged.
+-- Parquet files are sealed under `PARQUET_FILE` paging with Page 0 carrying the leading `PAR1` header, Pages `1..=R` mapping one-to-one to Row Groups `0..R-1`, and Page `R+1` carrying the Parquet footer.
+-- Patch units for `PageView` overlays are sealed under explicit per-page byte-length paging (`PatchPagesPaging`) matching every replaced base page's exact plaintext byte length.
 -- Any redacted page that exceeds its original plaintext byte length, any cumulative patched-page share above the threshold, an empty unit, or missing per-page zone maps triggers a whole-file rewrite instead of publishing a patch overlay.
 -- A register deletion that loses its tag precondition reports a failure.
 -- The birth record names the lineage founder and records whether the database roots that family in this storage domain.

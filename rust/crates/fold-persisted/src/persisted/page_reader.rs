@@ -374,6 +374,72 @@ impl PageReader {
         Ok(reader)
     }
 
+    /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
+    /// Already-opened Arrow directories and explicit `.arrow`/`.parquet` keys resolve with zero I/O;
+    /// content-addressed `~objects/...` units without an Arrow directory peek the leading 6-byte magic.
+    pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::DataFormat> {
+        if self.opened.is_some() {
+            return Ok(rtdb_format::DataFormat::ArrowIpc);
+        }
+        if let Some(format) = rtdb_format::DataFormat::from_key(self.key.as_str()) {
+            return Ok(format);
+        }
+        let file_size = match self.published_size {
+            Some(size) => size,
+            None => self.storage.scan_length(&self.key).await?,
+        };
+        if file_size < 4 {
+            return Ok(rtdb_format::DataFormat::ArrowIpc);
+        }
+        let prefix = self.read_range(0..file_size.min(6), memory).await?;
+        Ok(rtdb_format::DataFormat::from_magic(prefix.as_slice())
+            .unwrap_or(rtdb_format::DataFormat::ArrowIpc))
+    }
+
+    /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
+    pub async fn is_parquet_data(&self, memory: &Arc<MemoryBudget>) -> Result<bool> {
+        Ok(self.detect_format(memory).await? == rtdb_format::DataFormat::Parquet)
+    }
+
+    /// Opens this persisted data file through [`BufferPool`] as a unified [`rtdb_format::EventFile`]
+    /// (Arrow IPC or Apache Parquet) under `memory`.
+    pub async fn open_event_file(
+        &self,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
+        let lease = match self.published_size {
+            Some(length) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
+            None => self.storage.get_or(&self.key, memory).await?,
+        };
+        let format = rtdb_format::DataFormat::from_magic(lease.as_slice()).ok_or_else(|| {
+            invalid(
+                crate::errors::FILE_SIZE,
+                "Persisted event data file has unrecognized leading magic (expected ARROW1 or PAR1)",
+            )
+        })?;
+        match format {
+            rtdb_format::DataFormat::ArrowIpc => {
+                rtdb_catalog::io::open_event_input_with_format(
+                    Cursor::new(lease),
+                    rtdb_format::DataFormat::ArrowIpc,
+                    memory,
+                )
+            }
+            rtdb_format::DataFormat::Parquet => {
+                let bytes = Bytes::from_owner(lease);
+                let mut cursor = Cursor::new(bytes.as_ref());
+                let (layout, _inspect) =
+                    rtdb_format::parquet::ParquetEventFile::inspect_reader_reserved(
+                        &mut cursor,
+                        |bound| memory.reserve(bound),
+                    )?;
+                let reservation = memory.reserve(layout.opening_allocation_bound()?)?;
+                let file = rtdb_format::parquet::ParquetEventFile::from_bytes(bytes)?;
+                Ok((rtdb_format::EventFile::Parquet(file), reservation))
+            }
+        }
+    }
+
     fn with_page_directory(
         mut self, metadata: &MetadataFile, required: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
@@ -835,6 +901,25 @@ async fn visit_trie_events_as(
     trie: &CatalogTrie, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
     let mut file = PageReader::new(storage, trie.data_key());
+    if file.is_parquet_data(memory).await? {
+        let (mut event_file, _opening) = file.open_event_file(memory).await?;
+        for page in 0..event_file.page_count() {
+            if cancellation.is_cancelled() { return Err(point_cancelled()); }
+            match projection {
+                DataProjection::Full => {
+                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
+                    let events = EventBatch::new(funded.as_record_batch().clone())?;
+                    visit(&events)?;
+                }
+                DataProjection::PutColumns(columns) => {
+                    let (batch, _charge) = event_file.read_event_page_reserved(page, columns, memory)?;
+                    let events = EventBatch::new(batch)?;
+                    visit(&events)?;
+                }
+            }
+        }
+        return Ok(());
+    }
     let pages = file.open(memory).await?.layout.decoder.page_count();
     visit_opened_pages_prefetched(
         &file,
@@ -1122,7 +1207,9 @@ pub async fn route_pages(
         }
         None => {
             let metadata = read_metadata(storage, metadata_key.clone(), Some(trie), memory).await?;
-            file = file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+            let require_directory = trie.metadata_file_size.is_some()
+                && !file.is_parquet_data(memory).await?;
+            file = file.with_metadata(&metadata, require_directory, memory)?;
             Some(metadata)
         }
     };
@@ -1418,6 +1505,36 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
     }
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
+    if file.opened.is_none() && file.is_parquet_data(memory).await? {
+        let (mut event_file, _opening) = file.open_event_file(memory).await?;
+        for (page, (_, rows)) in pages {
+            if cancellation.is_cancelled() { return Err(point_cancelled()); }
+            let (events, _funded, _charge) = match put_columns {
+                Some(columns) => {
+                    let (batch, charge) = event_file.read_event_page_reserved(page, columns, memory)?;
+                    (EventBatch::new(batch)?, None, Some(charge))
+                }
+                None => {
+                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
+                    let events = EventBatch::new(funded.as_record_batch().clone())?;
+                    (events, Some(funded), None)
+                }
+            };
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decoded();
+            }
+            if rows.is_some_and(|count| count != events.len()) {
+                return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
+            }
+            let iids = events.iids()?;
+            for row in 0..events.len() {
+                let iid = iids.get(row)?;
+                if let Some(route) = &mut learning { route.observe(iid); }
+                if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
+            }
+        }
+        return Ok(());
+    }
     file.open(memory).await?;
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
     visit_opened_pages_prefetched(
@@ -1460,7 +1577,22 @@ pub(crate) async fn trie_events_admitted(
         }
     }
     if pages.is_empty() { return Ok(()); }
-    let mut file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+    let mut file = PageReader::for_trie(storage, trie)?;
+    let require_directory = trie.metadata_file_size.is_some()
+        && !file.is_parquet_data(memory).await?;
+    file = file.with_metadata(&metadata, require_directory, memory)?;
+    if file.opened.is_none() && file.is_parquet_data(memory).await? {
+        let (mut event_file, _opening) = file.open_event_file(memory).await?;
+        for page in pages {
+            if cancellation.is_cancelled() { return Err(point_cancelled()); }
+            let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
+            let events = EventBatch::new(funded.as_record_batch().clone())?;
+            for row in 0..events.len() {
+                visit(events.read_event(row)?)?;
+            }
+        }
+        return Ok(());
+    }
     file.open(memory).await?;
     visit_opened_pages_prefetched(
         &file,
@@ -3013,6 +3145,136 @@ pub(in crate::persisted) mod audit_sink_tests {
         let after_purge = pool.budget().decoded_cache_stats();
         assert_eq!(after_purge.entry_count, 0);
         assert_eq!(after_purge.resident_bytes, 0);
+    }
+
+    #[tokio::test]
+    async fn sealed_parquet_cold_run_reads_through_buffer_pool_and_page_reader() {
+        use rtdb_catalog::proto::publication;
+        use rtdb_format::{
+            DataFormat,
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            metadata::MetadataBuilder,
+            parquet::{PARQUET_FILE, ParquetWriteOptions, write_parquet_pages},
+            table_keys::TrieKey,
+        };
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::{
+            calendar::CivilDate,
+            coord::Version,
+            id::StatsSeed,
+            logical::{LogicalType, ScalarType},
+            object::PhysicalObjectName,
+            ordered::StructFields,
+            time::Interval,
+            value::Value,
+        };
+
+        let fields = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+            ("label".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]);
+        let make_event = |id: u8, text: &str| StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([id; 16]),
+            system_from: Timestamp(100),
+            valid_time: Interval::ALL,
+            recency: Some(Timestamp(200)),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(i64::from(id))),
+                ("label".into(), Value::Utf8(text.into())),
+            ])),
+        };
+        let b0 = build_event_batch(&[make_event(0x10, "cold-a")], Some(fields.clone()), None).unwrap();
+        let b1 = build_event_batch(&[make_event(0x50, "cold-b")], Some(fields), None).unwrap();
+
+        let parquet_bytes = write_parquet_pages(
+            b0.schema_ref(),
+            [&b0, &b1],
+            ParquetWriteOptions::indexed_cold(),
+        )
+        .unwrap();
+
+        let mut meta_builder = MetadataBuilder::new(true, true, StatsSeed::from_subkey(&[1u8; 32]));
+        let l0 = meta_builder.write_leaf(&b0).unwrap();
+        let l1 = meta_builder.write_leaf(&b1).unwrap();
+        meta_builder.write_iid_branch([Some(l0), Some(l1), None, None]).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let meta_bytes = metadata.write().unwrap();
+
+        let store = rtdb_unit_store::memory::writer();
+        let pool = Arc::new(BufferPool::new(store, 8 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(16 << 20);
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000029/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
+        let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
+        let stored_data = pool.object_store().put_unit(&data_unit, &PARQUET_FILE, parquet_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+
+        let trie_key = TrieKey::new(2, Some(CivilDate::from_epoch_day(10).unwrap()), vec![], Version(5)).unwrap();
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                sealed: rtdb_catalog::sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+                version: None,
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                sealed: rtdb_catalog::sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+                version: None,
+            }),
+            trie_key: Some(trie_key.to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let reader = PageReader::for_trie(&pool, &trie).unwrap();
+        assert_eq!(reader.detect_format(&memory).await.unwrap(), DataFormat::Parquet);
+        let (event_file, _res) = reader.open_event_file(&memory).await.unwrap();
+        assert_eq!(event_file.format(), DataFormat::Parquet);
+        assert_eq!(event_file.page_count(), 2);
+
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut visited_iids = Vec::new();
+        visit_full_trie_events(&pool, &memory, &cancel, &slug, &trie, |batch| {
+            for row in 0..batch.len() {
+                visited_iids.push(batch.read_event(row)?.iid);
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(visited_iids, vec![Iid([0x10; 16]), Iid([0x50; 16])]);
+
+        let routed = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap();
+        let mut routed_iids = Vec::new();
+        visit_routed(
+            routed,
+            &memory,
+            &cancel,
+            crate::persisted::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            Some(&["label".to_string()]),
+            None,
+            |event| {
+                routed_iids.push(event.iid);
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(routed_iids, vec![Iid([0x10; 16]), Iid([0x50; 16])]);
     }
 }
 

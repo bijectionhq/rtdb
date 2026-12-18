@@ -4,7 +4,7 @@ use std::fs::File;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ForkCap, io::open_input};
-use rtdb_format::{batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
+use rtdb_format::{DataFormat, EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
 use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
 use rtdb_unit_store::artefact_io::create_file;
@@ -74,7 +74,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
-        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -129,7 +129,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
         source_precedence: vec![0],
     };
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -221,7 +221,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let table = receipts_table();
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32] }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -247,7 +247,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let redacted_bytes: Arc<[u8]> = redacted_bytes.into();
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
-    let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: ArrowFile::open(Arc::clone(&redacted_bytes), None)? };
+    let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
     let mut inputs2 = [InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32] }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
@@ -323,7 +323,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let mut erased = LineageErasures::default();
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
@@ -411,7 +411,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     erased.read_own_through(Some(5));
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
@@ -1374,7 +1374,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
         let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
         let indexed = output.metadata.read_all().unwrap();
-        let opened = MetadataFile::read_reserved(Cursor::new(indexed.clone()), Some((&output.run_index, indexed.len() as u64)), &memory).unwrap();
+        let opened = MetadataFile::read_reserved(Cursor::new(indexed.clone()), Some((output.run_index.as_ref().expect("arrow run index"), indexed.len() as u64)), &memory).unwrap();
         let point = opened.point.unwrap().directory;
         for (page, rows) in events.chunks(page_size).enumerate() {
             let block = point.iid_block(page).unwrap().unwrap();
@@ -1772,7 +1772,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         let meta_bytes = normalized.metadata.read_all().unwrap();
         let opened = MetadataFile::read_reserved(
             Cursor::new(meta_bytes.clone()),
-            Some((&normalized.run_index, meta_bytes.len() as u64)),
+            Some((normalized.run_index.as_ref().expect("arrow run index"), meta_bytes.len() as u64)),
             &memory,
         )
         .unwrap();
@@ -1820,4 +1820,167 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
     assert_eq!(dir_vis.evaluate_zone_map_query(1, &only_secret_a), ZoneMapDecision::SkipLabelClearance);
     // Cross-domain place query conservatively admits visibility-label pages (zero false negatives).
     assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::MayMatch);
+}
+
+#[tokio::test]
+async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet_under_parquet_paging() -> Result<()> {
+    use crate::compact::cold_tier::{
+        ARCHIVE_COLD_ROW_GROUP_ROWS, ColdTableProfile, ColdTarget, ColdTierPolicy,
+        INDEXED_COLD_ROW_GROUP_ROWS,
+    };
+    use rtdb_format::parquet::{PARQUET_FILE, write_parquet_file};
+    use rtdb_value::coord::Version;
+
+    let memory = MemoryBudget::new(64 * 1024 * 1024);
+    let store = rtdb_unit_store::memory::writer();
+    let cancellation = CancellationToken::new();
+    let table = TableRef::new("public", "metrics");
+
+    let put_fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("metric".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let old_day = CivilDate::from_epoch_day(10)?;
+    let old_recency = Timestamp(10 * 86_400_000_000 - 1_000);
+
+    let parquet_rows = vec![
+        StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(old_recency),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(1)),
+                ("metric".into(), Value::Utf8("from-cold-parquet".into())),
+            ])),
+        },
+        StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([3; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(old_recency),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(3)),
+                ("metric".into(), Value::Utf8("cold-older".into())),
+            ])),
+        },
+    ];
+    let arrow_rows = vec![
+        StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([2; 16]), system_from: Timestamp(200), valid_time: Interval::ALL, recency: Some(old_recency),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(2)),
+                ("metric".into(), Value::Utf8("from-hot-arrow".into())),
+            ])),
+        },
+    ];
+
+    let parquet_batch = build_event_batch(&parquet_rows, Some(put_fields.clone()), Some(RunEndWidth::I32))?;
+    let arrow_batch = build_event_batch(&arrow_rows, Some(put_fields.clone()), Some(RunEndWidth::I32))?;
+
+    let parquet_bytes: Arc<[u8]> = write_parquet_file(parquet_batch.schema_ref(), std::slice::from_ref(&parquet_batch))?.into();
+    let arrow_bytes: Arc<[u8]> = rtdb_format::ipc::write_file(arrow_batch.schema_ref(), std::slice::from_ref(&arrow_batch))?.into();
+
+    let compactor = SegmentCompactor::new(
+        Arc::clone(&store),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+    )?;
+
+    let seg_parquet = InputSegment {
+        key: TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?,
+        data: PrimaryReader {
+            _opening: memory.reserve(parquet_bytes.len())?,
+            reader: EventFile::open_with_format(Arc::clone(&parquet_bytes), DataFormat::Parquet)?,
+        },
+        cap: None,
+        owned: None,
+        data_digest: [1; 32],
+    };
+    let seg_arrow = InputSegment {
+        key: TrieKey::new(1, Some(old_day), Vec::new(), Version(2))?,
+        data: PrimaryReader {
+            _opening: memory.reserve(arrow_bytes.len())?,
+            reader: EventFile::open_with_format(Arc::clone(&arrow_bytes), DataFormat::ArrowIpc)?,
+        },
+        cap: None,
+        owned: None,
+        data_digest: [2; 32],
+    };
+    let mut inputs = [seg_parquet, seg_arrow];
+    let plan = MergePlan {
+        tasks: vec![planner::Task {
+            path: Vec::new(),
+            pages: vec![
+                planner::Page { segment: 0, page: 0 },
+                planner::Page { segment: 1, page: 0 },
+            ],
+        }],
+        source_precedence: vec![0, 1],
+    };
+    let output_key = TrieKey::compacted(2, Some(old_day), Vec::new(), [&inputs[0].key, &inputs[1].key])?;
+    let job = CompactionJob {
+        table: table.clone(),
+        base: Version(3),
+        inputs: Vec::new(),
+        part: Vec::new(),
+        output: output_key.clone(),
+        recency_mode: RecencyMode::Preserve,
+        absorbs_erase: None,
+        horizon: None,
+        certifies_pruning: false,
+        retry_floor: None,
+        mask: None,
+        purge: None,
+    };
+    let schema = OutputSchema {
+        put: Some(Arc::new(put_fields)),
+        iid_encoding: None,
+        recency: false,
+        include_origins: false,
+        include_admissions: false,
+        include_units: false,
+        include_retry_horizons: false,
+        positions: EventPositionLayout::Unpositioned,
+        redacted_leg: false,
+    }.with_recency_layout(Some(old_day));
+
+    // Exercise both indexed (16,384) and archive (65,536) cold Parquet targets.
+    let policy = ColdTierPolicy::default();
+    let now = Timestamp(100 * 86_400_000_000);
+    for (idx, (profile, expected_rg_rows)) in [
+        (ColdTableProfile::Indexed, INDEXED_COLD_ROW_GROUP_ROWS),
+        (ColdTableProfile::Archive, ARCHIVE_COLD_ROW_GROUP_ROWS),
+    ].into_iter().enumerate() {
+        let target: ColdTarget = policy.select_target_for_trie(&output_key, Some(old_recency), now, 1024, profile)?;
+        assert_eq!(target.format, DataFormat::Parquet);
+        assert_eq!(target.row_group_rows, expected_rg_rows);
+
+        let initial = MergeOutput::pending(spill_region(u64::MAX), Some(old_day), &[], schema.clone());
+        let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?;
+        assert_eq!(outputs.len(), 1);
+        let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
+        let normalized = merged.normalize_with_target(&table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
+        assert_eq!(normalized.format, DataFormat::Parquet);
+        assert!(normalized.run_index.is_none());
+        assert_eq!(normalized.zone_maps.pages.len(), 1);
+
+        // Seal the cold Parquet output through UnitStore under PARQUET_FILE Paging and read back via EventFile.
+        let unit_key = ObjectKey::new(format!("~objects/00000000000040008000000000000009/{idx:02}")).unwrap();
+        let unit_name = rtdb_unit_store::unit_name::UnitName::new(unit_key.clone()).unwrap();
+        let stored = store.put_unit_scratch(&unit_name, &PARQUET_FILE, &normalized.data).await?;
+        assert!(stored.length > 12);
+
+        let opened_bytes = store.read_object(&unit_key, rtdb_store::ObjectRead::Whole).await?;
+        assert_eq!(DataFormat::from_magic(&opened_bytes), Some(DataFormat::Parquet));
+        let mut event_file = EventFile::open(Arc::from(opened_bytes.as_ref()))?;
+        assert_eq!(event_file.format(), DataFormat::Parquet);
+        assert_eq!(event_file.page_count(), 1);
+
+        let decoded_batch = event_file.read_page(0)?;
+        let events = EventBatch::new(decoded_batch)?;
+        assert_eq!(events.len(), 3);
+        assert_eq!(events.read_event(0)?.iid, Iid([1; 16]));
+        assert_eq!(events.read_event(1)?.iid, Iid([2; 16]));
+        assert_eq!(events.read_event(2)?.iid, Iid([3; 16]));
+    }
+    Ok(())
 }

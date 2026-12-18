@@ -3,8 +3,17 @@ use std::{io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedBytes}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{ForkCap, io::open_input};
-use rtdb_format::{event::EventPositionLayout, ipc::{ArrowFile, inspect_file_reserved}, metadata::MetadataFile, run_index::RunIndexRef, table_keys::TrieKey};
+use rtdb_catalog::{ForkCap, io::{open_event_input, open_event_input_with_format}};
+use rtdb_format::{
+    DataFormat, EventFile,
+    event::EventPositionLayout,
+    event_file::sniff_reader_format,
+    ipc::{ArrowFile, inspect_file_reserved},
+    metadata::MetadataFile,
+    parquet::ParquetEventFile,
+    run_index::RunIndexRef,
+    table_keys::TrieKey,
+};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::ExpectedObject;
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
@@ -120,7 +129,7 @@ fn open_run_metadata(
 }
 
 pub(crate) struct PrimaryReader {
-    pub(crate) reader: ArrowFile,
+    pub(crate) reader: EventFile,
     pub(super) _opening: Arc<MemoryReservation>,
 }
 
@@ -308,29 +317,55 @@ impl PrimaryData {
         let file = match self {
             Self::Spilled(file) => file,
             Self::Ranged(mut ranged) => {
-                let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
-                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                let reader = ranged.open(layout)?;
-                return consume(PrimaryReader { reader, _opening: opening });
+                match sniff_reader_format(&mut ranged)? {
+                    DataFormat::ArrowIpc => {
+                        let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
+                        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                        let reader = EventFile::Arrow(ranged.open(layout)?);
+                        return consume(PrimaryReader { reader, _opening: opening });
+                    }
+                    DataFormat::Parquet => {
+                        let (reader, opening) = open_event_input_with_format(ranged, DataFormat::Parquet, memory)?;
+                        return consume(PrimaryReader { reader, _opening: opening });
+                    }
+                }
             }
             Self::Retained { bytes, spill } => {
-                let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
-                if let Some(layout) = if_memory_available(inspected)?
-                    && layout.dictionary_encoded_bytes == 0
-                {
-                    let result = (|| {
-                        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                        let reader = ArrowFile::from_inspected_buffer(bytes.clone().into(), None, layout)?;
-                        consume(PrimaryReader { reader, _opening: opening })
-                    })();
-                    if let Some(value) = if_memory_available(result)? { return Ok(value); }
+                match DataFormat::from_magic(bytes.as_ref()) {
+                    Some(DataFormat::Parquet) => {
+                        let inspected = ParquetEventFile::inspect_reader_reserved(
+                            &mut Cursor::new(bytes.as_ref()),
+                            |bytes| memory.reserve(bytes),
+                        );
+                        if let Some((layout, _inspect)) = if_memory_available(inspected)? {
+                            let result = (|| {
+                                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                                let reader = EventFile::Parquet(ParquetEventFile::from_bytes(bytes.clone())?);
+                                consume(PrimaryReader { reader, _opening: opening })
+                            })();
+                            if let Some(value) = if_memory_available(result)? { return Ok(value); }
+                        }
+                    }
+                    _ => {
+                        let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
+                        if let Some(layout) = if_memory_available(inspected)?
+                            && layout.dictionary_encoded_bytes == 0
+                        {
+                            let result = (|| {
+                                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                                let reader = EventFile::Arrow(ArrowFile::from_inspected_buffer(bytes.clone().into(), None, layout)?);
+                                consume(PrimaryReader { reader, _opening: opening })
+                            })();
+                            if let Some(value) = if_memory_available(result)? { return Ok(value); }
+                        }
+                    }
                 }
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
                 spill_bytes(&spill, &bytes)?
             }
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let (reader, opening) = open_input(file.open().map_err(crate::invalid)?, memory)?;
+        let (reader, opening) = open_event_input(file.open().map_err(crate::invalid)?, memory)?;
         consume(PrimaryReader { reader, _opening: opening })
     }
 }

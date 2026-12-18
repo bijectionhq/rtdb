@@ -6,11 +6,21 @@ use std::ops::Range;
 use std::sync::Arc;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
+use rtdb_format::{
+    DataFormat,
+    batch::EventBatch,
+    event::PageEvent,
+    ipc::ArrowFileWriter,
+    metadata::MetadataBuilder,
+    parquet::ParquetEventWriter,
+};
 use rtdb_catalog::SegmentUnits;
 use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
-use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
+use crate::compact::cold_tier::ColdTarget;
+use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
+#[cfg(test)]
+use super::MergeConfig;
 use rtdb_catalog::io::{open_input, read_page};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchWriter as SpillWriter};
 use super::planner::bucket;
@@ -40,8 +50,53 @@ pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size
     Ok(None)
 }
 
+enum EventFileWriter {
+    Arrow(ArrowFileWriter<SpillWriter>),
+    Parquet(ParquetEventWriter<SpillWriter>),
+}
+
+impl EventFileWriter {
+    fn new_for_target(
+        target: ColdTarget,
+        sink: SpillWriter,
+        schema: &arrow_schema::Schema,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        match target.format {
+            DataFormat::ArrowIpc => Ok(Self::Arrow(ArrowFileWriter::new_reserved_sink(sink, schema, memory)?)),
+            DataFormat::Parquet => Ok(Self::Parquet(ParquetEventWriter::new_reserved_sink(
+                sink,
+                schema,
+                target.parquet_write_options(),
+                memory,
+            )?)),
+        }
+    }
+
+    fn format(&self) -> DataFormat {
+        match self {
+            Self::Arrow(_) => DataFormat::ArrowIpc,
+            Self::Parquet(_) => DataFormat::Parquet,
+        }
+    }
+
+    fn write_event_page(&mut self, batch: &arrow_array::RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+        match self {
+            Self::Arrow(writer) => writer.write_event_page(batch, memory),
+            Self::Parquet(writer) => writer.write_event_page(batch, memory),
+        }
+    }
+
+    fn finish(self) -> Result<SpillWriter> {
+        match self {
+            Self::Arrow(writer) => writer.finish(),
+            Self::Parquet(writer) => writer.finish(),
+        }
+    }
+}
+
 struct FinalWriter<'a> {
-    data: ArrowFileWriter<SpillWriter>,
+    data: EventFileWriter,
     metadata: MetadataBuilder,
     units: SegmentUnits,
     table: &'a TableRef,
@@ -286,33 +341,44 @@ impl StreamingTrie {
 
 pub(crate) struct Normalized {
     pub(crate) data: SpilledFile,
+    pub(crate) format: DataFormat,
     pub(crate) metadata: SpilledFile,
     pub(crate) summary: rtdb_catalog::proto::publication::Summary,
-    pub(crate) run_index: RunIndexRef,
+    pub(crate) run_index: Option<RunIndexRef>,
+    #[allow(dead_code)]
+    pub(crate) zone_maps: PageDirectoryZoneMaps,
     pub(crate) unit_filter: Vec<u8>,
     /// The exact fingerprints of the units the output's rows are attached to (SHARD-v2 §5.1 K11), which its sidecar holds.
     pub(crate) unit_set: rtdb_catalog::UnitSet,
 }
 
+#[cfg(test)]
 pub(super) fn normalize(input: &MergeOutput, table: &TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken) -> Result<Normalized> {
+    let target = config.target_for_output(input.recency, input.max_recency())?;
+    normalize_with_target(input, table, target, memory, seed, cancellation)
+}
+
+pub(super) fn normalize_with_target(input: &MergeOutput, table: &TableRef, target: ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    cancellation: &CancellationToken) -> Result<Normalized> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
+    let page_size = target.row_group_rows.max(1);
     match &input.pages {
-        MergePages::Retained(retained) => normalize_to_files(input, table, memory, seed, cancellation, |output| {
+        MergePages::Retained(retained) => normalize_to_files(input, table, target, memory, seed, cancellation, |output| {
             let read = |page: usize| retained.batches.get(page).cloned().ok_or_else(|| crate::invalid("Retained merge page is missing"));
-            normalize_pages(output, read, input, config.page_size)
+            normalize_pages(output, read, input, page_size)
         }),
         MergePages::Spilled(file) => {
             let (mut reader, _reader_charge) = open_input(file.open().map_err(crate::invalid)?, memory)?;
-            normalize_to_files(input, table, memory, seed, cancellation, |output| {
-                normalize_pages(output, |page| read_page(&mut reader, page, memory), input, config.page_size)
+            normalize_to_files(input, table, target, memory, seed, cancellation, |output| {
+                normalize_pages(output, |page| read_page(&mut reader, page, memory), input, page_size)
             })
         }
         _ => Err(crate::invalid("Merge pages are not ready for normalization")),
     }
 }
 
-fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
 ) -> Result<Normalized> {
     let schema = &input.schema;
@@ -321,7 +387,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
     let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
     let zone_map_salt = derive_zone_map_salt(&unit_salt);
     let mut output = FinalWriter {
-        data: ArrowFileWriter::new_reserved_sink(sink, &arrow_schema, memory)?,
+        data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory)?,
         metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
         units: SegmentUnits::for_table(table),
         table,
@@ -332,28 +398,52 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;
+    let format = output.data.format();
     let data = output.data.finish()?.finish().map_err(crate::invalid)?;
-    let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
-        .with_zone_maps(PageDirectoryZoneMaps {
-            zone_map_salt: output.zone_map_salt,
-            pages: output.zone_maps,
-        })?;
-    let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
-        .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
-    let _metadata_serialization = memory.reserve(serialization)?;
+    let zone_maps = PageDirectoryZoneMaps {
+        zone_map_salt: output.zone_map_salt,
+        pages: output.zone_maps,
+    };
     let iids = output.metadata.iid_prefixes();
-    let (metadata, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+    let (metadata, run_index, details) = match format {
+        DataFormat::ArrowIpc => {
+            let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
+                .with_zone_maps(zone_maps.clone())?;
+            let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
+                .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
+            let _metadata_serialization = memory.reserve(serialization)?;
+            let (metadata_file, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            let sink = input.spill.create().map_err(crate::invalid)?;
+            let (sink, run_index) = metadata_file.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
+            let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
+            (metadata, Some(run_index), details)
+        }
+        DataFormat::Parquet => {
+            let _metadata_serialization = memory.reserve(output.metadata.serialization_bound()?)?;
+            let (metadata_file, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            let sink = input.spill.create().map_err(crate::invalid)?;
+            let sink = metadata_file.write_to(BufWriter::with_capacity(8 * 1024, sink))?;
+            let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
+            (metadata, None, details)
+        }
+    };
     let summary = rtdb_catalog::proto::publication::Summary {
         metadata: Some(details),
         earliest_retry_horizon: output.earliest_retry_horizon.map(|time| time.0),
         ..Default::default()
     }
     .with_iid_prefixes(iids);
-    let sink = input.spill.create().map_err(crate::invalid)?;
-    let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
-    let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
     let evidence = output.units.finish()?;
-    Ok(Normalized { data, metadata, summary, run_index, unit_filter: evidence.filter, unit_set: evidence.set })
+    Ok(Normalized {
+        data,
+        format,
+        metadata,
+        summary,
+        run_index,
+        zone_maps,
+        unit_filter: evidence.filter,
+        unit_set: evidence.set,
+    })
 }
 
 fn receipt_ref_horizon(event: &rtdb_format::event::EventRef<'_>) -> Result<Option<Timestamp>> {

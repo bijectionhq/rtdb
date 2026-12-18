@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{PublishRecord, io::read_page};
+use rtdb_catalog::{PublishRecord, io::read_event_page};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{PartitionValue, index::Maintained};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
@@ -31,11 +31,62 @@ pub struct MergeConfig {
     pub temporary_directory: PathBuf,
     /// Upper bound on temporary work per job. `u64::MAX` leaves it to the filesystem.
     pub temporary_byte_limit: u64,
+    /// Optional cold-tier Parquet graduation policy; `None` keeps all outputs in Arrow IPC.
+    pub cold_tier: Option<crate::compact::cold_tier::ColdTierPolicy>,
+    /// Workload profile governing cold Parquet Row Group size (`16,384` indexed vs `65,536` archive).
+    pub cold_table_profile: crate::compact::cold_tier::ColdTableProfile,
+    /// Optional reference timestamp used to evaluate whether historical `r<date>` outputs have aged past `warm_window`.
+    pub cold_promotion_now: Option<Timestamp>,
 }
 
 impl Default for MergeConfig {
-    fn default() -> Self { Self { page_size: 1024,
-        recency_partition: RecencyPartition::Week, temporary_directory: std::env::temp_dir(), temporary_byte_limit: u64::MAX } }
+    fn default() -> Self {
+        Self {
+            page_size: 1024,
+            recency_partition: RecencyPartition::Week,
+            temporary_directory: std::env::temp_dir(),
+            temporary_byte_limit: u64::MAX,
+            cold_tier: None,
+            cold_table_profile: crate::compact::cold_tier::ColdTableProfile::Indexed,
+            cold_promotion_now: None,
+        }
+    }
+}
+
+impl MergeConfig {
+    /// Resolves the physical output format and Row Group size for a normalized merge output.
+    pub fn target_for_output(
+        &self,
+        recency: Option<CivilDate>,
+        max_recency: Option<Timestamp>,
+    ) -> Result<crate::compact::cold_tier::ColdTarget> {
+        if let (Some(policy), Some(now), Some(date)) = (self.cold_tier, self.cold_promotion_now, recency) {
+            let bound = max_recency.or_else(|| partition_ceiling(date));
+            policy.select_target(
+                rtdb_format::trie::FileClass::Historical,
+                1,
+                bound,
+                now,
+                self.page_size,
+                self.cold_table_profile,
+            )
+        } else {
+            Ok(crate::compact::cold_tier::ColdTarget::arrow(self.page_size))
+        }
+    }
+
+    /// Resolves the physical output format and Row Group size for one published [`rtdb_format::table_keys::TrieKey`].
+    pub fn target_for_trie(
+        &self,
+        key: &rtdb_format::table_keys::TrieKey,
+        max_recency: Option<Timestamp>,
+    ) -> Result<crate::compact::cold_tier::ColdTarget> {
+        if let (Some(policy), Some(now)) = (self.cold_tier, self.cold_promotion_now) {
+            policy.select_target_for_trie(key, max_recency, now, self.page_size, self.cold_table_profile)
+        } else {
+            Ok(crate::compact::cold_tier::ColdTarget::arrow(self.page_size))
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -263,7 +314,7 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
         positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<PageEvent>> {
-        let batch = read_page(&mut input.data.reader, page, &self.memory)?;
+        let batch = read_event_page(&mut input.data.reader, page, &self.memory)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
         let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
         // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
@@ -584,15 +635,26 @@ impl MergeOutput {
         Ok(self)
     }
 
-    pub(crate) fn normalize(mut self, table: &rtdb_value::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    pub(crate) fn max_recency(&self) -> Option<Timestamp> {
+        self.leaves.iter().filter_map(|leaf| leaf.max_recency).max()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn normalize(self, table: &rtdb_value::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
-        let result = layout::normalize(&self, table, config, memory, seed, cancellation);
+        let target = config.target_for_output(self.recency, self.max_recency())?;
+        self.normalize_with_target(table, target, memory, seed, cancellation)
+    }
+
+    pub(crate) fn normalize_with_target(mut self, table: &rtdb_value::id::TableRef, target: crate::compact::cold_tier::ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+        cancellation: &CancellationToken) -> Result<layout::Normalized> {
+        let result = layout::normalize_with_target(&self, table, target, memory, seed, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) {
             return result;
         }
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         self.start_spill(memory, cancellation)?;
-        layout::normalize(&self.finish(memory, cancellation)?, table, config, memory, seed, cancellation)
+        layout::normalize_with_target(&self.finish(memory, cancellation)?, table, target, memory, seed, cancellation)
     }
 }
 

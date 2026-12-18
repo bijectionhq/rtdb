@@ -20,9 +20,10 @@ A hit can charge the row window from the verified batch length without reading t
 The reader still reserves the decode and builder bounds and applies the current cut and erase mask to the physical events.
 For example, correcting a series observation creates a new version while an older page can still supply history at an earlier cut.
 A patched view skips decoded retention because its base and patch may have independent keyring leases.
-`rtdb-unit-store::page_view` also owns the pure in-place redaction sizing policy (`PagePatchDecision`, `decide_page_patch_with_existing`, `pad_redacted_page`, and `affected_pages_from_zone_maps`).
+`rtdb-unit-store::page_view` also owns the pure in-place redaction sizing policy (`PagePatchDecision`, `decide_page_patch_with_existing`, `pad_redacted_page`, `affected_pages_from_zone_maps`), Parquet physical page-ordinal helpers (`parquet_row_group_page`, `parquet_footer_page`), and `PatchPagesPaging` / `pack_patch_pages` for sealing exact-length patch units.
 An in-place zero-padded `PageView` overlay (`PagePatchDecision::InPlacePadded`) is admitted only when every affected page or Row Group satisfies `redacted_len <= orig_len` and the cumulative patched-page ratio (including prior overlays on the base unit) stays at or below `DEFAULT_MAX_PATCH_RATIO_BPS` (25%).
 Trailing zero-padding restores each replacement page to its exact `orig_len` so `UnitStore::read_view_prepared`'s exact-length check and all downstream file offsets hold intact; growth beyond `orig_len`, ratio overflow, an empty unit, or missing per-page zone maps select `PagePatchDecision::FullRewrite`.
+Sealed cold Parquet data units stored under `rtdb-format::parquet::PARQUET_FILE` open through `BufferPool` and `PageReader::open_event_file` behind `rtdb-format::EventFile` with column projection pushdown.
 The keyring slot owns revocation callbacks through weak references, so neither the cache nor outstanding scans extend the lease.
 Invalidation fences pending fills across the shared budget and evicts every projection of the named object.
 Readers already holding a batch keep their query reservation until they release it.

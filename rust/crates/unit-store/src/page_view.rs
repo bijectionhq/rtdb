@@ -8,9 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use bytes::Bytes;
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_format::zone_map::PageDirectoryZoneMaps;
+use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
+use rtdb_value::error::Anomaly;
 
 /// Basis-point denominator (`10_000` = 100%) used for exact integer patch-ratio checks.
 pub const PATCH_RATIO_DENOMINATOR: u64 = 10_000;
@@ -166,6 +169,77 @@ pub fn affected_pages_from_zone_maps(
         }
     }
     affected
+}
+
+/// Maps a zero-based Parquet Row Group ordinal `g` to its sealed [`rtdb_format::parquet::PARQUET_FILE`]
+/// physical page ordinal (`g + 1`, skipping Page 0's leading `"PAR1"` magic).
+pub const fn parquet_row_group_page(row_group_ordinal: u32) -> Option<u32> {
+    row_group_ordinal.checked_add(1)
+}
+
+/// Maps a Parquet file's Row Group count to its sealed [`rtdb_format::parquet::PARQUET_FILE`]
+/// footer page ordinal (`num_row_groups + 1`).
+pub fn parquet_footer_page(num_row_groups: usize) -> Option<u32> {
+    u32::try_from(num_row_groups).ok()?.checked_add(1)
+}
+
+/// Explicit per-page byte-length [`Paging`] policy for sealing concatenated [`PageView`] patch pages
+/// so each patch page carries the exact plaintext byte length of the base page it replaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchPagesPaging {
+    page_lengths: Vec<u64>,
+}
+
+impl PatchPagesPaging {
+    pub fn new(page_lengths: Vec<u64>) -> Self {
+        Self { page_lengths }
+    }
+
+    pub fn page_lengths(&self) -> &[u64] {
+        &self.page_lengths
+    }
+}
+
+impl Paging for PatchPagesPaging {
+    fn layout(&self, _reader: &mut dyn ReadSeek, length: u64) -> rtdb_value::error::Result<PageLayout> {
+        let total = self.page_lengths.iter().try_fold(0u64, |acc, &len| acc.checked_add(len)).ok_or_else(|| {
+            Anomaly::from_code(PAGE_LAYOUT, "Patch page layout length overflow")
+        })?;
+        if total != length {
+            return Err(Anomaly::from_code(
+                PAGE_LAYOUT,
+                format!("Patch page layout length {total} differs from payload length {length}"),
+            ));
+        }
+        let mut pages = Vec::with_capacity(self.page_lengths.len());
+        for &page_len in &self.page_lengths {
+            let mut chunks = Vec::new();
+            let mut left = page_len;
+            while left > 0 {
+                let take = left.min(u64::from(u32::MAX));
+                chunks.push(Chunk { length: take as u32, of: ChunkOf::Page });
+                left -= take;
+            }
+            if chunks.is_empty() {
+                chunks.push(Chunk { length: 0, of: ChunkOf::Page });
+            }
+            pages.push(chunks);
+        }
+        PageLayout::new(pages)
+    }
+}
+
+/// Packs exact-length patch pages into one contiguous buffer plus its matching [`PatchPagesPaging`]
+/// ready to seal via `UnitStore::put_unit`.
+pub fn pack_patch_pages(pages: &[Vec<u8>]) -> (Bytes, PatchPagesPaging) {
+    let total: usize = pages.iter().map(Vec::len).sum();
+    let mut payload = Vec::with_capacity(total);
+    let mut lengths = Vec::with_capacity(pages.len());
+    for page in pages {
+        payload.extend_from_slice(page);
+        lengths.push(page.len() as u64);
+    }
+    (Bytes::from(payload), PatchPagesPaging::new(lengths))
 }
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
@@ -463,5 +537,23 @@ mod tests {
         assert_eq!(affected_pages_from_zone_maps(&zms, &[unit_a]), vec![1, 4]);
         assert!(affected_pages_from_zone_maps(&zms, &[]).is_empty());
         assert!(affected_pages_from_zone_maps(&zms, &[unit_c]).is_empty());
+    }
+
+    #[test]
+    fn patch_pages_paging_tiles_exact_page_lengths_and_maps_parquet_ordinals() {
+        let pages = vec![vec![1u8; 64], vec![2u8; 128], vec![3u8; 40]];
+        let (payload, paging) = pack_patch_pages(&pages);
+        assert_eq!(payload.len(), 232);
+        let layout = paging.layout_bytes(&payload).unwrap();
+        assert_eq!(layout.page_count(), 3);
+        assert_eq!(layout.length(), 232);
+        assert_eq!(layout.pages()[0][0].length, 64);
+        assert_eq!(layout.pages()[1][0].length, 128);
+        assert_eq!(layout.pages()[2][0].length, 40);
+        assert!(paging.layout_bytes(&payload[..200]).is_err());
+
+        assert_eq!(parquet_row_group_page(0), Some(1));
+        assert_eq!(parquet_row_group_page(3), Some(4));
+        assert_eq!(parquet_footer_page(4), Some(5));
     }
 }

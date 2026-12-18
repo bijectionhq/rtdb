@@ -1,8 +1,10 @@
 use rtdb_catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
+use rtdb_format::DataFormat;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_layout::FIXED;
+use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
+use rtdb_format::parquet::PARQUET_FILE;
 use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
@@ -60,9 +62,19 @@ impl SegmentCompactor {
                 job.output.through(),
             )?
             .with_epoch(job.output.epoch());
-            let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter, unit_set } = output.normalize(
+            let target = self.config.target_for_trie(&key, output.max_recency())?;
+            let Normalized {
+                data: data_file,
+                format,
+                metadata: meta_file,
+                summary,
+                run_index,
+                zone_maps: _,
+                unit_filter,
+                unit_set,
+            } = output.normalize_with_target(
                 &job.table,
-                &self.config,
+                target,
                 &self.memory,
                 snapshot.stats_seed(),
                 cancellation,
@@ -70,7 +82,11 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let data = self.put_fresh(&mut names, &ARROW_FILE, data_file).await?;
+            let data_pager: &'static dyn Paging = match format {
+                DataFormat::ArrowIpc => &ARROW_FILE,
+                DataFormat::Parquet => &PARQUET_FILE,
+            };
+            let data = self.put_fresh(&mut names, data_pager, data_file).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
@@ -84,7 +100,7 @@ impl SegmentCompactor {
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),
                 summary: Some(summary),
-                run_index: Some(run_index.into()),
+                run_index: run_index.map(Into::into),
                 unit_filter: Some(unit_filter),
                 ..Default::default()
             });
