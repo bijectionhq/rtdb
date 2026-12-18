@@ -213,6 +213,10 @@ def frozen (row : Nat → R) (decode : R → Option (Retained.Tx A)) : View R A 
 def topOf (v : View R A) : Top R A :=
   ⟨files, commit v.material, commit v.rows, v.head, v.lastTx⟩
 
+/-- The writer commits the frozen catalog before appending its publication. -/
+def catalogDigest (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
+  commit (topOf (frozen row decode))
+
 def fetchedAt (row : Nat → R) (v : View R A)
     (point : Nat × Commitment (Top R A)) : Lookup R A :=
   let cp := NativeHistory.root row
@@ -333,6 +337,19 @@ theorem resumed (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : V
 theorem recovered (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode) :
     recover row decode = some (reached row decode) :=
   resumed row decode h emptyLedger []
+
+/-- X-1 fixes the owner decoder before considering any substitute image.
+    The historical derivation reads the applied control. Only the resulting
+    register is carried into the post-retirement reader. -/
+theorem bound_restart (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode)
+    (decodeRoot : R → Option (Nat × Nat × Commitment (Top R A)))
+    (names : NativePublication.Names row (catalogDigest row decode) decodeRoot) :
+    NativePublication.fromRecord row decodeRoot = some (issue row (frozen row decode)).register ∧
+    (NativePublication.fromRecord row decodeRoot).bind Register.winner = some (catalogDigest row decode) ∧
+    recover row decode = some (reached row decode) := by
+  obtain ⟨source, winner⟩ := NativePublication.bound row (catalogDigest row decode) decodeRoot names
+  refine ⟨source, ?_, recovered row decode h⟩
+  rw [source, Option.bind_some] <;> exact winner
 
 theorem observations (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode)
     (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :
@@ -475,6 +492,30 @@ theorem rival_catalog (row : Nat → R) (decode : R → Option (Retained.Tx A))
   apply different
   exact congrArg (fun c : Commitment (Top R A) => c.value.data.value) h.1.2.2.2.2.2.2.1
 
+/-- Even replacing the request, object and pages together cannot replace
+    the register produced by the same applied control under the same decoder. -/
+theorem reissued (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (decodeRoot : R → Option (Nat × Nat × Commitment (Top R A)))
+    (names : NativePublication.Names row (catalogDigest row decode) decodeRoot)
+    (other : View R A) (different : other.material ≠ [(42,row 2)]) :
+    ¬ NativePublication.Names row (commit (topOf other)) decodeRoot ∧
+    (NativePublication.fromRecord row decodeRoot).bind (fun register =>
+      resume decode emptyLedger { issue row other with register }) = none := by
+  have ne : commit (topOf other) ≠ catalogDigest row decode := by
+    intro eq
+    exact different (congrArg (fun c : Commitment (Top R A) => c.value.data.value) eq)
+  have unique := NativePublication.only_catalog row (catalogDigest row decode) decodeRoot names
+    (commit (topOf other)) ne
+  obtain ⟨source, winner⟩ := NativePublication.bound row (catalogDigest row decode) decodeRoot names
+  refine ⟨unique.1, ?_⟩
+  rw [source, Option.bind_some]
+  let s := { issue row other with register := NativePublication.register row (catalogDigest row decode) }
+  refine refused decode s (objectAt row other) (topOf other) other.material other.rows ?_
+  intro ok
+  have selected : (NativePublication.register row (catalogDigest row decode)).winner =
+      some (commit (topOf other)) := ok.1.2.2.2.2.2.2.2
+  exact ne (Option.some.inj (selected.symm.trans winner))
+
 theorem broken_predecessor (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     let s := issue row (frozen row decode)
     let bad : Frame := ⟨2,4,44,.boundary 3 43,42,120,43,120,4⟩
@@ -584,6 +625,8 @@ end Example
 end
 
 #print axioms recovered
+#print axioms bound_restart
+#print axioms reissued
 #print axioms observations
 #print axioms local_resolution
 #print axioms points
