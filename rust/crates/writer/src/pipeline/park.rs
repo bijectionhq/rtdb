@@ -214,7 +214,6 @@ impl SeatLifecycle<'_> {
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat.phase.opened().ok_or_else(no_writer)?;
-        let published = (parked.root.root_publish.through.0, parked.root.root_publish.root);
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         let next = parked.root.park(parked.chain)?;
@@ -238,7 +237,7 @@ impl SeatLifecycle<'_> {
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
-                self.database.flush_read().register_parked_root(own, published, &head).await?;
+                self.database.flush_read().register_parked_root(own, &head).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),

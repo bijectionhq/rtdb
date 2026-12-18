@@ -369,6 +369,13 @@ pub(super) struct SegmentEvidence {
 }
 
 impl SegmentScan {
+    /// A replay opening synthesizes a RootPublished at the cut itself.
+    /// Only a journalled control applied above the cut can support an ordinary drop.
+    fn covering(state: &Committed) -> Option<RootPublish> {
+        let newest = state.newest_root()?;
+        state.contains_root_publish(&newest.root_publish).then(|| newest.root_publish.clone())
+    }
+
     pub(super) async fn prepare(self) -> Result<SegmentEvidence> {
         // spec/reclamation.allium `DropRestsOnAPublishedRoot`.
         let coverage = match &self.covering {
@@ -1679,7 +1686,7 @@ impl FlushWriter<'_> {
             continuing_sweep: self.database.residual_sweep.is_some(),
             log: seat.log.clone(), store: Arc::clone(&self.database.store), segment: seat.segment().id,
             published: self.database.state().newest_root().map(|root| (root.at, root.root)),
-            covering: self.database.state().newest_root().map(|root| root.root_publish.clone()),
+            covering: SegmentScan::covering(self.database.state()),
         })
     }
 
@@ -2562,13 +2569,14 @@ impl FlushRead<'_> {
         ).await
     }
 
-    /// Promotes the committed parked root `published` into the root register as the sole live root and clears any
-    /// pending entry, so collection can retire the pre-park root's superseded catalog pages while parked.
-    pub(super) async fn register_parked_root(
-        &self, writer_epoch: AppendAuthority, published: (u64, [u8; 32]), _head: &Versioned<Head>,
-    ) -> Result<()> {
+    /// The seal supplies the publication independently of any proposed upload.
+    pub(super) async fn register_parked_root(&self, writer_epoch: AppendAuthority, head: &Versioned<Head>) -> Result<()> {
+        let db = self.database.options.database;
+        let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&head.value)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
+        let published = image.parked_publication(db)?;
         CollectionRecords::new(self.database.store.as_ref())
-            .write_root_register(self.database.options.database, writer_epoch.epoch.0, [published], None).await
+            .write_root_register(db, writer_epoch.epoch.0, [published], None).await
     }
 }
 
@@ -2734,6 +2742,19 @@ mod publication_tests {
         for key in [1, 2, 3] {
             reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn an_opening_at_the_published_cut_is_not_itself_a_retirement_control() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let control = SegmentScan::covering(writer.state()).unwrap();
+        let reader = cell.reader(DATABASE).await;
+        assert_eq!(reader.state().newest_root().unwrap().root_publish, control);
+        assert!(SegmentScan::covering(reader.state()).is_none());
     }
 
     #[tokio::test]

@@ -558,6 +558,20 @@ impl ColdImage {
         Ok(root)
     }
 
+    /// Extract the identity from a sealed head or the exact checkpoint a wake continued.
+    /// The caller establishes the head or genesis authority separately.
+    pub fn parked_publication(&self, db: Uuid) -> Result<rtdb_reclaim_ledger::collection::RegisteredRoot> {
+        self.require_owner(db)?;
+        if !matches!(&self.basis, RootBasis::Checkpoint(_)) {
+            return Err(malformed("a parked publication needs an owned checkpoint"));
+        }
+        let ColdRoot::Root(root) = self.decode()? else { return Err(malformed("a parked checkpoint names no publication")) };
+        if root.root_publish.through.0 != self.through.0 {
+            return Err(malformed("a parked publication names another physical position"));
+        }
+        Ok((self.through.0, root.root_publish.root))
+    }
+
     /// The history's chain digest at `through`.
     pub fn chain(&self) -> Digest32 {
         basis_chain(&self.basis)
@@ -1272,9 +1286,9 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
 /// pending. A checkpoint whose root object names no root of `db`'s own is malformed.
 pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked: &Checkpoint) -> Result<()> {
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
-    let ColdRoot::Root(root) = image.decode()? else { return Err(malformed("a parked checkpoint names no published root")) };
+    let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .add_root(db, epoch, (root.root_publish.through.0, root.root_publish.root), rtdb_reclaim_ledger::collection::RootAddition::Woken)
+        .add_root(db, epoch, registered, rtdb_reclaim_ledger::collection::RootAddition::Woken)
         .await?.ok_or_else(retained::unregistered)?;
     Ok(())
 }
@@ -2233,6 +2247,19 @@ pub(crate) mod tests {
             assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a birth refuses the pin, so the point is not it");
             assert!(pin.admit(store).await.unwrap());
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "control: the admitted pin is owned");
+        }
+
+        #[tokio::test]
+        async fn a_wake_cannot_publish_the_inner_catalog_at_a_different_cut() {
+            let db = Uuid::from_u128(1);
+            let (store, _, writer) = seven_records(db).await;
+            let mut root = root_at(7, 3);
+            root.root_publish.through = rtdb_value::coord::Lsn(6);
+            let checkpoint = certified(writer.as_ref(), &root);
+            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            assert!(register_woken_root(&store, db, 2, &checkpoint).await.is_err());
+            assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
+                .read_root_register(db).await.unwrap().is_none());
         }
 
         /// A park sealed its head and a wake continued it, and neither reached its register write: the root is pending,

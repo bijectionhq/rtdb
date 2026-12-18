@@ -54,6 +54,10 @@ A fork checks publication or an admitted edge when projecting the selected check
 A pending upload remains visible to collection even when a sibling wins.
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
+For ordinary retirement, SegmentScan checks Committed::contains_root_publish before requesting the checkpoint and rechecks the winner before dropping.
+A synthetic opening can wait for the next applied boundary publication.
+Park and both restore paths take the registered identity from the installed Cold head.
+A wake uses the same decoder on the exact object that its checkpoint names.
 A cold restore verifies the catalog of the checked predecessor head against the inventory and promotes the newly sealed root after storing its checkpoint object.
 Loss checks the annex again at the head CAS and before a loss successor can become writable.
 The private cold restore claim checks the annex at the exact base it would replace.

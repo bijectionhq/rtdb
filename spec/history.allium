@@ -38,6 +38,9 @@
 -- Pending attempts on a retained boundary survive same-epoch edits, while takeover fences their publishers and keeps the opened withheld image and current staging attempt.
 -- A newer epoch refuses the old writer and releases its first-split scan hold.
 -- The committed parked head replaces the hot inventory with its own single root.
+-- The sealed head or the exact checkpoint named by a wake supplies the decoded identity.
+-- Its owned checkpoint, root and catalog publication agree on the physical position.
+-- Between the seal and the root put, the Cold head can repair the object but has no new registered winner yet.
 -- A claim opens from the newest certified root object listed, which an erase may have overtaken before its RootPublish. Replaying the log above it applies that erase, so it is a sound replay base, not a published root.
 -- Unless the register publishes the opened root or a retained segment's genesis names it, it stays registered pending beside the newest published root until a root published over it registers as published: no loss, fork, drop or handover rests on it.
 -- The chain's erase jobs then run from the start of every ledger over the root that replaces it, before that root registers as published (writer WriterCore::withhold_unpublished_root). An idle writer cuts that root for this alone; an imported birth root is exempt, since it alone records the family erases its database owes.

@@ -4393,6 +4393,68 @@ async fn still_holding_subject(cell: &Cell, names: &[String]) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn takeover_after_the_boundary_control_lands_before_promotion() {
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "frozen")).await.unwrap();
+    let frozen = first.state().head;
+    drop(first);
+
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let epoch = second.authority().unwrap();
+    second.apply_transaction(&put(2, 2, "above the boundary")).await.unwrap();
+    let pending = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let uploaded = pending.upload().await.unwrap();
+    let cut = second.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
+    let (publish, _, _) = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    assert_eq!(publish.through.0, frozen.0);
+    let point = (frozen.0, publish.root);
+    let control = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish)).unwrap();
+    second.writes().append_section_group(epoch, vec![control]).await.unwrap();
+    drop(second);
+
+    let records = CollectionRecords::new(&cell.store);
+    let before = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert!(before.pending.contains(&point));
+    let end = segment(&handle).await;
+    let (mut third, opened) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(opened.root.through, frozen);
+    let live = segment(&handle).await;
+    assert!(matches!(live.genesis.predecessor, Predecessor::Segment { id, .. } if id == end.id));
+    let through = live.genesis.predecessor_end();
+    assert!(matches!(first_cut(&third, &live),
+        Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx: Some(_) }) if end.0 == through.0));
+    let inherited = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert!(inherited.epoch > before.epoch);
+    assert!(inherited.pending.contains(&point));
+    assert_eq!(third.withheld_root(), Some(point));
+    assert_eq!(records.add_root(DATABASE, before.epoch, point, RootAddition::Promote).await.unwrap_err().code,
+        rtdb_reclaim_ledger::errors::WRITER_FENCED);
+    third.flush_writer().flush().await.unwrap().unwrap();
+    let replacement = third.state().newest_root().unwrap();
+    assert_eq!(replacement.root_publish.through.0, through.0);
+    assert!(third.state().contains_root_publish(&replacement.root_publish));
+    assert_eq!(registered_at(&cell, through).await, (vec![replacement.root_publish.root], 1));
+    assert_eq!(super::visible_docs(&third).await, 2);
+
+    let own = third.authority().unwrap();
+    let hot = handle.head().await.unwrap();
+    let refused = third.flush_read().register_parked_root(own, &hot).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_HEAD);
+    let parked = third.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = third.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let image = ColdImage::of_cold_head(&sealed.value).unwrap();
+    let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked checkpoint") };
+    let final_roots = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert_eq!(final_roots.live, [(image.through.0, root.root_publish.root)]);
+    assert!(final_roots.pending.is_empty());
+}
+
+#[tokio::test]
 async fn a_direct_head_publication_is_registered_before_the_next_flush() {
     let cell = Cell::new();
     let log = Mem::new();

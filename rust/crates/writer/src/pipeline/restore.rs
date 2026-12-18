@@ -761,9 +761,8 @@ impl Forks<'_> {
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
             self.database.store.as_ref(), log.database(), recorded.publication_epoch, &image,
         ).await?;
-        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
         let epoch = AppendAuthority { epoch: WriterEpoch(recorded.publication_epoch) };
-        self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
+        self.database.flush_read().register_parked_root(epoch, head).await?;
         if let Some(registers) = &log.scoped_heads {
             registers.expose_stamped_head(&log.db, recorded.retry, head.version, recorded.cut()).await.map_err(log_anomaly)?;
         }
@@ -997,9 +996,8 @@ impl Forks<'_> {
             .raise_floor(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
-        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
         let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
-        self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
+        self.database.flush_read().register_parked_root(epoch, head).await?;
         if let Some(registers) = &log.scoped_heads {
             registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
                 .await?;
