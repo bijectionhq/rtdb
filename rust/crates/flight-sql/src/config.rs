@@ -14,7 +14,7 @@ pub const VALID_FROM_HEADER: &str = "x-rtdb-valid-from";
 /// (signed decimal `i64` epoch microseconds). Mutually exclusive with `x-rtdb-valid-at`.
 pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 /// Optional wire header narrowing the caller's admitted IFC `ReaderScope` to a comma-separated list of
-/// place/member scope identifiers (fail-closed; may only narrow, never widen).
+/// lowercase hex-encoded physical label bytes (fail-closed; may only narrow, never widen).
 pub const MEMBER_SCOPE_HEADER: &str = "x-rtdb-member-scope";
 
 /// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.

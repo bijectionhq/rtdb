@@ -1177,7 +1177,7 @@ mod tests {
         };
 
         // 1. Unrestricted principal narrowed by x-rtdb-member-scope.
-        let requested_a = crate::parse_member_scope_header("tenant:a").unwrap();
+        let requested_a = crate::parse_member_scope_header("74656e616e743a61").unwrap();
         let effective_from_unrestricted = ReaderScope::Unrestricted
             .narrow_to_read_labels(&requested_a)
             .unwrap();
@@ -1202,7 +1202,7 @@ mod tests {
         assert_eq!(effective_from_broader, effective_from_unrestricted);
 
         // 3. Widening beyond admitted Scoped labels or from PublicOnly fails closed with PermissionDenied.
-        let requested_widened = crate::parse_member_scope_header("tenant:a,tenant:c").unwrap();
+        let requested_widened = crate::parse_member_scope_header("74656e616e743a61,74656e616e743a63").unwrap();
         let widened_err = status(broader.narrow_to_read_labels(&requested_widened).unwrap_err());
         assert_eq!(widened_err.code(), tonic::Code::PermissionDenied);
 

@@ -423,9 +423,6 @@ pub fn parse_cut_header(value: &str) -> rtdb_value::error::Result<LogCut> {
 fn is_valid_member_scope_bytes(bytes: &[u8]) -> bool {
     !bytes.is_empty()
         && bytes.len() <= MAX_MEMBER_SCOPE_LABEL_BYTES
-        && bytes.iter().all(|&b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/' | b'@' | b'+' | b'=')
-        })
 }
 
 fn validate_member_scope_set(labels: &BTreeSet<Vec<u8>>) -> bool {
@@ -518,12 +515,12 @@ pub fn parse_valid_to_header(value: &str) -> rtdb_value::error::Result<Timestamp
 }
 
 /// Parses an optional `x-rtdb-member-scope` header as a non-empty comma-separated list of
-/// valid ASCII place/member scope identifiers, bounded to [`MAX_MEMBER_SCOPE_ENTRIES`].
+/// lowercase hex-encoded physical label bytes, bounded to [`MAX_MEMBER_SCOPE_ENTRIES`].
 pub fn parse_member_scope_header(value: &str) -> rtdb_value::error::Result<BTreeSet<Vec<u8>>> {
     let invalid = || {
         Anomaly::from_code(
             crate::errors::INVALID_MEMBER_SCOPE_HEADER,
-            "x-rtdb-member-scope must be a non-empty comma-separated list of valid member scope identifiers",
+            "x-rtdb-member-scope must be a non-empty comma-separated list of lowercase hex labels",
         )
     };
     if value.is_empty() {
@@ -533,10 +530,17 @@ pub fn parse_member_scope_header(value: &str) -> rtdb_value::error::Result<BTree
     let mut count = 0usize;
     for segment in value.split(',') {
         count += 1;
-        if count > MAX_MEMBER_SCOPE_ENTRIES || !is_valid_member_scope_bytes(segment.as_bytes()) {
+        if count > MAX_MEMBER_SCOPE_ENTRIES || segment.is_empty()
+            || segment.len() > MAX_MEMBER_SCOPE_LABEL_BYTES * 2 || segment.len() % 2 != 0
+            || !segment.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        {
             return Err(invalid());
         }
-        labels.insert(segment.as_bytes().to_vec());
+        let mut label = Vec::with_capacity(segment.len() / 2);
+        for offset in (0..segment.len()).step_by(2) {
+            label.push(u8::from_str_radix(&segment[offset..offset + 2], 16).map_err(|_| invalid())?);
+        }
+        labels.insert(label);
     }
     if labels.is_empty() {
         return Err(invalid());
@@ -1017,39 +1021,39 @@ mod tests {
 
     #[test]
     fn member_scope_and_valid_time_range_headers_parse_strictly_and_reject_invalid_combinations() {
-        let parsed = parse_member_scope_header("tenant:acme,org/team_1,place.a-2@v+1=ok").unwrap();
+        let parsed = parse_member_scope_header("610062,2c,ff").unwrap();
         assert_eq!(
             parsed,
             BTreeSet::from([
-                b"tenant:acme".to_vec(),
-                b"org/team_1".to_vec(),
-                b"place.a-2@v+1=ok".to_vec(),
+                b"a\0b".to_vec(),
+                vec![44],
+                vec![255],
             ]),
         );
         // Duplicate entries within one header canonicalize cleanly while raw count stays bounded.
         assert_eq!(
-            parse_member_scope_header("tenant:a,tenant:a").unwrap(),
+            parse_member_scope_header("74656e616e743a61,74656e616e743a61").unwrap(),
             BTreeSet::from([b"tenant:a".to_vec()]),
         );
         // Exactly MAX_MEMBER_SCOPE_ENTRIES succeeds; MAX_MEMBER_SCOPE_ENTRIES + 1 fails.
         let at_limit = (0..MAX_MEMBER_SCOPE_ENTRIES)
-            .map(|i| format!("p{i}"))
+            .map(|i| format!("{i:04x}"))
             .collect::<Vec<_>>()
             .join(",");
         assert_eq!(parse_member_scope_header(&at_limit).unwrap().len(), MAX_MEMBER_SCOPE_ENTRIES);
         let over_limit = (0..=MAX_MEMBER_SCOPE_ENTRIES)
-            .map(|i| format!("p{i}"))
+            .map(|i| format!("{i:04x}"))
             .collect::<Vec<_>>()
             .join(",");
         assert_eq!(
             parse_member_scope_header(&over_limit).unwrap_err().code,
             crate::errors::INVALID_MEMBER_SCOPE_HEADER,
         );
-        let oversized_label = "a".repeat(MAX_MEMBER_SCOPE_LABEL_BYTES + 1);
+        let oversized_label = "a".repeat(2 * MAX_MEMBER_SCOPE_LABEL_BYTES + 2);
         for bad_scope in [
             "",
             ",",
-            "tenant:a,",
+            "AA", "abc", "tenant:a", "00,",
             ",tenant:a",
             "tenant:a,,tenant:b",
             " tenant:a",
@@ -1071,8 +1075,8 @@ mod tests {
 
         // Duplicate x-rtdb-member-scope headers are rejected.
         let mut dup_scope = tonic::metadata::MetadataMap::new();
-        dup_scope.insert(crate::MEMBER_SCOPE_HEADER, "tenant:a".parse().unwrap());
-        dup_scope.append(crate::MEMBER_SCOPE_HEADER, "tenant:b".parse().unwrap());
+        dup_scope.insert(crate::MEMBER_SCOPE_HEADER, "61".parse().unwrap());
+        dup_scope.append(crate::MEMBER_SCOPE_HEADER, "62".parse().unwrap());
         assert_eq!(
             FlightReadHints::from_metadata(&dup_scope).unwrap_err().code(),
             tonic::Code::InvalidArgument,
@@ -1096,7 +1100,7 @@ mod tests {
         let mut meta = tonic::metadata::MetadataMap::new();
         meta.insert(crate::VALID_FROM_HEADER, "-1000".parse().unwrap());
         meta.insert(crate::VALID_TO_HEADER, "2000".parse().unwrap());
-        meta.insert(crate::MEMBER_SCOPE_HEADER, "tenant:a,tenant:b".parse().unwrap());
+        meta.insert(crate::MEMBER_SCOPE_HEADER, "74656e616e743a61,74656e616e743a62".parse().unwrap());
         let hints = FlightReadHints::from_metadata(&meta).unwrap();
         assert_eq!(hints.valid_at, None);
         assert_eq!(hints.valid_range, Some(Interval::from_micros(-1000, 2000).unwrap()));
