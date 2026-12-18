@@ -1360,7 +1360,8 @@ guarantee BoundedResources {
 -- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
 -- A replacement stream can start at physical zero with an imported frontier of forty.
 -- HistoryA takes singleton genesis before two transaction packets ending at three and six.
--- Both accepting members trim through the first transaction packet under its committed checkpoint.
+-- All members catch up through the first transaction packet before trimming under its committed checkpoint.
+-- This keeper execution takes registration independently and omits the native writer flush traffic that would consume further log slots.
 -- Surviving read authority covers the second packet only, independent of the historical writer facts.
 -- JournalPrefix extends the same ordered owner projection from genesis or an already justified checkpoint.
 -- The serial leader establishes admission at each original transaction, including after a fence that excluded an earlier packet.

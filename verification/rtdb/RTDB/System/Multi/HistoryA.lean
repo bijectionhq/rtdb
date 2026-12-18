@@ -182,7 +182,7 @@ private def before : Point R :=
 
 def fact1 : Fact Nat := ⟨1, 1, votes, 8, .writer⟩
 def fact3 : Fact Nat := ⟨1, 3, votes, 15, .writer⟩
-def fact6 : Fact Nat := ⟨1, 6, votes, 27, .writer⟩
+def fact6 : Fact Nat := ⟨1, 6, votes, 32, .writer⟩
 
 /-- The symbolic plaintext commitment represents the ordered records of
     this packet only. The chain includes all preceding packets. -/
@@ -217,11 +217,28 @@ private def trim (x : Path a) (k : Nat) (hg : x.b.s.gen 1 = some genesis)
     (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
     (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl (fun _ h => .inl h))
 
+/-- Log::trim queries every member. A quorum commit alone would leave
+    the laggard needing the prefix. This is a keeper execution under a
+    verified checkpoint. RTDB publication is a separate input, since
+    append_root would consume another physical slot. -/
+private def caughtUp : Path (before row) :=
+  let z := member (start (before row)) 3 rfl (by decide) rfl rfl
+  let x := accept z 3 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 1 ≤ 3 by decide)
+  let y := accept x 3 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
+  accept y 3 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+
+theorem all_answer_before_trim :
+    ∀ k ∈ genesis.members, (caughtUp row).b.s.Present k 1 ∧ (caughtUp row).b.s.acc k 1 = 3 := by
+  intro k hk
+  simp [genesis] at hk
+  rcases hk with rfl | rfl | rfl <;> exact ⟨⟨rfl, rfl⟩, rfl⟩
+
 private def later : Path (before row) :=
-  let t := trim row (start (before row)) 1 rfl (by decide) ⟨rfl, rfl⟩ rfl
+  let t := trim row (caughtUp row) 1 rfl (by decide) ⟨rfl, rfl⟩ rfl
     List.mem_cons_self rfl (Nat.le_refl _) rfl
   let u := trim row t 2 rfl (by decide) ⟨rfl, rfl⟩ rfl List.mem_cons_self rfl (Nat.le_refl _) rfl
-  let w := write u (row 4) rfl rfl (show 4 ≤ 6 by decide)
+  let v := trim row u 3 rfl (by decide) ⟨rfl, rfl⟩ rfl List.mem_cons_self rfl (Nat.le_refl _) rfl
+  let w := write v (row 4) rfl rfl (show 4 ≤ 6 by decide)
   let y := write w (row 5) rfl rfl (Nat.le_succ 5)
   let z := write y (row 6) rfl rfl (Nat.le_refl 6)
   let i := accept z 1 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
@@ -235,6 +252,14 @@ private def later : Path (before row) :=
 private def point (t : Nat) := if t < 15 then before row else (later row).b
 
 def states (t : Nat) : Sys Nat Nat R Nat := (point row t).s
+
+theorem stable {t : Nat} (h : 15 ≤ t) : states row t = states row 15 := by
+  unfold states point
+  rw [if_neg (Nat.not_lt.mpr h)] <;> rfl
+
+theorem initial_cut {t : Nat} (h : t < 15) : states row t = states row 0 := by
+  unfold states point
+  rw [if_pos h] <;> rfl
 
 private theorem adjacent (t : Nat) :
     HistoryRunSteps hash [] (point row t).s (point row t).wf (point row t).sync
@@ -297,14 +322,12 @@ def suffix : Log.Logkeeper.VerifiedPage hash [] (states row 15) where
     · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, rfl⟩
 
 theorem trimmed {p : Nat} (hi : p ≤ 3) : ¬ SegmentOpenable (states row 15) 1 p := by
-  rintro ⟨_, _, g, hg, k, hk, live, _, floor, _⟩
+  rintro ⟨_, _, g, hg, k, hk, _, _, floor, _⟩
   have same : genesis = g := Option.some.inj hg
   subst g
   simp [genesis] at hk
-  rcases hk with rfl | rfl | rfl
-  · exact Nat.not_succ_le_self 3 (Nat.le_trans (show 4 ≤ p from floor) hi)
-  · exact Nat.not_succ_le_self 3 (Nat.le_trans (show 4 ≤ p from floor) hi)
-  · exact Bool.false_ne_true live
+  rcases hk with rfl | rfl | rfl <;>
+    exact Nat.not_succ_le_self 3 (Nat.le_trans (show 4 ≤ p from floor) hi)
 
 theorem survives {p : Nat} (lo : 3 < p) (hi : p ≤ 6) : SegmentOpenable (states row 15) 1 p :=
   ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, lo, hi⟩
