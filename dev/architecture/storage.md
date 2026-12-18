@@ -13,6 +13,10 @@ Sealed units carry a lineage, keyring and object locator followed by an RTDBF fr
 The unit provides the frame's page and column keys and binds the locator and logical object name into chunk authentication.
 The same frame codec seals and opens process-local scratch blocks.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and publish/settle due-armed fork-staged uploads.
+Before a staged claim or birth the caller reads the attempt for the intended child.
+An already closed attempt cannot start a claim on re-entry.
+This check costs one register read per staged claim and is separate from the authorization CAS before payload transfer.
+An in-flight metadata request can still outlive that read.
 The native leaf binds a `ForkReply` to the namespace, qualified key, operation and opaque allocation token, plus the content request on transfer and completion.
 Decorators forward that reply unchanged.
 `UnitSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.

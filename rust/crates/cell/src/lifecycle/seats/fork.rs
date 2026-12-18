@@ -470,7 +470,7 @@ impl Seats {
         let storage = self.databases.opener();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness().await?;
-        staging.ensure_open().await?;
+        staging.ensure_open_for(child.0).await?;
         let objects = storage.units().with_fork_staging(staging);
         match rtdb_fold_persisted::durable_roots::put_birth_root(&objects, child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok((cold.root, cold.basis)),

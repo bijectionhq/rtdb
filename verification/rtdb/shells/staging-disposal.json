@@ -149,12 +149,18 @@
       }
     },
     {
+      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "require": {
+        "a staged claim checks its child and attempt before publication": "if let Some\\(staging\\) = &self\\.fork_staging \\{\\s*staging\\.ensure_open_for\\(tag\\.database\\(\\)\\)\\.await\\.map_err\\(\\|error\\| Error::Remote \\{[^}]*\\}\\)\\?;\\s*\\}\\s*tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
-        "filtered fork births use the shared fork upload binding": "let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let memory = &self\\.database\\.catalogs\\.memory;[\\s\\S]*?let \\(keys, output\\) = units\\.publication\\(tag\\);"
+        "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\.projected_at\\(birth\\.0\\)\\)",
+        "filtered fork births use the shared fork upload binding": "let birth_version = Version\\(fork\\.at\\);\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, birth_version, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(keys, output\\) = units\\.publication\\(tag\\.clone\\(\\)\\);"
       }
     }
   ]

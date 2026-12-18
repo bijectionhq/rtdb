@@ -322,19 +322,26 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let allocated = writer.record_allocation(&upload, token.clone()).await.unwrap();
     writer.authorize(&allocated).await.unwrap();
 
-    // Close expired admission and verify a late unit write is refused without landing bytes.
-    staging.close_expired(attempt, 51).await.unwrap();
     let late_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000003333/late").unwrap();
     let late_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let late_tag_store = Arc::new(units.with_fork_staging(writer));
-    let late_tag = UploadTag::writer(late_tag_store, child, WriterEpoch::GENESIS);
-    let (_keys, late_pub) = late_units.publication(late_tag);
+    let other = Uuid::from_u128(0x3334);
+    let other_tag = UploadTag::writer(late_tag_store.clone(), other, WriterEpoch::GENESIS).fresh_tracked();
+    let (_, other_pub) = late_units.publication(other_tag.clone());
+    let other_name = UnitName::new(ObjectKey::new(format!("~objects/{other}/foreign")).unwrap()).unwrap();
+    assert!(other_pub.put_unit(&other_name, &FIXED, Bytes::from_static(b"foreign")).await.is_err());
+    assert!(other_tag.claimed().unwrap().is_empty());
+
+    staging.close_expired(attempt, 51).await.unwrap();
+    let late_tag = UploadTag::writer(late_tag_store, child, WriterEpoch::GENESIS).fresh_tracked();
+    let (_keys, late_pub) = late_units.publication(late_tag.clone());
     assert!(
         late_pub
             .put_unit(&UnitName::new(late_key.clone()).unwrap(), &FIXED, Bytes::from_static(b"too-late"))
             .await
             .is_err()
     );
+    assert!(late_tag.claimed().unwrap().is_empty());
     let ctx = ReadContext::foreground();
     assert!(matches!(
         blob.head(&ObjectKey::new(format!("data/test-domain/units/{late_key}")).unwrap(), &ctx).await,

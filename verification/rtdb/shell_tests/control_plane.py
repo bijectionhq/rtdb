@@ -2449,9 +2449,17 @@ class ControlPlaneShellTests(ShellCase):
             "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("parent_units.store(),",),
         )
         self.check_rejected_replacements(
+            shell, "a staged claim checks its child and attempt before publication",
+            "staging.ensure_open_for(tag.database())", ("staging.ensure_open()",),
+        )
+        self.check_rejected_replacements(
+            shell, "fork birth output and its genesis tag use the same staged attempt",
+            ".projected_at(birth.0)", ("",),
+        )
+        self.check_rejected_replacements(
             shell, "filtered fork births use the shared fork upload binding",
-            "let (units, tag) = self.birth_uploads(child, staging);",
-            ("let (units, tag) = self.birth_uploads(child, None);",),
+            "let (units, tag) = self.birth_uploads(child, birth_version, staging);",
+            ("let (units, tag) = self.birth_uploads(child, birth_version, None);",),
         )
         admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
         self.check_rejected_replacements(

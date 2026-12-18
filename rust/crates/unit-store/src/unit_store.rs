@@ -468,6 +468,12 @@ impl UnitStore {
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 if let Some(tag) = &sealing.tag {
+                    if let Some(staging) = &self.fork_staging {
+                        staging.ensure_open_for(tag.database()).await.map_err(|error| Error::Remote {
+                            key: key.to_string(),
+                            message: error.to_string(),
+                        })?;
+                    }
                     tag.tag(key, sealing.keys.ring()).await?;
                 }
                 Ok(sealing.keys.as_ref())

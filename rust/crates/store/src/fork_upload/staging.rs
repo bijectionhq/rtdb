@@ -126,6 +126,12 @@ impl WritingForkStaging {
         }
     }
 
+    /// Reject a claim or birth for another child before it can enter the metadata store.
+    pub async fn ensure_open_for(&self, child: Uuid) -> Result<()> {
+        if self.staging.child != Db(child).to_string() { return Err(staging_pending()); }
+        self.ensure_open().await
+    }
+
     /// Commits the payload-free intent before any provider allocation.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
         if upload.fence != ForkUploadFence::Unarmed { return Err(staging_pending()); }
