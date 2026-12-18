@@ -475,6 +475,9 @@ rule GroupCommitQueuedWrites {
     -- A grant that carries erasure authority still requires an ordinary writer seat when the request can also make an ordinary write.
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- Each grouped write decides at the version and system time of its own witnessed grant, using the prior staged decision as its predecessor when present.
+    -- A prepared witness belongs only to its request and cannot set time for a later member of a parallel group.
+    -- After a serial decision, a disjoint suffix may rebind in parallel against the new predecessor until the first read miss.
+    -- All members of a parallel group use the same witness mode and install their decisions in grant order.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.
     -- Read rounds prepare a private candidate above the decided prefix without extending that prefix.
     -- A reservation refusal or failed staging admission releases the private candidate without reserving its key, retaining its footprint, taking its grant or ending the generation.

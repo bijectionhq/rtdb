@@ -550,7 +550,7 @@ impl Writes<'_> {
     /// Distinct keys can pass a miss until a pinned request closes the group.
     pub(super) async fn decide_group(
         &mut self,
-        mut requests: Vec<DecisionInput<'_>>,
+        requests: Vec<DecisionInput<'_>>,
     ) -> Vec<GroupDecision> {
         let mut missed = false;
         let features = self.database.write_view().write_features();
@@ -560,19 +560,19 @@ impl Writes<'_> {
         let family_mask_read = self.database.family_hold_mask_read();
         let mut clock = GroupClock::default();
         let mut deferred_drops: Vec<Prefetched> = Vec::new();
-        let installed = if requests.len() >= 4 && closure.is_ok() {
-            self.try_parallel_adapter_wave(
-                &mut requests,
-                &mut decisions,
-                &mut deferred_drops,
-                &mut clock,
-                features,
-                &family_mask_read,
-            ).await
-        } else {
-            0
-        };
-        for input in requests.into_iter().skip(installed) {
+        let mut remaining = requests.into_iter();
+        while !remaining.as_slice().is_empty() {
+            if !missed && closure.is_ok() && remaining.len() >= 4 {
+                let installed = self.try_parallel_adapter_wave(
+                    remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
+                    features, &family_mask_read,
+                ).await;
+                if installed > 0 {
+                    remaining.nth(installed - 1);
+                    continue;
+                }
+            }
+            let input = remaining.next().expect("nonempty decision suffix");
             if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -688,6 +688,16 @@ impl Writes<'_> {
         base_features: &'static [&'static str],
         family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
     ) -> usize {
+        // A prepared stamp can predate the other arrivals. Only an ordered round
+        // acquired for the closed group or an append bound can cover a wave.
+        let append_witness = requests[0].append_witness;
+        let eligible = |input: &DecisionInput<'_>| {
+            input.append_witness == append_witness
+                && input.prefetched.as_ref().is_some_and(|prepared| {
+                    prepared.witness.is_none() && prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible())
+                })
+        };
+        if !requests.iter().take(4).all(eligible) { return 0; }
         if self.database.require_locally_clear().is_err() { return 0; }
         let Ok(writer_epoch) = self.database.authority() else { return 0; };
         let Some(writer) = self.database.seat.phase.serving() else { return 0; };
@@ -706,7 +716,6 @@ impl Writes<'_> {
         ).await else { return 0; };
         let now = member_clock.now;
         let census_moment = member_clock.census_moment;
-        let use_append_witness = matches!(member_clock.witness, MemberWitness::AppendBound { .. });
 
         let Some(writer) = self.database.seat.phase.serving() else { return 0; };
         if writer.pipeline.generation() != generation { return 0; }
@@ -726,8 +735,7 @@ impl Writes<'_> {
         let mut candidates: Vec<WaveCandidate> = Vec::with_capacity(requests.len().min(room));
 
         for (index, input) in requests.iter().enumerate() {
-            if candidates.len() >= room { break; }
-            if use_append_witness && !input.append_witness { break; }
+            if candidates.len() >= room || !eligible(input) { break; }
             let request = input.request;
             let Some(prepared) = input.prefetched.as_ref() else { break; };
             if prepared.mark.generation != generation || prepared.durable.cut() != durable_cut {
@@ -2094,6 +2102,47 @@ mod tests {
         ).await.unwrap();
         assert!(matches!(r_nb.adapter, Some(Evidence::Applied { .. })), "{r_nb:?}");
         assert_eq!(seat.stamp_rounds(), rounds + 2, "NotBefore window must stamp before append");
+    }
+
+    #[tokio::test]
+    async fn prepared_stamp_cannot_cover_a_parallel_adapter_suffix() {
+        use rtdb_typed::submit::Mutation;
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        cell.at(10_000);
+        let epoch = db.writes().adapter_writer().await.unwrap().epoch;
+        let id = db.database_id();
+        db.writes().adapter_submit(epoch, [4; 32],
+            typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
+            DecisionVisibility::unrestricted()).await.unwrap();
+        let claims = VerifiedClaims::default();
+        cell.at(2_000_000);
+        let stamp = db.db_log.seat().unwrap().prepare_witness().await.unwrap();
+        cell.at(5_000_000);
+        let mut batch = Vec::new();
+        for n in 2..8 {
+            let req = GuardedWrite::adapter_admitted([4; 32],
+                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], None),
+                DecisionVisibility::unrestricted());
+            let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
+            assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
+            batch.push((req, Some(prepared)));
+        }
+        batch[0].1.as_mut().unwrap().witness = Some(stamp);
+        let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
+            append_witness: false, request, prefetched,
+            order: TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false },
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            preparation: Preparation::Initial, claims: &claims,
+        }).collect();
+        cell.at(9_000_000);
+        let decisions = db.writes().decide_group(inputs).await;
+        assert_eq!(decisions.len(), 6);
+        for (index, decision) in decisions.into_iter().enumerate() {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append") };
+            if index > 0 { assert!(write.staged_tx.as_ref().unwrap().receipt().system_time >= Timestamp(9_000_000)); }
+        }
     }
 
     #[tokio::test]

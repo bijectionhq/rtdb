@@ -196,6 +196,10 @@ Unprovable intervals, generation changes and incomplete history leave the key fo
 A short `decide_group` result defers only the missing request and any later retry of a refreshing key, letting ready disjoint writes keep their preparations and join the current append group while refresh proceeds.
 Each burst owns a bounded side-refresh lane with one active worker, one immutable decision snapshot and one closed witness cohort per refresh round.
 Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
+The writer can form successive groups of disjoint prepared writes within a closed decision pass.
+A request with a private timestamp sample runs individually.
+Each parallel group uses a shared ordered round or append bounds and validates conflicts against every earlier installed decision.
+A read miss keeps the remaining decisions on the serial path so the first pinned request still closes the pass.
 Reentry consumes no additional resident credit, takes priority over new intake, and repeated misses pin the request for synchronous resolution.
 The proposed grant and admission drop before the worker starts.
 The writer selects ready refreshed work alongside new intake, controls, checkpoint completion, recovery and expiry, and drains outstanding refresh work before crossing an ordering barrier or ending the turn.
