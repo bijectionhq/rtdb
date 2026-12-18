@@ -217,6 +217,9 @@ rule PublishColdReplacement {
 
 rule StageAndPublishDerivedArtefact {
     -- The intrinsic entity-history artefact is published only while its trie is live and its owner view matches.
+    -- Publication is idempotent per logical artefact slot on a live trie (kind, definition, format generation and
+    -- owner view): a duplicate build with a fresh object name while an unretired covering record is already held
+    -- returns AlreadyApplied rather than appending duplicate entries.
     -- SQL projection publication is governed by index.allium.
     when: DerivedArtefactPublished(cat, record)
     requires: record.state == staged

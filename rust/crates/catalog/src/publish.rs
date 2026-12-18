@@ -340,8 +340,9 @@ impl TableCat {
     }
 
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
-    /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
-    /// and every derived file it adds is recorded on its trie.
+    /// name the catalog knows; it is already applied once no live trie records a file it retires and every derived file
+    /// it adds is already held on its trie (either by object name or by an unretired file covering the same logical slot:
+    /// kind, definition ordinal, encoding, definition version, format generation and owner view).
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
     /// to a trie admitted before it without a witness to the erasure it masked. A witness the table's erases do not name
     /// exactly, or one at or after the record's own position, is refused as invalid.
@@ -354,6 +355,7 @@ impl TableCat {
                 None => return Decision::InputNotLive(derivation.trie()),
             }
         }
+        let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
         let fresh_names = |derivation: &crate::Derivation, live: &LiveFile| -> Vec<ObjectName> {
             if let Some(((identity, generation), backfill)) = derivation.backfill() {
                 use publication::index_backfill::Outcome;
@@ -365,9 +367,11 @@ impl TableCat {
                 });
                 return if held { Vec::new() } else { derivation.object_names().collect() };
             }
-            derivation.artefacts().iter().filter_map(|(name, _)| {
+            derivation.artefacts().iter().filter_map(|(name, file)| {
+                let slot = derived_slot(file);
                 let held = live.descriptor.artefacts.iter().any(|artefact| {
                     artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(*name)
+                        || (!retired(artefact) && slot.is_some() && derived_slot(artefact) == slot)
                 });
                 (!held).then_some(*name)
             }).collect()
@@ -666,8 +670,8 @@ impl TableCat {
     }
 
     /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then
-    /// records each derivation's derived files on the trie it extends, beside the files it already holds.
-    /// A derived file is identified by its object name, so a trie may hold several of one definition version.
+    /// records each derivation's derived files on the trie it extends when no remaining file already holds its name or
+    /// logical slot.
     /// The tries' data and metadata objects, and their lifetimes, are unchanged; a dropped file's object is reachable from
     /// the catalog no longer.
     fn derive(&self, record: &PublishRecord) -> Self {
@@ -710,7 +714,10 @@ impl TableCat {
                     descriptor.index_backfills.push(backfill.clone());
                 }
                 for (name, artefact) in derivation.artefacts() {
-                    if !descriptor.object_names().any(|held| held == *name) {
+                    let slot = derived_slot(artefact);
+                    let held = descriptor.object_names().any(|held| held == *name)
+                        || descriptor.artefacts.iter().any(|held| slot.is_some() && derived_slot(held) == slot);
+                    if !held {
                         descriptor.artefacts.push(artefact.clone());
                     }
                 }
@@ -746,6 +753,18 @@ impl TableCat {
         next
     }
 
+}
+
+fn derived_slot(file: &publication::DerivedFile) -> Option<(&str, u32, &str, i64, Option<u32>, Option<&str>)> {
+    let record = file.metadata.as_ref()?;
+    Some((
+        record.kind(),
+        record.definition_ordinal(),
+        record.encoding(),
+        record.definition_version(),
+        record.format_generation,
+        record.owner_view.as_deref().filter(|view| !view.is_empty()),
+    ))
 }
 
 fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
@@ -1161,16 +1180,31 @@ mod tests {
         assert_eq!(extended.life_of(&name(1)), catalog.life_of(&name(1)));
         assert_eq!(extended.flushed, catalog.flushed);
         assert_eq!(extended.decide(Version(9), PRODUCER, &publication, MergeFence::NONE), Decision::AlreadyApplied);
+        assert_eq!(
+            extended.decide(Version(10), PRODUCER, &derive(9, &[(1, derived(1, 51, 1))]), MergeFence::NONE),
+            Decision::AlreadyApplied,
+            "a duplicate build with a fresh object name for an already-covered logical slot is already applied"
+        );
 
-        let second = extended.publish(Version(10), PRODUCER, PRODUCER, &derive(9, &[(1, derived(1, 51, 1))]), MergeFence::NONE).unwrap();
-        assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
-        let merge = crate::derived_retirement(TABLE, Version(10),
+        let mut patched = derived(1, 51, 1);
+        patched.metadata.as_mut().unwrap().owner_view = Some("patched-meta".into());
+        let with_patched = extended.publish(Version(10), PRODUCER, PRODUCER, &derive(9, &[(1, patched)]), MergeFence::NONE).unwrap();
+        assert_eq!(artefacts_of(&with_patched, 1), vec![name(50), name(51)], "a different owner view occupies its own slot");
+        let replace = crate::derived_retirement(TABLE, Version(10),
             vec![crate::Retirement::File(name(50)), crate::Retirement::File(name(51))],
             vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
-        assert_eq!(second.decide(Version(11), PRODUCER, &merge, MergeFence::NONE), Decision::Applied);
-        let merged = second.publish(Version(11), PRODUCER, PRODUCER, &merge, MergeFence::NONE).unwrap();
-        assert_eq!(artefacts_of(&merged, 1), vec![name(52)], "a merge retires its inputs and adds its output in one step");
-        assert_eq!(merged.decide(Version(12), PRODUCER, &merge, MergeFence::NONE), Decision::AlreadyApplied);
+        assert_eq!(with_patched.decide(Version(11), PRODUCER, &replace, MergeFence::NONE), Decision::Applied);
+        let replaced = with_patched.publish(Version(11), PRODUCER, PRODUCER, &replace, MergeFence::NONE).unwrap();
+        assert_eq!(artefacts_of(&replaced, 1), vec![name(52)], "a replacement retires its inputs and adds its output in one step");
+        assert_eq!(replaced.decide(Version(12), PRODUCER, &replace, MergeFence::NONE), Decision::AlreadyApplied);
+        let racing_replace = crate::derived_retirement(TABLE, Version(10),
+            vec![crate::Retirement::File(name(50))],
+            vec![(name(1), vec![derived(1, 53, 1)])]).unwrap();
+        assert_eq!(
+            replaced.decide(Version(12), PRODUCER, &racing_replace, MergeFence::NONE),
+            Decision::AlreadyApplied,
+            "a racing replacement for an already-retired file whose slot is already covered is already applied"
+        );
     }
 
     #[test]
