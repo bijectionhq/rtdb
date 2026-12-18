@@ -10,7 +10,9 @@ use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Versioned, WriteError, root_digest,
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
+use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
+#[cfg(test)]
+use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{WriterCore, AppendAuthority};
@@ -595,38 +597,23 @@ impl WriterCore {
     }
 
     pub(super) async fn prepare_birth_append(
-        &mut self, cold: &ColdRoot, cold_birth_version: Option<Version>,
-        cold_cut_time: Option<Timestamp>, unwritten: bool,
+        &mut self, cold: &ColdRoot, unwritten: bool,
     ) -> Result<Option<rtdb_tx::log_entry::GenesisAppend>> {
-        match cold {
+        if !unwritten {
+            return Ok(None);
+        }
+        Ok(match cold {
             ColdRoot::Fork(fork) => {
-                let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
-                use rtdb_fold_persisted::durable_roots::ForkCut;
-                let system_time = match (&fork.filtered, fork.cut) {
-                    (Some(image), _) => image.time,
-                    (None, ForkCut::Exact { time, .. }) => time,
-                    (None, ForkCut::DeclaredLoss { inherited: Some(cut), .. }) => cut.time,
-                    (None, ForkCut::DeclaredLoss { inherited: None, .. }) => fork.as_of().or(cold_cut_time).unwrap_or(Timestamp::MIN),
-                    (None, ForkCut::Head) => Timestamp::MIN,
-                };
+                let (origin, catalog) = self.state().pending_fork().ok_or_else(||
+                    Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
                 let child = self.options.database;
-                use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
-                use rtdb_value::coord::{Cut, TimedCut};
-                let selected = fork.filtered_child(fork.parent, child);
-                let staged = selected.map(|image| image.sealed_filter.clone());
-                let point = ForkPoint {
-                    cut: TimedCut {
-                        basis: Cut::new(fork.parent.into_bytes(), version.0),
-                        system_time,
-                    },
-                    filter: selected.map(|image| image.filter_digest.into()),
-                };
-                let origin = match fork.cut {
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
-                        ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
-                    _ => ForkOrigin::Branch { from: point },
-                };
-                self.db_log.set_fork_birth(ForkedBirth::new(child.into(), origin)?, staged);
+                let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
+                let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;
+                if opening.is_none() && staged.is_some() {
+                    return Err(rtdb_log::seal_pack::malformed());
+                }
+                self.db_log.set_fork_birth(origin, staged);
+                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
             }
             ColdRoot::Empty { lost: Some(lost), .. } => {
                 use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
@@ -635,6 +622,7 @@ impl WriterCore {
                     lost: (*lost).into(), start: LossStart::Empty,
                 })?;
                 self.db_log.set_fork_birth(birth, None);
+                Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss)
             }
             ColdRoot::Imported(imported) => {
                 // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
@@ -653,25 +641,10 @@ impl WriterCore {
                     lost: predecessor.into(), start: LossStart::At(point),
                 })?;
                 self.db_log.set_fork_birth(birth, None);
+                Some(rtdb_tx::log_entry::GenesisAppend::Imported)
             }
-            _ => {}
-        }
-        Ok(match cold {
-            ColdRoot::Empty { lost: None, .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Created),
-            ColdRoot::Empty { lost: Some(_), .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss),
-            ColdRoot::Imported(_) if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Imported),
-            ColdRoot::Fork(fork) if unwritten => {
-                let child = self.options.database;
-                let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;
-                if opening.is_none() && fork.filtered_child(fork.parent, child).is_some() {
-                    return Err(rtdb_log::seal_pack::malformed());
-                }
-                let catalog = rtdb_history::lineage::ForkCatalog {
-                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.genesis_cap_time().map(|cap| cap.0),
-                };
-                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
-            }
-            _ => None,
+            ColdRoot::Empty { lost: None, .. } => Some(rtdb_tx::log_entry::GenesisAppend::Created),
+            ColdRoot::Root(_) => None,
         })
     }
 }
@@ -933,7 +906,7 @@ impl SeatLifecycle<'_> {
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let mut cold_put_done = false;
-        let (cold_birth_version, cold_cut_time, through, ledgers_preloaded, has_ancestors) = if clean_cold {
+        let (through, ledgers_preloaded, has_ancestors) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -1003,18 +976,13 @@ impl SeatLifecycle<'_> {
             }
             parked_checked = Some(parked);
             cold_put_done = did_put;
-            let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
-            let cold_cut_time = {
-                let cut = state.transactions.head().cut();
-                (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
-            };
             let has_ancestors = !state.transactions.head().meta.ancestors().is_empty();
             let state = state.with_frame_facts(self.database.db_log.facts());
             self.database.install_committed(state);
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }
-            (cold_birth_version, cold_cut_time, through, ledgers_preloaded, has_ancestors)
+            (through, ledgers_preloaded, has_ancestors)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -1043,17 +1011,12 @@ impl SeatLifecycle<'_> {
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
             };
-            let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
-            let cold_cut_time = {
-                let cut = state.transactions.head().cut();
-                (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
-            };
             let state = state.with_frame_facts(self.database.db_log.facts());
             self.database.install_committed(state);
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }
-            (cold_birth_version, cold_cut_time, through, false, true)
+            (through, false, true)
         };
         if !clean_cold {
             self.database.recover_archive_prefix(opened).await?;
@@ -1087,7 +1050,7 @@ impl SeatLifecycle<'_> {
         let is_birth = !matches!(cold, ColdRoot::Root(_));
         // An unwritten birth appends its genesis first, whose birth root is the basis at the boundary its segment may
         // continue; any other claim of a segment that continues a sealed one opens it with the boundary cut.
-        let first = match self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await? {
+        let first = match self.database.prepare_birth_append(&cold, unwritten).await? {
             Some(genesis) => Some(FirstRecord::Genesis(genesis)),
             None => self.database.owed_boundary().map(|end| FirstRecord::Boundary { end }),
         };

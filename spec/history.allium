@@ -675,6 +675,10 @@ rule RecordInPlaceRestore {
     -- A parked restore names its predecessor by the writer epoch the head register records, never by the head version, which annex changes while parked (a fired due, a raised floor) advance past it.
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
+    -- Opening a registered fork retains the selected parent version and recorded time independently of the rebased child head.
+    -- The writer signs this point even at an uncapped head, preserving an absent data time.
+    -- The first applied frame must supply that origin, child, filter commitment and catalog together.
+    -- Rejection preserves the pending birth for the next replay attempt.
     -- A fork pin addresses the parent catalog by log position and its exact inherited cut by database version.
     -- A single-stream birth bounds the inherited cut by the authenticated parent image's version, including when its pinned log position is lower.
     -- For a composed birth, the pinned image and cut are judged against the source root's version frontier and the cut's time is bounded by the line's time at the root.

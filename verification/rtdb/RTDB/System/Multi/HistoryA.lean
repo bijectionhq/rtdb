@@ -1,3 +1,4 @@
+import RTDB.Serve.InheritedRestore
 import RTDB.System.Multi.Logkeeper
 
 set_option autoImplicit false
@@ -310,3 +311,52 @@ theorem survives {p : Nat} (lo : 3 < p) (hi : p ≤ 6) : SegmentOpenable (states
 
 end
 end RTDB.System.Multi.HistoryA
+
+namespace RTDB.System.Multi
+
+open Serve.InheritedRestore
+
+/-- The expected point comes from opening the registered parent.
+    A singleton authenticates the point actually signed by the writer.
+    Both identities are checked before exposing a floor. -/
+def forkFloor (selected : Log.FrameCommitment.BirthCut) (through filterDigest : Nat)
+    (opened : ForkBirth) : Option (Serve.RestorableFloor.Cut × Proof) :=
+  if selected.parent = opened.parent ∧ opened.genesisBase = through + 1 ∧
+      opened.filterDigest = filterDigest then
+    headsFloor ⟨selected.child, .fork ⟨selected.position, selected.timeMicros⟩ (some opened), none⟩
+  else none
+
+theorem forkFloor_selected {selected : Log.FrameCommitment.BirthCut}
+    {through filterDigest : Nat} {opened : ForkBirth} {cut : Serve.RestorableFloor.Cut} {proof : Proof}
+    (ok : forkFloor selected through filterDigest opened = some (cut, proof)) :
+    selected.parent = opened.parent ∧ selected.child = opened.child ∧
+    cut = opened.inherited ∧ cut.time = selected.timeMicros ∧ cut.position = selected.position ∧
+    opened.singleton.previousLast = through ∧ opened.singleton.last = through + 1 := by
+  unfold forkFloor at ok
+  split at ok
+  · rename_i matchesBirth
+    let expected : Serve.RestorableFloor.Cut := ⟨selected.position, selected.timeMicros⟩
+    by_cases signed : authenticates selected.child expected (.forkBirth opened)
+    · change authenticates selected.child ⟨selected.position, selected.timeMicros⟩ (.forkBirth opened) at signed
+      have eq : (expected, Proof.forkBirth opened) = (cut, proof) := by
+        simpa [headsFloor, effectiveCut, floorProof, Origin.cut, Origin.evidence, signed, expected] using ok
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      obtain ⟨child, _, inherited, _, _, prev, last⟩ := signed
+      exact ⟨matchesBirth.1, child.symm, inherited.symm, rfl, rfl,
+        Nat.succ.inj (prev.trans matchesBirth.2.1), last.trans matchesBirth.2.1⟩
+    · change ¬ authenticates selected.child ⟨selected.position, selected.timeMicros⟩ (.forkBirth opened) at signed
+      simp [headsFloor, effectiveCut, floorProof, Origin.cut, Origin.evidence, signed] at ok
+  · contradiction
+
+theorem forkFloor_controls :
+    let selected : Log.FrameCommitment.BirthCut := ⟨11, 10, 47, some 100⟩
+    let packet : Exact := ⟨11, 7, 8, true⟩
+    let opened : ForkBirth := ⟨11, 10, ⟨47, some 100⟩, 0, 8, true, packet⟩
+    (forkFloor selected 7 0 opened).map Prod.fst = some ⟨47, some 100⟩ ∧
+    forkFloor selected 7 0 { opened with inherited := ⟨47, none⟩ } = none ∧
+    forkFloor selected 7 0 { opened with inherited := ⟨47, some 99⟩ } = none ∧
+    forkFloor selected 7 0 { opened with parent := 12 } = none ∧
+    forkFloor selected 7 0 { opened with singleton := { packet with last := 9 } } = none := by
+  decide
+
+end RTDB.System.Multi

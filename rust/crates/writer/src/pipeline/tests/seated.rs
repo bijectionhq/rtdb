@@ -2453,6 +2453,10 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     assert_eq!(floor.position, child.head().meta.inherited_birth_version().unwrap().0);
     assert_eq!(floor.time_micros, Some(inherited.system_time.0));
     let child = wake_db(&cell, &handle, CHILD).await;
+    let observed = log.observe_head().await.unwrap();
+    let (signed, proof) = child.fork_history().restore_floor(&log, &observed).await.unwrap();
+    assert!(proof.is_some());
+    assert_eq!((signed.position, signed.time_micros), (floor.position, floor.time_micros));
     assert_eq!(super::visible_docs(&child).await, 1);
 }
 

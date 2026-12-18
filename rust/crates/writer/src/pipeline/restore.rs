@@ -675,8 +675,7 @@ impl Forks<'_> {
                 epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
                 witnessed: Vec::new(), fork: None, coordinates: Default::default(),
             };
-            let birth_version = self.database.head().meta.inherited_birth_version();
-            let first = self.database.prepare_birth_append(&cold, birth_version, time, parked.is_none()).await?;
+            let first = self.database.prepare_birth_append(&cold, parked.is_none()).await?;
             let stream = self.database.state().stream;
             self.drop_parked_restore_segment(log, base).await?;
             let seat = Self::reserve_restore_segment(log, working.version, at).await?;

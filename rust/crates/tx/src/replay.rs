@@ -12,6 +12,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
+use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
 use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
 use rtdb_fold_persisted::live::StagedWrite;
@@ -98,7 +99,7 @@ pub struct Committed {
     pub epoch: WriterEpoch,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
-    expected_fork_filter_digest: Option<[u8; 32]>,
+    pending_fork: Option<(ForkedBirth, ForkCatalog)>,
     pub records: Vec<Record>,
     pub entry_sections: Vec<rtdb_history::Entry>,
     record_charges: VecDeque<u64>,
@@ -403,7 +404,7 @@ struct PreparedFold {
     stream: FrameCoordinates,
     stream_fixed: bool,
     forked: Option<(Uuid, ForkPin)>,
-    expected_fork_filter_digest: Option<[u8; 32]>,
+    pending_fork: Option<(ForkedBirth, ForkCatalog)>,
     root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     root_catalog: Option<Arc<BoundedCatalog>>,
     cut: Option<PendingCut>,
@@ -417,7 +418,7 @@ impl<'a> ApplyCandidate<'a> {
         let previous = PreparedFold {
             transactions: prefix.transactions.clone(), prepared_census: prefix.prepared_census.clone(),
             stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
-            expected_fork_filter_digest: prefix.expected_fork_filter_digest,
+            pending_fork: prefix.pending_fork,
             root_publishes: prefix.root_publishes.clone(), root_catalog: prefix.root_catalog.clone(),
             cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish,
             unrooted_publication: prefix.unrooted_publication, witnessed: prefix.witnessed,
@@ -435,7 +436,7 @@ impl Drop for ApplyCandidate<'_> {
         prefix.stream = previous.stream;
         prefix.stream_fixed = previous.stream_fixed;
         prefix.forked = previous.forked;
-        prefix.expected_fork_filter_digest = previous.expected_fork_filter_digest;
+        prefix.pending_fork = previous.pending_fork;
         prefix.root_publishes = previous.root_publishes;
         prefix.root_catalog = previous.root_catalog;
         prefix.cut = previous.cut;
@@ -643,7 +644,7 @@ impl Committed {
             recorded_cut: None,
             epoch: WriterEpoch(0),
             forked: None,
-            expected_fork_filter_digest: None,
+            pending_fork: None,
             records: Vec::new(),
             entry_sections: Vec::new(),
             record_charges: VecDeque::new(),
@@ -662,6 +663,9 @@ impl Committed {
             archived_frames: BTreeMap::new(),
         })
     }
+
+    /// The exact origin and catalog the first frame must sign over this opened birth.
+    pub fn pending_fork(&self) -> Option<(ForkedBirth, ForkCatalog)> { self.pending_fork }
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it.
@@ -695,7 +699,8 @@ impl Committed {
                 let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require(
                     catalogs.store.as_ref(), database, fork,
                 ).await?;
-                let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
+                use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+                let (mut head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
                 if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
                     let losses = birth.unflushed_losses(catalogs.store.as_ref()).await?;
                     let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
@@ -705,7 +710,19 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 let first = state.stream.version(first_lsn)?;
                 state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
-                state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
+                let point = ForkPoint {
+                    cut,
+                    filter: fork.filtered_child(fork.parent, database).map(|image| image.filter_digest.into()),
+                };
+                let origin = match fork.cut {
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
+                        ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                    _ => ForkOrigin::Branch { from: point },
+                };
+                state.pending_fork = Some((ForkedBirth::new(database.into(), origin)?, ForkCatalog {
+                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root,
+                    cap_time: fork.genesis_cap_time().map(|cap| cap.0),
+                }));
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
@@ -913,7 +930,7 @@ impl Committed {
             (None, None) => imported_birth(db_log.database, catalogs, floor).await.map_err(|error| ReplayError::failed(error, None))?,
             _ => None,
         };
-        let (head, expected_fork_filter_digest) = match (&root, forked) {
+        let (head, pending_fork) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
@@ -927,7 +944,7 @@ impl Committed {
                 }
                 let birth = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                (birth.transactions.head().clone(), birth.expected_fork_filter_digest)
+                (birth.transactions.head().clone(), birth.pending_fork)
             }
             (None, None) => match imported.as_ref().and_then(|cold| cold.imported()) {
                 Some(imported) => (rtdb_fold_persisted::catalog::roots::open_imported_birth(db_log.database, imported, catalogs).await
@@ -972,7 +989,7 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         state.frame_facts = db_log.facts();
-        state.expected_fork_filter_digest = expected_fork_filter_digest;
+        state.pending_fork = pending_fork;
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -1502,6 +1519,9 @@ impl Committed {
         {
             return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
         }
+        if entry.fork.map(|fork| (fork.origin(), fork.catalog())) != self.pending_fork {
+            return Err(invalid("The fork genesis must match its registered parent cut and catalog"));
+        }
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
@@ -1518,14 +1538,11 @@ impl Committed {
             {
                 return Err(invalid("A fork child's genesis must name its inherited catalog"));
             }
-            if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
-                return Err(invalid("The genesis opens another filter than its birth root"));
-            }
             let inherited = meta.inherited_birth_admission()?;
             if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
-            self.expected_fork_filter_digest = None;
+            self.pending_fork = None;
             self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
         let mut receipt = None;
@@ -2429,19 +2446,25 @@ mod stream_index_tests {
         let coordinates = state.stream;
         let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
-        let entries = |version: Version| {
+        let entries = |version: Version, system_time: Timestamp| {
             let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };
             let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut, filter: None } }).unwrap();
             let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }, None).unwrap();
             Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
         };
 
-        let mut shifted = entries(parent_version);
+        let mut shifted = entries(parent_version, system_time);
         shifted.coordinates = FrameCoordinates::aligned(41);
         assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_history::errors::STREAM_MISALIGNED);
-        assert_eq!(state.apply(lsn, entries(Version(7)), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(lsn, entries(Version(7), system_time), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        for wrong in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
+            assert_eq!(state.apply(lsn, entries(parent_version, wrong), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        }
+        let mut missing = entries(parent_version, system_time);
+        missing.fork = None;
+        assert_eq!(state.apply(lsn, missing, 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(7));
-        state.apply(lsn, entries(parent_version), 0).await.unwrap();
+        state.apply(lsn, entries(parent_version, system_time), 0).await.unwrap();
         assert_eq!(state.head, lsn);
         assert_eq!(state.forked.unwrap().1.root_lsn, root_lsn);
     }

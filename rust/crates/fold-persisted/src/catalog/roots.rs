@@ -270,16 +270,22 @@ async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRo
     Ok((catalogs.following(head), cut))
 }
 
-pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<HeadState> {
+/// Keep the selected parent cut alongside the rebased child.
+pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<(HeadState, Cut)> {
     let database = registered.database();
     let fork = registered.fork();
-    let mut head = if let Some(parent) = registered.inherited_parent_root()? {
+    let (mut head, selected) = if let Some(parent) = registered.inherited_parent_root()? {
         let cap = fork.as_of();
         let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
         let valid_time = fork.valid_time();
-        open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await?.0
+        open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await?
     } else {
-        open_projected_birth(database, fork, catalogs).await?
+        let head = open_projected_birth(database, fork, catalogs).await?;
+        let version = head.meta.inherited_birth_version().ok_or_else(|| install_refused("The projection has no parent cut"))?;
+        let system_time = fork.filtered.as_ref().map(|image| image.time)
+            .or_else(|| fork.shared.as_ref().map(|image| image.time))
+            .ok_or_else(|| install_refused("The projection has no recorded time"))?;
+        (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time })
     };
     if let Some(floor) = fork.witnessed_floor {
         let meta = Arc::new(head.meta.witnessed(floor));
@@ -291,7 +297,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         )?;
         head = catalogs.following(head);
     }
-    Ok(head)
+    Ok((head, selected))
 }
 
 /// Opens the selected basis of an unprojected child through its registered birth reference.

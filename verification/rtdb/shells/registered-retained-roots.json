@@ -61,7 +61,8 @@
       ],
       "require": {
         "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)",
-        "an unprojected birth replays the exact parent catalog from its own retained reference": "pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)[\\s\\S]*?let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{[\\s\\S]*?open_fork\\(database, parent, cap, exact, valid_time, fork\\.birth_time, catalogs\\)\\.await\\?\\.0"
+        "an unprojected birth replays the exact parent catalog from its own retained reference": "(?s)pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\).*?let \\(mut head, selected\\) = if let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{.*?open_fork\\(database, parent, cap, exact, valid_time, fork\\.birth_time, catalogs\\)\\.await\\?\\s+\\} else \\{.*?Ok\\(\\(head, selected\\)\\)",
+        "a projected birth pairs the inherited version with its recorded image time": "(?s)let head = open_projected_birth\\(database, fork, catalogs\\)\\.await\\?;\\s+let version = head\\.meta\\.inherited_birth_version\\(\\)\\.ok_or_else\\(.*?let system_time = fork\\.filtered\\.as_ref\\(\\)\\.map\\(\\|image\\| image\\.time\\)\\s+\\.or_else\\(\\|\\| fork\\.shared\\.as_ref\\(\\)\\.map\\(\\|image\\| image\\.time\\)\\)\\s+\\.ok_or_else\\(.*?\\(head, Cut \\{ basis: Basis::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\), system_time \\}\\)"
       }
     },
     {
@@ -78,7 +79,8 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "cold fork replay checks the birth before opening its catalog": "let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s*let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;"
+        "cold fork replay checks the birth before opening its catalog": "(?s)let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s+use rtdb_history::lineage::\\{ForkOrigin, ForkPoint, LossStart\\};\\s+let \\(mut head, cut\\) = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;.*?let point = ForkPoint \\{\\s+cut,\\s+filter: fork\\.filtered_child\\(fork\\.parent, database\\).*?state\\.pending_fork = Some\\(\\(ForkedBirth::new\\(database\\.into\\(\\), origin\\)\\?, ForkCatalog \\{\\s+through: rtdb_value::coord::Lsn\\(fork\\.at\\), root: fork\\.root,\\s+cap_time: fork\\.genesis_cap_time\\(\\)\\.map\\(\\|cap\\| cap\\.0\\),",
+        "replay rejects missing or substituted fork origins and catalogs": "if entry\\.fork\\.map\\(\\|fork\\| \\(fork\\.origin\\(\\), fork\\.catalog\\(\\)\\)\\) != self\\.pending_fork \\{\\s+return Err\\(invalid\\("
       }
     },
     {
