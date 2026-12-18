@@ -1803,20 +1803,26 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let end = writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
+    let writer = writer.unwrap();
+    let segment = writer.segment().clone();
+    let bytes = 9i64.to_be_bytes();
+    let records = vec![evidence_record(segment.id, &bytes)];
+    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let end = writer.send(Lsn(1), records).unwrap()
+        .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let root = ColdRoot::Root(RootRef {
-        through: end.end, last_masking: Lsn(0), depth: 0, owed: Vec::new(),
+        through: end.end(), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         root_publish: rtdb_catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1),
-            root: [7; 32], codec: 1, chain: end.chain, fold: [8; 32],
+            root: [7; 32], codec: 1, chain: end.chain(), fold: [8; 32],
             t_through: rtdb_value::timestamp::Timestamp(9), reader_lease_floor: rtdb_value::timestamp::Timestamp(0),
             writer_history_floor: 0,
         },
     }).encode().unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let frame = evidence_record(writer.as_ref().unwrap().segment().id, &9i64.to_be_bytes());
+    let frame = evidence_record(segment.id, &bytes);
     let digest = rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap();
-    let parked = log.seal_parked(hot.version, Next::Park { root, through: end.end, chain: end.chain, last_masking: Lsn(0) },
+    let parked = log.seal_parked(hot.version, Next::Park { root, through: end.end(), chain: end.chain(), last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let image = ColdImage::of_cold_head(&parked.value).unwrap();
     let stored = image.object().encode().unwrap();
