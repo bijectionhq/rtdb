@@ -575,36 +575,64 @@ fn mul_u128_wide(x: u128, y: u128) -> (u128, u128) {
     (hi, lo)
 }
 
-/// Exact signed 256-bit two's-complement integer for exact decimal sums with
-/// arbitrary inserts, retractions, scale changes, and within-batch cancellations.
+/// Exact signed 384-bit little-endian two's-complement integer for exact
+/// decimal sums across arbitrary inserts, retractions, mixed scales (`0..=38`),
+/// and within-batch cancellations.
+///
+/// Any admitted 38-digit decimal (`|unscaled| < 10^38 < 2^127`) aligned to max
+/// scale 38 (`* 10^38 < 2^253`) and summed over up to `2^63` rows (`< 2^379`)
+/// stays strictly within `Signed384` (`< 2^383`), eliminating mid-accumulation
+/// overflow under transient high-scale rows (`F12-17`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Signed256 {
-    lo: u128,
-    hi: i128,
+struct Signed384 {
+    limbs: [u64; 6],
 }
 
-impl Signed256 {
-    const ZERO: Self = Self { lo: 0, hi: 0 };
+impl Signed384 {
+    const ZERO: Self = Self { limbs: [0; 6] };
+    const MIN_LIMBS: [u64; 6] = [0, 0, 0, 0, 0, 1_u64 << 63];
 
     fn is_negative(self) -> bool {
-        self.hi < 0
+        (self.limbs[5] >> 63) != 0
     }
 
     fn negated(self) -> Option<Self> {
-        let (lo, carry) = (!self.lo).overflowing_add(1);
-        let hi = (!self.hi).checked_add(i128::from(carry))?;
-        Some(Self { lo, hi })
+        if self.limbs == Self::MIN_LIMBS {
+            return None;
+        }
+        let mut out = [0u64; 6];
+        let mut carry = 1u64;
+        for i in 0..6 {
+            let (v, c) = (!self.limbs[i]).overflowing_add(carry);
+            out[i] = v;
+            carry = u64::from(c);
+        }
+        Some(Self { limbs: out })
     }
 
-    fn unsigned_abs(self) -> Option<(u128, u128)> {
-        let mag = if self.is_negative() { self.negated()? } else { self };
-        Some((mag.hi as u128, mag.lo))
+    fn unsigned_abs(self) -> Option<[u64; 6]> {
+        if self.is_negative() {
+            self.negated().map(|pos| pos.limbs)
+        } else {
+            Some(self.limbs)
+        }
     }
 
     fn checked_add(self, rhs: Self) -> Option<Self> {
-        let (lo, carry) = self.lo.overflowing_add(rhs.lo);
-        let hi = self.hi.checked_add(rhs.hi)?.checked_add(i128::from(carry))?;
-        Some(Self { lo, hi })
+        let mut out = [0u64; 6];
+        let mut carry = false;
+        for i in 0..6 {
+            let (s1, c1) = self.limbs[i].overflowing_add(rhs.limbs[i]);
+            let (s2, c2) = s1.overflowing_add(u64::from(carry));
+            out[i] = s2;
+            carry = c1 || c2;
+        }
+        let result = Self { limbs: out };
+        if self.is_negative() == rhs.is_negative() && result.is_negative() != self.is_negative() {
+            None
+        } else {
+            Some(result)
+        }
     }
 
     fn mul_i128_i64(a: i128, b: i64) -> Self {
@@ -612,47 +640,58 @@ impl Signed256 {
             return Self::ZERO;
         }
         let negative = (a < 0) ^ (b < 0);
-        let mag_a = a.unsigned_abs();
-        let mag_b = u128::from(b.unsigned_abs());
-        let (hi_u, lo) = mul_u128_wide(mag_a, mag_b);
-        let hi = hi_u as i128;
+        let (hi_u, lo_u) = mul_u128_wide(a.unsigned_abs(), u128::from(b.unsigned_abs()));
+        let pos = Self {
+            limbs: [
+                lo_u as u64,
+                (lo_u >> 64) as u64,
+                hi_u as u64,
+                (hi_u >> 64) as u64,
+                0,
+                0,
+            ],
+        };
         if negative {
-            let (nlo, ncarry) = (!lo).overflowing_add(1);
-            let nhi = (!hi).wrapping_add(i128::from(ncarry));
-            Self { lo: nlo, hi: nhi }
+            pos.negated().expect("190-bit magnitude fits in Signed384")
         } else {
-            Self { lo, hi }
+            pos
         }
     }
 
-    fn checked_mul_u128(self, factor: u128) -> Option<Self> {
-        if factor == 0 || self == Self::ZERO {
-            return Some(Self::ZERO);
-        }
-        if factor == 1 {
+    fn checked_mul_pow10(self, exp: u8) -> Option<Self> {
+        if exp == 0 || self == Self::ZERO {
             return Some(self);
         }
         let negative = self.is_negative();
-        let (a_hi, a_lo) = self.unsigned_abs()?;
-        let (p_lo_hi, lo) = mul_u128_wide(a_lo, factor);
-        let (p_hi_hi, p_hi_lo) = mul_u128_wide(a_hi, factor);
-        if p_hi_hi != 0 {
-            return None;
+        let mut limbs = self.unsigned_abs()?;
+        let mut remaining = u32::from(exp);
+        while remaining > 0 {
+            let step = remaining.min(18);
+            let factor = 10_u128.pow(step);
+            let mut carry: u128 = 0;
+            for limb in &mut limbs {
+                let prod = u128::from(*limb) * factor + carry;
+                *limb = prod as u64;
+                carry = prod >> 64;
+            }
+            if carry != 0 {
+                return None;
+            }
+            remaining -= step;
         }
-        let hi_u = p_hi_lo.checked_add(p_lo_hi)?;
         if negative {
-            if hi_u == (1_u128 << 127) && lo == 0 {
-                return Some(Self { lo: 0, hi: i128::MIN });
+            if limbs == Self::MIN_LIMBS {
+                return Some(Self { limbs });
             }
-            if hi_u > i128::MAX as u128 {
+            if (limbs[5] >> 63) != 0 {
                 return None;
             }
-            Self { lo, hi: hi_u as i128 }.negated()
+            Self { limbs }.negated()
         } else {
-            if hi_u > i128::MAX as u128 {
+            if (limbs[5] >> 63) != 0 {
                 return None;
             }
-            Some(Self { lo, hi: hi_u as i128 })
+            Some(Self { limbs })
         }
     }
 
@@ -661,21 +700,15 @@ impl Signed256 {
             return Some(self);
         }
         let negative = self.is_negative();
-        let (hi_u, lo_u) = self.unsigned_abs()?;
-        let mut limbs = [
-            (hi_u >> 64) as u64,
-            hi_u as u64,
-            (lo_u >> 64) as u64,
-            lo_u as u64,
-        ];
+        let mut limbs = self.unsigned_abs()?;
         let mut remaining = u32::from(exp);
         while remaining > 0 {
             let step = remaining.min(18);
             let div = 10_u128.pow(step);
             let mut rem: u128 = 0;
-            for limb in &mut limbs {
-                let cur = (rem << 64) | u128::from(*limb);
-                *limb = (cur / div) as u64;
+            for i in (0..6).rev() {
+                let cur = (rem << 64) | u128::from(limbs[i]);
+                limbs[i] = (cur / div) as u64;
                 rem = cur % div;
             }
             if rem != 0 {
@@ -683,29 +716,34 @@ impl Signed256 {
             }
             remaining -= step;
         }
-        let hi_out = (u128::from(limbs[0]) << 64) | u128::from(limbs[1]);
-        let lo_out = (u128::from(limbs[2]) << 64) | u128::from(limbs[3]);
-        if hi_out > i128::MAX as u128 {
+        if (limbs[5] >> 63) != 0 {
             return None;
         }
-        let pos = Self { lo: lo_out, hi: hi_out as i128 };
+        let pos = Self { limbs };
         if negative { pos.negated() } else { Some(pos) }
     }
 
     fn to_i128(self) -> Option<i128> {
-        let val = self.lo as i128;
-        let expected_hi = if val < 0 { -1 } else { 0 };
-        (self.hi == expected_hi).then_some(val)
+        let lo = u128::from(self.limbs[0]) | (u128::from(self.limbs[1]) << 64);
+        let val = lo as i128;
+        let fill = if val < 0 { u64::MAX } else { 0 };
+        (self.limbs[2] == fill
+            && self.limbs[3] == fill
+            && self.limbs[4] == fill
+            && self.limbs[5] == fill)
+            .then_some(val)
     }
 
     fn to_f64(self) -> f64 {
-        const TWO_POW_128: f64 = 340_282_366_920_938_463_463_374_607_431_768_211_456.0;
+        const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
         let negative = self.is_negative();
-        let (hi_u, lo_u) = match self.unsigned_abs() {
-            Some(mag) => mag,
-            None => return -2.0_f64.powi(255),
+        let Some(limbs) = self.unsigned_abs() else {
+            return -2.0_f64.powi(383);
         };
-        let mag = (hi_u as f64) * TWO_POW_128 + (lo_u as f64);
+        let mut mag = 0.0_f64;
+        for i in (0..6).rev() {
+            mag = mag * TWO_POW_64 + (limbs[i] as f64);
+        }
         if negative { -mag } else { mag }
     }
 }
@@ -719,13 +757,13 @@ impl Signed256 {
 pub(crate) struct DecimalAccumulator {
     scale: u8,
     contributors: i64,
-    total: Signed256,
+    total: Signed384,
     scale_counts: Option<BTreeMap<u8, i64>>,
 }
 
 impl DecimalAccumulator {
     pub(crate) fn new(scale: u8) -> Self {
-        Self { scale, contributors: 0, total: Signed256::ZERO, scale_counts: None }
+        Self { scale, contributors: 0, total: Signed384::ZERO, scale_counts: None }
     }
 
     pub(crate) fn contributors(&self) -> i64 {
@@ -747,15 +785,9 @@ impl DecimalAccumulator {
         if next_contributors < 0 {
             return Err(Refusal::InvalidMultiplicity);
         }
-        let term = Signed256::mul_i128_i64(unscaled, delta);
-        let term = if scale == self.scale {
-            term
-        } else {
-            let factor = 10_u128
-                .checked_pow(u32::from(self.scale - scale))
-                .ok_or(Refusal::Overflow)?;
-            term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
-        };
+        let term = Signed384::mul_i128_i64(unscaled, delta)
+            .checked_mul_pow10(self.scale - scale)
+            .ok_or(Refusal::Overflow)?;
         let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
         self.contributors = next_contributors;
         self.total = next_total;
@@ -774,7 +806,7 @@ impl DecimalAccumulator {
             return Err(Refusal::InvalidMultiplicity);
         }
         if self.scale_counts.is_none() && scale == self.scale {
-            let term = Signed256::mul_i128_i64(unscaled, delta);
+            let term = Signed384::mul_i128_i64(unscaled, delta);
             let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
             self.contributors = next_contributors;
             self.total = next_total;
@@ -787,27 +819,17 @@ impl DecimalAccumulator {
             if self.contributors == 0 {
                 self.scale = scale;
                 self.contributors = next_contributors;
-                self.total = Signed256::mul_i128_i64(unscaled, delta);
+                self.total = Signed384::mul_i128_i64(unscaled, delta);
                 return Ok(());
             }
             let target_scale = self.scale.max(scale);
-            let base_total = if target_scale > self.scale {
-                let factor = 10_u128
-                    .checked_pow(u32::from(target_scale - self.scale))
-                    .ok_or(Refusal::Overflow)?;
-                self.total.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
-            } else {
-                self.total
-            };
-            let raw_term = Signed256::mul_i128_i64(unscaled, delta);
-            let term = if target_scale > scale {
-                let factor = 10_u128
-                    .checked_pow(u32::from(target_scale - scale))
-                    .ok_or(Refusal::Overflow)?;
-                raw_term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
-            } else {
-                raw_term
-            };
+            let base_total = self
+                .total
+                .checked_mul_pow10(target_scale - self.scale)
+                .ok_or(Refusal::Overflow)?;
+            let term = Signed384::mul_i128_i64(unscaled, delta)
+                .checked_mul_pow10(target_scale - scale)
+                .ok_or(Refusal::Overflow)?;
             let next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
             let mut counts = BTreeMap::new();
             counts.insert(self.scale, self.contributors);
@@ -826,23 +848,13 @@ impl DecimalAccumulator {
             return Err(Refusal::InvalidMultiplicity);
         }
         let work_scale = self.scale.max(scale);
-        let base_total = if work_scale > self.scale {
-            let factor = 10_u128
-                .checked_pow(u32::from(work_scale - self.scale))
-                .ok_or(Refusal::Overflow)?;
-            self.total.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
-        } else {
-            self.total
-        };
-        let raw_term = Signed256::mul_i128_i64(unscaled, delta);
-        let term = if work_scale > scale {
-            let factor = 10_u128
-                .checked_pow(u32::from(work_scale - scale))
-                .ok_or(Refusal::Overflow)?;
-            raw_term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
-        } else {
-            raw_term
-        };
+        let base_total = self
+            .total
+            .checked_mul_pow10(work_scale - self.scale)
+            .ok_or(Refusal::Overflow)?;
+        let term = Signed384::mul_i128_i64(unscaled, delta)
+            .checked_mul_pow10(work_scale - scale)
+            .ok_or(Refusal::Overflow)?;
         let mut next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
         let final_scale = if next_contributors == 0 {
             0
@@ -854,7 +866,7 @@ impl DecimalAccumulator {
         if next_contributors == 0 {
             self.scale = 0;
             self.contributors = 0;
-            self.total = Signed256::ZERO;
+            self.total = Signed384::ZERO;
             self.scale_counts = None;
             return Ok(());
         }
@@ -2101,6 +2113,31 @@ mod tests {
         dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], -1).unwrap();
         dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap();
         assert_eq!(ans, vec![Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Float(F64(1.5))]);
+
+        // 2b. F12-17 counterexamples #1 & #2: transient scale-38 row over 12.5 (scale 1)
+        // and over 6 * (10^38 - 1) (scale 0, which exceeded 256 bits) must overflow only
+        // while present and recover cleanly to exact pre-widening scale upon retraction.
+        let mut f12_17 = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
+        let max_dec = 10_i128.pow(38) - 1;
+        f12_17.change(1, &[Cell::Decimal { scale: 1, unscaled: 125 }], 1).unwrap();
+        f12_17.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], 1).unwrap();
+        assert_eq!(f12_17.finish(None, |_, _, _| panic!("40-digit sum must overflow")), Err(Refusal::Overflow));
+        f12_17.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], -1).unwrap();
+        let mut recovered_12_5 = Vec::new();
+        f12_17.finish(None, |_, cells, w| if w > 0 { recovered_12_5 = cells.to_vec(); }).unwrap();
+        assert_eq!(recovered_12_5, vec![Cell::Decimal { scale: 1, unscaled: 125 }]);
+
+        // Counterexample #2: 6 rows of (10^38 - 1) at scale 0 + transient 10^-38 at scale 38
+        // stays exact in Signed384 and recovers to exact max_dec once 5 big rows & scale-38 row retract.
+        let mut f12_17_big = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
+        f12_17_big.change(1, &[Cell::Decimal { scale: 0, unscaled: max_dec }], 6).unwrap();
+        f12_17_big.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], 1).unwrap();
+        assert_eq!(f12_17_big.finish(None, |_, _, _| panic!("must overflow at publish")), Err(Refusal::Overflow));
+        f12_17_big.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], -1).unwrap();
+        f12_17_big.change(1, &[Cell::Decimal { scale: 0, unscaled: max_dec }], -5).unwrap();
+        let mut recovered_big = Vec::new();
+        f12_17_big.finish(None, |_, cells, w| if w > 0 { recovered_big = cells.to_vec(); }).unwrap();
+        assert_eq!(recovered_big, vec![Cell::Decimal { scale: 0, unscaled: max_dec }]);
 
         // 3. Overflow on group 1 MUST NOT clear touched for sibling group 2; recovery publishes both.
         let mut ov = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
