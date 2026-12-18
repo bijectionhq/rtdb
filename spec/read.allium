@@ -1086,6 +1086,7 @@ entity TypedChangeFeed {
     -- A missing prior image on a delete gives no evidence that the prior row was absent.
     -- Projection retains place, id, valid interval, expiry, writer receipt, schema and erase markers and group order.
     -- Embedded limits charge selected images and hosted limits charge the encoded groups and selected streams.
+    -- Hosted interests share each projected slice of the same admitted touch and demand before encoding.
     -- One page-local Arrow stream per table and exact projection contains one entry for each distinct visible image.
     -- Full streams retain sparse null semantics and are distinct even from a projection naming all declared fields.
     -- Table-relative indices concatenate that table's streams in page order and must match the delivery's projection and address.

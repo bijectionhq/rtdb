@@ -221,6 +221,7 @@ async fn project_change_window<A>(
                 _ => None,
             };
             let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten();
+            let mut shared = None;
             for (interest, selection, read_as) in selected.into_iter().chain(ordinary) {
                 if read_as != scope { continue; }
                 if touch.at == read.after && read.after_event.is_some_and(|after| {
@@ -230,10 +231,12 @@ async fn project_change_window<A>(
                 }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
-                    HostedChange::Row(change) => change.clone()
-                        .select_valid(selection, read.interests.valid(interest), touch.visible, time.0,
-                            Some(&def.def), touch.masked_before, std::convert::identity)
-                        .map_err(|_| incomplete())?.map(HostedChange::Row),
+                    HostedChange::Row(row) => {
+                        let select = shared.get_or_insert_with(|| {
+                            row.shared_selection(touch.visible, time.0, &def.def, touch.masked_before)
+                        });
+                        select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?.map(HostedChange::Row)
+                    }
                     HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {

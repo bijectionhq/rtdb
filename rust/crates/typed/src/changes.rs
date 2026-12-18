@@ -1,7 +1,6 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
-use std::{borrow::Borrow, num::NonZeroU64, ops::Bound};
-use std::collections::BTreeSet;
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Bound, sync::Arc};
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
@@ -321,11 +320,21 @@ impl<Image> RowChange<Image> {
     }
 }
 
+type ProjectedImages<'a, Image> = BTreeMap<(&'a ChangeProjection, *const Row), Image>;
+
 impl<Image: Borrow<Row>> RowChange<Image> {
     /// Apply identical admission and image semantics to owned and shared changes.
-    pub fn select_valid<Output: From<Row>>(
+    pub fn select_valid<Output: From<Row> + Clone>(
         self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
         def: Option<&TableDef>, masked_before: bool, full: impl Fn(Image) -> Output,
+    ) -> Result<Option<RowChange<Output>>> {
+        self.select_valid_with(selection, valid, visible, at, def, masked_before, full, None)
+    }
+
+    fn select_valid_with<'a, Output: From<Row> + Clone>(
+        self, selection: &'a Selection, valid: ValidSelect, visible: bool, at: i64,
+        def: Option<&TableDef>, masked_before: bool, full: impl Fn(Image) -> Output,
+        mut images: Option<&mut ProjectedImages<'a, Output>>,
     ) -> Result<Option<RowChange<Output>>> {
         let incomplete = || Anomaly::from_code(Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
             "A projected change lacks required image evidence");
@@ -335,8 +344,12 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             return Err(incomplete());
         }
         let Some(change) = self.matching(selection, valid, visible, at, |image| image.borrow()) else { return Ok(None) };
-        let project = |image: Image| {
+        let mut project = |image: Image| {
             let row: &Row = image.borrow();
+            let key = (&selection.projection, std::ptr::from_ref(row));
+            if let Some(shared) = images.as_ref().and_then(|images| images.get(&key)) {
+                return Ok(shared.clone());
+            }
             let columns = match &selection.projection {
                 ChangeProjection::Ids => return Err(incomplete()),
                 ChangeProjection::Full if row.units.is_empty() => return Ok(full(image)),
@@ -353,14 +366,16 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                     }).collect::<Result<_>>()?
                 }
             };
-            Ok(Output::from(Row {
+            let projected = Output::from(Row {
                 id: row.id.clone(), place: row.place.clone(), valid: row.valid, expires: row.expires,
                 units: BTreeSet::new(), columns,
-            }))
+            });
+            if let Some(images) = &mut images { images.insert(key, projected.clone()); }
+            Ok(projected)
         };
         Ok(Some(RowChange {
             table: change.table, place: change.place, id: change.id,
-            before: change.before.into_iter().map(&project).collect::<Result<_>>()?,
+            before: change.before.into_iter().map(&mut project).collect::<Result<_>>()?,
             action: match change.action {
                 ChangeAction::Put(row) => ChangeAction::Put(project(row)?),
                 ChangeAction::Touched => ChangeAction::Touched,
@@ -370,6 +385,20 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                 ChangeAction::Schema => ChangeAction::Schema,
             },
         }))
+    }
+}
+
+impl RowChange<Arc<Row>> {
+    /// Share the projected payload across interests on one admitted touch.
+    /// Keep the originals alive for the lifetime of the cache and match each selection on them.
+    pub fn shared_selection<'a>(
+        &'a self, visible: bool, at: i64, def: &'a TableDef, masked_before: bool,
+    ) -> impl FnMut(&'a Selection, ValidSelect) -> Result<Option<Self>> + 'a {
+        let mut images = BTreeMap::new();
+        move |selection, valid| {
+            self.clone().select_valid_with(selection, valid, visible, at, Some(def), masked_before,
+                std::convert::identity, Some(&mut images))
+        }
     }
 }
 
@@ -527,6 +556,47 @@ mod tests {
         assert_eq!(delete.before[0].valid, before.valid);
         assert_eq!(delete.before[0].expires, before.expires);
         assert!(delete.before[0].units.is_empty());
+    }
+
+    #[test]
+    fn one_touch_shares_each_selected_slice_only_after_matching_each_interest() {
+        use crate::model::{ColumnDef, ColumnType};
+
+        let table = TableName::new("app", "products").unwrap();
+        let def = TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+        };
+        let selection = Selection {
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+            projection: ChangeProjection::Columns(["title".into()].into()),
+        };
+        let full = Selection { projection: ChangeProjection::Full, ..selection.clone() };
+        let leaving = Selection {
+            filter: Some(Filter::Compare {
+                column: Column::Field("title".into()), op: Compare::Eq, value: Value::Utf8("old".into()),
+            }),
+            ..selection.clone()
+        };
+        let row = |title: &str| Arc::new(Row {
+            id: vec![1], place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+            units: [b"private".to_vec()].into(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
+        });
+        let change = RowChange {
+            table, place: b"shop".to_vec(), id: vec![1], before: vec![row("old")], action: ChangeAction::Put(row("new")),
+        };
+        let mut select = change.shared_selection(true, 0, &def, false);
+        let first = select(&selection, ValidSelect::All).unwrap().unwrap();
+        let second = select(&selection, ValidSelect::All).unwrap().unwrap();
+        let exit = select(&leaving, ValidSelect::All).unwrap().unwrap();
+        let all = select(&full, ValidSelect::All).unwrap().unwrap();
+        let (ChangeAction::Put(left), ChangeAction::Put(right)) = (first.action, second.action) else { panic!() };
+        assert!(Arc::ptr_eq(&left, &right));
+        assert!(Arc::ptr_eq(&first.before[0], &exit.before[0]));
+        assert!(!Arc::ptr_eq(&first.before[0], &all.before[0]));
+        assert!(left.units.is_empty() && all.before[0].units.is_empty());
+        assert_eq!(exit.action, ChangeAction::Delete);
     }
 
     #[test]
