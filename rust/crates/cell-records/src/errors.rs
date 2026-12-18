@@ -78,6 +78,7 @@ pub const MOVE_IN_FLIGHT: Code = Code::new("rtdb.multi/move-in-flight", Kind::Un
 pub const MOVE_OWNER_UNENDED: Code = Code::new("rtdb.multi/move-owner-unended", Kind::Busy(BusyKind::Busy));
 pub const MOVE_TO: Code = Code::new("rtdb.multi/move-to", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MOVE_UNBOUND: Code = Code::new("rtdb.multi/move-unbound", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
 pub const NAME_TRANSITION: Code = Code::new("rtdb.directory/name-transition", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_A_NODE: Code = Code::new("rtdb.multi/not-a-node", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const NOT_FORKED_AT: Code = Code::new("rtdb.multi/not-forked-at", Kind::Conflict(ConflictKind::Conflict));

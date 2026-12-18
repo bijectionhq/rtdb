@@ -82,7 +82,7 @@ impl LifecycleActs {
             None => None,
         };
         if target_position == frontier && custody_edep.is_none() {
-            if keep_as.is_some() {
+            if kept.is_some() {
                 let (now_version, now_lsn, now_standing) = self.heads.read_standing(db).await?;
                 if now_version != version || now_lsn != lsn || now_standing != current {
                     return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved during pre-restore fork")));

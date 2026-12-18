@@ -87,8 +87,8 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "settlement measures the hold on the keepers and publishes its expiry with the decision": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+\\(_,_?\\s*upper\\)\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?;[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)\\.ok_or_else[\\s\\S]*?evidence\\.retain_until_micros\\s+=\\s+Some\\(until\\);\\s*\\}[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?",
-        "hold settlement uses the registered duration and the keepers' sealing time": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+\\(_,_?\\s*upper\\)\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?;\\s*let\\s+duration\\s+=\\s+i64::try_from\\(Duration::from_secs\\(evidence\\.retain_for\\)\\.as_micros\\(\\)\\)[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)"
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+upper\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?\\.hi_micros\\(\\);[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)\\.ok_or_else[\\s\\S]*?evidence\\.retain_until_micros\\s+=\\s+Some\\(until\\);\\s*\\}[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?",
+        "hold settlement uses the registered duration and the keepers' sealing time": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+upper\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?\\.hi_micros\\(\\);\\s*let\\s+duration\\s+=\\s+i64::try_from\\(Duration::from_secs\\(evidence\\.retain_for\\)\\.as_micros\\(\\)\\)[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)"
       }
     },
     {

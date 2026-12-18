@@ -13,7 +13,7 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
-use super::{LifecycleActs, SealOp, SealOutcome};
+use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_membership::membership::WriterAbsence;

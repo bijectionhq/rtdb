@@ -1209,7 +1209,7 @@ impl DataService {
             yield first;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                 service.check_replica_delivery(&admitted, &database).await?;
-                let view = delivery.lock().unwrap().take().map(|(view, _)| view);
+                let view = delivery.lock().unwrap().take().map(|(view, _, _)| view);
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     let authority = read_release(&admitted, &release).await?;

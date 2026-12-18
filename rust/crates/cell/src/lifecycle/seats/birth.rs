@@ -129,7 +129,7 @@ impl Seats {
 
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an
     /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
-    pub(super) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::DueMarker> {
+    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::DueMarker> {
         use rtdb_cell_due::due_queue::{DueKind, DueMarker};
         const UNBOUND_BIRTH_BOUND: std::time::Duration = std::time::Duration::from_secs(300);
 
@@ -147,22 +147,23 @@ impl Seats {
         Ok(marker)
     }
 
-    pub(super) async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
+    pub(crate) async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
         let _ = self.registers.timers().clear(marker).await;
         Ok(())
     }
 
     /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, so storage disposal
     /// sweeps its birth object, unlinks its lineage entry, and releases its parent's birth reference.
-    pub(super) async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
+    pub(crate) async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
         use rtdb_cell_due::due_queue::{DueKind, DueMarker};
         let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Dispose, db);
         self.registers.timers().arm(&marker, self.node.as_str()).await
     }
 
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
-    pub(super) async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
-        let store = self.databases.opener().buffers().object_store();
+    pub(crate) async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
         let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
         Ok(manifest.born_of
             .filter(|parent| parent.birth == rtdb_lineage::lineage::Birth::DeclaredLoss)

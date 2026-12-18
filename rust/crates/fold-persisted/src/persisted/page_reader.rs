@@ -1940,7 +1940,7 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
         .fold(metadata_bytes, usize::saturating_add)
 }
 
-fn page_buffer(bytes: CacheLease) -> Buffer {
+pub fn page_buffer(bytes: CacheLease) -> Buffer {
     // A cached page must release the rest of a whole object when the query is done reading it.
     if bytes.is_partial_allocation() { Buffer::from(bytes.as_slice().to_vec()) }
     else { Buffer::from(Bytes::from_owner(bytes)) }

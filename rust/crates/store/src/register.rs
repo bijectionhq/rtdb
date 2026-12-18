@@ -413,14 +413,14 @@ impl<'de> Deserialize<'de> for WriteId {
 }
 
 /// A register value as read, paired with the provider tag a CAS or tagged delete expects.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tagged<T> {
     pub value: T,
     pub tag: Tag,
 }
 
 /// A register value as read, paired with both its provider tag and its stored [`WriteId`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identified<T> {
     pub value: T,
     pub tag: Tag,
@@ -438,7 +438,7 @@ impl<T> Identified<T> {
 }
 
 /// Result of a conditional tag-checked read carrying the stored [`WriteId`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdentifiedRead<T> {
     Missing,
     Unchanged,

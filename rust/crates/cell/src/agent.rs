@@ -387,7 +387,7 @@ impl Agent {
             let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
-                registers.control_records().with_route_control(Arc::clone(&route_control)), reporter, node_heads,
+                registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_records::records::RoutePublication>), reporter, node_heads,
                 databases.opener().legal_erasure_bound(),
             ));
             NodeServing::new(

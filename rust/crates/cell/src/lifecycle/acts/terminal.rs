@@ -141,7 +141,7 @@ impl LifecycleActs {
             require_terminal_standing(db, &parked_standing, &decision)?;
         }
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
-            let (_, upper) = self.heads.fork_time().await?;
+            let upper = self.heads.fork_time().await?.hi_micros();
             let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;

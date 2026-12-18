@@ -5024,7 +5024,7 @@ async fn eval_index_only_rows(
 
         let mut single_row;
         let mut multi_rows;
-        let decoded_iter: &mut dyn Iterator<Item = (VersionId, Row)> = match extra_group {
+        let decoded_iter: &mut (dyn Iterator<Item = (VersionId, Row)> + Send) = match extra_group {
             None => {
                 entries_scanned += 1;
                 single_row = Some(decode_one(first.entry)?).into_iter();

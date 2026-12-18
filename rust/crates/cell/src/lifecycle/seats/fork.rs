@@ -187,7 +187,8 @@ impl Seats {
         marker.id = format!("{child}.{}", attempt.simple());
         let payload = format!("{parent}:{attempt}:{expires_at}");
         self.registers.timers().arm_named(&marker, self.node.as_str(), Some(&payload)).await?;
-        let store = self.databases.opener().buffers().object_store();
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
         rtdb_lineage::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
         Ok(ArmedForkEdge { parent, child, attempt, marker })
     }

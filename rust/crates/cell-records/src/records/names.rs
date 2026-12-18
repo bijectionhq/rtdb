@@ -25,7 +25,7 @@ pub enum RouteClaim {
 }
 
 fn name_taken(name: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} is bound to another database"))
+    Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{name} is bound to another database"))
         .with_context("name", name.to_string().into())
 }
 
@@ -753,7 +753,7 @@ mod tests {
             (Err(error), Ok(())) => (second, first, error),
             results => panic!("expected exactly one claimant, got {results:?}"),
         };
-        assert_eq!(refusal.code, rtdb_writer::errors::NAME_TAKEN);
+        assert_eq!(refusal.code, crate::errors::NAME_TAKEN);
         let by_name = records.read_named_route(&cell, "orders").await.unwrap().unwrap();
         let by_id = records.read_route(&cell, winner).await.unwrap().unwrap();
         let route_key = records.route_key(&cell, winner).unwrap();
