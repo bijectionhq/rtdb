@@ -1051,6 +1051,10 @@ It consults no statistic, so an absent or stale estimate cannot steer it and a s
 Every access returns a probe's run in right index order, so pairs, their order, positions, refusals and the probes the read set covers are unchanged.
 All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.
 
+`rtdb_typed::query::join_traversal::JoinTraversal` consolidates the passive bounded DFS traversal across both grouped aggregates (`JoinReduction`) and partitioned windows (`WindowConsumer` / `PartitionWindow`).
+Each intermediate level holds at most one `SIDE_LIMIT`-bounded `Tuples` window under its own `HoldAdmission`, anchors mid-run splits to at most one page of replay, and drops batch holds before descending.
+The terminal relationship streams surviving `(left, right)` pairs directly into the `JoinConsumer` without materializing extended tuples, validating parent and emission order fail-closed on open and evaluating ON predicates before matching and the final staged predicate once after matching.
+
 ### Maintained relational delta execution
 
 `rtdb_typed::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps over componentwise `JoinKey` (1 to 8 plain or computed `ScalarExpr` left keys, `Standard` or `NullSafe` equality, optional `require_present` outer-flattening guard), staged `TuplePredicate` (including 3-valued `TuplePredicate::Expr`) filters, computed `group_by` dimensions and exact `Groups` accumulators (counts, exact integer/floating `LinearSum`, exact signed 256-bit uniform-scale decimal sums with retractions, and relation-order extrema).

@@ -63,6 +63,9 @@
 -- Partition-seek pages scanning past empty or filtered partitions bound per-page base window work and advance their continuation strictly forward.
 -- Non-seekable complete group pages slice an immutable ordered snapshot by group key, so retried and concurrent reads at one cursor return identical pages and never mutate shared state.
 -- Repeated reply-byte splits inside one duplicate right run preserve an incrementally extendable rolling prefix commitment anchored to the latest right-index continuation so replay stays bounded to at most one page.
+-- Grouped equality joins and partitioned windows share one passive bounded RTDB traversal over zero to seven relationships, validating parent and emission order fail-closed before reading any partner.
+-- Each intermediate level holds at most one bounded tuple window, anchors mid-run splits to at most one page of replay, releases batch holds before descending, and drops every hold on refusal, over-bound or cancellation.
+-- The terminal relationship streams surviving pairs directly into the aggregate or window consumer without materializing extended tuples, evaluating ON predicates before matching and the final staged predicate once after matching while still counting dropped pairs as folded work.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.

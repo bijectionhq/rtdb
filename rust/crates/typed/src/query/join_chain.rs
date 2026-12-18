@@ -468,6 +468,46 @@ impl Tuples {
         Ok(Self { rows, present, held: bytes })
     }
 
+    /// Like [`Self::extend`], borrowing right rows (for example from a
+    /// [`MaterializedRight`](super::equijoin::MaterializedRight)) so callers avoid
+    /// cloning an intermediate right-row vector before charging the composed window.
+    pub fn extend_refs(
+        &self, relation: usize, pairs: &[(usize, Option<&JoinedRow>)], budget: &mut impl Admission,
+    ) -> Result<Self> {
+        if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
+        }
+        let slot_size = u64::try_from(size_of::<JoinedRow>())
+            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
+            let left_bytes = checked_fields_bytes(&self.rows[*left])?;
+            let right_bytes = match right {
+                Some(row) => u64::try_from(qualified_bytes(relation, row))
+                    .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?,
+                None => 0,
+            };
+            checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
+        })?;
+        budget.charge(bytes)?;
+        let mut rows = Vec::with_capacity(pairs.len());
+        let mut present = Vec::with_capacity(pairs.len());
+        for &(left, right) in pairs {
+            let mut mask = self.present[left];
+            if right.is_some() && relation < 8 {
+                mask |= 1u8 << relation;
+            }
+            let mut tuple = self.rows[left].clone();
+            if let Some(row) = right {
+                for (field, value) in row {
+                    tuple.insert(column(relation, field), value.clone());
+                }
+            }
+            rows.push(tuple);
+            present.push(mask);
+        }
+        Ok(Self { rows, present, held: bytes })
+    }
+
     pub fn rows(&self) -> &[JoinedRow] {
         &self.rows
     }

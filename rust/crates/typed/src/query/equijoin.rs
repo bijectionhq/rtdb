@@ -231,7 +231,7 @@ pub struct Column {
 
 impl Column {
     /// The column's value in a pair. A missing field or partner is null.
-    fn of<'r>(&self, left: &'r JoinedRow, right: Option<&'r JoinedRow>) -> &'r Value {
+    pub fn of<'r>(&self, left: &'r JoinedRow, right: Option<&'r JoinedRow>) -> &'r Value {
         let row = match self.side {
             Side::Left => Some(left),
             Side::Right => right,
@@ -436,6 +436,29 @@ impl JoinReduction {
     /// Groups admitted so far.
     pub fn groups(&self) -> usize {
         self.groups.len()
+    }
+
+    /// True iff this reduction carries its own `on_predicate` or `matching` predicate.
+    /// When driven by [`super::join_traversal::JoinTraversal`], predicates live on the
+    /// traversal alone so fallible expressions are never evaluated twice.
+    pub fn has_predicates(&self) -> bool {
+        self.on_predicate.is_some() || self.matching.is_some()
+    }
+
+    /// Fold one emitted terminal pair directly into this reduction without materializing
+    /// an extended tuple. Returns [`Fold::OverBound`] if admitting the pair's group
+    /// would exceed the declared group limit.
+    pub fn fold_pair(
+        &mut self,
+        left: &JoinedRow,
+        right: Option<&JoinedRow>,
+        budget: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        if self.pair(left, right, budget)? {
+            Ok(Fold::Folded(()))
+        } else {
+            Ok(Fold::OverBound)
+        }
     }
 
     /// Fold one pair, given its left row and its partner's row, if any.
