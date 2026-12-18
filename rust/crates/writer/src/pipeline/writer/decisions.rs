@@ -2117,6 +2117,9 @@ mod tests {
         db.writes().adapter_submit(epoch, [4; 32],
             typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
             DecisionVisibility::unrestricted()).await.unwrap();
+        db.writes().adapter_submit(epoch, [4; 32],
+            typed_submit(id, 9, vec![typed_put(b"p1", b"seed", b"seed", 0)], None),
+            DecisionVisibility::unrestricted()).await.unwrap();
         let claims = VerifiedClaims::default();
         cell.at(20_000);
         let stamp = db.db_log.seat().unwrap().prepare_witness().await.unwrap();
@@ -2124,7 +2127,7 @@ mod tests {
         let mut batch = Vec::new();
         for n in 2..8 {
             let req = GuardedWrite::adapter_admitted([4; 32],
-                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], None),
+                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
                 DecisionVisibility::unrestricted());
             let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
