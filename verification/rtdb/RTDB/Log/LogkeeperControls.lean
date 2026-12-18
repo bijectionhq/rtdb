@@ -59,6 +59,25 @@ theorem quorum_at_cutoff_is_too_late :
     decide
   exact late (_root_.Logkeeper.DurableTime.durable_mono (show w ≤ 249 by omega) durable)
 
+open _root_.Logkeeper.DurableTime (Answer ClockBounds OnlineBounds)
+open _root_.Logkeeper.Composition (FreshPostSyncRound)
+
+/-- A zero nonce or an origin before the acknowledgement rules out a
+fresh round. A genuine fresh round can still miss a strict cutoff. -/
+theorem stale_or_late_round_cannot_certify_range
+    {known origin finished cutoff : Int} {members : List Nat} {answers : List Answer}
+    {nonce f elapsed : Nat} {signedAt : Answer → Int} {bad : Nat → Bool}
+    {policy : ClockBounds} {bounds : OnlineBounds}
+    (invalid : nonce = 0 ∨ origin < known ∨ bounds.latestBeginUs = cutoff) :
+    ¬ (FreshPostSyncRound known members answers nonce f elapsed signedAt bad policy
+         origin finished bounds ∧ bounds.latestBeginUs < cutoff) := by
+  rintro ⟨round, early⟩
+  rcases invalid with zero | before | equal
+  · exact round.nonzeroNonce zero
+  · have ordered := round.postSync.le
+    omega
+  · omega
+
 theorem committed_position_survives_port_projection :
     ∃ (s : Sys Nat Unit Nat Nat) (reached : Reachable chain [] s)
       (response : VerifiedPage chain [] s)

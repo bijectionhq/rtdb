@@ -123,6 +123,13 @@ theorem page_records [DecidableEq K]
   simpa [Page.records, VerifiedPage.page, VerifiedPage.view, view] using
     (page_record_committed injective reachable response i rightBound).1
 
+private theorem committed_prefix {state : Sys Nat W R X} {seg p last : Nat}
+    (endCommit : Committed state seg last) (covered : p ≤ last) :
+    Committed state seg p := by
+  obtain ⟨gen, present, votes, quorum, accepted⟩ := endCommit
+  exact ⟨gen, present, votes, quorum, fun k member vote =>
+    Nat.le_trans covered (accepted k member vote)⟩
+
 /-- A single writer fact at the end of a group covers interior records of
 that segment. Each member that accepted the end accepted those positions
 too. The lower bound excludes positions belonging to an earlier segment. -/
@@ -136,14 +143,62 @@ theorem acknowledged_range_survives
     {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
     history later p = sent p := by
   obtain ⟨_, installed⟩ := ack.installed injective
-  obtain ⟨gen, present, votes, quorum, accepted⟩ := ack.committed injective
-  have committed : Committed before op.seg p :=
-    ⟨gen, present, votes, quorum, fun k member vote =>
-      Nat.le_trans covered (accepted k member vote)⟩
+  have committed := committed_prefix (ack.committed injective) covered
   have positive : 0 < p := Nat.le_trans
     (_root_.Logkeeper.Ideal.Export.gen_base_pos ack.trace.reachable ack.hasGen) localSlot
   have kept := effective_is_history injective ack.trace.reachable installed committed positive run unlost
   exact kept.trans (ack.content_unique injective digest p positive covered).symm
+
+/-- Locate the evidence for an interior record without assuming a page was
+returned. A live segment needs a surviving untrimmed member and its key.
+Trim or key erasure can leave a verified checkpoint at an earlier cut.
+After erasure no bound on member wipes is required. Fetching the checkpoint
+or serving an RPC still requires retention and progress outside this model. -/
+theorem acknowledged_range_readable
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    {tenure : WriterFaithfulTenure before} {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
+    (few : later.erased op.seg = false → ¬ Quorum ack.gen.members (fun k => later.gone k op.seg))
+    {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
+    history later p = sent p ∧
+      ((SegmentOpenable later op.seg p ∧
+        _root_.Logkeeper.Ideal.Export.OpenableReadable later op.seg p) ∨
+        CheckpointCovers H d0 later p) := by
+  refine ⟨acknowledged_range_survives injective ack digest run unlost localSlot covered, ?_⟩
+  have reached := run.reachable ack.trace.reachable
+  have inv := reachable_inv injective reached
+  have committed := run.keeps_commit injective ack.trace.reachable
+    (committed_prefix (ack.committed injective) covered)
+  have readable : SuccessorReadable H d0 later op.seg p := by
+    cases erased : later.erased op.seg with
+    | true =>
+      obtain ⟨sr, seal⟩ := (reachable_kinv reached).erased_sealed op.seg erased
+      exact Or.inr ((reachable_historyInv injective reached).erased_covered op.seg sr p
+        erased seal (inv.committed_le_E seal committed))
+    | false =>
+      obtain ⟨_, installed⟩ := ack.installed injective
+      have present := run.keeps_genesis ack.hasGen
+      rcases inv.current_or_sealed (run.keeps_installed installed) with hot | ⟨sr, seal⟩ | ⟨_, lost⟩
+      · exact hot_committed_successor_readable injective reached hot present localSlot
+          committed (few erased)
+      · obtain ⟨gen, _, _, named, _, _, _, read⟩ :=
+          sealed_prefix_successor_readable injective reached seal
+        have same : gen = ack.gen := Option.some.inj (named.symm.trans present)
+        subst gen
+        refine read later .refl ?_ p localSlot (inv.committed_le_E seal committed)
+        intro wiped
+        apply few erased
+        refine wiped.mono fun _ _ vote => ?_
+        simp only [Bool.and_eq_true] at vote
+        exact vote.1
+      · rw [unlost] at lost
+        contradiction
+  rcases readable with direct | checkpoint
+  · exact Or.inl ⟨direct, _root_.Logkeeper.Ideal.Export.segment_openable_opens_records reached direct⟩
+  · exact Or.inr checkpoint
 
 /-- A retained successor page can overlap only part of the acknowledged group.
 The offset is relative to that page, even after the writer changes. -/
@@ -210,17 +265,24 @@ theorem acknowledged_range_before_cutoff
     (∀ later, Steps H d0 before later → later.lost op.seg = none →
       ∀ p, ack.gen.base ≤ p → p ≤ op.pos → history later p = sent p) ∧
     (∀ other, chainTo H d0 other op.pos = op.chainDigest → Agree other sent op.pos) ∧
-    (export_ideal_faithful injective ack.trace.reachable tenure segOf).effective
-      (tenure.writerKey ack.gen.writer) ack.tenure op.pos ∧
+    (∀ p, ack.gen.base ≤ p → p ≤ op.pos →
+      (export_ideal_faithful injective ack.trace.reachable tenure segOf).effective
+        (tenure.writerKey ack.gen.writer) ack.tenure p) ∧
     bounds.policyFloor = policy ∧ bounds.bounds.Covers policy ∧
     (∀ a ∈ answers, bounds.bounds.Covers a.bounds) := by
-  obtain ⟨distinct, ⟨w, lt, durable⟩, _, unique, effective, floorEq, covers, signed⟩ :=
+  obtain ⟨distinct, ⟨w, lt, durable⟩, _, unique, _, floorEq, covers, signed⟩ :=
     effective_append_durable_round injective ack round early segOf
   have same := unique sent digest
+  obtain ⟨ti, installed⟩ := ack.installed injective
   refine ⟨distinct, ⟨w, lt, ?_⟩,
     fun _ run unlost _ lower upper =>
       acknowledged_range_survives injective ack digest run unlost lower upper,
-    fun other eq => (unique other eq).trans same.symm, effective, floorEq, covers, signed⟩
+    fun other eq => (unique other eq).trans same.symm,
+    fun _ lower upper =>
+      ⟨op.seg, ti, ack.gen, installed,
+        tenure.ownerMatchesGenesis op.seg ti ack.gen installed ack.hasGen,
+        ack.tenureMatches.symm, ack.hasGen, lower, committed_prefix (ack.committed injective) upper⟩,
+    floorEq, covers, signed⟩
   intro p lower upper
   rw [chainTo_congr H d0 (same.mono upper)]
   refine Nat.le_trans durable (List.countP_mono_left ?_)

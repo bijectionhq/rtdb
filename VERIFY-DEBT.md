@@ -1125,3 +1125,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   For the authorized proof pass run `cd verification/rtdb && lake build RTDB.Log.Logkeeper RTDB.System.Multi.Logkeeper`.
   The argument restricts a single final tenure assignment to the actual earlier installation prefix.
   Relating that assignment to persisted opening versions and authenticated roll edges still needs the implementation binding.
+- fix(proof): derive keeper or checkpoint coverage for an acknowledged range (P8-11).
+  For the authorized proof pass run `cd verification/rtdb && lake build RTDB.Log.Logkeeper RTDB.Log.LogkeeperControls RTDB.System.Multi.Logkeeper`.
+  The model requires no declared loss of the segment and fewer than a quorum of wipes until key erasure.
+  An earlier verified checkpoint alone gives no guarantee that a fetch completes. Retention, service progress,
+  the actual verified group binding and the clock witness selection still need separate evidence.
