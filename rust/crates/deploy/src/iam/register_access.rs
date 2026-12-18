@@ -3,7 +3,7 @@
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::issuer_records::{PoolDomainRecord, accounts::CELL_ACCOUNTS};
 use rtdb_log::scoped_head::HeadCensus;
-use rtdb_store::register::RegisterFamily;
+use rtdb_store::register::{GrantClass, RegisterFamily};
 
 use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, register_resource};
 
@@ -72,6 +72,66 @@ pub(super) fn issuer() -> Vec<Statement> {
     }).collect()
 }
 
+/// PascalCase SID stem derived from a kebab-case register family name
+/// (e.g., `"receipt-sweep"` -> `"ReceiptSweep"`, `"principal-receipt-birth-floor"` -> `"PrincipalReceiptBirthFloor"`).
+pub(super) fn family_sid_stem(family: &str) -> String {
+    let mut stem = String::with_capacity(family.len());
+    for part in family.split('-') {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            stem.extend(first.to_uppercase());
+            stem.push_str(chars.as_str());
+        }
+    }
+    stem
+}
+
+/// Derives explicit bucket-policy Control-only access, swap, and deletion denials directly from a
+/// `GrantClass::CellControlOnly` [`RegisterFamily`] declaration and its [`WriteDiscipline`].
+///
+/// Every `CellControlOnly` register family—including `ReceiptSweep`, `PrincipalReceiptBirth`,
+/// `PrincipalReceiptBirthFloor`, `AuthorityCut`, `RegionImport`, and any future `CellControlOnly`
+/// progress register added to `ControlFamily::ALL`—automatically inherits matching bucket denials:
+/// - `DenyForeign<Stem>Access` denies all non-Control reads/writes (and deletes when Control may delete);
+/// - `Deny<Stem>Swap` denies conditional replacement whenever `!discipline.allows_replace()`;
+/// - `Deny<Stem>Removal` denies object and version deletion unconditionally whenever `!discipline.allows_delete()`.
+pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement> {
+    if family.grant_class() != GrantClass::CellControlOnly {
+        return Vec::new();
+    }
+    let stem = family_sid_stem(family.family());
+    let resource = cell_family(family).resource();
+    let discipline = family.write_discipline();
+    let foreign_actions = if discipline.allows_delete() {
+        vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+    } else {
+        vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
+    };
+    let mut out = vec![Statement::deny(
+        &format!("DenyForeign{stem}Access"),
+        foreign_actions,
+        vec![resource.clone()],
+        Condition::OutsideControl,
+    )];
+    if !discipline.allows_replace() {
+        out.push(Statement::deny(
+            &format!("Deny{stem}Swap"),
+            vec!["s3:PutObject"],
+            vec![resource.clone()],
+            Condition::CompareAndSwap,
+        ));
+    }
+    if !discipline.allows_delete() {
+        out.push(Statement::deny(
+            &format!("Deny{stem}Removal"),
+            vec!["s3:DeleteObject", "s3:DeleteObjectVersion"],
+            vec![resource],
+            None,
+        ));
+    }
+    out
+}
+
 pub(super) fn bucket_denials() -> Vec<Statement> {
     let mut statements: Vec<_> = [
         (&REVOCATION, "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
@@ -88,23 +148,21 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
             delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None)),
         ].into_iter().flatten()
     }).collect();
-    let receipt_birth = cell_family(ControlFamily::PrincipalReceiptBirth.declaration());
-    let receipt_birth_floor = cell_family(ControlFamily::PrincipalReceiptBirthFloor.declaration()).resource();
-    let authority_cut = cell_family(ControlFamily::AuthorityCut.declaration()).resource();
-    statements.splice(3..3, [
-        Statement::deny("DenyForeignPrincipalReceiptBirthAccess",
-            vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
-            vec![receipt_birth.resource()], Condition::OutsideControl),
-        Statement::deny("DenyPrincipalReceiptBirthSwap", vec!["s3:PutObject"],
-            vec![receipt_birth.resource()], Condition::CompareAndSwap),
-        Statement::deny("DenyForeignPrincipalReceiptBirthFloorAccess",
-            vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
-            vec![receipt_birth_floor.clone()], Condition::OutsideControl),
-        Statement::deny("DenyPrincipalReceiptBirthFloorRemoval",
-            vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![receipt_birth_floor], None),
-        Statement::deny("DenyForeignAuthorityCutAccess", vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
-            vec![authority_cut.clone()], Condition::OutsideControl),
-        Statement::deny("DenyAuthorityCutRemoval", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![authority_cut], None),
-    ]);
+    let mut control_only = Vec::new();
+    for family in ControlFamily::ALL {
+        let declaration = family.declaration();
+        if declaration.grant_class() != GrantClass::CellControlOnly {
+            continue;
+        }
+        if matches!(family, ControlFamily::AuthorityCut) {
+            let authority_cut = cell_family(ControlFamily::AuthorityCut.declaration()).resource();
+            control_only.push(Statement::deny("DenyForeignAuthorityCutAccess", vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
+                vec![authority_cut.clone()], Condition::OutsideControl));
+            control_only.push(Statement::deny("DenyAuthorityCutRemoval", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![authority_cut], None));
+        } else {
+            control_only.extend(cell_control_only_denials(declaration));
+        }
+    }
+    statements.splice(3..3, control_only);
     statements
 }

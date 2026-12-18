@@ -737,3 +737,113 @@ fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
     }
     assert!(!s3_allowed(&control, "s3:ListBucket", "arn:aws:s3:::foreign", &[("s3:prefix", "head/")]));
 }
+
+#[test]
+fn the_receipt_sweep_is_nondeletable_and_control_only() {
+    let family = ControlFamily::ReceiptSweep.declaration();
+    assert_eq!(family.grant_class(), GrantClass::CellControlOnly);
+    assert_eq!(family.write_discipline(), WriteDiscipline::Cas);
+    let resource = format!("{REGISTERS}/registers/{}*", family.prefix("c1", &[]).unwrap());
+    let bucket = section(None, "bucket");
+    let foreign = statement(&bucket, "DenyForeignReceiptSweepAccess");
+    let removal = statement(&bucket, "DenyReceiptSweepRemoval");
+    for deny in [&foreign, &removal] {
+        assert_eq!(deny["Effect"], "Deny");
+        assert_eq!(deny["Principal"], "*");
+        assert_eq!(strings(&deny["Resource"]), [resource.clone()]);
+    }
+    assert_eq!(strings(&foreign["Action"]), ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]);
+    assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    assert_eq!(strings(&removal["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+    assert!(removal.get("Condition").is_none());
+
+    let key = format!("{REGISTERS}/registers/{}", family.key("c1", &["pools"]).unwrap());
+    let control = [section(None, "control"), bucket.clone()].concat();
+    let control_ctx = [("aws:SecureTransport", "true"), ("aws:PrincipalArn", CONTROL_ROLE)];
+    let control_cas = [control_ctx[0], control_ctx[1], ("s3:if-match", "\"etag-1\"")];
+    let control_create = [control_ctx[0], control_ctx[1], ("s3:if-none-match", "*")];
+    assert!(s3_allowed(&control, "s3:GetObject", &key, &control_ctx));
+    assert!(s3_allowed(&control, "s3:PutObject", &key, &control_cas));
+    assert!(s3_allowed(&control, "s3:PutObject", &key, &control_create));
+    assert!(!s3_allowed(&control, "s3:DeleteObject", &key, &control_ctx));
+    assert!(!s3_allowed(&control, "s3:DeleteObjectVersion", &key, &control_ctx));
+
+    for (pool, role, arn) in [
+        (Some("p1"), "node", "arn:aws:iam::1:role/rtdb.c1.p1.node"),
+        (Some("p1"), "follower", "arn:aws:iam::1:role/rtdb.c1.p1.follower"),
+        (Some("p1"), "worker", "arn:aws:iam::1:role/rtdb.c1.p1.worker"),
+        (None, "ingress", "arn:aws:iam::1:role/rtdb.c1.ingress"),
+        (None, "issuer", "arn:aws:iam::1:role/rtdb.c1.issuer"),
+    ] {
+        let effective = [section(pool, role), bucket.clone()].concat();
+        let ctx = [("aws:SecureTransport", "true"), ("aws:PrincipalArn", arn)];
+        let cas = [ctx[0], ctx[1], ("s3:if-match", "\"etag-1\"")];
+        assert!(!s3_allowed(&effective, "s3:GetObject", &key, &ctx), "{role} must not read ReceiptSweep");
+        assert!(!s3_allowed(&effective, "s3:PutObject", &key, &cas), "{role} must not write ReceiptSweep");
+        assert!(!s3_allowed(&effective, "s3:DeleteObject", &key, &ctx), "{role} must not delete ReceiptSweep");
+    }
+}
+
+#[test]
+fn every_cell_control_only_family_inherits_declaration_driven_denials_including_future_registers() {
+    use rtdb_store::register::RegisterFamily;
+
+    let bucket = section(None, "bucket");
+    let mut covered = 0usize;
+    for family in ControlFamily::ALL {
+        let decl = family.declaration();
+        if decl.grant_class() != GrantClass::CellControlOnly {
+            continue;
+        }
+        covered += 1;
+        let stem = super::register_access::family_sid_stem(decl.family());
+        let expected_resource = format!("{REGISTERS}/registers/{}*", decl.prefix("c1", &[]).unwrap());
+        let foreign = statement(&bucket, &format!("DenyForeign{stem}Access"));
+        assert_eq!(foreign["Effect"], "Deny");
+        assert_eq!(strings(&foreign["Resource"]), [expected_resource.clone()]);
+        assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+
+        if !decl.write_discipline().allows_replace() {
+            let swap = statement(&bucket, &format!("Deny{stem}Swap"));
+            assert_eq!(swap["Effect"], "Deny");
+            assert_eq!(strings(&swap["Action"]), ["s3:PutObject"]);
+            assert_eq!(strings(&swap["Resource"]), [expected_resource.clone()]);
+            assert_eq!(swap["Condition"]["Null"]["s3:if-match"], "false");
+        }
+        if !decl.write_discipline().allows_delete() {
+            let removal = statement(&bucket, &format!("Deny{stem}Removal"));
+            assert_eq!(removal["Effect"], "Deny");
+            assert_eq!(strings(&removal["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+            assert_eq!(strings(&removal["Resource"]), [expected_resource]);
+            assert!(removal.get("Condition").is_none());
+        }
+    }
+    assert!(covered >= 5, "expected ReceiptSweep, PrincipalReceiptBirth, PrincipalReceiptBirthFloor, AuthorityCut, RegionImport");
+
+    // Ensure the explicit AuthorityCut statements remain 100% identical to the declaration-driven generator.
+    let generated_cut = super::register_access::cell_control_only_denials(ControlFamily::AuthorityCut.declaration());
+    let emitted_cut: Vec<_> = super::register_access::bucket_denials()
+        .into_iter()
+        .filter(|s| s.sid == "DenyForeignAuthorityCutAccess" || s.sid == "DenyAuthorityCutRemoval")
+        .collect();
+    assert_eq!(emitted_cut, generated_cut);
+
+    // Synthetic future CellControlOnly registers across all four WriteDiscipline variants.
+    let owner = ControlFamily::ReceiptSweep.declaration().owner();
+    let cases = [
+        (WriteDiscipline::CreateOnly, vec!["DenyForeignFutureProgressAccess", "DenyFutureProgressSwap", "DenyFutureProgressRemoval"]),
+        (WriteDiscipline::CreateThenDelete, vec!["DenyForeignFutureProgressAccess", "DenyFutureProgressSwap"]),
+        (WriteDiscipline::Cas, vec!["DenyForeignFutureProgressAccess", "DenyFutureProgressRemoval"]),
+        (WriteDiscipline::CasThenDelete, vec!["DenyForeignFutureProgressAccess"]),
+    ];
+    for (discipline, expected_sids) in cases {
+        let synthetic = RegisterFamily::new(GrantClass::CellControlOnly, discipline, owner, "future-progress", 1);
+        let generated = super::register_access::cell_control_only_denials(synthetic);
+        let sids: Vec<&str> = generated.iter().map(|s| s.sid.as_str()).collect();
+        assert_eq!(sids, expected_sids, "discipline {discipline:?}");
+    }
+
+    // Non-CellControlOnly families emit no CellControlOnly denials.
+    let pool_mutable = RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, owner, "other-progress", 1);
+    assert!(super::register_access::cell_control_only_denials(pool_mutable).is_empty());
+}

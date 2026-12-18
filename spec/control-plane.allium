@@ -115,6 +115,7 @@
 -- Retained bindings therefore grow only for perpetual keys and unexpired bounded keys.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
+-- Every `GrantClass::CellControlOnly` register family declared in `ControlFamily::ALL` (including `ReceiptSweep`, `PrincipalReceiptBirth`, `PrincipalReceiptBirthFloor`, `AuthorityCut`, `RegionImport`, and any future `CellControlOnly` progress register) automatically inherits declaration-driven bucket denials in maintained IAM policy source restricting access to Control and denying swaps or removals forbidden by its `WriteDiscipline`.
 -- The directory is independent of database disposal.
 -- A fence lineage is identified by the Cell, the authenticated stable actor and a stable lineage name the caller chooses.
 -- The stable actor is the proved actor of the authenticated principal, never its grant: a key-only capability chain names CapabilityKey of its Cell and its first-delegated key, the same identity its tenant member, identity selectors and permit provenance use, and a proved local or OIDC account names its issuer-qualified identity.
