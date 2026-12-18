@@ -486,7 +486,15 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
         },
         through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
     };
-    let bytes = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap().object().encode().unwrap();
+    use logkeeper_contract::{Next, Record, SealEnvelope, Sealed, root_digest};
+    let log = cell.observer(CHILD);
+    let version = log.head().await.unwrap().version;
+    let next = Next::Hot { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
+    writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
+    let cold = ColdRoot::Root(root);
+    let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap()), Lsn(0)).unwrap();
+    let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp))).unwrap().object().encode().unwrap();
     root_object(CHILD, Lsn(7), 1, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
     let records = CollectionRecords::new(store.as_ref());
     let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));

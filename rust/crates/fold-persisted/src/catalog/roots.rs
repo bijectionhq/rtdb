@@ -712,13 +712,12 @@ mod tests {
             writer_history_floor: 0,
         };
         let through = logkeeper_contract::Lsn(root_lsn.0);
-        let image = crate::durable_roots::ColdImage::of(
-            &crate::durable_roots::ColdRoot::Root(crate::durable_roots::RootRef {
+        let image = crate::durable_roots::tests::births::certified_image(
+            PARENT, crate::durable_roots::RootRef {
                 root_publish: publish, through, last_masking: logkeeper_contract::Lsn(0), depth: meta.fork_depth(),
                 owed: Vec::new(),
-            }),
-            logkeeper_contract::RootBasis::Empty,
-        ).unwrap();
+            },
+        ).await;
         let bytes = image.object().encode().unwrap();
         crate::durable_roots::root_object(PARENT, through, 1, &bytes).unwrap()
             .write(catalogs.store.as_ref(), bytes).await.unwrap();

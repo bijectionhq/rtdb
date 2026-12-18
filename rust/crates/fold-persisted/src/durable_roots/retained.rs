@@ -221,8 +221,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
+    #[tokio::test]
+    async fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
         let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32], reference: None };
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
@@ -230,8 +230,9 @@ mod tests {
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let root = RootRef { root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
-        let exact = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Empty).unwrap();
-        let adjacent = ColdImage::of(&ColdRoot::Root(RootRef { through: Lsn(8), ..root }), RootBasis::Empty).unwrap();
+        use crate::durable_roots::tests::births::certified_image;
+        let exact = certified_image(registered.database, root.clone()).await;
+        let adjacent = certified_image(registered.database, RootRef { through: Lsn(8), ..root }).await;
         assert_eq!(registered.bind(&exact).unwrap().root_publish.frontier, Version(47));
         assert_eq!(registered.bind(&adjacent).unwrap_err().code, crate::errors::ROOT_MISMATCH);
     }

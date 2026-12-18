@@ -490,10 +490,20 @@ impl ColdImage {
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
     pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
-        let (through, last_masking) = match (root, &basis) {
-            (ColdRoot::Root(root), _) => (root.through, basis.checkpoint().map_or(root.last_masking, |cp| cp.last_masking)),
-            (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty) => (Lsn(0), Lsn(0)),
-            (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
+        let (through, last_masking) = Self::cut(root, &basis)?;
+        let image = Self { root: root.encode()?, basis, through, last_masking };
+        image.check_reference(root)?;
+        Ok(image)
+    }
+
+    fn cut(root: &ColdRoot, basis: &RootBasis) -> Result<(Lsn, Lsn)> {
+        Ok(match (root, basis) {
+            (ColdRoot::Root(_), _) => {
+                let cp = basis.checkpoint().ok_or_else(|| malformed("an owned root requires its checkpoint"))?;
+                (cp.through, cp.last_masking)
+            }
+            (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. }) => (Lsn(0), Lsn(0)),
+            (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. }) => {
                 if parent.db.db.0 != fork.parent.as_u128() || *cap != parent.through || cap.0 != fork.at {
                     return Err(malformed("a fork names another parent or physical cap"));
                 }
@@ -501,15 +511,12 @@ impl ColdImage {
                 (through, last_masking)
             }
             _ => return Err(malformed("a birth root is not on its birth basis")),
-        };
-        let image = Self { root: root.encode()?, basis, through, last_masking };
-        image.check_reference(root)?;
-        Ok(image)
+        })
     }
 
     fn require_owner(&self, db: Uuid) -> Result<()> {
-        if self.basis.checkpoint().is_some_and(|cp| cp.db.db.0 != db.as_u128()) {
-            return Err(malformed("a checkpoint belongs to another database"));
+        if self.basis.checkpoint().is_none_or(|cp| cp.db.db.0 != db.as_u128()) {
+            return Err(malformed("an owned image requires a checkpoint for this database"));
         }
         Ok(())
     }
@@ -539,6 +546,9 @@ impl ColdImage {
     /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
         let root = ColdRoot::decode(&self.root)?;
+        if Self::cut(&root, &self.basis)? != (self.through, self.last_masking) {
+            return Err(malformed("the head disagrees with its basis"));
+        }
         self.check_reference(&root)?;
         Ok(root)
     }
@@ -1612,7 +1622,7 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
@@ -1851,10 +1861,11 @@ mod tests {
     async fn two_publishers_roots_at_one_position_coexist_and_each_is_found_by_its_digest() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
-        let images: Vec<_> = [Lsn(0), Lsn(3)].into_iter().map(|last_masking| {
+        let mut images = Vec::new();
+        for last_masking in [Lsn(0), Lsn(3)] {
             let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0, owed: Vec::new() };
-            ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap()
-        }).collect();
+            images.push(births::certified_image(db, root).await);
+        }
         for (publisher, image) in [5, 6].into_iter().zip(&images) {
             let bytes = image.object().encode().unwrap();
             root_object(db, image.through, publisher, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
@@ -1878,14 +1889,14 @@ mod tests {
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
-            let image = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap();
+            let image = births::certified_image(db, root).await;
             let bytes = image.object().encode().unwrap();
             root_object(db, image.through, through, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
     }
 
-    mod births {
+    pub(crate) mod births {
         use std::sync::Arc;
         use std::time::Duration;
 
@@ -1967,8 +1978,18 @@ mod tests {
             assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
         }
 
-        /// `db`, born empty and awake with seven committed records.
         async fn seven_records(db: Uuid) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
+            records(db, 7).await
+        }
+
+        pub(crate) async fn certified_image(db: Uuid, root: RootRef) -> ColdImage {
+            let (_, _, writer) = records(db, root.through.0).await;
+            let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
+            let cp = writer.checkpoint(root.through, root_digest(&bytes), root.last_masking).unwrap();
+            ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(cp))).unwrap()
+        }
+
+        async fn records(db: Uuid, count: u64) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
             let world = MemoryLog::world(Duration::from_millis(50));
             let verifier = world.lock().unwrap().identities();
             let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
@@ -1981,8 +2002,10 @@ mod tests {
             crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
             let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
             let (_, writer) = wake_as(&log, created.version).await;
-            writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
-                .unwrap().await.unwrap();
+            if count > 0 {
+                writer.send(Lsn(1), (0..count).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
+                    .unwrap().await.unwrap();
+            }
             (store, log, writer)
         }
 
@@ -2027,6 +2050,15 @@ mod tests {
             let other = Uuid::from_u128(2);
             let copied = root_key(other, Lsn(7), 1, &bytes).unwrap();
             assert!(RootObject::stored(other, &copied, &bytes).is_err());
+            let mut unbacked = image.clone();
+            unbacked.basis = RootBasis::Empty;
+            let raw = unbacked.object().encode().unwrap();
+            let key_without_cp = root_key(db, image.through, 1, &raw).unwrap();
+            assert!(RootObject::stored(db, &key_without_cp, &raw).is_err());
+            assert!(unbacked.decode().is_err());
+            assert!(registered.bind(&unbacked).is_err());
+            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+            assert!(ColdImage::of_head(empty.root, image.basis.clone(), image.through, image.last_masking).decode().is_err());
             let mut altered = checkpoint.clone();
             altered.chain[0] ^= 1;
             assert!(registered.at_checkpoint(&altered).unwrap().image(&store).await.is_err());
