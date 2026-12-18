@@ -123,6 +123,12 @@
 -- A recorded refusal occupies its slot without application writes and may carry internal retirement work.
 -- A successful empty keyed batch still occupies its slot.
 -- A control with no such decision consumes its position without supplying a new receipt.
+-- On a nonempty successor boundary the first control names the fenced physical end and the last frozen transaction version.
+-- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
+-- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.
+-- A required SketchesDropped group consumes a further position before the root.
+-- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
+-- Register edits, deadline reservations and certified object writes consume no frame.
 -- Only the original decision uses its admission sample and resolved read round to justify the grant.
 -- Recovery never infers those inputs from a retained receipt.
 -- A missing read, unrecorded refusal or failed admission contributes no journal decision.
