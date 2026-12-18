@@ -34,13 +34,13 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, Versioned, root_digest};
+use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, Versioned, root_digest};
 use rtdb_fold_persisted::{
     catalog::roots,
-    durable_roots::{ColdRoot, RootRef, newest_object_through, publication::put_root},
+    durable_roots::{ColdRoot, RootRef, publication::put_root, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
-use rtdb_log::DatabaseLog;
+use rtdb_log::{DatabaseLog, segment_continuity::SegmentContinuation};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
@@ -62,8 +62,8 @@ impl WriterCore {
     /// records through `E` cannot be read now, or the head left `head`'s segment before an erase below `E` was marked;
     /// and [`crate::errors::ROOT_OVERTAKEN`] when erases kept landing while the root was derived. An owed erase whose
     /// entry, family fence or mark cannot be written refuses with that store's own code, and the next attempt resumes
-    /// it. No root is published on a refusal, and no root object is written unless the chain's erase jobs could
-    /// neither run nor be armed.
+    /// it. Return only the register winner, even after a competing recovery. If reading the winner fails
+    /// after publication, a retry resumes from the register.
     pub(crate) async fn writerless_boundary(&mut self, log: &DatabaseLog, head: &Versioned<Head>, epoch: u64) -> Result<Checkpoint> {
         let Head::Hot { genesis: hot, .. } = &head.value else {
             return Err(ambiguous("The database is not awake: a seal already fixed its durable point"));
@@ -76,9 +76,26 @@ impl WriterCore {
             return Err(ambiguous("The reader did not reach exactly the sealed segment's end"));
         }
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let sealed = seat.stand().tail.iter().find(|segment| segment.id == id).cloned()
-            .ok_or_else(|| ambiguous("The sealed segment is not in the reader's verified tail"))?;
-        let last_masking = self.sealed_last_masking(log, &sealed, end).await?;
+        let stand = seat.stand();
+        if &stand.segment.genesis != hot || end.0.checked_add(1) != Some(hot.base.0) {
+            return Err(ambiguous("The reader is not seated on the supplied boundary"));
+        }
+        if let Some(winner) = self.published_boundary(log, hot).await? {
+            return Ok(winner);
+        }
+        let sealed = match stand.tail.iter().find(|segment| segment.id == id) {
+            Some(segment) => segment.clone(),
+            None => {
+                // A pending object at E can supply replay state without visiting P.
+                // Its presence neither publishes it nor supplies P's signed genesis.
+                let predecessor = log.segments.predecessor(&stand.segment).await.map_err(rtdb_log::log_anomaly)?
+                    .ok_or_else(|| ambiguous("The boundary has no readable predecessor"))?;
+                hot.continuation_of(&predecessor.genesis, None, Some(log.verifier.as_ref()))
+                    .map_err(|_| ambiguous("The predecessor does not certify the reader's boundary"))?;
+                predecessor
+            }
+        };
+        let last_masking = self.sealed_last_masking(log, &sealed, end).await?.max(hot.masking_base);
         self.settle_sealed_erasure(log, &head.value, epoch).await?;
 
         let database = self.options.database;
@@ -97,13 +114,39 @@ impl WriterCore {
             let registered = (end.0, root.root_publish.root);
             records.add_root(database, epoch, registered, false).await?;
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
-            put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
+            put_root(store.as_ref(), database, epoch, &root, checkpoint).await?;
             self.cover_boundary().await?;
             records.add_root(database, epoch, registered, true).await?;
-            return Ok(checkpoint);
+            return self.published_boundary(log, hot).await?
+                .ok_or_else(|| ambiguous("The register no longer publishes a boundary checkpoint"));
         }
         Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
             "Erase ledger entries kept landing while the boundary root was derived; the recovery runs again later"))
+    }
+
+    /// A retry may have opened at E with an empty tail. Resolve the published
+    /// catalog independently of the object used for replay, including after a lost race.
+    async fn published_boundary(&self, log: &DatabaseLog, hot: &SegmentGenesis) -> Result<Option<Checkpoint>> {
+        let Predecessor::Segment { id, end, chain, .. } = &hot.predecessor else {
+            return Err(ambiguous("The hot segment continues no sealed segment"));
+        };
+        let Some(winner) = RegisteredRetainedRoot::newest_published(self.store.as_ref(), log.database()).await? else {
+            return Ok(None);
+        };
+        let (through, _) = winner.identity();
+        if through.0 < end.0 { return Ok(None); }
+        if through.0 > end.0 { return Err(ambiguous("A newer root overtook the boundary")); }
+        let (image, _) = winner.image(self.store.as_ref()).await?;
+        let RootBasis::Checkpoint(checkpoint) = image.basis else {
+            return Err(ambiguous("The published root has no owned checkpoint"));
+        };
+        if !checkpoint.db.same_database(&hot.db) || checkpoint.genesis().id() != *id
+            || checkpoint.through != *end || checkpoint.chain != *chain || checkpoint.last_masking < hot.masking_base
+            || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()
+        {
+            return Err(ambiguous("The published checkpoint disagrees with the sealed boundary"));
+        }
+        Ok(Some(*checkpoint))
     }
 
     /// Publishes what an erase committed at or below the sealed end still owes: its writer stopped before the masking
@@ -121,9 +164,9 @@ impl WriterCore {
     /// The family erases this database was born owing and has not resolved at the state it holds, which a root recovered
     /// without its writer carries on.
     pub(super) fn unresolved_birth_erases(&self) -> Vec<AppliedClosure> {
-        let Some(root) = &self.seat.opening_root else { return Vec::new() };
+        let Some(opening) = &self.seat.opening_root else { return Vec::new() };
         let unresolved = self.erasure_reader.current().unresolved();
-        root.owed().iter().filter(|owed| unresolved.iter()
+        opening.root.owed().iter().filter(|owed| unresolved.iter()
             .any(|erase| erase.issuer == owed.issuer.into_bytes() && erase.position == owed.position)).cloned().collect()
     }
 
@@ -188,14 +231,19 @@ impl WriterCore {
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases() })
     }
 
-    /// The last masking position at `end`, from the sealed segment's records alone (Logkeeper `masking_fold`, K4): from
-    /// the newest root object at or below `end` when it lies inside `sealed`, else from `sealed`'s masking base.
+    /// Resume K4 from the very image replay opened. Listing again can select another
+    /// attempt's marker or skip records that this reader actually replayed.
     async fn sealed_last_masking(&self, log: &DatabaseLog, sealed: &logkeeper_contract::SegmentRef, end: Lsn) -> Result<Lsn> {
-        let opened = newest_object_through(self.store.as_ref(), log.database(), Some(end)).await?;
-        let (mut last, mut next) = match opened {
-            Some(image) if image.through.0.saturating_add(1) >= sealed.genesis.base.0 => (image.last_masking, Lsn(image.through.0 + 1)),
-            _ => (sealed.genesis.masking_base, sealed.genesis.base),
-        };
+        let opened = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
+        let mut last = sealed.genesis.masking_base;
+        let mut next = sealed.genesis.base;
+        if let ColdRoot::Root(root) = &opened.root && root.through >= next {
+            if root.through > end || opened.last_masking > root.through {
+                return Err(ambiguous("The opening image is outside the sealed prefix"));
+            }
+            last = last.max(opened.last_masking);
+            next = Lsn(root.through.0.checked_add(1).ok_or_else(|| ambiguous("The opening position has no successor"))?);
+        }
         while next <= end {
             let want = usize::try_from(end.0 - next.0 + 1).unwrap_or(usize::MAX).min(logkeeper_contract::MAX_APPEND_RECORDS);
             let page = log.segments.read(sealed, next, want).await.map_err(|refusal| {

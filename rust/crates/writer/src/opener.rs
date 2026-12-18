@@ -490,7 +490,8 @@ impl DatabaseOpener {
     /// [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`], [`crate::errors::LOSS_BOUNDARY_PENDING`] and
     /// [`crate::errors::ROOT_OVERTAKEN`], the refusal of a store an owed erase's publication needs, or, when the open itself cannot
     /// read or verify the sealed segment, the reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`,
-    /// `GENESIS_MISSING` or the log's), always with no root published.
+    /// `GENESIS_MISSING` or the log's). A failed read of the register winner after publication leaves a
+    /// retryable published point. Only a verified winner is returned.
     pub async fn writerless_boundary(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>, epoch: u64,
     ) -> Result<logkeeper_contract::Checkpoint> {

@@ -748,6 +748,8 @@ rule RecoverWriterlessBoundary {
     -- The cell derives that point from sealed evidence alone (Logkeeper SPEC 4 WB1-WB4), under the declared loss's turn and after its quiet window:
     -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper Checkpoint::boundary over the fence the hot genesis carries.
     -- It reads no record above sealed_through and appends to no segment.
+    -- The masking fold resumes at the checked opening image's cut and outer marker inside the sealed segment, otherwise at its genesis.
+    -- Later listings cannot change the opening cut. Neither segment's masking floor may regress, and each page must advance without a gap or overflow.
     -- The projection is masked under every erase the lineage chain's ledgers acknowledged, those above sealed_through and those this database has not resolved included: a closed unit's versions are redacted, and the successor resolves the family erase in its own history.
     -- Nothing is projected where the ledgers cannot show what to mask.
     -- An erase committed at or below sealed_through whose masking mark never rose is finished first, with no writer (writer ErasureWork::finish_sealed_erasure).
@@ -765,6 +767,8 @@ rule RecoverWriterlessBoundary {
     -- It publishes under the hot segment's own writer epoch, so a loss refused NotLost leaves a live writer unfenced in the root register. The root is registered pending before its object lands and published after.
     -- A retry after the root is published finds the point covering and derives nothing. One before that derives it again: a pending root is no durable point.
     -- Recoveries that race publish one root at sealed_through: the first registered as published stays, and a later one's stays pending (CollectionRecords::add_root).
+    -- A retry and a publisher both resolve the register winner and check its stored checkpoint against the sealed predecessor, chain and masking floor.
+    -- A pending object at the boundary can supply replay state only. The reader still needs the verified predecessor to certify a new root.
     when: LossDeclaredBelowBoundary(log, recovered)
     requires: not log.terminal_sealed and not log.quarantined and recovered.value = log.sealed_through.value
 

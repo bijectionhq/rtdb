@@ -4031,8 +4031,28 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     let (below, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert!(!below.covers(hot.genesis.base), "no writer published a root at the sealed end");
 
-    let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    let mut reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+    // A competing object at the earlier cut carries the same signed chain and
+    // a different marker. Its listing cannot change this reader's replay.
+    use rtdb_fold_persisted::durable_roots::{newest_object, root_object};
+    let opened = newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let ColdRoot::Root(mut rival) = opened.decode().unwrap() else { panic!("expected the flushed root") };
+    assert!(opened.last_masking < opened.through && opened.through < end);
+    rival.last_masking = opened.through;
+    let rival = ColdRoot::Root(rival);
+    let RootBasis::Checkpoint(mut witness) = opened.basis else { panic!("expected the writer checkpoint") };
+    witness.root = root_digest(&rival.encode().unwrap());
+    witness.last_masking = opened.through;
+    witness.verify_evidence(handle.verifier.as_ref()).unwrap();
+    let bytes = ColdImage::of(&rival, RootBasis::Checkpoint(witness)).unwrap().object().encode().unwrap();
+    root_object(DATABASE, opened.through, observed.writer_epoch, &bytes).unwrap()
+        .write(cell.store.as_ref(), bytes).await.unwrap();
+    assert_eq!(newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().last_masking, opened.through);
+
+    let recovered = reader.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
     assert_eq!(recovered.through, end);
+    assert_eq!(recovered.last_masking, hot.genesis.masking_base);
+    drop(reader);
     assert!(matches!(recovered.evidence, CheckpointEvidence::Sealed { .. }), "it rests on the sealed segment's fence");
     assert_eq!(newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().as_ref(), Some(&recovered));
     let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
@@ -4047,7 +4067,8 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
         .expect("the recovered root is registered, so a loss successor inherits it");
 
     // C02-5: a recovery that judged the point before this one published runs to its end. The first published root stays.
-    cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    let retry = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    assert_eq!(retry, recovered, "a retry returns the verified winner even when the opening root covers the tail");
     let (again, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert_eq!(again, point, "the successor's birth and a later End name one root");
 }
@@ -4505,9 +4526,10 @@ async fn two_recoveries_of_one_unmarked_erase_publish_one_mark_and_one_root() {
     let observed = handle.observe_head().await.unwrap();
     let mut one = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
     let mut two = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
-    one.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let winner = one.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
     let mark = marked(&cell).await;
-    two.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let other = two.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    assert_eq!(other, winner, "a competing recovery must return the published checkpoint");
     assert_eq!(marked(&cell).await, mark);
     assert_eq!(registered_at(&cell, end).await.0.len(), 1);
 }

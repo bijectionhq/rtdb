@@ -46,6 +46,13 @@ pub(super) enum FirstRecord {
     Boundary { end: Lsn },
 }
 
+/// Keep the selected frontier with the decoded root. A park may have
+/// raised the checkpoint's marker over unchanged encoded bytes.
+pub(super) struct OpeningRoot {
+    pub(super) root: ColdRoot,
+    pub(super) last_masking: Lsn,
+}
+
 pub(super) struct WriterState {
     /// Where this database's writer seat is in its lifecycle, with the prefix each phase holds.
     pub(super) phase: SeatPhase,
@@ -55,7 +62,7 @@ pub(super) struct WriterState {
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
-    pub(super) opening_root: Option<ColdRoot>,
+    pub(super) opening_root: Option<OpeningRoot>,
     /// The roots this writer may not register as published while one is its newest: the one it opened with that no record
     /// shows published ([`super::WriterCore::withhold_unpublished_root`]), and each it appends, until the chain's erase
     /// jobs ran or are armed for it.
@@ -705,6 +712,7 @@ impl SeatLifecycle<'_> {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
+        let last_masking = root.last_masking;
         let root = match opening {
             Some(opening) => opening,
             None => root.decode()?,
@@ -722,7 +730,7 @@ impl SeatLifecycle<'_> {
             _ => recorded,
         };
         database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(root);
+        database.seat.opening_root = Some(OpeningRoot { root, last_masking });
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
@@ -758,7 +766,7 @@ impl SeatLifecycle<'_> {
             log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
         ).await?;
         database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(root);
+        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
@@ -794,7 +802,7 @@ impl SeatLifecycle<'_> {
             .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
         database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(root);
+        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
@@ -919,7 +927,7 @@ impl SeatLifecycle<'_> {
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
         self.database.seat.phase.open_seat(super::seat::SeatOpened { epoch: writer_epoch.epoch, at: opened })?;
-        let prewarmed_root = self.database.seat.opening_root.take();
+        let prewarmed_root = self.database.seat.opening_root.take().map(|opening| opening.root);
         self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();

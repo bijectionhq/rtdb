@@ -659,8 +659,8 @@ impl WriterCore {
         let mut catalogs = self.catalogs.clone();
         catalogs.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
         let mut follower = match &self.seat.opening_root {
-            Some(root) => rtdb_tx::follower::Follower::from_cold(
-                root,
+            Some(opening) => rtdb_tx::follower::Follower::from_cold(
+                &opening.root,
                 self.db_log.clone(),
                 catalogs,
                 self.options.adapter_receipt_retention,
