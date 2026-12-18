@@ -1039,3 +1039,6 @@ entity StructuralEpochAdvance {
         wrote_undeclared_tables_only implies advanced_domains.count == 0
     }
 }
+-- A logged group retains every physical packet's settlement evidence through apply and evidence publication.
+-- Deadline groups recheck earlier packets before sending a suffix and the current packet across reservation settlement.
+-- Sampling the current stand after a reply cannot replace a sending opening.

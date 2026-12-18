@@ -242,12 +242,27 @@ impl SeatedLog {
         }
     }
 
-    pub fn require_settlement(&self, observed: ObservedAuthority) -> SegmentLogResult<()> {
+    /// Recheck each sending capability at the point of use, including earlier
+    /// packets of a split append. A roll must still prove that packet's full end.
+    pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<()> {
         self.require_current()?;
-        match observed {
-            ObservedAuthority::HistoricalOnly => Err(SegmentLogError::Unavailable),
-            ObservedAuthority::CurrentActive | ObservedAuthority::RolledPredecessor => Ok(()),
+        let current = self.stand();
+        if packets.is_empty() || packets.iter().any(|packet| {
+            packet.authority == ObservedAuthority::HistoricalOnly
+                || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
+                || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
+                || packet.stand.segment.db() != &self.log.db
+                || !packet.stand.is_current_authority()
+                || !(current.same_opening(&packet.stand)
+                    || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end <= end))
+        }) {
+            return Err(SegmentLogError::Unavailable);
         }
+        self.require_current()?;
+        if !Arc::ptr_eq(&current, &self.stand()) {
+            return Err(SegmentLogError::Unavailable);
+        }
+        Ok(())
     }
 
     /// Whether this writer holds its head lease against the cell's quiet window and actual `ClockBounds::max_rate_ppm`
@@ -1262,7 +1277,7 @@ impl SegmentLog {
     /// and replays its receipts before deciding any missing request anew.
     pub async fn append(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Lsn> {
         let observed = self.append_witnessed(records).await?;
-        self.seated_on()?.require_settlement(observed.authority)?;
+        self.seated_on()?.require_settlement(&observed.packets)?;
         Ok(observed.head)
     }
 
@@ -1549,9 +1564,34 @@ pub enum ObservedAuthority {
     HistoricalOnly,
 }
 
+/// Passive evidence retained until publication. Only verified observation can mint it.
+#[derive(Clone, Debug)]
+pub struct PacketSettlement {
+    writer: std::sync::Weak<crate::seat::Seat>,
+    witnessed: std::sync::Weak<crate::WitnessedTime>,
+    stand: Arc<crate::seat::Stand>,
+    end: Lsn,
+    authority: ObservedAuthority,
+}
+
+impl PacketSettlement {
+    pub fn end(&self) -> Lsn { self.end }
+}
+
+impl PartialEq for PacketSettlement {
+    fn eq(&self, other: &Self) -> bool {
+        self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
+            && self.stand.same_opening(&other.stand)
+            && self.end == other.end && self.authority == other.authority
+    }
+}
+
+impl Eq for PacketSettlement {}
+
 /// Outcome of observing one origin-bound verified append group on its sending seat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedGroup {
+    pub packet: PacketSettlement,
     pub segment: SegmentId,
     pub at: Lsn,
     pub end: Lsn,
@@ -1562,6 +1602,7 @@ pub struct ObservedGroup {
 /// Outcome of observing a completed batch of contiguous origin-bound verified append groups.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedAppend {
+    pub packets: Vec<PacketSettlement>,
     pub head: Lsn,
     pub stamps: Option<Stamps>,
     pub authority: ObservedAuthority,
@@ -1669,7 +1710,14 @@ impl VerifiedGroupObservation {
         let stamps = self.verified.into_stamps();
         self.origin.witnessed.committed(at, end);
         self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);
-        ObservedGroup { segment, at, end, stamps, authority }
+        let packet = PacketSettlement {
+            writer: Arc::downgrade(&self.origin.writer),
+            witnessed: Arc::downgrade(&self.origin.witnessed),
+            stand: self.origin.sent_stand,
+            end,
+            authority,
+        };
+        ObservedGroup { segment, at, end, stamps, authority, packet }
     }
 }
 
@@ -1775,7 +1823,7 @@ impl Drop for CompletedAppend {
 }
 
 /// Contiguous sequence of origin-bound verified groups starting at the batch's first position.
-/// Keep the common single verified group inline; only split batches allocate a prefix vector.
+/// Keep the common single verified group inline until observation.
 #[derive(Default)]
 struct VerifiedPrefix {
     prefix: Vec<VerifiedGroupObservation>,
@@ -1815,7 +1863,10 @@ impl VerifiedPrefix {
                 },
                 Some(ObservedAuthority::CurrentActive) => group.authority,
             };
+            let mut packets = observed.take().map(|prior| prior.packets).unwrap_or_default();
+            packets.push(group.packet);
             observed = Some(ObservedAppend {
+                packets,
                 head: group.end,
                 stamps: Some(group.stamps),
                 authority,
@@ -2812,6 +2863,12 @@ mod tests {
         assert_eq!(witnessed.unfolded(Lsn(s1.genesis.base.0 + 1)).iter().map(|w| w.through).collect::<Vec<_>>(), [s1.genesis.base]);
 
         let seat = segment_log.seat().unwrap();
+        seat.require_settlement(&observed.packets).unwrap();
+        let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
+        assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
+        observed.packets[0].stand.mark_unknown();
+        assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
+        seat.require_current().unwrap();
         let s2 = seat.segment();
         let Claim::Sent(pending) = segment_log.send(
             vec![(s2.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [2; 32]))],
@@ -2823,12 +2880,12 @@ mod tests {
         assert!(!Arc::ptr_eq(&before, &seat.stand()));
         let observed = completed.observe().unwrap();
         assert_eq!(observed.authority, ObservedAuthority::CurrentActive);
-        seat.require_settlement(observed.authority).unwrap();
+        seat.require_settlement(&observed.packets).unwrap();
         before.mark_unknown();
-        assert_eq!(seat.require_settlement(observed.authority), Err(SegmentLogError::Unavailable));
+        assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         drop(seat_writer.withdraw().await);
         assert!(before.fence_seen());
-        assert_eq!(seat.require_settlement(observed.authority), Err(SegmentLogError::Fenced));
+        assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Fenced));
     }
 
     #[tokio::test]

@@ -70,7 +70,7 @@ pub(in crate::pipeline) struct Authority {
 pub(in crate::pipeline) struct Accepted {
     pub(super) batch: Acknowledged<Append>,
     pub(super) writer: Arc<rtdb_log::seat::Seat>,
-    pub(super) stand: Arc<rtdb_log::seat::Stand>,
+    pub(super) packets: Vec<rtdb_log::segment_log::PacketSettlement>,
 }
 
 impl Accepted {
@@ -450,9 +450,9 @@ impl Authority {
             let landed = async move {
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
                 match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
-                    Ok(head) => {
+                    Ok(packets) => {
                         drop(ticket);
-                        batch.acknowledge(head, &sending)
+                        batch.acknowledge(packets, &sending)
                     }
                     Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
                         if let Some(ticket) = ticket { ticket.unsent(); }
@@ -518,9 +518,7 @@ impl Authority {
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),
             };
-            sending.require_settlement(observed.authority)
-                .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
-            batch.acknowledge(observed.head, &sending)
+            batch.acknowledge(observed.packets, &sending)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
     }
@@ -572,12 +570,15 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
-    fn acknowledge(self, head: Lsn, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
+    fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
         let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
+        seat.require_settlement(&packets)
+            .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
+        let head = packets.last().expect("settled nonempty append").end();
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
         })?;
-        let accepted = Accepted { batch: accepted, writer: Arc::clone(&seat.writer), stand: seat.stand() };
+        let accepted = Accepted { batch: accepted, writer: Arc::clone(&seat.writer), packets };
         Ok(Appended { accepted, frame_digests, restore_opening })
     }
 }
@@ -676,15 +677,11 @@ impl Writes<'_> {
         let started = now();
         self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
-        let Accepted { batch, writer: sending, stand } = accepted;
+        let Accepted { batch, writer: sending, packets } = accepted;
         let (cut, mut writes, charges, tail) = batch.into_parts();
         let still_owned = |database: &WriterCore| -> Result<()> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
-            let current = seat.stand();
-            if !Arc::ptr_eq(&sending, &seat.writer) || !stand.is_current_authority()
-                || !(current.same_opening(&stand)
-                    || current.rolled_end(stand.segment.id).is_some_and(|end| end.0 >= cut.through))
-            {
+            if !Arc::ptr_eq(&sending, &seat.writer) || seat.require_settlement(&packets).is_err() {
                 return Err(no_writer());
             }
             database.require_live_seat()

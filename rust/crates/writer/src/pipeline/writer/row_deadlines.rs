@@ -654,31 +654,32 @@ impl DeadlineWriter {
     /// leaves the deadlines of precisely the committed prefix.
     pub async fn append(
         &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
-    ) -> std::result::Result<Lsn, DeadlineAppendFailure> {
+    ) -> std::result::Result<Vec<rtdb_log::segment_log::PacketSettlement>, DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
-        let mut landed = None;
+        let mut landed = Vec::new();
         let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
             let frames = &records[group];
-            let at = match self.append_group(frame_edits, frames, kind, max_wall_us, &mut cancel_guard).await {
+            let at = match self.append_group(frame_edits, frames, kind, max_wall_us, &landed, &mut cancel_guard).await {
                 Ok(at) => at,
                 Err(error) => {
                     cancel_guard.settle();
-                    return Err(if landed.is_some() { error.after_prefix() } else { error });
+                    return Err(if !landed.is_empty() { error.after_prefix() } else { error });
                 }
             };
-            landed = Some(at);
+            landed.push(at);
         }
         cancel_guard.settle();
-        landed.ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
+        (!landed.is_empty()).then_some(landed).ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
     }
 
     async fn append_group(
         &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
+        prior: &[rtdb_log::segment_log::PacketSettlement],
         cancel_guard: &mut super::append::CancelUnknownGuard,
-    ) -> std::result::Result<Lsn, DeadlineAppendFailure> {
+    ) -> std::result::Result<rtdb_log::segment_log::PacketSettlement, DeadlineAppendFailure> {
         loop {
             self.seat.writer.ready().await;
             let stand = self.seat.stand();
@@ -686,6 +687,12 @@ impl DeadlineWriter {
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
+            if !prior.is_empty() && let Err(error) = self.seat.require_settlement(prior) {
+                if let Some(reserved) = reserved {
+                    reserved.cancel().await?;
+                }
+                return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
+            }
             let outcome = match self.seat.send_group_on(segment, records, kind, max_wall_us).await {
                 Ok(pending) => pending.await,
                 Err(error) => Err(VerifiedAppendError::Write(error)),
@@ -694,14 +701,14 @@ impl DeadlineWriter {
                 Ok(observation) => {
                     cancel_guard.stand = Some(stand);
                     let observed = observation.observe();
-                    let current = || self.seat.require_settlement(observed.authority)
+                    let current = || self.seat.require_settlement(std::slice::from_ref(&observed.packet))
                         .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
                     current()?;
                     if let Some(reserved) = reserved {
                         reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
                         current()?;
                     }
-                    return Ok(observed.end);
+                    return Ok(observed.packet);
                 }
                 Err(error) => {
                     let retry_busy = matches!(
@@ -1587,7 +1594,7 @@ mod tests {
                 .await
                 .ok()
                 .expect("verified first deadline group");
-            assert_eq!(end1, Lsn(1));
+            assert_eq!(end1[0].end(), Lsn(1));
             assert_eq!(log.clock_bounds(), verified_bounds);
             let ack_at_1 = captured.lock().unwrap().pop().expect("captured verified Lsn(1) ack");
 

@@ -245,7 +245,7 @@ mod tests {
         super::super::append::Accepted {
             batch: acknowledged::bind(cut, through, writes, charges, [7u8; 32]).expect("valid acknowledged cut"),
             writer: Arc::clone(&seat.writer),
-            stand: seat.stand(),
+            packets: Vec::new(),
         }
     }
 

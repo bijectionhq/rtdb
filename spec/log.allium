@@ -806,3 +806,6 @@ invariant DeclaredLossCoversSuffix {
 -- Readability after repair counts wipes from the recovery round or uses checkpoint coverage.
 -- Neither coverage nor the installed end gives service availability or permission to disclose.
 -- The strict durability cutoff requires a measured post-sync round in the authorized cell.
+-- Each verified physical packet retains its sending seat, witness, stand, end and observed authority through settlement.
+-- Settlement requires the same database and live seat and either that opening or its retained owned successor covering the full packet.
+-- A historical observation, withdrawn seat, unknown sending stand or forgotten successor cannot settle a callback.
