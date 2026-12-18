@@ -525,6 +525,7 @@ impl MemoryDatabase {
                                 }
                             }
                         }
+                        table.stats.mark_erased();
                     }
                 }
                 let affected_sections: Vec<rtdb_index::section::SectionKey> = state.sections.iter()

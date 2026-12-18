@@ -31,6 +31,7 @@ impl State {
                 .filter(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))
                 .cloned()
                 .collect();
+            next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
             tables.insert(name.clone(), Arc::new(next));
         }
         self.tables = tables;
@@ -118,6 +119,11 @@ impl State {
                             }
                         }
                     }
+                    if !stats::TableStats::is_eligible(&table.def.def, &table.visibility) {
+                        table.stats.clear_untracked();
+                    } else if !table.rows.is_empty() && !table.stats.sketches_dropped {
+                        table.stats = stats::TableStats::rebuild(table, erased);
+                    }
                     changes.entry(def.table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Drop(table) => {
@@ -191,6 +197,9 @@ impl State {
                                     .map_err(|_| Refusal::EvidenceUnavailable)?;
                             }
                         }
+                    }
+                    if let Some(table_arc) = self.tables.get_mut(table) {
+                        Arc::make_mut(table_arc).stats.mark_erased();
                     }
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }

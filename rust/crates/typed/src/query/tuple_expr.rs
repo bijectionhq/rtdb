@@ -204,6 +204,34 @@ impl<C> ScalarExpr<C> {
         }
     }
 
+    /// Whether evaluating this scalar expression can raise a runtime [`ScalarError`]
+    /// (such as checked arithmetic overflow or a checked decimal cast).
+    /// Join-order planners treat fallible expressions as effect barriers across
+    /// filtering joins so error outcomes stay identical when statistics change.
+    pub fn is_fallible(&self) -> bool {
+        match self {
+            Self::Column(_) | Self::Literal(_) => false,
+            Self::Apply { op, args } => {
+                matches!(
+                    op,
+                    ScalarOp::Add
+                        | ScalarOp::Subtract
+                        | ScalarOp::Multiply
+                        | ScalarOp::Divide
+                        | ScalarOp::AddMicros
+                ) || args.iter().any(Self::is_fallible)
+            }
+            Self::Membership { value, .. } => value.is_fallible(),
+            Self::Case { branches, otherwise } => {
+                branches
+                    .iter()
+                    .any(|branch| branch.condition.is_fallible() || branch.value.is_fallible())
+                    || otherwise.is_fallible()
+            }
+            Self::CastDecimal { .. } => true,
+        }
+    }
+
     /// Every column the expression references, with repeats.
     pub fn columns(&self) -> Vec<&C> {
         let mut out = Vec::new();

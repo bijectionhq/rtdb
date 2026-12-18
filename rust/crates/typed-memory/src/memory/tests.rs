@@ -7681,3 +7681,213 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         (200, None, Some(Value::Int64(9_000))),
     ]);
 }
+
+mod costed_join_plan_stats {
+    use super::*;
+    use rtdb_typed::{
+        algebra::{Disclosure, ValidTime as AlgebraValidTime},
+        planning::{
+            IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
+            PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis,
+        },
+        query::equijoin::Mode,
+    };
+
+    fn define_join_table(name: &str, valid_time: bool) -> TableDef {
+        TableDef {
+            table: TableName::new("app", name).unwrap(),
+            columns: vec![
+                ColumnDef { name: "k".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "k2".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
+            ],
+            indexes: vec![IndexDef {
+                name: "by_k".into(),
+                kind: IndexKind::Ordered { columns: vec!["k".into()] },
+            }],
+            valid_time,
+            expires: false,
+            place_by: None,
+            domain: None,
+        }
+    }
+
+    fn put_join_row(table: &str, id: u32, k: i64, k2: Option<i64>, unit: Option<&[u8]>) -> Mutation {
+        let mut columns = BTreeMap::from([("k".into(), Term::Value(Value::Int64(k)))]);
+        if let Some(k2) = k2 {
+            columns.insert("k2".into(), Term::Value(Value::Int64(k2)));
+        }
+        Mutation::Put {
+            table: TableName::new("app", table).unwrap(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: id.to_be_bytes().to_vec(),
+                place: b"p".to_vec(),
+                units: unit.map_or_else(BTreeSet::new, |u| BTreeSet::from([u.to_vec()])),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns,
+            },
+        }
+    }
+
+    fn two_step_request(left_col_0: &str, right_0: &str, left_col_1: &str, right_1: &str) -> JoinOrderPlanRequest {
+        let step = |base_col: &str, right_table: &str| JoinOrderStepSpec {
+            parents: vec![0],
+            must_precede_by: Vec::new(),
+            commutes: true,
+            mode: Mode::Inner,
+            unique: false,
+            right_disclosure: Disclosure::PUBLIC,
+            right_valid_time: AlgebraValidTime::Atemporal,
+            staged: false,
+            base_key_column: Some(base_col.into()),
+            target: JoinOrderTarget::Table {
+                table: TableName::new("app", right_table).unwrap(),
+                index: "by_k".into(),
+                key_columns: vec!["k".into()],
+                index_shape: IndexShape::OrderedFullKey,
+                filter_column: None,
+                has_residual_filter: false,
+            },
+        };
+        JoinOrderPlanRequest {
+            base_table: Some(TableName::new("app", "orders").unwrap()),
+            base_disclosure: Disclosure::PUBLIC,
+            base_valid_time: AlgebraValidTime::Atemporal,
+            base_staged: false,
+            protected_order_fixed: false,
+            allow_cost_alternatives: true,
+            steps: vec![step(left_col_0, right_0), step(left_col_1, right_1)],
+        }
+    }
+
+    #[test]
+    fn flipped_distributions_and_historical_cut_choose_cut_consistent_join_orders() {
+        let mut db = MemoryDatabase::create([11; 16], [12; 32]);
+        apply(&mut db, 1, vec![
+            Mutation::Define(define_join_table("orders", false)),
+            Mutation::Define(define_join_table("wide_then_small", false)),
+            Mutation::Define(define_join_table("small_then_wide", false)),
+        ]);
+
+        // Seed 100 orders with distinct keys k = 0..100 and k2 = 0..100.
+        let mut seed_ops = Vec::new();
+        for i in 0..100u32 {
+            seed_ops.push(put_join_row("orders", i, i64::from(i), Some(i64::from(i)), None));
+        }
+        // Cut 2: wide_then_small has 400 rows across 100 keys (4x widening),
+        // small_then_wide has 5 rows across 5 keys (0.05x selective).
+        for i in 0..400u32 {
+            seed_ops.push(put_join_row("wide_then_small", i, i64::from(i % 100), None, None));
+        }
+        for i in 0..5u32 {
+            seed_ops.push(put_join_row("small_then_wide", i, i64::from(i), None, None));
+        }
+        apply(&mut db, 2, seed_ops);
+        let cut_before_flip = db.cut().basis.position();
+
+        let request = two_step_request("k", "wide_then_small", "k2", "small_then_wide");
+        let plan_before = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(plan_before.plan, vec![1, 0]);
+        assert_eq!(plan_before.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+        assert_eq!(plan_before.receipt.basis, SelectionBasis::CostEstimated);
+
+        // Cut 3: flip distributions via deletes & inserts so wide_then_small becomes selective (5 rows)
+        // and small_then_wide becomes widening (400 rows).
+        let mut flip_ops = Vec::new();
+        for i in 5..400u32 {
+            flip_ops.push(Mutation::Delete {
+                table: TableName::new("app", "wide_then_small").unwrap(),
+                place: b"p".to_vec(),
+                id: i.to_be_bytes().to_vec(),
+                units: BTreeSet::new(),
+            });
+        }
+        for i in 5..400u32 {
+            flip_ops.push(put_join_row("small_then_wide", i, i64::from(i % 100), None, None));
+        }
+        apply(&mut db, 3, flip_ops);
+
+        let plan_head = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(plan_head.plan, vec![0, 1]);
+        assert_eq!(plan_head.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+
+        // Historical read at `cut_before_flip` MUST still observe the old snapshot statistics (`[1, 0]`).
+        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(plan_historical.plan, vec![1, 0]);
+        assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+    }
+
+    #[test]
+    fn heavy_hitter_skew_erase_and_governed_or_temporal_tables_behave_soundly() {
+        let mut db = MemoryDatabase::create([21; 16], [22; 32]);
+        apply(&mut db, 1, vec![
+            Mutation::Define(define_join_table("orders", false)),
+            Mutation::Define(define_join_table("skewed", false)),
+            Mutation::Define(define_join_table("uniform", false)),
+            Mutation::DefineGoverned {
+                def: define_join_table("secret", false),
+                visibility: Visibility { column: "_place".into() },
+            },
+            Mutation::Define(define_join_table("temporal", true)),
+        ]);
+
+        // Both `skewed` and `uniform` have 200 rows and 20 distinct keys;
+        // `skewed` puts 181 rows on key 0 while `uniform` puts 10 rows per key.
+        let mut ops = Vec::new();
+        for i in 0..20u32 {
+            ops.push(put_join_row("orders", i, i64::from(i), Some(i64::from(i)), None));
+        }
+        for i in 0..200u32 {
+            let skew_k = if i < 181 { 0 } else { i64::from(i - 180) };
+            ops.push(put_join_row("skewed", i, skew_k, None, Some(b"u/skew")));
+            ops.push(put_join_row("uniform", i, i64::from(i % 20), None, None));
+        }
+        apply(&mut db, 2, ops);
+
+        let skew_req = two_step_request("k", "skewed", "k2", "uniform");
+        let skew_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(skew_plan.plan, vec![1, 0], "heavy-hitter skewed table must be ordered after uniform partner");
+        assert_eq!(skew_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+
+        // Governed table always withholds stats even if request claims public clear and Unrestricted scope.
+        let governed_req = two_step_request("k", "secret", "k2", "uniform");
+        let governed_plan = db.plan_join_order(None, &governed_req, &ReaderScope::Unrestricted).unwrap();
+        assert_eq!(governed_plan.plan, vec![0, 1]);
+        assert_eq!(governed_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            governed_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::DisallowedByDisclosure,
+            )]
+        );
+
+        // Valid-time table withholds table-wide counts even if request claims Atemporal.
+        let temporal_req = two_step_request("k", "temporal", "k2", "uniform");
+        let temporal_plan = db.plan_join_order(None, &temporal_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(temporal_plan.plan, vec![0, 1]);
+        assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            temporal_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::ValidTimeIncompatible,
+            )]
+        );
+
+        // Erasing a unit in `skewed` drops sketches and triggers `StatisticsStale`.
+        apply(&mut db, 3, vec![erase_unit(b"u/skew")]);
+        let erased_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(erased_plan.plan, vec![0, 1]);
+        assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            erased_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::StatisticsStale,
+            )]
+        );
+    }
+}

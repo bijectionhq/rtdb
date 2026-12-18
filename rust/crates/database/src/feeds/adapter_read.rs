@@ -1602,6 +1602,228 @@ async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) ->
     Ok(definitions)
 }
 
+/// Durable snapshot statistics source backed by `TableCatalog::metadata` + live segments +
+/// HLL column sketches at the exact captured head cut. Never leaks counts or sketches outside
+/// the engine and fails closed on historical cuts (`cut != head`), governed visibility,
+/// valid-time/expiry tables, or dropped/invalidated sketches.
+struct DurableSnapshotStats<'a> {
+    head: &'a CapturedHead,
+    cut: u64,
+    definitions: Option<&'a BTreeMap<TableName, Defined>>,
+    scope: &'a ReaderScope,
+}
+
+impl DurableSnapshotStats<'_> {
+    fn hll_distinct(
+        sketches: &BTreeMap<String, Vec<u8>>,
+        column: &str,
+        flushed: u64,
+        live: u64,
+        total_rows: u64,
+    ) -> Option<u64> {
+        if total_rows == 0 {
+            return Some(0);
+        }
+        // When unflushed live segments exceed flushed rows, head HLLs no longer reflect the
+        // majority of committed rows; fail closed rather than steering non-unique joins on stale sketches.
+        if flushed == 0 || live > flushed {
+            return None;
+        }
+        let bytes = sketches.get(column)?;
+        let est = rtdb_format::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
+        if !est.is_finite() || est < 0.0 {
+            return None;
+        }
+        Some((est as u64).clamp(1, total_rows.max(1)))
+    }
+}
+
+impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
+    fn snapshot_cut(&self) -> u64 {
+        self.cut
+    }
+
+    fn relation_stats(
+        &self,
+        probe: &rtdb_typed::planning::RelationStatsProbe<'_>,
+        access: RowAccess<'_>,
+    ) -> rtdb_typed::planning::RelationStats {
+        use rtdb_typed::planning::{IndexShape, RelationStats};
+
+        if access != RowAccess::All {
+            return RelationStats::withheld_by_disclosure();
+        }
+        let head_cut = self.head.cut().basis.position();
+        if self.cut != head_cut {
+            return RelationStats::stale_for_cut(Some(head_cut));
+        }
+        let table_ref = probe.table.table_ref();
+        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
+        let governed = visibility_at_cut(self.head, &table_ref, basis).is_some();
+        if governed || self.scope.for_table(governed) != RowAccess::All {
+            return RelationStats::withheld_by_disclosure();
+        }
+        if let Some(defs) = self.definitions {
+            let Some(defined) = defs.get(probe.table) else {
+                return RelationStats::UNAVAILABLE;
+            };
+            if defined.def.valid_time || defined.def.expires {
+                return RelationStats::withheld_for_temporal_versions();
+            }
+        }
+
+        let snapshot = self.head.fold().snapshot();
+        let meta = snapshot.table_catalog().metadata(&table_ref);
+        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
+            return RelationStats::withheld_for_temporal_versions();
+        }
+        let flushed = match meta {
+            Some(m) => match u64::try_from(m.row_count) {
+                Ok(n) => Some(n),
+                Err(_) => return RelationStats::UNAVAILABLE,
+            },
+            None => None,
+        };
+        let live: u64 = match snapshot
+            .iter_segments(&table_ref)
+            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))
+        {
+            Some(n) => n,
+            None => return RelationStats::UNAVAILABLE,
+        };
+        let known = flushed.is_some() || live > 0;
+        if !known {
+            if self.definitions.is_some() {
+                return RelationStats::from_catalog_sketch(
+                    self.cut,
+                    0,
+                    Some(0),
+                    probe.index_shape,
+                    None,
+                    false,
+                );
+            }
+            return RelationStats::UNAVAILABLE;
+        }
+        let Some(rows) = flushed.unwrap_or(0).checked_add(live) else {
+            return RelationStats::UNAVAILABLE;
+        };
+
+        let sketches = snapshot.column_sketches(&table_ref);
+        let inherited_drop = meta.is_some_and(|m| m.row_count > 0) && sketches.is_none();
+        let explicit_drop = meta.is_some_and(|m| {
+            m.row_count > 0 && m.sketches_dropped.is_some() && m.hlls.is_empty()
+        });
+        if inherited_drop || explicit_drop {
+            return RelationStats::from_catalog_sketch(
+                self.cut,
+                rows,
+                None,
+                probe.index_shape,
+                None,
+                true,
+            );
+        }
+
+        let distinct_keys = match probe.key_columns {
+            [] => None,
+            [col] if col == ID => Some(rows),
+            [col] => {
+                if rows == 0 {
+                    Some(0)
+                } else if matches!(probe.index_shape, IndexShape::UniqueExactKey) {
+                    Some(rows)
+                } else {
+                    sketches.and_then(|s| {
+                        Self::hll_distinct(s, col, flushed.unwrap_or(0), live, rows)
+                    })
+                }
+            }
+            _ => {
+                if rows == 0 {
+                    Some(0)
+                } else if matches!(probe.index_shape, IndexShape::UniqueExactKey) {
+                    Some(rows)
+                } else {
+                    None
+                }
+            }
+        };
+        let selectivity_bps = probe.filter_column.and_then(|filter_col| {
+            let ndv = self.table_column_distinct(probe.table, filter_col, access)?;
+            if ndv == 0 {
+                return None;
+            }
+            Some((10_000u64 / ndv).clamp(1, 10_000) as u16)
+        });
+        RelationStats::from_catalog_sketch(
+            self.cut,
+            rows,
+            distinct_keys,
+            probe.index_shape,
+            selectivity_bps,
+            false,
+        )
+    }
+
+    fn table_column_distinct(
+        &self,
+        table: &TableName,
+        column: &str,
+        access: RowAccess<'_>,
+    ) -> Option<u64> {
+        if access != RowAccess::All {
+            return None;
+        }
+        if self.cut != self.head.cut().basis.position() {
+            return None;
+        }
+        let table_ref = table.table_ref();
+        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
+        let governed = visibility_at_cut(self.head, &table_ref, basis).is_some();
+        if governed || self.scope.for_table(governed) != RowAccess::All {
+            return None;
+        }
+        if let Some(defs) = self.definitions {
+            let defined = defs.get(table)?;
+            if defined.def.valid_time || defined.def.expires {
+                return None;
+            }
+        }
+        let snapshot = self.head.fold().snapshot();
+        let meta = snapshot.table_catalog().metadata(&table_ref)?;
+        if meta.column_types.get(rtdb_typed::model::EXPIRES).is_some() {
+            return None;
+        }
+        let flushed = u64::try_from(meta.row_count).ok()?;
+        let live: u64 = snapshot
+            .iter_segments(&table_ref)
+            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))?;
+        let total_rows = flushed.checked_add(live)?;
+        if column == ID {
+            return Some(total_rows);
+        }
+        let sketches = snapshot.column_sketches(&table_ref)?;
+        if meta.row_count > 0 && meta.sketches_dropped.is_some() && meta.hlls.is_empty() {
+            return None;
+        }
+        Self::hll_distinct(sketches, column, flushed, live, total_rows)
+    }
+}
+
+/// Plan a bounded multiway join order against durable snapshot statistics at `cut`
+/// using the single authoritative RTDB planner (`rtdb_typed::planning::plan_join_order_from_source`).
+pub fn plan_join_order_at(
+    head: &CapturedHead,
+    cut: u64,
+    definitions: Option<&BTreeMap<TableName, Defined>>,
+    request: &rtdb_typed::planning::JoinOrderPlanRequest,
+    scope: &ReaderScope,
+) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+    let source = DurableSnapshotStats { head, cut, definitions, scope };
+    rtdb_typed::planning::plan_join_order_from_source(&source, request, RowAccess::All)
+}
+
 /// The defined `table` at the head, under which the typed change feed reads its rows.
 pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, None).await?;
@@ -7591,5 +7813,196 @@ mod covering_scan_tests {
         let after_erasure = storage_pool.budget().decoded_cache_stats();
         assert_eq!(after_erasure.entry_count, 0);
         assert_eq!(after_erasure.resident_bytes, 0);
+    }
+
+    #[test]
+    fn durable_plan_join_order_uses_head_catalog_sketches_and_fails_closed_on_historical_or_dropped_or_temporal() {
+        use rtdb_catalog::registry::TableMeta;
+        use rtdb_format::hll::Hll;
+        use rtdb_typed::{
+            algebra::{Disclosure, ValidTime as AlgebraValidTime},
+            planning::{
+                IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
+                PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis,
+            },
+            query::equijoin::Mode,
+        };
+
+        let make_hll = |distinct: u32| -> Vec<u8> {
+            let mut hll = Hll::default();
+            for i in 0..distinct {
+                let h = i.wrapping_mul(2_654_435_761) ^ (i >> 16);
+                hll.insert_hash(h as i32);
+            }
+            hll.into_bytes()
+        };
+        let make_meta = |rows: i64, k_ndv: u32, k2_ndv: Option<u32>| -> TableMeta {
+            let mut hlls = BTreeMap::new();
+            hlls.insert("k".into(), make_hll(k_ndv));
+            if let Some(d2) = k2_ndv {
+                hlls.insert("k2".into(), make_hll(d2));
+            }
+            TableMeta {
+                column_types: Default::default(),
+                declared_columns: Default::default(),
+                row_count: rows,
+                hlls,
+                sketches_dropped: None,
+                sketched: Default::default(),
+            }
+        };
+
+        let db_id = [44; 16];
+        let store_backend = rtdb_unit_store::memory::writer();
+        let lineage = rtdb_keys::memory::lineage_keys();
+        let empty = HeadState::empty(
+            SpaceId([7; 32]),
+            DbHead::genesis(db_id),
+            &store_backend,
+            PageCache::new(MemoryBudget::new(8 << 20)),
+            TrieConfig::default(),
+            lineage.clone(),
+        );
+        let t_orders = TableName::new("app", "orders").unwrap();
+        let t_wide = TableName::new("app", "wide").unwrap();
+        let t_small = TableName::new("app", "small").unwrap();
+        let t_dropped = TableName::new("app", "dropped").unwrap();
+
+        let mut delta = BTreeMap::new();
+        delta.insert(t_orders.table_ref(), make_meta(1_000, 1_000, Some(1_000)));
+        delta.insert(t_wide.table_ref(), make_meta(5_000, 1_000, None));
+        delta.insert(t_small.table_ref(), make_meta(20, 20, None));
+        delta.insert(t_dropped.table_ref(), make_meta(500, 100, None));
+
+        let table_catalog = empty
+            .catalog()
+            .table_catalog()
+            .with_entries_for([
+                t_orders.table_ref(),
+                t_wide.table_ref(),
+                t_small.table_ref(),
+                t_dropped.table_ref(),
+            ])
+            .unwrap()
+            .fold(&delta)
+            .unwrap()
+            .with_sketches_dropped(&t_dropped.table_ref(), Version(5), Timestamp(50));
+        let catalog = empty.catalog().with_table_catalog(Arc::new(table_catalog));
+        let cut5 = Cut { basis: Basis::new(db_id, 5), system_time: Timestamp(50) };
+        let meta = Arc::new(empty.meta.advance(cut5).unwrap());
+        let live = LiveIndex::new(None, TrieConfig::default());
+        let head = CapturedHead::from(
+            HeadState::from_parts(catalog, meta, live, lineage).unwrap(),
+        );
+
+        let def_of = |table: &TableName, valid_time: bool| {
+            Defined::fresh(TableDef {
+                table: table.clone(),
+                columns: vec![
+                    ColumnDef { name: "k".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                    ColumnDef { name: "k2".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
+                ],
+                indexes: vec![IndexDef {
+                    name: "by_k".into(),
+                    kind: IndexKind::Ordered { columns: vec!["k".into()] },
+                }],
+                valid_time,
+                expires: false,
+                place_by: None,
+                domain: None,
+            })
+        };
+        let defs = BTreeMap::from([
+            (t_orders.clone(), def_of(&t_orders, false)),
+            (t_wide.clone(), def_of(&t_wide, false)),
+            (t_small.clone(), def_of(&t_small, false)),
+            (t_dropped.clone(), def_of(&t_dropped, false)),
+        ]);
+
+        let step = |base_col: &str, right: &TableName| JoinOrderStepSpec {
+            parents: vec![0],
+            must_precede_by: Vec::new(),
+            commutes: true,
+            mode: Mode::Inner,
+            unique: false,
+            right_disclosure: Disclosure::PUBLIC,
+            right_valid_time: AlgebraValidTime::Atemporal,
+            staged: false,
+            base_key_column: Some(base_col.into()),
+            target: JoinOrderTarget::Table {
+                table: right.clone(),
+                index: "by_k".into(),
+                key_columns: vec!["k".into()],
+                index_shape: IndexShape::OrderedFullKey,
+                filter_column: None,
+                has_residual_filter: false,
+            },
+        };
+        let req = JoinOrderPlanRequest {
+            base_table: Some(t_orders.clone()),
+            base_disclosure: Disclosure::PUBLIC,
+            base_valid_time: AlgebraValidTime::Atemporal,
+            base_staged: false,
+            protected_order_fixed: false,
+            allow_cost_alternatives: true,
+            steps: vec![step("k", &t_wide), step("k2", &t_small)],
+        };
+
+        // 1. Exact head cut uses catalog + HLL sketches and chooses `[1, 0]`.
+        let head_plan = plan_join_order_at(&head, 5, Some(&defs), &req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(head_plan.plan, vec![1, 0]);
+        assert_eq!(head_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+        assert_eq!(head_plan.receipt.basis, SelectionBasis::CostEstimated);
+
+        // 2. Flipped step order picks `[0, 1]`.
+        let flipped_req = JoinOrderPlanRequest {
+            steps: vec![step("k2", &t_small), step("k", &t_wide)],
+            ..req.clone()
+        };
+        let flipped_plan = plan_join_order_at(&head, 5, Some(&defs), &flipped_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(flipped_plan.plan, vec![0, 1]);
+        assert_eq!(flipped_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+
+        // 3. Historical cut (`cut = 4 < head = 5`) fails closed with `StatisticsStale`.
+        let historical = plan_join_order_at(&head, 4, Some(&defs), &req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(historical.plan, vec![0, 1]);
+        assert_eq!(historical.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            historical.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::StatisticsStale,
+            )]
+        );
+
+        // 4. Table with dropped sketches fails closed with `StatisticsStale`.
+        let dropped_req = JoinOrderPlanRequest {
+            steps: vec![step("k", &t_dropped), step("k2", &t_small)],
+            ..req.clone()
+        };
+        let dropped_plan = plan_join_order_at(&head, 5, Some(&defs), &dropped_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(dropped_plan.plan, vec![0, 1]);
+        assert_eq!(dropped_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            dropped_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::StatisticsStale,
+            )]
+        );
+
+        // 5. Valid-time table definition fails closed with `ValidTimeIncompatible`.
+        let mut temporal_defs = defs.clone();
+        temporal_defs.insert(t_small.clone(), def_of(&t_small, true));
+        let temporal_plan = plan_join_order_at(&head, 5, Some(&temporal_defs), &req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(temporal_plan.plan, vec![0, 1]);
+        assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            temporal_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::ValidTimeIncompatible,
+            )]
+        );
     }
 }

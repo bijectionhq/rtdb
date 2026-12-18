@@ -54,6 +54,7 @@ mod place_census;
 mod purge;
 mod reads;
 mod retention;
+mod stats;
 mod submissions;
 mod source;
 
@@ -288,6 +289,8 @@ struct Table {
     place_counts: imbl::OrdMap<Vec<u8>, (Vec<u8>, usize)>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
     version_keys: imbl::OrdMap<VersionId, Vec<u8>>,
+    // Incremental cut-consistent statistics for public atemporal tables (empty on protected/temporal tables).
+    stats: stats::TableStats,
 }
 
 impl Table {
@@ -301,6 +304,7 @@ impl Table {
             unit_keys: imbl::OrdSet::new(),
             place_counts: imbl::OrdMap::new(),
             version_keys: imbl::OrdMap::new(),
+            stats: stats::TableStats::default(),
         }
     }
 
@@ -1452,7 +1456,24 @@ impl Table {
         let is_new_key = {
             let existing = self.rows.get(&key);
             let previous = existing.map_or(&[][..], EventList::as_slice);
-            let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
+            let visible_previous = self.visible(previous, |event| event.erased(erased));
+            if stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped {
+                let any_erased = event.erased(erased)
+                    || previous.iter().any(|prior| {
+                        matches!(prior.operation, EventOperation::Erased) || prior.erased(erased)
+                    });
+                if any_erased {
+                    self.stats.mark_erased();
+                } else {
+                    for (old_row, _) in &visible_previous {
+                        self.stats.remove_row(&self.def.def, old_row);
+                    }
+                    if let Some(new_row) = event.stored_row(&self.def) {
+                        self.stats.insert_row(&self.def.def, &new_row);
+                    }
+                }
+            }
+            let mut held = visible_previous.into_iter().map(|(row, event)| Asserted {
                 remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
             }).collect();
             let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();

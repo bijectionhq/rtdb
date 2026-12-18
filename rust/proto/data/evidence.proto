@@ -409,6 +409,8 @@ message PlanReceipt {
     SPECULATION_BUDGET_EXHAUSTED = 19;
     STATISTICS_UNAVAILABLE = 20;
     UNSUPPORTED_SHAPE = 21;
+    STATISTICS_STALE = 22;
+    NON_COMMUTING_JOIN = 23;
   }
 
   message RejectedCandidate {

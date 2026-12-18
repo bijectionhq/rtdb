@@ -101,6 +101,15 @@ impl<C> TuplePredicate<C> {
         }
     }
 
+    /// Whether evaluating this predicate can raise a runtime [`ScalarError`].
+    pub fn is_fallible(&self) -> bool {
+        match self {
+            Self::Compare { .. } => false,
+            Self::Expr(expr) => expr.is_fallible(),
+            Self::All(terms) | Self::Any(terms) => terms.iter().any(Self::is_fallible),
+            Self::Not(term) => term.is_fallible(),
+        }
+    }
     /// Every column the predicate names, with repeats.
     pub fn columns(&self) -> Vec<&C> {
         match self {

@@ -714,6 +714,8 @@ pub struct MaterializedRight {
     rows: Vec<JoinedRow>,
     held: u64,
     unkeyed: bool,
+    distinct_keys: u64,
+    max_key_fanout: u64,
 }
 
 impl MaterializedRight {
@@ -787,11 +789,32 @@ impl MaterializedRight {
         entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut keys = Vec::with_capacity(entries.len());
         let mut sorted = Vec::with_capacity(entries.len());
+        let mut distinct_keys = 0u64;
+        let mut max_key_fanout = 0u64;
+        let mut run_len = 0u64;
         for (key, _, row) in entries {
+            if let Some(ref k) = key {
+                if keys.last().and_then(Option::as_ref) == Some(k) {
+                    run_len = run_len.saturating_add(1);
+                } else {
+                    distinct_keys = distinct_keys.saturating_add(1);
+                    run_len = 1;
+                }
+                if run_len > max_key_fanout {
+                    max_key_fanout = run_len;
+                }
+            }
             keys.push(key);
             sorted.push(row);
         }
-        Ok(Self { keys, rows: sorted, held: bytes, unkeyed: false })
+        Ok(Self {
+            keys,
+            rows: sorted,
+            held: bytes,
+            unkeyed: false,
+            distinct_keys,
+            max_key_fanout,
+        })
     }
 
     /// Materialize an unkeyed right relation for a bounded non-equi / theta join.
@@ -826,7 +849,14 @@ impl MaterializedRight {
             bytes = next_bytes;
             kept.push(row);
         }
-        Ok(Self { keys: Vec::new(), rows: kept, held: bytes, unkeyed: true })
+        Ok(Self {
+            keys: Vec::new(),
+            rows: kept,
+            held: bytes,
+            unkeyed: true,
+            distinct_keys: 0,
+            max_key_fanout: 0,
+        })
     }
 
     pub fn is_unkeyed(&self) -> bool {
@@ -839,6 +869,23 @@ impl MaterializedRight {
 
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
+    }
+
+    /// Exact count of distinct non-null join keys in this materialized right relation,
+    /// or `None` when unkeyed (`non_equi`).
+    pub fn distinct_key_count(&self) -> Option<u64> {
+        (!self.unkeyed).then_some(self.distinct_keys)
+    }
+
+    /// Exact maximum multiplicity of any single join key in this materialized right relation,
+    /// or `None` when unkeyed or empty of non-null keys.
+    pub fn max_key_fanout(&self) -> Option<u64> {
+        (!self.unkeyed && self.max_key_fanout > 0).then_some(self.max_key_fanout)
+    }
+
+    /// Exact bytes currently held in memory by this materialized right relation.
+    pub fn held_bytes(&self) -> u64 {
+        self.held
     }
 
     pub fn rows(&self) -> &[JoinedRow] {

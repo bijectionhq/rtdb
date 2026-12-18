@@ -804,6 +804,57 @@ impl HostedDatabase {
         self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true).await
     }
 
+    /// Plan a bounded multiway join order directly against cut-consistent snapshot
+    /// statistics under the same capture and delivery fencing as typed reads.
+    /// Returns only the validated permutation + disclosure-sanitized [`PlanReceipt`]
+    /// and its plaintext delivery handle; zero raw table counts or sketches leave the engine.
+    pub async fn plan_join_order(
+        &self,
+        at: Option<u64>,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+        cancellation: &CancellationToken,
+    ) -> Result<(
+        rtdb_typed::planning::PlanChoice<Vec<usize>>,
+        Arc<dyn crate::feeds::AdapterReadDelivery>,
+    )> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                if at.is_none() {
+                    self.handle.confirm_head_read().await?;
+                }
+                let admission = self.handle.admit_replica_read(at).await?;
+                let admission = &admission;
+                let (choice, delivery) = self.handle.protected_answer(
+                    Arc::clone(&self.memory),
+                    admission,
+                    self.handle.current_head(),
+                    None,
+                    None,
+                    |head, read_ctx| async move {
+                        let storage = self.storage.with_read_context(&read_ctx);
+                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
+                        let position = cut.basis.position();
+                        admission.require_cut(position)?;
+                        let definitions = if position == head.cut().basis.position()
+                            && request.allow_cost_alternatives
+                            && !request.protected_order_fixed
+                            && !request.base_staged
+                            && request.steps.len() > 1
+                        {
+                            let mut budget = storage.read_budget()?;
+                            Some(crate::feeds::registry_definitions(&head, &storage, cut, &mut budget).await?)
+                        } else {
+                            None
+                        };
+                        crate::feeds::plan_join_order_at(&head, position, definitions.as_ref(), request, scope)
+                    },
+                ).await?;
+                Ok((choice, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     /// Captures a page from Home and the progress to wait on if there are no selected changes yet.
     pub async fn named_global_changes(
         &self, keys: &BTreeSet<Vec<u8>>,

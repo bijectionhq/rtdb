@@ -404,6 +404,8 @@ fn rejection_reason_to_wire(reason: RejectionReason) -> proto::plan_receipt::Rej
         RejectionReason::SpeculationBudgetExhausted => Wire::SpeculationBudgetExhausted,
         RejectionReason::StatisticsUnavailable => Wire::StatisticsUnavailable,
         RejectionReason::UnsupportedShape => Wire::UnsupportedShape,
+        RejectionReason::StatisticsStale => Wire::StatisticsStale,
+        RejectionReason::NonCommutingJoin => Wire::NonCommutingJoin,
     }
 }
 
@@ -432,6 +434,8 @@ fn rejection_reason_from_wire(wire: i32) -> Result<RejectionReason, Status> {
         Wire::SpeculationBudgetExhausted => Ok(RejectionReason::SpeculationBudgetExhausted),
         Wire::StatisticsUnavailable => Ok(RejectionReason::StatisticsUnavailable),
         Wire::UnsupportedShape => Ok(RejectionReason::UnsupportedShape),
+        Wire::StatisticsStale => Ok(RejectionReason::StatisticsStale),
+        Wire::NonCommutingJoin => Ok(RejectionReason::NonCommutingJoin),
     }
 }
 
@@ -516,6 +520,8 @@ mod tests {
             RejectionReason::SpeculationBudgetExhausted,
             RejectionReason::StatisticsUnavailable,
             RejectionReason::UnsupportedShape,
+            RejectionReason::StatisticsStale,
+            RejectionReason::NonCommutingJoin,
         ];
         for chunk in reasons.chunks(MAX_REJECTED_ALTERNATIVES) {
             let receipt = PlanReceipt::with_rejected(

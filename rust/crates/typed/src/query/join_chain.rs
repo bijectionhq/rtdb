@@ -73,9 +73,19 @@ pub fn order(relationships: &[Relationship]) -> Result<Vec<usize>> {
 /// Generalized topological execution order for relationships whose composite or computed left keys
 /// may reference multiple earlier relations. Every parent must emit its rows (base, inner, or left).
 pub fn order_dag(relationships: &[DagRelationship]) -> Result<Vec<usize>> {
+    order_dag_with_barriers(relationships, &[])
+}
+
+/// Topological execution order honoring both parent dependencies and explicit extra precedence
+/// barriers (`barriers[at]` lists 0-based earlier steps `< at` that must execute before `at`,
+/// e.g. for noncommuting joins or fallible scalar-expression effect barriers).
+pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Vec<usize>]) -> Result<Vec<usize>> {
     let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     if !(1..=MAX_RELATIONSHIPS).contains(&relationships.len()) {
         return Err(invalid("A join names 1 to 7 relationships"));
+    }
+    if !barriers.is_empty() && barriers.len() != relationships.len() {
+        return Err(invalid("Join ordering barriers must match relationship count"));
     }
     for (at, relationship) in relationships.iter().enumerate() {
         for &from in &relationship.parents {
@@ -87,16 +97,27 @@ pub fn order_dag(relationships: &[DagRelationship]) -> Result<Vec<usize>> {
                 return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
             }
         }
+        if let Some(required) = barriers.get(at) {
+            for &earlier in required {
+                if earlier >= at {
+                    return Err(invalid("A join ordering barrier must reference an earlier relationship"));
+                }
+            }
+        }
     }
     let mut order: Vec<usize> = Vec::with_capacity(relationships.len());
     while order.len() < relationships.len() {
         let next = (0..relationships.len())
             .filter(|at| !order.contains(at))
             .filter(|&at| {
-                relationships[at]
+                let parents_ready = relationships[at]
                     .parents
                     .iter()
-                    .all(|&from| from.checked_sub(1).is_none_or(|parent| order.contains(&parent)))
+                    .all(|&from| from.checked_sub(1).is_none_or(|parent| order.contains(&parent)));
+                let barriers_ready = barriers
+                    .get(at)
+                    .is_none_or(|required| required.iter().all(|earlier| order.contains(earlier)));
+                parents_ready && barriers_ready
             })
             .min_by_key(|&at| (widening(relationships[at].mode, relationships[at].unique), at))
             .expect("every relationship reads earlier relations");

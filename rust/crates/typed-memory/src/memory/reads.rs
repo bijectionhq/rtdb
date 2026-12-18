@@ -8,6 +8,29 @@ use rtdb_typed::{
 };
 
 impl MemoryDatabase {
+    /// Plan a bounded multiway join order directly against cut-consistent snapshot
+    /// statistics without exposing raw table counts or sketches outside the engine.
+    pub fn plan_join_order(
+        &self,
+        at: Option<u64>,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+    ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+        let selected = at.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
+        let basis = self.open_retained(selected)?;
+        let cut = basis.cut().position();
+        let state = basis.into_coverage().as_ref();
+        let erased = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            family.closed_units(DatabaseId(self.id))
+        };
+        let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
+        // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
+        // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
+        // eligible for public and scoped readers while governed tables always withhold stats.
+        rtdb_typed::planning::plan_join_order_from_source(&source, request, RowAccess::All)
+    }
+
     /// Reads one member of the caller's fixed family enumeration using the member's admitted scope.
     /// The caller retains the returned issuance ceiling and exclusive keyset for this member.
     #[allow(clippy::too_many_arguments)]
