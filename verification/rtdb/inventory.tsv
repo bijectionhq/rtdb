@@ -1639,7 +1639,7 @@ verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WI
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active
 verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	the merge checkpoint composes signed addresses from the same giver as its files [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyed-placed-erasure.json	-	shell	keep	r-shard-xact	placed exact erasure routes carry the row cell, owner and marker admission at the erase version [rtdb-tx, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/keyring-lease.json	-	shell	keep	r-w3-reclaim	the cached lease keeps its original expiry [rtdb-unit-store, rtdb-keys]	design	active
+verification/rtdb/shells/keyring-lease.json	-	shell	keep	r-w3-reclaim	original range lease, active chunk opening and rate-covered regional retirement [rtdb-unit-store, rtdb-keys, rtdb-log]	design	active
 verification/rtdb/shells/lazy-mask-per-unit.json	-	shell	keep	r-w2-fold	the committed prefix and live ancestor marks fence written units [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/lease-vs-trim-race.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/ledger-partition-follows-place.json	-	shell	keep	r-w2-fold	K7 the scoped publisher is the owner of the anchor at the grant predecessor [rtdb-fold-persisted]	design	active

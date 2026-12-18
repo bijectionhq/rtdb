@@ -5965,7 +5965,7 @@ The selftest controls follow `ab850df181` (bound key custody leases across nodes
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| `keyring-lease`: a fresh lease starts before the key home read and rejects expiry. | Split. The start-before-read order stays in `UnitKeyrings::lease`, and the expiry refusal MOVED into the lease slot's `store`. | The new law "a lease slot refuses to store a lease that has already expired" binds `leases.rs`. Mutants reorder the deadline after the read, relax `>=` or disable the refusal. |
+| `keyring-lease`: a fresh lease starts before the key home read and rejects expiry. | Split. The start-before-read order is in `UnitKeyrings::range_lease`, and the expiry refusal MOVED into the lease slot's `store`. | The new law "a lease slot refuses to store a lease that has already expired" binds `leases.rs`. Mutants reorder the deadline after the read, relax `>=` or disable the refusal. |
 | `keyring-lease`: a fresh assignment starts its lease before reading the same ring. | MOVED into the two-attempt loop. | Mutants serve a cached lease, reorder the deadline after the read or drop the post-read deadline check. |
 | `frame-commitment`: record puncture updates the home before evicting its lease. | MOVED. Puncture now clears the held slot under its lock before updating the home. | The mutant skips the slot clear. |
 
@@ -6402,4 +6402,4 @@ These bindings and their mutation controls are unexecuted.
 | `logkeeper-frame-commitment` | `Checkpoint::verify` excludes rootless evidence, compares the full reference reconstructed by `FetchedRoot::reference` and checks the stored basis locally. | A fetched root still needs publication, application decoding and custody. |
 | `floor-raise` | A retained checkpoint selector survives through `object_at` and the registered catalog identity check. | An unrelated publisher at the same physical position cannot supply that reference. |
 | `logkeeper-restorable-floor` | A guarded replacement carries one generation, preserves the floor and compares the original primary tag. Closure consumes the current revision and follows the selected result. | A closed generation may have landed earlier. Ambiguous results require reconciliation. |
-| `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Chunk derivation and return check the lease. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |
+| `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Cache hits preserve the original deadline and require the active ring. Chunk derivation and return check the lease. Retirement uses the effective rate, post-settlement upper bound and later lower bound. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |

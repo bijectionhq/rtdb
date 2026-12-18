@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/log/src/time.rs"],
+      "require": {
+        "regional retirement covers the slowest reader from the settlement upper bound": "(?s)pub fn key_lease_wait\\(self\\) -> Duration \\{\\s+rtdb_value::lapse::rate_inflated\\(logkeeper_contract::L_KEY, self\\.effective_bounds\\(\\)\\.max_rate_ppm\\)\\s+\\}.*?pub fn after_key_lease\\(now: Witnessed\\) -> Result<Self> \\{\\s+Self::after\\(now, now\\.key_lease_wait\\(\\)\\)\\s+\\}.*?pub fn after\\(now: Witnessed, duration: Duration\\).*?let micros = now\\.upper\\(\\)\\.0\\.checked_add\\(delta\\).*?Ok\\(Self\\(Timestamp\\(micros\\)\\)\\).*?pub fn judge\\(self, now: Witnessed\\) -> Verdict \\{\\s+if now\\.lower\\(\\) >= self\\.0 \\{\\s+Verdict::Past"
+      }
+    },
+    {
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
         "prepared reads acquire their opening after the ciphertext": "let sealed = read\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.store\\.range_lease\\(self\\.key, self\\.header\\.seal\\)\\.await\\?;\\s+unit::open_range\\(unit::Opening::Cached\\(&keyring, &lease\\)",
@@ -20,8 +26,9 @@
         "rust/crates/keys/src/keyrings.rs"
       ],
       "require": {
-        "the cached lease keeps its original expiry": "if let Some\\(held\\) = slot\\.live\\(\\) \\{\\s*return Ok\\(held\\);\\s*\\}",
-        "fresh lease starts before the key home read and rejects expiry": "let until = self\\.now\\(\\) \\+ L_KEY;\\s*let keyring = Arc::new\\(self\\.fresh\\(object, seal\\)\\.await\\?\\);\\s*if slot\\.store\\(Arc::clone\\(&keyring\\), until\\) \\{\\s*return Ok\\(\\(keyring, until\\)\\);",
+        "the cached lease keeps its original expiry": "if let Some\\(\\(held, until\\)\\) = self\\.leases\\.live_cached\\(&seal\\.ring\\(\\)\\) \\{\\s+return Ok\\(held\\.open\\(&self\\.clock, until\\)\\);\\s+\\}\\s+let slot = self\\.leases\\.slot\\(seal\\.ring\\(\\)\\);\\s+if let Some\\(\\(held, until\\)\\) = slot\\.live\\(\\) \\{\\s+return Ok\\(held\\.open\\(&self\\.clock, until\\)\\);\\s+\\}\\s+let _guard = slot\\.lock\\(\\)\\.await;\\s+if let Some\\(\\(held, until\\)\\) = slot\\.live\\(\\) \\{\\s+return Ok\\(held\\.open\\(&self\\.clock, until\\)\\);",
+        "cached range authority requires an active ring and an unexpired clock": "pub fn live\\(&self\\) -> bool \\{\\s+self\\.active\\.strong_count\\(\\) != 0 && self\\.clock\\.now\\(\\) < self\\.until\\s+\\}",
+        "fresh lease starts before the key home read and rejects expiry": "let until = self\\.now\\(\\) \\+ L_KEY;\\s+let held = HeldRing \\{\\s+keyring: Arc::new\\(self\\.fresh\\(object, seal\\)\\.await\\?\\),\\s+active: Arc::new\\(\\(\\)\\),\\s+dependents: Arc::default\\(\\),\\s+\\};\\s+if slot\\.store\\(held\\.clone\\(\\), until\\) \\{\\s+return Ok\\(held\\.open\\(&self\\.clock, until\\)\\);",
         "every assignment after creation leases the ring even when its ordinal already exists": "let\\s+\\(ordinal,\\s+created\\)\\s+=\\s+\\{\\s*let\\s+mut\\s+objects\\s+=\\s+self\\.objects\\.lock\\(\\)\\.await;\\s*let\\s+name\\s+=\\s+object\\.as_str\\(\\);\\s*let\\s+ordinal\\s+=\\s+match\\s+objects\\.ordinals\\.get\\(name\\)\\s+\\{\\s+Some\\(ordinal\\)\\s+=>\\s+\\*ordinal,\\s+None\\s+=>\\s+\\{\\s*let\\s+next\\s+=\\s+u16::try_from\\(objects\\.ordinals\\.len\\(\\)\\)[^;]*;[\\s\\S]*?if\\s+objects\\.created\\s+\\{\\s*\\(ordinal,\\s+true\\)[\\s\\S]*?let\\s+seal\\s+=\\s+self\\.seal\\(ordinal\\);\\s*let\\s+\\(keyring,\\s+until\\)\\s+=\\s+self\\.keyrings\\.lease\\(object,\\s+seal\\)\\.await\\?",
         "an ended assignment renews from an uncached read of the same ring": "pub\\s+async\\s+fn\\s+renewed\\(\\&self,\\s+object:\\s+\\&ObjectKey,\\s+assigned:\\s+AssignedKeyring\\)\\s+\\->\\s+Result<AssignedKeyring>\\s+\\{\\s+if\\s+assigned\\.leased\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(assigned\\);\\s+\\}\\s+self\\.keyrings\\.fresh_assignment\\(object,\\s+assigned\\.seal\\)\\.await\\s+\\}",
         "a fresh assignment starts its lease before reading the same ring": "(?s)pub async fn fresh_assignment[^\\n]*\\{\\s*for _ in 0\\.\\.2 \\{\\s*let until = self\\.now\\(\\) \\+ L_KEY;\\s*let keyring = Arc::new\\(self\\.fresh\\(object, seal\\)\\.await\\?\\);\\s*if self\\.now\\(\\) < until \\{\\s*return Ok\\(AssignedKeyring \\{ seal, keyring, until, clock: Arc::clone\\(self\\.clock\\(\\)\\) \\}\\);",

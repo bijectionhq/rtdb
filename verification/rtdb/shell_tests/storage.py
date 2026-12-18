@@ -245,11 +245,30 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_regional_reader_wait_uses_the_effective_rate_and_directional_bounds(self):
+        law = "regional retirement covers the slowest reader from the settlement upper bound"
+        for original, changed in (
+            ("logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm", "logkeeper_contract::L_KEY, 0"),
+            ("Self::after(now, now.key_lease_wait())", "Self::after(now, logkeeper_contract::L_KEY)"),
+            ("let micros = now.upper().0.checked_add(delta)", "let micros = now.lower().0.checked_add(delta)"),
+            ("if now.lower() >= self.0 {", "if now.upper() >= self.0 {"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (changed,))
+
     def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
         for shell, law, original, mutants in (
+            ("keyring-lease", "the cached lease keeps its original expiry",
+             "self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, until));",
+             ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + L_KEY));",)),
+            ("keyring-lease", "cached range authority requires an active ring and an unexpired clock",
+             "self.active.strong_count() != 0 && self.clock.now() < self.until",
+             ("self.clock.now() < self.until", "self.active.strong_count() != 0", "self.active.strong_count() != 0 && self.clock.now() <= self.until")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
-             "let until = self.now() + L_KEY;\n            let keyring = Arc::new(self.fresh(object, seal).await?);\n            if slot.store(",
-             ("let keyring = Arc::new(self.fresh(object, seal).await?);\n            let until = self.now() + L_KEY;\n            if slot.store(",)),
+             "if slot.store(held.clone(), until) {",
+             ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
+            ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
+             "let until = self.now() + L_KEY;\n            let held = HeldRing {",
+             ("let held = HeldRing {",)),
             ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
              "if now >= until {",
              ("if now > until {", "if false {")),
