@@ -1025,7 +1025,7 @@ mod tests {
                     } else {
                         let text = if bloat {
                             (0..64)
-                                .map(|chunk| format!("{:016x}", (idx as u64).wrapping_mul(6364136223846793005).wrapping_add(chunk as u64 * 1442695040888963407)))
+                                .map(|chunk| format!("{:016x}", (idx as u64).wrapping_mul(6364136223846793005).wrapping_add((chunk as u64).wrapping_mul(1442695040888963407))))
                                 .collect::<String>()
                         } else {
                             format!("payload-rg{rg}-row{idx:03}-{:016x}-{:016x}", (idx as u64).wrapping_mul(999_983), (rg as u64 + 1).wrapping_mul(2_654_435_761))
@@ -1267,7 +1267,7 @@ mod tests {
         let options = ParquetWriteOptions::indexed_cold();
         let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options).unwrap();
 
-        let shared_key = ObjectKey::new("tables/1/data/l02-r20240102-b02.parquet").unwrap();
+        let shared_key = ObjectKey::new("~objects/data/l02-r20240102-b02.parquet").unwrap();
         let shared_unit = UnitName::new(shared_key.clone()).unwrap();
         let _stored = store.put_unit(&shared_unit, &PARQUET_FILE, bytes::Bytes::from(parquet_bytes)).await.unwrap();
 
@@ -1303,7 +1303,7 @@ mod tests {
         let entry_settled = ColdRunEntry {
             source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(10)).unwrap(),
-            data_key: ObjectKey::new("tables/1/data/l02-r20240101-b01.parquet").unwrap(),
+            data_key: ObjectKey::new("~objects/data/l02-r20240101-b01.parquet").unwrap(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240101-b01.arrow").unwrap(),
             min_system_from: Timestamp(100),
             max_system_from: Timestamp(200),
@@ -1341,7 +1341,7 @@ mod tests {
         let entry_shred = ColdRunEntry {
             source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(30)).unwrap(),
-            data_key: ObjectKey::new("tables/1/data/l02-r20240103-b03.parquet").unwrap(),
+            data_key: ObjectKey::new("~objects/data/l02-r20240103-b03.parquet").unwrap(),
             meta_key: ObjectKey::new("tables/1/meta/l02-r20240103-b03.arrow").unwrap(),
             min_system_from: Timestamp(500),
             max_system_from: Timestamp(600),
@@ -1358,12 +1358,12 @@ mod tests {
             iids: None,
         };
 
-        let old_manifest_key = ObjectKey::new("tables/1/cold/m-0001.rcm").unwrap();
+        let old_manifest_key = ObjectKey::new("~objects/cold/m-0001.rcm").unwrap();
         let initial_manifest = ColdManifest::new(vec![entry_settled, entry_shared, entry_shred]).unwrap();
         put_cold_manifest(&store, old_manifest_key.clone(), &initial_manifest).await.unwrap();
 
-        let new_manifest_key = ObjectKey::new("tables/1/cold/m-0002.rcm").unwrap();
-        let patch_key = ObjectKey::new("tables/1/patches/p-0001.pages").unwrap();
+        let new_manifest_key = ObjectKey::new("~objects/cold/m-0002.rcm").unwrap();
+        let patch_key = ObjectKey::new("~objects/patches/p-0001.pages").unwrap();
         let res = settle_cold_manifest_erasure(
             &store,
             &memory,
@@ -1415,7 +1415,7 @@ mod tests {
             &memory,
             &table,
             &new_manifest_key,
-            ObjectKey::new("tables/1/cold/m-0003.rcm").unwrap(),
+            ObjectKey::new("~objects/cold/m-0003.rcm").unwrap(),
             Version(150),
             &BTreeSet::from([unit_rg2]),
             &BTreeSet::new(),
@@ -1434,7 +1434,7 @@ mod tests {
                     })
                 }
             },
-            |_entry| Ok(ObjectKey::new("tables/1/patches/p-0002.pages").unwrap()),
+            |_entry| Ok(ObjectKey::new("~objects/patches/p-0002.pages").unwrap()),
             |_entry, _rg, _orig| panic!("ratio overflow must short-circuit before redacting"),
         )
         .await

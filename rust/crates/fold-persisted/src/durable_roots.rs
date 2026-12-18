@@ -1297,8 +1297,10 @@ fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
 /// storage's; a tier's cap is the control plane's.
 pub fn birth_window(window: Duration) -> Result<Duration> {
     if window.is_zero() || window > MAX_HISTORY_WINDOW {
-        return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW,
-            "A database is born with a history window of more than zero and at most 35 days"));
+        return Err(Anomaly::from_code(
+            crate::errors::HISTORY_WINDOW,
+            format!("A database is born with a history window of more than zero and at most {} s", MAX_HISTORY_WINDOW.as_secs()),
+        ));
     }
     Ok(window)
 }

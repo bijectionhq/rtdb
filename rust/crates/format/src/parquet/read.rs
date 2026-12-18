@@ -426,7 +426,7 @@ impl ParquetEventFile {
     /// Selects event system columns, `_id` (if present), and the named direct children of `put`
     /// for subsequent [`Self::read_page`] calls, matching [`crate::ipc::ArrowFile::project_event_payload`].
     pub fn project_event_payload(&mut self, columns: &[String]) {
-        if let Ok(schema) = self.layout.plan.projected_logical_schema(columns) {
+        if let Ok(schema) = self.layout.plan.projected_logical_schema(columns, true) {
             self.projected_put_columns = Some(columns.to_vec());
             self.projected_schema = schema;
         }
@@ -466,7 +466,7 @@ impl ParquetEventFile {
                 let mask = self
                     .layout
                     .plan
-                    .projection_mask(self.layout.metadata.file_metadata().schema_descr(), Some(cols));
+                    .projection_mask(self.layout.metadata.file_metadata().schema_descr(), Some(cols), true);
                 row_group_decode_bound(self.layout.metadata.row_group(page), &mask)
             }
             None => self
@@ -487,17 +487,18 @@ impl ParquetEventFile {
     /// applying any active [`Self::project_event_payload`] via Parquet leaf projection pushdown.
     pub fn read_page(&mut self, row_group_index: usize) -> Result<RecordBatch> {
         let projected = self.projected_put_columns.clone();
-        self.read_row_group_inner(row_group_index, projected.as_deref())
+        self.read_row_group_inner(row_group_index, projected.as_deref(), true)
     }
 
     /// Reads Row Group `row_group_index` pushing `put_columns` down to [`ProjectionMask::leaves`]
-    /// so only event system columns, `_id`, and the requested `_put.<col>` chunks are read and decoded.
+    /// so only event system columns and the requested `_put.<col>` chunks are read and decoded
+    /// (matching [`crate::ipc::ArrowFile::read_event_page`]).
     pub fn read_page_projected(
         &mut self,
         row_group_index: usize,
         put_columns: &[String],
     ) -> Result<RecordBatch> {
-        self.read_row_group_inner(row_group_index, Some(put_columns))
+        self.read_row_group_inner(row_group_index, Some(put_columns), false)
     }
 
     /// Reads Row Group `row_group_index` into a [`FundedBatch`] reserved from `memory`.
@@ -526,10 +527,11 @@ impl ParquetEventFile {
         let mask = self.layout.plan.projection_mask(
             self.layout.metadata.file_metadata().schema_descr(),
             Some(put_columns),
+            false,
         );
         let bound = row_group_decode_bound(self.layout.metadata.row_group(row_group_index), &mask)?;
         let reservation = memory.reserve(bound)?;
-        let batch = self.read_row_group_inner(row_group_index, Some(put_columns))?;
+        let batch = self.read_row_group_inner(row_group_index, Some(put_columns), false)?;
         Ok((batch, reservation))
     }
 
@@ -537,6 +539,7 @@ impl ParquetEventFile {
         &self,
         row_group_index: usize,
         put_columns: Option<&[String]>,
+        include_id: bool,
     ) -> Result<RecordBatch> {
         if row_group_index >= self.page_count() {
             return Err(invalid("Parquet page exceeds its file"));
@@ -545,7 +548,7 @@ impl ParquetEventFile {
         let num_rows = usize::try_from(rg.num_rows()).map_err(invalid)?;
         if num_rows == 0 {
             let schema = match put_columns {
-                Some(cols) => self.layout.plan.projected_logical_schema(cols)?,
+                Some(cols) => self.layout.plan.projected_logical_schema(cols, include_id)?,
                 None => Arc::clone(&self.layout.plan.logical_schema),
             };
             return Ok(RecordBatch::new_empty(schema));
@@ -554,6 +557,7 @@ impl ParquetEventFile {
         let mask = self.layout.plan.projection_mask(
             self.layout.metadata.file_metadata().schema_descr(),
             put_columns,
+            include_id,
         );
         let mut reader = ParquetRecordBatchReaderBuilder::new_with_metadata(
             self.source.clone(),
@@ -573,7 +577,7 @@ impl ParquetEventFile {
         let physical_batch = match batches.len() {
             0 => {
                 let schema = match put_columns {
-                    Some(cols) => self.layout.plan.projected_logical_schema(cols)?,
+                    Some(cols) => self.layout.plan.projected_logical_schema(cols, include_id)?,
                     None => Arc::clone(&self.layout.plan.logical_schema),
                 };
                 return Ok(RecordBatch::new_empty(schema));
@@ -585,6 +589,6 @@ impl ParquetEventFile {
             }
         };
 
-        self.layout.plan.decode_batch(&physical_batch, put_columns)
+        self.layout.plan.decode_batch(&physical_batch, put_columns, include_id)
     }
 }

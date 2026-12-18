@@ -263,14 +263,23 @@ impl AnalyticalReaderDirectory {
                     } else {
                         format!("{uri_scheme}://{addr}")
                     };
-                    if let Ok(mut endpoint) = AnalyticalReaderEndpoint::new(
-                        record.node,
-                        uri,
-                        record.zone.clone(),
-                        record.utilization.clamp(0.0, 1.0),
-                    ) {
+                    let node_id = record
+                        .node
+                        .as_str()
+                        .parse::<uuid::Uuid>()
+                        .ok()
+                        .and_then(|id| NodeId::new(id).ok())
+                        .or_else(|| NodeId::new(record.instance).ok());
+                    if let Some(node_id) = node_id
+                        && let Ok(mut endpoint) = AnalyticalReaderEndpoint::new(
+                            node_id,
+                            uri,
+                            record.zone.clone(),
+                            record.utilization.clamp(0.0, 1.0),
+                        )
+                    {
                         endpoint.draining = *draining;
-                        state.endpoints.insert(record.node, endpoint);
+                        state.endpoints.insert(node_id, endpoint);
                     }
                 }
             }
@@ -466,7 +475,7 @@ mod tests {
         let now = 1_000i64;
         let members = vec![
             MemberRecord {
-                node: node(10),
+                node: rtdb_store::register::NodeId::new(node(10).to_string()),
                 instance: Uuid::from_u128(10),
                 zone: "az-a".into(),
                 role: MemberRole::Follower {
@@ -481,7 +490,7 @@ mod tests {
                 placement_load: None,
             },
             MemberRecord {
-                node: node(11),
+                node: rtdb_store::register::NodeId::new(node(11).to_string()),
                 instance: Uuid::from_u128(11),
                 zone: "az-b".into(),
                 role: MemberRole::Follower {
@@ -496,7 +505,7 @@ mod tests {
                 placement_load: None,
             },
             MemberRecord {
-                node: node(12),
+                node: rtdb_store::register::NodeId::new(node(12).to_string()),
                 instance: Uuid::from_u128(12),
                 zone: "az-a".into(),
                 role: MemberRole::Node {

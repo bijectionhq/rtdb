@@ -136,8 +136,12 @@ impl EventParquetSchema {
     }
 
     /// Computes the projected logical schema for `put_columns` (keeping all event system columns,
-    /// `_id` if present, and any requested direct children of the put struct).
-    pub(crate) fn projected_logical_schema(&self, put_columns: &[String]) -> Result<SchemaRef> {
+    /// optionally `_id` when `include_id` is true, and any requested direct children of the put struct).
+    pub(crate) fn projected_logical_schema(
+        &self,
+        put_columns: &[String],
+        include_id: bool,
+    ) -> Result<SchemaRef> {
         let Some(put_field) = &self.put_logical_field else {
             return Ok(Arc::clone(&self.logical_schema));
         };
@@ -146,7 +150,7 @@ impl EventParquetSchema {
         };
         let retained: Vec<FieldRef> = children
             .iter()
-            .filter(|child| child.name() == "_id" || put_columns.contains(child.name()))
+            .filter(|child| (include_id && child.name() == "_id") || put_columns.contains(child.name()))
             .cloned()
             .collect();
         if retained.len() == children.len() {
@@ -175,11 +179,12 @@ impl EventParquetSchema {
     }
 
     /// Builds a [`ProjectionMask`] selecting all non-`_put` leaves plus only the Parquet leaf columns
-    /// belonging to `_id` (if present) and the requested `put_columns`.
+    /// belonging to `_id` (when `include_id` is true) and the requested `put_columns`.
     pub(crate) fn projection_mask(
         &self,
         parquet_schema: &SchemaDescriptor,
         put_columns: Option<&[String]>,
+        include_id: bool,
     ) -> ProjectionMask {
         let Some(put_columns) = put_columns else {
             return ProjectionMask::all();
@@ -193,7 +198,7 @@ impl EventParquetSchema {
             if parts.first().map(String::as_str) != Some(PHYSICAL_PUT_FIELD) {
                 leaves.push(leaf_idx);
             } else if let Some(child_name) = parts.get(1)
-                && (child_name == "_id" || put_columns.contains(child_name))
+                && ((include_id && child_name == "_id") || put_columns.contains(child_name))
             {
                 leaves.push(leaf_idx);
             }
@@ -251,9 +256,10 @@ impl EventParquetSchema {
         &self,
         physical_batch: &RecordBatch,
         put_columns: Option<&[String]>,
+        include_id: bool,
     ) -> Result<RecordBatch> {
         let target_schema = match put_columns {
-            Some(cols) => self.projected_logical_schema(cols)?,
+            Some(cols) => self.projected_logical_schema(cols, include_id)?,
             None => Arc::clone(&self.logical_schema),
         };
         let num_rows = physical_batch.num_rows();

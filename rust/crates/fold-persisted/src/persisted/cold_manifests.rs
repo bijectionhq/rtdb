@@ -258,9 +258,9 @@ mod tests {
         .unwrap();
         let m2 = ColdManifest::new(vec![cold_entry(4, 40, 700, 800, 750, 850)]).unwrap();
 
-        let k0 = ObjectKey::new("tables/1/cold/m0.rcm").unwrap();
-        let k1 = ObjectKey::new("tables/1/cold/m1.rcm").unwrap();
-        let k2 = ObjectKey::new("tables/1/cold/m2.rcm").unwrap();
+        let k0 = ObjectKey::new("~objects/cold/m0.rcm").unwrap();
+        let k1 = ObjectKey::new("~objects/cold/m1.rcm").unwrap();
+        let k2 = ObjectKey::new("~objects/cold/m2.rcm").unwrap();
 
         // Only persist m1 and m2: m0 is absent so any spurious load of m0 fails immediately.
         let s0 = m0.summary(k0).unwrap();
@@ -339,7 +339,7 @@ mod tests {
         let memory = MemoryBudget::new(4 << 20);
 
         let manifest = ColdManifest::new(vec![cold_entry(1, 5, 100, 200, 150, 250)]).unwrap();
-        let manifest_key = ObjectKey::new("tables/1/cold/parent-m0.rcm").unwrap();
+        let manifest_key = ObjectKey::new("~objects/cold/parent-m0.rcm").unwrap();
         let summary = put_cold_manifest(&store, manifest_key.clone(), &manifest).await.unwrap();
         let mut archive = ColdArchiveRoot::default();
         archive.push_summary(summary).unwrap();

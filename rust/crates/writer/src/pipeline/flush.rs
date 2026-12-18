@@ -2865,12 +2865,14 @@ mod publication_tests {
         pipeline.transact(put(1, 1, "v1")).await.unwrap();
         cell.at(11 * DAY);
         pipeline.transact(put(2, 1, "v2")).await.unwrap();
-        assert!(pipeline.flush().await.unwrap().is_some());
+        let _ = pipeline.flush().await.unwrap();
+        assert!(pipeline.job_root().await.unwrap().is_some());
 
         cell.at(40 * DAY);
         pipeline.transact(put(3, 2, "fresh")).await.unwrap();
-        cell.at(40 * DAY + 120_000_000);
-        assert!(pipeline.flush().await.unwrap().is_some());
+        cell.at(41 * DAY);
+        let _ = pipeline.flush().await.unwrap();
+        assert!(pipeline.job_root().await.unwrap().is_some());
 
         let token = tokio_util::sync::CancellationToken::new();
         let dispatcher = rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(&cell.jobs), Arc::new(Local));

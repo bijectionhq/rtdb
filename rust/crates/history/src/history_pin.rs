@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
-pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
+///
+/// With the Cold Parquet archive tier, databases may retain century-scale bitemporal history
+/// (up to 100 years / 36,525 days) while hot/warm Arrow tries stay bounded.
+pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 60);
 pub const DEFAULT_PIN_LIMIT: usize = 64;
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);

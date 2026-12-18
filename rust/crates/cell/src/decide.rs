@@ -484,11 +484,11 @@ pub fn not_lost(name: &str, db: Db) -> Anomaly {
 // History window (O7)
 
 /// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
-/// [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`] (35 days). A name's tier may cap it lower ([`check_window`]).
+/// [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`]. A name's tier may cap it lower ([`check_window`]).
 pub fn check_history_window(window: Duration) -> Result<()> {
     if window.is_zero() || window > rtdb_history::history_pin::MAX_HISTORY_WINDOW {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
-            "A database's history window is more than 0 and at most 35 days ({} s); {} s was asked",
+            "A database's history window is more than 0 and at most {} s; {} s was asked",
             rtdb_history::history_pin::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
         )));
     }

@@ -195,6 +195,7 @@ pub struct PageReader {
     key: ObjectKey,
     published_size: Option<u64>,
     published_digest: Option<[u8; 32]>,
+    known_format: Option<rtdb_format::DataFormat>,
     opened: Option<OpenedLayout>,
 }
 
@@ -364,24 +365,28 @@ impl PageReader {
     }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        Self { storage: Arc::clone(storage), key, published_size: None, published_digest: None, opened: None }
+        let known_format = rtdb_format::DataFormat::from_key(key.as_str());
+        Self { storage: Arc::clone(storage), key, published_size: None, published_digest: None, known_format, opened: None }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key());
         reader.published_digest = trie.data.expected.as_ref().map(|object| object.sha256);
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
+        if reader.known_format.is_none() && (trie.key.level() == 0 || trie.run_index.is_some()) {
+            reader.known_format = Some(rtdb_format::DataFormat::ArrowIpc);
+        }
         Ok(reader)
     }
 
     /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
-    /// Already-opened Arrow directories and explicit `.arrow`/`.parquet` keys resolve with zero I/O;
-    /// content-addressed `~objects/...` units without an Arrow directory peek the leading 6-byte magic.
+    /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
+    /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic.
     pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::DataFormat> {
         if self.opened.is_some() {
             return Ok(rtdb_format::DataFormat::ArrowIpc);
         }
-        if let Some(format) = rtdb_format::DataFormat::from_key(self.key.as_str()) {
+        if let Some(format) = self.known_format {
             return Ok(format);
         }
         let file_size = match self.published_size {

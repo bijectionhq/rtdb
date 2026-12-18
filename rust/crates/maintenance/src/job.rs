@@ -909,7 +909,12 @@ pub(crate) mod tests {
                     catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
                     version += 1;
                     if erase_after_first && index == 0 {
-                        catalog = catalog.step(Version(version), &CatalogEvent::Erase(table.clone())).unwrap();
+                        let (taints, _owed) = rtdb_catalog::Taint::erased(
+                            Version(version), Timestamp(1), vec![(table.clone(), rtdb_value::id::Iid([1; 16]), 0)],
+                        );
+                        for event in &taints {
+                            catalog = catalog.step(Version(version), event).unwrap();
+                        }
                         version += 1;
                     }
                 }
@@ -999,7 +1004,7 @@ pub(crate) mod tests {
                 drop_markers_below: None, absorbs_erase: None, horizon: None,
             };
             let record = PublishRecord::new(&publication, vec![file]).unwrap();
-            catalog = catalog.step(Version(index as u64 + 1), &CatalogEvent::Publish(record)).unwrap();
+            catalog = catalog.step(Version(index as u64 + 2), &CatalogEvent::Publish(record)).unwrap();
         }
 
         let tries = catalog.tries(&table).await.unwrap();

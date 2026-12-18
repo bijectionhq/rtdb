@@ -7901,7 +7901,7 @@ mod covering_scan_tests {
 
     #[test]
     fn durable_plan_join_order_uses_head_catalog_sketches_and_fails_closed_on_historical_or_dropped_or_temporal() {
-        use rtdb_catalog::registry::TableMeta;
+        use rtdb_catalog::TableMeta;
         use rtdb_format::hll::Hll;
         use rtdb_typed::{
             algebra::{Disclosure, ValidTime as AlgebraValidTime},

@@ -670,7 +670,7 @@ mod tests {
 
         // 1. Provision a compartment key for tenant_shred (simulating a compartment-clustered cold run).
         let tenant_shred = UnitDigest::of(b"tenant-shred");
-        let comp_data_key = ObjectKey::new("tables/1/data/l02-r20240101-b01.parquet").unwrap();
+        let comp_data_key = ObjectKey::new("~objects/l02-r20240101-b01.parquet").unwrap();
         let comp_pub = scope.compartment_unit_keyring(tenant_shred);
         comp_pub.assign(&comp_data_key).await.unwrap();
         comp_pub.publish().await.unwrap();
@@ -684,7 +684,7 @@ mod tests {
             build_parquet_rg(&memory, 3, false),
         ];
         let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options).unwrap();
-        let shared_data_key = ObjectKey::new("tables/1/data/l02-r20240102-b02.parquet").unwrap();
+        let shared_data_key = ObjectKey::new("~objects/l02-r20240102-b02.parquet").unwrap();
         let shared_unit = UnitName::new(shared_data_key.clone()).unwrap();
         store
             .put_unit(&shared_unit, &PARQUET_FILE, Bytes::from(parquet_bytes))
@@ -720,7 +720,7 @@ mod tests {
 
         let date = CivilDate::from_epoch_day(19_724).unwrap();
         // Settled manifest: intentionally NOT persisted in `store` so any spurious S3 read fails.
-        let settled_manifest_key = ObjectKey::new("tables/1/cold/settled.rcm").unwrap();
+        let settled_manifest_key = ObjectKey::new("~objects/settled.rcm").unwrap();
         let settled_summary = ColdManifestSummary {
             manifest_sha256: [7; 32],
             manifest_key: settled_manifest_key.clone(),
@@ -736,7 +736,7 @@ mod tests {
         };
 
         // Pure single-compartment manifest: also NEVER read/rewritten during O(1) crypto-shredding.
-        let comp_manifest_key = ObjectKey::new("tables/1/cold/compartment-a.rcm").unwrap();
+        let comp_manifest_key = ObjectKey::new("~objects/compartment-a.rcm").unwrap();
         let comp_summary = ColdManifestSummary {
             manifest_sha256: [7; 32],
             manifest_key: comp_manifest_key.clone(),
@@ -752,12 +752,12 @@ mod tests {
         };
 
         // Shared multi-subject manifest backed by our real sealed 4-RG Parquet file.
-        let shared_manifest_key = ObjectKey::new("tables/1/cold/shared-01.rcm").unwrap();
+        let shared_manifest_key = ObjectKey::new("~objects/shared-01.rcm").unwrap();
         let shared_entry = ColdRunEntry {
             source: None,
             trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(60)).unwrap(),
             data_key: shared_data_key.clone(),
-            meta_key: ObjectKey::new("tables/1/meta/l02-r20240102-b02.arrow").unwrap(),
+            meta_key: ObjectKey::new("~objects/l02-r20240102-b02.arrow").unwrap(),
             min_system_from: Timestamp(400),
             max_system_from: Timestamp(500),
             min_recency: Timestamp(400),
@@ -810,11 +810,11 @@ mod tests {
             },
             |_table, _entry| {
                 let n = seq.fetch_add(1, Ordering::Relaxed);
-                ObjectKey::new(format!("tables/1/patches/p-{n:04}.pages")).map_err(Anomaly::from)
+                ObjectKey::new(format!("~objects/p-{n:04}.pages")).map_err(Anomaly::from)
             },
             |_table, _old| {
                 let n = seq.fetch_add(1, Ordering::Relaxed);
-                ObjectKey::new(format!("tables/1/cold/m-next-{n:04}.rcm")).map_err(Anomaly::from)
+                ObjectKey::new(format!("~objects/m-next-{n:04}.rcm")).map_err(Anomaly::from)
             },
             |_table, _entry, rg, _orig| {
                 assert_eq!(rg, 1);
@@ -905,11 +905,11 @@ mod tests {
             },
             |_table, _entry| {
                 let n = seq.fetch_add(1, Ordering::Relaxed);
-                ObjectKey::new(format!("tables/1/patches/p-{n:04}.pages")).map_err(Anomaly::from)
+                ObjectKey::new(format!("~objects/p-{n:04}.pages")).map_err(Anomaly::from)
             },
             |_table, _old| {
                 let n = seq.fetch_add(1, Ordering::Relaxed);
-                ObjectKey::new(format!("tables/1/cold/m-next-{n:04}.rcm")).map_err(Anomaly::from)
+                ObjectKey::new(format!("~objects/m-next-{n:04}.rcm")).map_err(Anomaly::from)
             },
             |_table, _entry, _rg, _orig| panic!("ratio check short-circuits before redacting"),
         )
@@ -943,11 +943,11 @@ mod tests {
         let child_id = Uuid::from_bytes(child_bytes);
 
         let date = CivilDate::from_epoch_day(19_724).unwrap();
-        let parquet_data = ObjectKey::new("tables/1/data/l02-r20240101-b05.parquet").unwrap();
-        let meta_arrow = ObjectKey::new("tables/1/meta/l02-r20240101-b05.arrow").unwrap();
-        let patch_pages = ObjectKey::new("tables/1/patches/p-0001.pages").unwrap();
-        let dead_parquet = ObjectKey::new("tables/1/data/l02-r20230101-b01.parquet").unwrap();
-        let manifest_key = ObjectKey::new("tables/1/cold/m-fork.rcm").unwrap();
+        let parquet_data = ObjectKey::new("~objects/l02-r20240101-b05.parquet").unwrap();
+        let meta_arrow = ObjectKey::new("~objects/l02-r20240101-b05.arrow").unwrap();
+        let patch_pages = ObjectKey::new("~objects/p-0001.pages").unwrap();
+        let dead_parquet = ObjectKey::new("~objects/l02-r20230101-b01.parquet").unwrap();
+        let manifest_key = ObjectKey::new("~objects/m-fork.rcm").unwrap();
 
         let page_view = PageView::new(
             parquet_data.clone(),

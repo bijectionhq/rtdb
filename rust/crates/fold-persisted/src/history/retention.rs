@@ -88,7 +88,10 @@ impl Retention {
 
     pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
         if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
-            return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A database's history window is at most 35 days"));
+            return Err(Anomaly::from_code(
+                crate::errors::HISTORY_WINDOW,
+                format!("A database's history window is at most {} s", MAX_HISTORY_WINDOW.as_secs()),
+            ));
         }
         self.window_micros = micros;
         Ok(())

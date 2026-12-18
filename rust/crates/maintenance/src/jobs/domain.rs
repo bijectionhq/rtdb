@@ -1257,10 +1257,13 @@ mod tests {
             value::Value,
         };
 
-        let store = rtdb_unit_store::memory::writer();
+        let database = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0077);
+        let store = rtdb_unit_store::memory::publisher(
+            &rtdb_unit_store::memory::units(),
+            LineageId(*database.as_bytes()),
+        );
         let memory = MemoryBudget::new(64 << 20);
         let seed = rtdb_keys::memory::stats_seed();
-        let database = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0077);
         let archive_table = TableRef::new("public", "series");
         let indexed_table = TableRef::new("public", "indexed");
         let tables = TableCatalog::default().with_entries_for([archive_table.clone(), indexed_table.clone()])?;
@@ -1327,7 +1330,7 @@ mod tests {
             absorbs_erase: None,
             horizon: None,
         }, vec![warm_file])?;
-        let catalog = empty_catalog.step(Version(1), &CatalogEvent::Publish(flush_pub)).unwrap();
+        let catalog = empty_catalog.step(Version(2), &CatalogEvent::Publish(flush_pub)).unwrap();
 
         let idx = IndexDefinition { name: "by_id".into(), column: "_id".into(), additional_columns: Vec::new() };
         let head_meta = DbHead::genesis(*database.as_bytes())
@@ -1340,9 +1343,9 @@ mod tests {
             .witnessed(now);
         let inventory = rtdb_fold_persisted::BaseHead.inventory()?;
         let checkpointed = catalog.with_head_image_with(&head_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let (root_ref, sealed1) = write_root(&checkpointed, &empty_catalog, Lsn(1), &store).await?;
+        let (root_ref, sealed1) = write_root(&checkpointed, &empty_catalog, Lsn(2), &store).await?;
         CollectionRecords::new(store.as_ref())
-            .write_root_register(database, 1, [(1, root_ref.digest)], [])
+            .write_root_register(database, 1, [(2, root_ref.digest)], [])
             .await?;
 
         let jobs = DomainJobs::new(
@@ -1364,7 +1367,7 @@ mod tests {
         let indexed_cfg = jobs.merge_config_for(&head_meta, &indexed_table);
         assert_eq!(indexed_cfg.cold_table_profile, crate::compact::cold_tier::ColdTableProfile::Indexed);
 
-        let root1 = JobRoot::covering(1, 1, root_ref.digest, Timestamp::MIN, 1);
+        let root1 = JobRoot::covering(2, 2, root_ref.digest, Timestamp::MIN, 1);
         // Warm Arrow file is offered for cold graduation, not yet for cold-manifest offload.
         assert!(jobs.cold_offload_requests(database, root1).await?.is_empty());
         let compactions = jobs.compaction_requests(database, root1).await?;
@@ -1387,13 +1390,13 @@ mod tests {
         assert_eq!(DataFormat::from_magic(&cold_bytes), Some(DataFormat::Parquet));
 
         // Apply the graduated cold Parquet run to the catalog and publish a second root.
-        let catalog2 = catalog.step(Version(2), &CatalogEvent::Publish(graduated)).unwrap();
+        let catalog2 = sealed1.step(Version(3), &CatalogEvent::Publish(graduated)).unwrap();
         let checkpointed2 = catalog2.with_head_image_with(&head_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let (root_ref2, sealed2) = write_root(&checkpointed2, &sealed1, Lsn(2), &store).await?;
+        let (root_ref2, sealed2) = write_root(&checkpointed2, &sealed1, Lsn(3), &store).await?;
         CollectionRecords::new(store.as_ref())
-            .write_root_register(database, 1, [(2, root_ref2.digest)], [])
+            .write_root_register(database, 1, [(3, root_ref2.digest)], [])
             .await?;
-        let root2 = JobRoot::covering(2, 2, root_ref2.digest, Timestamp::MIN, 1);
+        let root2 = JobRoot::covering(3, 3, root_ref2.digest, Timestamp::MIN, 1);
 
         // No further compaction/graduation is offered, and cold-manifest offload is now scheduled.
         assert!(jobs.compaction_requests(database, root2).await?.is_empty());
@@ -1429,11 +1432,11 @@ mod tests {
         let prior = jobs.root_head(database, &checkpointed2).await?;
         let event = CatalogEvent::Publish(decoded.clone());
         let resident = prior.make_event_resident(&event).await?;
-        let after = resident.step(Version(3), &event)?;
+        let after = resident.step(Version(4), &event)?;
         assert_eq!(after.snapshot().cold_archive(&archive_table).unwrap().manifests, vec![cold.summary.clone()]);
-        assert!(after.step(Version(4), &event).is_err());
-        assert!(after.catalog().retired_at(&decoded, Version(3)));
-        assert!(!after.catalog().retired_at(&decoded, Version(4)));
+        assert!(after.step(Version(5), &event).is_err());
+        assert!(after.catalog().retired_at(&decoded, Version(4)));
+        assert!(!after.catalog().retired_at(&decoded, Version(5)));
         let mut wire = decoded.wire().clone();
         wire.inputs.clear();
         assert!(PublishRecord::try_from(wire).is_err());
@@ -1442,7 +1445,7 @@ mod tests {
         assert!(PublishRecord::try_from(wire).is_err());
         let mut wire = decoded.wire().clone();
         wire.cold_replacement.as_mut().unwrap().table = Some(indexed_table.table.clone());
-        assert!(resident.step(Version(3), &CatalogEvent::Publish(PublishRecord::try_from(wire)?)).is_err());
+        assert!(resident.step(Version(4), &CatalogEvent::Publish(PublishRecord::try_from(wire)?)).is_err());
         let mut wire = decoded.wire().clone();
         wire.cold_replacement.as_mut().unwrap().manifest_key = Some(published_object_key(name(999))?);
         assert!(resident.catalog().verify_cold_manifest(PublishRecord::try_from(wire)?.cold_replacement().unwrap()).await.is_err());
@@ -1450,7 +1453,7 @@ mod tests {
         wire.cold_replacement.as_mut().unwrap().manifest.as_mut().unwrap().pop();
         assert!(PublishRecord::try_from(wire).is_err());
         let checkpoint = after.catalog().with_head_image_with(&after.meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let (top, _) = write_root(&checkpoint, &sealed2, Lsn(3), &store).await?;
+        let (top, _) = write_root(&checkpoint, &sealed2, Lsn(4), &store).await?;
         let opened = BoundedCatalog::install(top, Arc::clone(&store), rtdb_keys::memory::object_name_key(),
             PageCache::new(Arc::clone(&memory)), &rtdb_fold_persisted::BaseHead).await?;
         let reopened = jobs.root_head(database, &opened).await?;

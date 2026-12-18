@@ -1244,7 +1244,7 @@ async fn stateless_analytical_node(
                     own_log.clone(),
                     opener.clone(),
                     Arc::clone(&analytical_memory),
-                    cache_bytes,
+                    usize::try_from(cache_bytes).unwrap_or(usize::MAX),
                 );
                 let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
                     pool_watch: Some(PoolWatch::new(
@@ -1546,6 +1546,26 @@ mod tests {
     #[tokio::test]
     async fn stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory() {
         let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
+        let control_spec = ProcessSpec {
+            probe: None,
+            role: Role::Control(crate::spec::ControlSections {
+                peer: "127.0.0.1:0".parse().unwrap(),
+                operator: "127.0.0.1:0".parse().unwrap(),
+                advertise_host: None,
+                home_account: None,
+                assignment_root: None,
+                genesis_databases: Vec::new(),
+                clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+                configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            }),
+        };
+        let (control_handle, control_driver) =
+            assemble(control_spec, media.control_providers().await.unwrap()).await.unwrap();
+        let control_task = tokio::spawn(control_driver.run());
+        let mut control_life = control_handle.lifecycle();
+        let _ = tokio::time::timeout(Duration::from_secs(10), control_life.serving()).await.unwrap().unwrap();
+
         let coord_cache = tempfile::tempdir().unwrap();
         let reader_cache = tempfile::tempdir().unwrap();
 
@@ -1583,7 +1603,11 @@ mod tests {
             reader_transport.analytical_mode,
             AnalyticalMode::StatelessReader { analytical_memory_bytes: 33_554_432 },
         );
-        let attach_err = reader_handle.attach("analytics_db").await.unwrap_err();
+        let attach_err = reader_handle
+            .attach("analytics_db")
+            .await
+            .err()
+            .expect("stateless analytical node must refuse attach");
         assert_eq!(attach_err.code, crate::errors::ATTACH_ROLE);
 
         let directory = coord_server.analytical_directory().expect("coordinator AnalyticalReaderDirectory");
@@ -1603,7 +1627,9 @@ mod tests {
 
         reader_handle.shutdown();
         coord_handle.shutdown();
+        control_handle.shutdown();
         let _ = tokio::time::timeout(Duration::from_secs(10), reader_task).await;
         let _ = tokio::time::timeout(Duration::from_secs(10), coord_task).await;
+        let _ = tokio::time::timeout(Duration::from_secs(10), control_task).await;
     }
 }

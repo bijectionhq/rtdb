@@ -40,7 +40,7 @@ fn put_event(
     StoredEvent {
         admission: None,
         position: Some(EventPosition {
-            transaction: TxId(system_from as u64),
+            transaction: TxId(system_from),
             ordinal: iid as u64,
         }),
         origin: None,
@@ -434,7 +434,7 @@ fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
     let heavy_end = heavy_start + heavy_len;
 
     reads.lock().unwrap().clear();
-    let projected = reader.read_page_projected(0, &["body".into()]).unwrap();
+    let projected = reader.read_page_projected(0, &["_id".into(), "body".into()]).unwrap();
     let read_ranges = reads.lock().unwrap().clone();
     assert!(
         read_ranges
@@ -529,7 +529,7 @@ fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_red
     ]);
     let make_put = |iid: u8, id: i64, secret: &str| StoredEvent {
         admission: None,
-        position: Some(EventPosition { transaction: TxId(id as u64), ordinal: 0 }),
+        position: Some(EventPosition { transaction: TxId(i64::from(id)), ordinal: 0 }),
         origin: Some(EventOrigin([iid; 32])),
         entity_key: None,
         iid: Iid([iid; 16]),

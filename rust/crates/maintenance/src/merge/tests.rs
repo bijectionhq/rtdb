@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::fs::File;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_catalog::{ForkCap, io::open_input};
+use rtdb_catalog::{ForkCap, io::{open_input, read_page}};
 use rtdb_format::{DataFormat, EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
 use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
@@ -185,7 +185,7 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
 async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpetual_receipts_stay() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_core::temporal::time_map::{RECEIPT_KEY, RECEIPT_UNITS, receipts_table};
-    use rtdb_value::{coord::Version, position::TxId, retry_identity::{bounded, perpetual}, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, retry_identity::{BoundedIdentity, PerpetualIdentity}, time::EventPosition, unit_digest::UnitDigest};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -206,8 +206,8 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         ])),
     };
     let rows = [
-        receipt(1, bounded(Timestamp(100), &[1; 16])?),
-        receipt(2, perpetual([0x22; 16]).to_vec()),
+        receipt(1, BoundedIdentity::new(Timestamp(100), [1; 16])?.into_bytes()),
+        receipt(2, PerpetualIdentity::new([0x22; 16])?.into_bytes()),
     ];
     let batch = build_event_batch(&rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
@@ -216,7 +216,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
-    erased.close_unit(UnitDigest::from_bytes(b"closed"), Timestamp(5));
+    erased.close_units([UnitDigest::of(b"closed").0], Timestamp(5));
     let mask = Arc::new(erased);
     let table = receipts_table();
 
@@ -238,7 +238,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
     let redacted_normalized = redacted_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
-        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::default(), &CancellationToken::new())?;
+        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(redacted_normalized.summary.earliest_retry_horizon, Some(100),
         "redacted bounded receipt preserves earliest_retry_horizon in file summary");
 
@@ -264,13 +264,13 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, &CancellationToken::new()).await?;
     let reclaimed_normalized = reclaimed_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
-        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::default(), &CancellationToken::new())?;
+        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(reclaimed_normalized.summary.earliest_retry_horizon, None,
         "after reclaiming the redacted bounded receipt, only perpetual rows remain so earliest_retry_horizon clears");
     let mut final_bytes = Vec::new();
     std::io::Read::read_to_end(&mut reclaimed_normalized.data.open().map_err(crate::invalid)?, &mut final_bytes).map_err(crate::invalid)?;
-    let reader = ArrowFile::open(Arc::from(final_bytes), None)?;
-    let page = EventBatch::new(reader.read_batch(0)?)?;
+    let mut reader = ArrowFile::open(Arc::from(final_bytes), None)?;
+    let page = EventBatch::new(reader.read_page(0)?)?;
     assert_eq!(page.len(), 1);
     assert_eq!(page.iid(0)?, Iid([2; 16]));
     assert_eq!(page.read_event(0)?.operation, StoredOperation::Redacted);
@@ -595,8 +595,8 @@ async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_bef
     assert!(spill.check_capacity(1).is_err());
     assert_eq!(retained.used_bytes(), size);
 
-    let batch = read_page(&mut first.reader, 0, &memory)?;
-    let spilled = read_page(&mut second.reader, 0, &memory)?;
+    let batch = read_event_page(&mut first.reader, 0, &memory)?;
+    let spilled = read_event_page(&mut second.reader, 0, &memory)?;
     assert_eq!(batch.as_record_batch(), spilled.as_record_batch());
     let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
     let output = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory)?;
@@ -630,7 +630,7 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
     let mut attempts = 0;
     data.read(&memory, &cancellation, |mut input| {
         attempts += 1;
-        let batch = read_page(&mut input.reader, 0, &memory)?;
+        let batch = read_event_page(&mut input.reader, 0, &memory)?;
         if attempts == 1 {
             assert!(spill.check_capacity(size as u64).is_ok());
             assert_eq!(retained.used_bytes(), size);
@@ -693,10 +693,10 @@ async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Resu
             let memory = Arc::clone(&memory);
             let cancellation = cancellation.clone();
             tokio::task::spawn_blocking(move || data.read(&memory, &cancellation, |mut input| {
-                let first = read_page(&mut input.reader, 0, &memory)?;
-                let second = read_page(&mut input.reader, 1, &memory)?;
-                let crossing = read_page(&mut input.reader, 2, &memory)?;
-                let last = read_page(&mut input.reader, 3, &memory)?;
+                let first = read_event_page(&mut input.reader, 0, &memory)?;
+                let second = read_event_page(&mut input.reader, 1, &memory)?;
+                let crossing = read_event_page(&mut input.reader, 2, &memory)?;
+                let last = read_event_page(&mut input.reader, 3, &memory)?;
                 Ok((first, second, crossing, last))
             })).await.map_err(crate::invalid)??
         };
@@ -746,7 +746,7 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
         let memory = Arc::clone(&memory);
         let cancellation = cancellation.clone();
         tokio::task::spawn_blocking(move || {
-            data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))
+            data.read(&memory, &cancellation, |mut input| read_event_page(&mut input.reader, 0, &memory))
         }).await.map_err(crate::invalid)??
     };
     let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
@@ -837,7 +837,7 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
         let input = PrimaryData::stored(data.as_ref(), &key, None, &spill, data_len as u64,
             &memory, &data_budget, &cancellation).await?;
         let mut primary = input.read(&memory, &cancellation, Ok)?;
-        let batch = read_page(&mut primary.reader, 0, &memory)?;
+        let batch = read_event_page(&mut primary.reader, 0, &memory)?;
         let metadata = open_metadata(&metadata_store, &metadata_key, None, &spill, metadata_len as u64,
             &memory, &metadata_budget, &cancellation, None).await?;
         let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
