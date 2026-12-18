@@ -213,20 +213,27 @@ def frozen (row : Nat → R) (decode : R → Option (Retained.Tx A)) : View R A 
 def topOf (v : View R A) : Top R A :=
   ⟨files, commit v.material, commit v.rows, v.head, v.lastTx⟩
 
-def objectAt (row : Nat → R) (v : View R A) : Lookup R A :=
+def fetchedAt (row : Nat → R) (v : View R A)
+    (point : Nat × Commitment (Top R A)) : Lookup R A :=
   let cp := NativeHistory.root row
-  let top := topOf v
-  let body : Object R A := ⟨cp.through, v.head, commit top, v.owed⟩
-  let key : RootRef Nat (Token R A) := ⟨1, cp.through, .chain cp.chain, hashObject body, 0⟩
+  let body : Object R A := ⟨point.1, v.head, point.2, v.owed⟩
+  let key : RootRef Nat (Token R A) := ⟨1, point.1, .chain cp.chain, hashObject body, 0⟩
   let witness : RootWitness Nat (Token R A) := ⟨key, .sealed 1, 0⟩
-  ⟨⟨1, cp.through, .chain cp.chain, body, some key⟩, witness, none⟩
+  ⟨⟨1, point.1, .chain cp.chain, body, some key⟩, witness, none⟩
+
+def objectAt (row : Nat → R) (v : View R A) : Lookup R A :=
+  fetchedAt row v (NativePublication.prepare row (commit (topOf v))).point
+
+/-- Take the result of the recorded durable put. A staged catalog has
+    no such response. The request itself comes from the certified cut. -/
+def lookupAt (row : Nat → R) (v : View R A) (stop : NativePublication.Stop) :=
+  (NativePublication.record row (commit (topOf v)) stop).media.replay.map (fetchedAt row v)
 
 def issue (row : Nat → R) (v : View R A) : Survives R A :=
-  let obj := objectAt row v
   let cp := NativeHistory.root row
   let request : RootWitness Nat (Token R A) :=
     ⟨⟨1, cp.through, .chain cp.chain, hashObject ⟨cp.through, v.head, commit (topOf v), v.owed⟩, 0⟩, .sealed 1, 0⟩
-  ⟨cp.chain, (NativeHistory.batch13 row).chain, request, some obj,
+  ⟨cp.chain, (NativeHistory.batch13 row).chain, request, lookupAt row v (.afterSwap [.current]),
    NativePublication.register row (commit (topOf v)), some (topOf v), some v.material, some v.rows,
    (NativeHistory.frames.drop 3).take 10, RetirementA.suffix row⟩
 
@@ -234,6 +241,20 @@ def emptyLedger : Ledger := ⟨fun _ => none, []⟩
 
 def recover (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
   resume decode emptyLedger (issue row (frozen row decode))
+
+theorem interrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
+    let v := frozen row decode
+    let digest := commit (topOf v)
+    let pending := NativePublication.record row digest .unknownLanded
+    lookupAt row v .beforePut = none ∧
+    lookupAt row v .unknownMissing = some (objectAt row v) ∧
+    lookupAt row v .unknownLanded = some (objectAt row v) ∧
+    (pending.localRoots 3).protects digest ∧
+    ¬ NativePublication.forkable (pending.localRoots 3) digest ∧
+    ¬ NativePublication.publicationGate pending := by
+  let digest := commit (topOf (frozen row decode))
+  have branch := (NativePublication.interruptions row digest).2.2.2.1 .unknownLanded (by simp)
+  exact ⟨rfl,rfl,rfl,branch.2⟩
 
 theorem promoted (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
     Checked (issue row v) (objectAt row v) (topOf v) := by
