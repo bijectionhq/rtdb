@@ -770,6 +770,7 @@ rule RecoverWriterlessBoundary {
     -- A retry after the root is published finds the point covering and derives nothing. One before that derives it again: a pending root is no durable point.
     -- Recoveries that race publish one root at sealed_through: the first registered as published stays, and a later one's stays pending (CollectionRecords::add_root).
     -- A retry and a publisher both resolve the register winner and check its stored checkpoint against the sealed predecessor, chain and masking floor.
+    -- An empty predecessor at the same position has its own signed base chain. Its fence and the earlier published checkpoint are checked independently.
     -- A pending object at the boundary can supply replay state only. The reader still needs the verified predecessor to certify a new root.
     when: LossDeclaredBelowBoundary(log, recovered)
     requires: not log.terminal_sealed and not log.quarantined and recovered.value = log.sealed_through.value

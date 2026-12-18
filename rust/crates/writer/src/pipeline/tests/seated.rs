@@ -4071,6 +4071,19 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     assert_eq!(retry, recovered, "a retry returns the verified winner even when the opening root covers the tail");
     let (again, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert_eq!(again, point, "the successor's birth and a later End name one root");
+
+    // Another writerless rollover seals an empty segment at the same position.
+    // Its genesis chain is distinct from the published root's segment chain.
+    let (_, empty) = seal_hot(&handle, observed.head.version).await;
+    drop(empty);
+    let next = handle.observe_head().await.unwrap();
+    let rolled = segment(&handle).await;
+    let Predecessor::Segment { base, chain, .. } = &rolled.genesis.predecessor else { panic!("expected an empty roll") };
+    assert_eq!(*base, hot.genesis.base);
+    assert_eq!(rolled.genesis.predecessor_end(), end);
+    assert_ne!(*chain, recovered.chain);
+    let still = cell.storage.writerless_boundary(handle, next.head, next.writer_epoch).await.unwrap();
+    assert_eq!(still, recovered);
 }
 
 /// 13 F13-13, C02-2: a writer dies between a root's object and its `RootPublish`. The certified object is listed above

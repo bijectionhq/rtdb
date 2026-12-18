@@ -127,7 +127,7 @@ impl WriterCore {
     /// A retry may have opened at E with an empty tail. Resolve the published
     /// catalog independently of the object used for replay, including after a lost race.
     async fn published_boundary(&self, log: &DatabaseLog, hot: &SegmentGenesis) -> Result<Option<Checkpoint>> {
-        let Predecessor::Segment { id, end, chain, .. } = &hot.predecessor else {
+        let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &hot.predecessor else {
             return Err(ambiguous("The hot segment continues no sealed segment"));
         };
         let Some(winner) = RegisteredRetainedRoot::newest_published(self.store.as_ref(), log.database()).await? else {
@@ -140,9 +140,18 @@ impl WriterCore {
         let RootBasis::Checkpoint(checkpoint) = image.basis else {
             return Err(ambiguous("The published root has no owned checkpoint"));
         };
-        if !checkpoint.db.same_database(&hot.db) || checkpoint.genesis().id() != *id
-            || checkpoint.through != *end || checkpoint.chain != *chain || checkpoint.last_masking < hot.masking_base
-            || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()
+        // An empty roll preserves E, but its fence names chain_base(id).
+        // The register can still publish the earlier segment's checkpoint.
+        let verifier = log.verifier.as_ref();
+        if !hot.well_formed_with_replication(verifier.replication())
+            || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, logkeeper_contract::Admit::Fenced, verifier).is_err()
+        {
+            return Err(ambiguous("The carried fence does not admit the published boundary"));
+        }
+        let same_segment = checkpoint.genesis().id() == *id;
+        if !checkpoint.db.same_database(&hot.db) || checkpoint.through != *end
+            || (same_segment && checkpoint.chain != *chain) || (!same_segment && base <= end)
+            || checkpoint.last_masking < hot.masking_base || checkpoint.verify_evidence(verifier).is_err()
         {
             return Err(ambiguous("The published checkpoint disagrees with the sealed boundary"));
         }
