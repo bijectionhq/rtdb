@@ -1442,17 +1442,23 @@ impl ProviderBackend {
     }
 
     async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
-        let rtdb_store::fork_upload::ForkUploadFence::Attached(token) = &upload.fence else {
-            return Ok(UploadOutcome::Abandoned);
+        use rtdb_store::fork_upload::ForkUploadFence;
+        let token = match &upload.fence {
+            ForkUploadFence::Unarmed => return Err(Error::Closed("missing fork allocation".into())),
+            ForkUploadFence::Allocated(token) => {
+                // Closure won before authorization. No transfer can race this cancellation.
+                return self.units.cancel_fork(&upload.key, upload.id, token).await.map(UploadOutcome::Allocation);
+            }
+            ForkUploadFence::Attached(token) => token,
         };
         let expected = rtdb_blob::ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
         let provider_fenced = match self.units.cancel_fork(&upload.key, upload.id, token).await {
             Ok(rtdb_blob::ForkCancellation::Fenced) => true,
-            Ok(rtdb_blob::ForkCancellation::Unconfirmed) => false,
+            Ok(rtdb_blob::ForkCancellation::AllocationReleased | rtdb_blob::ForkCancellation::Unconfirmed) => false,
             Err(error) => {
                 // Cancellation and read permissions can change independently.
                 return match self.units.completed_fork(&upload.key, upload.id, token, expected).await {
-                    Ok(Some(_)) => Ok(UploadOutcome::Committed),
+                    Ok(Some(_)) => Ok(UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed)),
                     Ok(None) | Err(_) => Err(error),
                 };
             }
@@ -1494,20 +1500,12 @@ impl ProviderBackend {
                     Err(error) => return Err(error),
                 }
             };
-        match logkeeper_proto::settle_cancelled_upload(
+        Ok(UploadOutcome::Transfer(logkeeper_proto::settle_cancelled_upload(
             provider_fenced,
             observed_present,
             content_matches,
             operation_matches,
-        ) {
-            logkeeper_proto::CancelSettlement::Committed => Ok(UploadOutcome::Committed),
-            logkeeper_proto::CancelSettlement::ConvergedOther => Ok(UploadOutcome::ConvergedOther),
-            logkeeper_proto::CancelSettlement::Conflict => {
-                Err(Error::ConflictingObject(upload.key.to_string()))
-            }
-            logkeeper_proto::CancelSettlement::Abandoned => Ok(UploadOutcome::Abandoned),
-            logkeeper_proto::CancelSettlement::Pending => Ok(UploadOutcome::Pending),
-        }
+        )))
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {

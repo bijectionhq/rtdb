@@ -35,12 +35,18 @@ use crate::{
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT},
 };
 
+#[derive(PartialEq, Eq)]
+enum Creator {
+    Staged(UploadOperationId),
+    Fork(ForkUploadToken),
+}
+
 struct StoredEntry {
     bytes: Bytes,
     tag: Tag,
     version_id: String,
     hold_until: Option<Timestamp>,
-    creator: Option<UploadOperationId>,
+    creator: Option<Creator>,
 }
 
 struct StagedEntry {
@@ -54,7 +60,7 @@ struct StagedEntry {
 struct State {
     objects: BTreeMap<ObjectKey, StoredEntry>,
     staged: HashMap<Uuid, StagedEntry>,
-    fork_allocations: HashMap<Uuid, ObjectKey>,
+    fork_allocations: HashMap<Uuid, ForkUploadToken>,
     now: i64,
 }
 
@@ -429,7 +435,7 @@ impl BlobStore for MemoryBlobStore {
         }
         let key = staged.key.clone();
         let bytes = staged.bytes.clone();
-        let op = UploadOperationId::from_uuid(id);
+        let op = Creator::Staged(UploadOperationId::from_uuid(id));
         if staged.completed {
             let observation = match objects.get(&key) {
                 Some(entry) => crate::publish::EndedUploadObservation::Present {
@@ -468,7 +474,7 @@ impl BlobStore for MemoryBlobStore {
                 Ok(AbortOutcome::Revoked)
             }
             Some(entry) if entry.completed => {
-                let op = UploadOperationId::from_uuid(id);
+                let op = Creator::Staged(UploadOperationId::from_uuid(id));
                 let completed = objects
                     .get(&entry.key)
                     .filter(|stored| stored.creator == Some(op) && stored.bytes == entry.bytes)
@@ -488,7 +494,7 @@ impl BlobStore for MemoryBlobStore {
         if !staged.completed {
             return Ok(None);
         }
-        let op = UploadOperationId::from_uuid(id);
+        let op = Creator::Staged(UploadOperationId::from_uuid(id));
         Ok(state
             .objects
             .get(&staged.key)
@@ -498,8 +504,9 @@ impl BlobStore for MemoryBlobStore {
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
         let allocation = Uuid::new_v4();
-        self.state.lock().fork_allocations.insert(allocation, key.clone());
-        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), allocation.as_bytes().to_vec()))
+        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), allocation.as_bytes().to_vec());
+        self.state.lock().fork_allocations.insert(allocation, token.clone());
+        Ok(token)
     }
 
     async fn transfer_fork(
@@ -511,7 +518,7 @@ impl BlobStore for MemoryBlobStore {
         let key = token.key();
         let bytes = payload.into_verified_bytes(key, expected).await?;
         let mut state = self.state.lock();
-        if state.fork_allocations.get(&allocation) != Some(key) {
+        if state.fork_allocations.get(&allocation) != Some(token) {
             return Err(Error::Closed("fork upload was cancelled or consumed".into()));
         }
         state.fork_allocations.remove(&allocation);
@@ -526,7 +533,7 @@ impl BlobStore for MemoryBlobStore {
                 tag: tag.clone(),
                 version_id,
                 hold_until: None,
-                creator: Some(UploadOperationId::from_uuid(token.id().0)),
+                creator: Some(Creator::Fork(token.clone())),
             },
         );
         Ok(CreateOutcome::Created(tag))
@@ -537,8 +544,8 @@ impl BlobStore for MemoryBlobStore {
         let allocation = Uuid::from_slice(token.opaque())
             .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
         let mut state = self.state.lock();
-        if let Some(key) = state.fork_allocations.get(&allocation) {
-            if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
+        if let Some(recorded) = state.fork_allocations.get(&allocation) {
+            if recorded != token { return Err(Error::InvalidKey(token.key().to_string())); }
             state.fork_allocations.remove(&allocation);
         }
         Ok(ForkCancellation::Fenced)
@@ -552,7 +559,7 @@ impl BlobStore for MemoryBlobStore {
         token.verify_namespace(&self.namespace)?;
         let _ = Uuid::from_slice(token.opaque())
             .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
-        let op = UploadOperationId::from_uuid(token.id().0);
+        let op = Creator::Fork(token.clone());
         let state = self.state.lock();
         Ok(state
             .objects

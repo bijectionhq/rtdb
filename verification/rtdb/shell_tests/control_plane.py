@@ -2399,7 +2399,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a staging sweep can only remove the version that it observed settled",
-            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",), occurrences=2,
+            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),
         )
         self.check_rejected_replacements(
             shell, "a writing attempt closes only after the witnessed deadline",
@@ -2407,16 +2407,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         admission = "fork.admit(&upload).await.map_err(staging_error)?;"
         allocation = "let token = units.allocate_fork(key, upload.id, size).await?;"
-        attach = """let attached = match fork.attach(&upload, token.clone()).await {
-        Ok(attached) => attached,
-        Err(error) => {
-            match units.cancel_fork(key, upload.id, &token).await {
-                Ok(rtdb_blob::ForkCancellation::Fenced) => {}
-                outcome => tracing::warn!(%key, ?outcome, "Could not confirm cancellation of the unattached fork upload"),
-            }
-            return Err(staging_error(error));
-        }
-    };"""
+        attach = "let attached = fork.authorize(&allocated).await.map_err(staging_error)?;"
         transfer = "let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"
         self.check_rejected_replacements(
             shell, "the upload is recorded before the provider may receive its bytes",
@@ -2432,7 +2423,7 @@ class ControlPlaneShellTests(ShellCase):
             ("units.publish_file(key, source).await",),
         )
         self.check_rejected_replacements(
-            shell, "a fork attachment replaces the exact unarmed entry only in a writing attempt",
+            shell, "authorization consumes exact allocated custody only in Writing",
             "if &*recorded != upload { return Err(staging_pending()); }", ("",),
         )
         self.check_rejected_replacements(
@@ -2441,11 +2432,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a drain preserves each attached upload with an unproved outcome",
-            "CancelObligation::LogicallyClosedPhysicalOwed => {}", ("CancelObligation::LogicallyClosedPhysicalOwed => self.resolve(attempt, &upload).await?,",),
+            "CancelObligation::LogicallyClosedPhysicalOwed => false,", ("CancelObligation::LogicallyClosedPhysicalOwed => true,",),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "CancelSettlement::Pending => Ok(UploadOutcome::Pending)", ("CancelSettlement::Pending => Ok(UploadOutcome::Abandoned)", "CancelSettlement::Pending => Ok(UploadOutcome::ConvergedOther)"),
+            "rtdb_blob::ForkCancellation::Unconfirmed) => false,", ("rtdb_blob::ForkCancellation::Unconfirmed) => true,",)
         )
         self.check_rejected_replacements(
             shell, "S3 allocation records only an upload ID before the parts worker runs",

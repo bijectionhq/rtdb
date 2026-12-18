@@ -17,7 +17,7 @@ const MAX_LIVE_UPLOADS: usize = 64;
 const SETTLEMENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, crate::register_owner!(), "fork-staging", 7,
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, crate::register_owner!(), "fork-staging", 8,
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +26,7 @@ pub enum ForkStagingPhase {
     Writing { deadline: Millis, uploads: BTreeMap<ForkUploadId, ForkUpload> },
     Draining { uploads: BTreeMap<ForkUploadId, ForkUpload> },
     /// Logically closed under the durable attempt fence (no new uploads, attachments, or logical
-    /// birth visibility can arise from this attempt), while one or more attached provider handles
+    /// birth visibility can arise from this attempt), while one or more allocated or attached provider handles
     /// remain physically owed until definite settlement
     /// (`CancelObligation::LogicallyClosedPhysicalOwed`).
     LogicallyClosed { physical_obligations: BTreeMap<ForkUploadId, ForkUpload>, after: ForkUploadId },
@@ -40,7 +40,7 @@ pub enum DrainOutcome {
     /// [`ForkStagingPhase::Finished`].
     Finished,
     /// Admission is durably closed and every unarmed slot released, while
-    /// `remaining` attached provider handles remain durably visible in
+    /// `remaining` allocated or attached provider handles remain durably visible in
     /// [`ForkStagingPhase::LogicallyClosed`] until genuine provider evidence discharges them.
     LogicallyClosedPhysicalOwed { remaining: usize },
 }
@@ -68,7 +68,7 @@ impl ForkStagingPhase {
     }
 
     /// Whether physical reclamation obligations remain (open writers, un-drained uploads, or
-    /// unfenced attached handles retained in `LogicallyClosed`).
+    /// unsettled native handles retained in `LogicallyClosed`).
     pub fn has_physical_obligations(&self) -> bool {
         matches!(self, Self::Writing { .. } | Self::Draining { .. } | Self::LogicallyClosed { .. })
     }
@@ -140,16 +140,33 @@ impl WritingForkStaging {
         }).await
     }
 
-    /// Attaches one native handle to the exact admitted upload while the attempt is open.
-    pub async fn attach(&self, upload: &ForkUpload, token: ForkUploadToken) -> Result<ForkUpload> {
+    /// Record custody first. An interrupted writer leaves an exact cleanup target even
+    /// if the subsequent authorization is refused or never attempted.
+    pub async fn record_allocation(&self, upload: &ForkUpload, token: ForkUploadToken) -> Result<ForkUpload> {
         if upload.fence != ForkUploadFence::Unarmed || token.id() != upload.id {
             return Err(staging_pending());
         }
-        let attached = ForkUpload { fence: ForkUploadFence::Attached(token), ..upload.clone() };
+        self.transition(upload, ForkUploadFence::Allocated(token)).await
+    }
+
+    /// The caller can send only after this second transition wins against closure.
+    pub async fn authorize(&self, allocated: &ForkUpload) -> Result<ForkUpload> {
+        let ForkUploadFence::Allocated(token) = &allocated.fence else { return Err(staging_pending()); };
+        self.transition(allocated, ForkUploadFence::Attached(token.clone())).await
+    }
+
+    async fn transition(&self, upload: &ForkUpload, fence: ForkUploadFence) -> Result<ForkUpload> {
+        let attached = ForkUpload { fence, ..upload.clone() };
         let result = self.staging.update(self.attempt, |phase| {
-            let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
+            let uploads = match phase {
+                ForkStagingPhase::Writing { uploads, .. } => uploads,
+                ForkStagingPhase::Draining { uploads } if matches!(attached.fence, ForkUploadFence::Allocated(_)) => uploads,
+                _ => return Err(staging_pending()),
+            };
             let recorded = uploads.get_mut(&upload.id).ok_or_else(staging_pending)?;
-            if &*recorded == &attached { return Ok(false); }
+            if &*recorded == &attached && matches!(attached.fence, ForkUploadFence::Allocated(_)) {
+                return Ok(false);
+            }
             if &*recorded != upload { return Err(staging_pending()); }
             *recorded = attached.clone();
             Ok(true)
@@ -328,7 +345,7 @@ impl ForkStaging {
                 Some(ForkStagingPhase::Draining { uploads }) => {
                     // Without attachment the writer cannot send even the first payload.
                     let mut owed = uploads.clone();
-                    owed.retain(|_, upload| matches!(upload.fence, ForkUploadFence::Attached(_)));
+                    owed.retain(|_, upload| matches!(upload.fence, ForkUploadFence::Allocated(_) | ForkUploadFence::Attached(_)));
                     (owed, None, CancelAuthority::Draining)
                 }
                 Some(ForkStagingPhase::LogicallyClosed { physical_obligations, after }) =>
@@ -338,7 +355,7 @@ impl ForkStaging {
                     return Err(staging_pending()),
             };
             if owed.len() > MAX_LIVE_UPLOADS || owed.iter().any(|(id, upload)| {
-                *id != upload.id || !matches!(&upload.fence, ForkUploadFence::Attached(token) if token.id() == *id)
+                *id != upload.id || !matches!(&upload.fence, ForkUploadFence::Allocated(token) | ForkUploadFence::Attached(token) if token.id() == *id)
             }) {
                 return Err(staging_pending());
             }
@@ -361,11 +378,20 @@ impl ForkStaging {
         };
         let outcome = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&upload))
             .await.map_err(|_| staging_pending())??;
-        match settle_cancel_obligation(CancelAuthority::LogicallyClosed, outcome.cancel_settlement()) {
-            CancelObligation::PhysicallyDischarged(_) => self.resolve(attempt, &upload).await?,
-            CancelObligation::LogicallyClosedPhysicalOwed => {}
-            CancelObligation::Open => return Err(staging_pending()),
-        }
+        use crate::fork_upload::UploadOutcome;
+        use rtdb_blob::ForkCancellation;
+        let paid = match (&upload.fence, outcome) {
+            (ForkUploadFence::Allocated(_), UploadOutcome::Allocation(evidence)) =>
+                matches!(evidence, ForkCancellation::Fenced | ForkCancellation::AllocationReleased),
+            (ForkUploadFence::Attached(_), UploadOutcome::Transfer(result)) =>
+                match settle_cancel_obligation(CancelAuthority::LogicallyClosed, result) {
+                    CancelObligation::PhysicallyDischarged(_) => true,
+                    CancelObligation::LogicallyClosedPhysicalOwed => false,
+                    CancelObligation::Open => return Err(staging_pending()),
+                },
+            _ => return Err(staging_pending()),
+        };
+        if paid { self.resolve(attempt, &upload).await?; }
         match self.observe(attempt).await?.map(|row| row.value) {
             Some(ForkStagingPhase::LogicallyClosed { physical_obligations, .. }) =>
                 Ok(DrainOutcome::LogicallyClosedPhysicalOwed { remaining: physical_obligations.len() }),
@@ -447,17 +473,7 @@ impl ForkStaging {
         }
     }
 
-    /// Cancel an unstarted attempt or acknowledge an observed completion after collection.
-    pub async fn settle(&self, attempt: Uuid, observed: &Tagged<ForkStagingPhase>) -> Result<()> {
-        if observed.value.has_writers() { return Err(staging_pending()); }
-        let Some(current) = self.observe_identified(attempt).await? else {
-            return Ok(());
-        };
-        if current.tag != observed.tag || current.value.has_writers() {
-            return Err(staging_pending());
-        }
-        self.settle_identified(attempt, &current).await
-    }
+
 }
 
 pub fn staging_pending() -> Anomaly {
@@ -480,21 +496,24 @@ mod tests {
         let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let prepared = staging.prepare(attempt, 50).await.unwrap();
-        let observed = staging.observe(attempt).await.unwrap().unwrap();
-        staging.settle(attempt, &observed).await.unwrap();
+        let observed = staging.observe_identified(attempt).await.unwrap().unwrap();
+        staging.settle_identified(attempt, &observed).await.unwrap();
+        let replacement = staging.prepare(attempt, 50).await.unwrap();
+        assert!(staging.settle_identified(attempt, &observed).await.is_err());
         assert!(staging.start(prepared).await.is_err());
+        staging.start(replacement).await.unwrap().finish().await.unwrap();
         assert!(!staging.has_writers().await.unwrap());
     }
 
     #[tokio::test]
-    async fn format_six_attempts_are_refused_at_the_cutover() {
+    async fn format_seven_attempts_are_refused_at_the_cutover() {
         let registers = registers();
         let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let old_phase = ForkStagingPhase::Writing { deadline: 50, uploads: BTreeMap::new() };
         let key = staging.key(attempt).unwrap();
         assert_eq!(key.as_str(), "rtdb/domain/domain/domain-mutable/rtdb-store/fork-staging/00000000000000000000000000000001/00000000000000000000000000000002");
-        let bytes = crate::register::encode_envelope(6, &old_phase).unwrap();
+        let bytes = crate::register::encode_envelope(7, &old_phase).unwrap();
         let old = registers.create(key.as_str(), bytes).await.unwrap();
         assert!(matches!(old, CasOutcome::Applied(_)));
         assert!(staging.observe(attempt).await.is_err());
@@ -517,10 +536,10 @@ mod tests {
         staging.close_expired(attempt, 51).await.unwrap();
         assert!(writer.admit(&physical(4)).await.is_err());
         assert!(staging.has_writers().await.unwrap());
-        let Some(observed) = staging.observe(attempt).await.unwrap() else { panic!("missing attempt"); };
+        let Some(observed) = staging.observe_identified(attempt).await.unwrap() else { panic!("missing attempt"); };
         let ForkStagingPhase::Draining { uploads } = &observed.value else { panic!("attempt is still open"); };
         assert_eq!(uploads.values().collect::<Vec<_>>(), vec![&physical(3)]);
-        assert!(staging.settle(attempt, &observed).await.is_err());
+        assert!(staging.settle_identified(attempt, &observed).await.is_err());
     }
 
     #[tokio::test]
@@ -529,7 +548,7 @@ mod tests {
         #[async_trait::async_trait]
         impl ForkUploadSettler for PendingSettler {
             async fn settle_fork_upload(&self, _upload: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
-                Ok(UploadOutcome::Pending)
+                Ok(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending))
             }
         }
 
@@ -562,7 +581,9 @@ mod tests {
             key_b,
             b"h1".to_vec(),
         );
-        let attached = writer.attach(&to_attach, token).await.unwrap();
+        let allocated = writer.record_allocation(&to_attach, token).await.unwrap();
+        let attached = writer.authorize(&allocated).await.unwrap();
+        assert!(writer.authorize(&allocated).await.is_err());
         staging.close_expired(attempt, 51).await.unwrap();
 
         // Drain discharges the Unarmed upload and moves ONLY the Attached handle to LogicallyClosed.
@@ -570,23 +591,58 @@ mod tests {
             staging.drain(attempt, &PendingSettler).await.unwrap(),
             DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
         );
-        let closed = staging.observe(attempt).await.unwrap().unwrap();
+        let closed = staging.observe_identified(attempt).await.unwrap().unwrap();
         assert!(closed.value.is_logically_closed());
         assert!(!closed.value.has_open_writers());
         assert!(closed.value.has_physical_obligations());
         assert!(closed.value.has_writers());
         assert_eq!(staging.physical_obligations().await.unwrap(), vec![attached.clone()]);
-        assert!(staging.settle(attempt, &closed).await.is_err());
+        assert!(staging.settle_identified(attempt, &closed).await.is_err());
 
         // Late writer resolution of the last attached obligation discharges LogicallyClosed -> Finished atomically.
         staging.resolve(attempt, &attached).await.unwrap();
         assert!(writer.finish().await.is_err());
-        let finished = staging.observe(attempt).await.unwrap().unwrap();
+        let finished = staging.observe_identified(attempt).await.unwrap().unwrap();
         assert_eq!(finished.value, ForkStagingPhase::Finished);
         assert!(!staging.has_writers().await.unwrap());
         assert!(staging.physical_obligations().await.unwrap().is_empty());
-        staging.settle(attempt, &finished).await.unwrap();
+        staging.settle_identified(attempt, &finished).await.unwrap();
         assert!(staging.observe(attempt).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn draining_salvages_empty_custody_but_rejects_payload_and_foreign_evidence() {
+        struct Reply(UploadOutcome);
+        #[async_trait::async_trait]
+        impl ForkUploadSettler for Reply {
+            async fn settle_fork_upload(&self, _: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
+                Ok(self.0)
+            }
+        }
+
+        let store = registers();
+        let reopen = || ForkStaging::new(&store, "domain", db(1)).unwrap();
+        let attempt = Uuid::from_u128(2);
+        let writer = reopen().start(reopen().prepare(attempt, 50).await.unwrap()).await.unwrap();
+        let upload = ForkUpload {
+            id: ForkUploadId(Uuid::from_u128(3)), key: ObjectKey::new("collection/empty").unwrap(),
+            length: 1, digest: [1; 32], fence: ForkUploadFence::Unarmed,
+        };
+        writer.admit(&upload).await.unwrap();
+        let token = ForkUploadToken::mint(upload.id, rtdb_blob::NamespaceId::from_probe("test"),
+            upload.key.clone(), vec![1]);
+        writer.clone().abort().await.unwrap();
+        let allocated = writer.record_allocation(&upload, token).await.unwrap();
+        assert!(writer.authorize(&allocated).await.is_err());
+        let wrong = Reply(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed));
+        assert!(reopen().drain(attempt, &wrong).await.is_err());
+        let pending = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::Unconfirmed));
+        assert_eq!(reopen().drain(attempt, &pending).await.unwrap(),
+            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+        assert_eq!(reopen().physical_obligations().await.unwrap(), vec![allocated]);
+        let released = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::AllocationReleased));
+        assert_eq!(reopen().drain(attempt, &released).await.unwrap(), DrainOutcome::Finished);
+        assert!(writer.finish().await.is_err());
     }
 
     #[tokio::test]
@@ -623,7 +679,7 @@ mod tests {
                         key: upload.key.to_string(), message: "cancel denied".into(),
                     });
                 }
-                Ok(UploadOutcome::Committed)
+                Ok(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed))
             }
         }
 
@@ -638,9 +694,10 @@ mod tests {
                 id, key: key.clone(), length: 1, digest: [1; 32], fence: ForkUploadFence::Unarmed,
             };
             writer.admit(&upload).await.unwrap();
-            writer.attach(&upload, ForkUploadToken::mint(
+            let allocated = writer.record_allocation(&upload, ForkUploadToken::mint(
                 id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), vec![n as u8],
             )).await.unwrap();
+            writer.authorize(&allocated).await.unwrap();
         }
         writer.clone().abort().await.unwrap();
         assert!(reopen().drain(attempt, &Provider).await.is_err());

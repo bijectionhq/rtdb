@@ -1142,7 +1142,7 @@ impl BlobStore for S3BlobStore {
         }).await?;
         // An abort reply (even after ListParts confirms NoSuchUpload) cannot rule out an
         // already-executing CompleteMultipartUpload finishing concurrently on S3.
-        Ok(ForkCancellation::Unconfirmed)
+        Ok(ForkCancellation::AllocationReleased)
     }
 
     async fn completed_fork(
@@ -2548,6 +2548,9 @@ mod tests {
                 .into_iter()
                 .map(|(_, _, b)| xml_reply("200 OK", b.to_owned()))
                 .chain([
+                    xml_reply("204 No Content", String::new()),
+                    xml_reply("404 Not Found", error("NoSuchUpload")),
+                    xml_reply("404 Not Found", error("NoSuchUpload")),
                     // 1. Clean abort: DELETE 204 + ListParts 404 NoSuchUpload + HEAD 404 -> Unconfirmed
                     //    (S3 cannot rule out a racing CompleteMultipartUpload).
                     xml_reply("204 No Content", String::new()),
@@ -2585,6 +2588,10 @@ mod tests {
             config.endpoint = Some(origin);
             let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
             let key = ObjectKey::new("staged/item").unwrap();
+            let empty = ForkUploadToken::mint(ForkUploadId(UploadOperationId::mint().0), store.namespace().clone(),
+                key.clone(), b"empty".to_vec());
+            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
+            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
             let payload = S3UploadTokenPayload {
                 operation_id: op,
                 upload_id: "u1".into(),

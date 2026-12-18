@@ -71,7 +71,7 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
             transferring: Notify::new(),
             release_transfer: Notify::new(),
             payload_calls: AtomicUsize::new(0),
-            lost_attach: AtomicBool::new(false),
+            lose_reply_after: AtomicUsize::new(0),
             token: Mutex::new(None),
             expected: Mutex::new(None),
         });
@@ -122,7 +122,7 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
                 staging.close_expired(attempt, 51).await.unwrap();
                 staging.drain(attempt, &units).await.unwrap();
             }
-            Scenario::LostAttachReply => provider.lost_attach.store(true, Ordering::SeqCst),
+            Scenario::LostAttachReply => provider.lose_reply_after.store(2, Ordering::SeqCst),
             Scenario::Success | Scenario::LostPayloadReply | Scenario::LatePayloadReply => {}
         }
         provider.release_allocation.notify_one();
@@ -152,6 +152,10 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
             assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
             if scenario == Scenario::AttachRefused {
                 assert_eq!(probe.failures(), 1);
+                let phase = staging.observe(attempt).await.unwrap().unwrap().value;
+                let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("closed"); };
+                let token = provider.token.lock().unwrap().clone().unwrap();
+                assert_eq!(uploads[&token.id()].fence, ForkUploadFence::Allocated(token));
                 staging.close_expired(attempt, 51).await.unwrap();
                 staging.drain(attempt, &units).await.unwrap();
             }
@@ -177,7 +181,7 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
             let stored = result.unwrap();
             assert_eq!(stored.length, plaintext.len() as u64);
             assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 1);
-            assert!(!provider.lost_attach.load(Ordering::SeqCst));
+            assert_eq!(provider.lose_reply_after.load(Ordering::SeqCst), 0);
             writer.finish().await.unwrap();
             assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
         }
@@ -197,7 +201,7 @@ struct RecordingProvider {
     transferring: Notify,
     release_transfer: Notify,
     payload_calls: AtomicUsize,
-    lost_attach: AtomicBool,
+    lose_reply_after: AtomicUsize,
     token: Mutex<Option<ForkUploadToken>>,
     expected: Mutex<Option<ExpectedObject>>,
 }
@@ -212,7 +216,9 @@ impl BlobStore for RecordingProvider {
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         let out = self.inner.replace(key, tag, bytes).await?;
-        if key.as_str().contains("/fork-staging/") && self.lost_attach.swap(false, Ordering::SeqCst) {
+        if key.as_str().contains("/fork-staging/")
+            && self.lose_reply_after.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)) == Ok(1)
+        {
             assert!(matches!(out, ReplaceOutcome::Replaced(_)));
             return Err(Error::Remote { key: key.to_string(), message: "lost attach reply".into() });
         }
@@ -313,7 +319,8 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     };
     writer.admit(&upload).await.unwrap();
     let token = blob.allocate_fork(&full_abandoned, upload.id, upload.length).await.unwrap();
-    writer.attach(&upload, token.clone()).await.unwrap();
+    let allocated = writer.record_allocation(&upload, token.clone()).await.unwrap();
+    writer.authorize(&allocated).await.unwrap();
 
     // Close expired admission and verify a late unit write is refused without landing bytes.
     staging.close_expired(attempt, 51).await.unwrap();
@@ -403,6 +410,12 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     let owned_token = blob.allocate_fork(&full_owned, owned_id, bytes.len() as u64).await.unwrap();
     let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(bytes.len() as u64) };
     blob.transfer_fork(&owned_token, StagePayload::Bytes(bytes.clone()), expected).await.unwrap();
+    let other_native = blob.allocate_fork(&full_owned, owned_id, bytes.len() as u64).await.unwrap();
+    assert!(blob.completed_fork(&other_native, expected).await.unwrap().is_none());
+    let wrong_op = ForkUploadToken::mint(ForkUploadId(Uuid::new_v4()), blob.namespace().clone(),
+        full_owned.clone(), other_native.opaque().to_vec());
+    assert!(blob.cancel_fork(&wrong_op).await.is_err());
+    assert_eq!(blob.cancel_fork(&other_native).await.unwrap(), ForkCancellation::Fenced);
     let owned_upload = ForkUpload {
         id: owned_id,
         key: owned_key,
@@ -410,7 +423,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(owned_token),
     };
-    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Committed);
+    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed));
 
     // 2. Absent key with Unconfirmed cancel -> stays Pending (never fabricates Abandoned).
     let racing_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/racing").unwrap();
@@ -424,15 +437,15 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(racing_token),
     };
-    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending));
 
     // 3. Identical bytes written by ANOTHER upload while our cancel is Unconfirmed -> STILL Pending
     //    so our unfenced upload cannot be dismissed and resurrect the key after erasure.
     blob.create(&full_racing, bytes.clone()).await.unwrap();
-    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending));
 
     denied.store(true, Ordering::SeqCst);
-    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Committed);
+    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed));
     assert!(matches!(units.settle_fork_upload(&racing_upload).await, Err(Error::PermissionDenied { .. })));
     denied.store(false, Ordering::SeqCst);
 
@@ -449,7 +462,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         fence: ForkUploadFence::Attached(rival_token),
     };
     blob.create(&full_rival, Bytes::from_static(b"rival-sealed-bytes-mismatch!")).await.unwrap();
-    assert_eq!(units.settle_fork_upload(&rival_upload).await.unwrap(), UploadOutcome::Pending);
+    assert_eq!(units.settle_fork_upload(&rival_upload).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending));
 }
 
 #[tokio::test]
@@ -471,7 +484,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t1 = blob.allocate_fork(&f1, id1, payload.len() as u64).await.unwrap();
     blob.transfer_fork(&t1, StagePayload::Bytes(payload.clone()), expected).await.unwrap();
     let u1 = ForkUpload { id: id1, key: k1, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t1) };
-    assert_eq!(units.settle_fork_upload(&u1).await.unwrap(), UploadOutcome::Committed);
+    assert_eq!(units.settle_fork_upload(&u1).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed));
 
     // 2. ConvergedOther (fenced cancellation + identical immutable bytes written by another op).
     let k2 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/other-op").unwrap();
@@ -480,7 +493,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t2 = blob.allocate_fork(&f2, id2, payload.len() as u64).await.unwrap();
     blob.create(&f2, payload.clone()).await.unwrap();
     let u2 = ForkUpload { id: id2, key: k2, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t2) };
-    assert_eq!(units.settle_fork_upload(&u2).await.unwrap(), UploadOutcome::ConvergedOther);
+    assert_eq!(units.settle_fork_upload(&u2).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::ConvergedOther));
 
     // 3. Conflict (fenced cancellation + rival bytes at the key).
     let k3 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/conflict").unwrap();
@@ -489,7 +502,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t3 = blob.allocate_fork(&f3, id3, payload.len() as u64).await.unwrap();
     blob.create(&f3, Bytes::from_static(b"different-length-rival")).await.unwrap();
     let u3 = ForkUpload { id: id3, key: k3, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t3) };
-    assert!(matches!(units.settle_fork_upload(&u3).await, Err(Error::ConflictingObject(_))));
+    assert_eq!(units.settle_fork_upload(&u3).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Conflict));
 
     // 4. Abandoned (fenced cancellation + absent key).
     let k4 = ObjectKey::new("~objects/00000000-0000-0000-0000-000000008888/abandoned").unwrap();
@@ -497,7 +510,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let id4 = ForkUploadId(Uuid::from_u128(0x8884));
     let t4 = blob.allocate_fork(&f4, id4, payload.len() as u64).await.unwrap();
     let u4 = ForkUpload { id: id4, key: k4, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t4) };
-    assert_eq!(units.settle_fork_upload(&u4).await.unwrap(), UploadOutcome::Abandoned);
+    assert_eq!(units.settle_fork_upload(&u4).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Abandoned));
 }
 
 #[tokio::test]
@@ -528,10 +541,11 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
         async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
             self.inner.transfer_fork(token, payload, expected).await
         }
-        async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkCancellation> {
-            // Simulates S3/Azure: cancel cannot fence an already-in-flight delayed completion,
-            // so the underlying handle remains able to land later.
-            Ok(ForkCancellation::Unconfirmed)
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            if token.id().0 == Uuid::from_u128(0x9900) {
+                self.inner.cancel_fork(token).await?;
+            }
+            Ok(ForkCancellation::AllocationReleased)
         }
         async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
             self.inner.completed_fork(token, expected).await
@@ -575,7 +589,12 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     };
     writer.admit(&delayed_unarmed).await.unwrap();
     let token = blob.allocate_fork(&full_delayed, delayed_id, delayed_unarmed.length).await.unwrap();
-    let attached = writer.attach(&delayed_unarmed, token.clone()).await.unwrap();
+    let allocated = writer.record_allocation(&delayed_unarmed, token.clone()).await.unwrap();
+    let attached = writer.authorize(&allocated).await.unwrap();
+    let empty = ForkUpload { id: ForkUploadId(Uuid::from_u128(0x9900)), ..delayed_unarmed.clone() };
+    writer.admit(&empty).await.unwrap();
+    let empty_token = blob.allocate_fork(&full_delayed, empty.id, empty.length).await.unwrap();
+    let empty = writer.record_allocation(&empty, empty_token).await.unwrap();
 
     // 2. Crash before transfer_fork; expiry closes admission; drain #1 discharges the unarmed
     //    upload and transitions Draining -> LogicallyClosed { physical_obligations: { attached } }.
@@ -585,6 +604,7 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
         DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
     );
 
+    assert!(writer.authorize(&empty).await.is_err());
     // Logical closure holds (no open writers, late admit/attach refused), while physical
     // reclamation obligation remains durable and visible (`has_writers() == true`, `settle` refused).
     assert!(!staging.has_open_writers().await.unwrap());
@@ -594,10 +614,10 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
         id: ForkUploadId(Uuid::from_u128(0x9903)),
         ..unarmed_upload.clone()
     }).await.is_err());
-    let observed_closed = staging.observe(attempt).await.unwrap().unwrap();
+    let observed_closed = staging.observe_identified(attempt).await.unwrap().unwrap();
     assert!(observed_closed.value.is_logically_closed());
     assert!(observed_closed.value.has_physical_obligations());
-    assert!(staging.settle(attempt, &observed_closed).await.is_err());
+    assert!(staging.settle_identified(attempt, &observed_closed).await.is_err());
 
     // 3. Simulate restart with a fresh ForkStaging handle: state remains LogicallyClosed,
     //    and a repeated drain while key is still absent stays LogicallyClosedPhysicalOwed.
@@ -615,9 +635,9 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     assert_eq!(restarted.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
     assert!(!restarted.has_writers().await.unwrap());
     assert!(restarted.physical_obligations().await.unwrap().is_empty());
-    let observed_finished = restarted.observe(attempt).await.unwrap().unwrap();
+    let observed_finished = restarted.observe_identified(attempt).await.unwrap().unwrap();
     assert_eq!(observed_finished.value, ForkStagingPhase::Finished);
-    restarted.settle(attempt, &observed_finished).await.unwrap();
+    restarted.settle_identified(attempt, &observed_finished).await.unwrap();
     assert!(restarted.observe(attempt).await.unwrap().is_none());
 }
 
@@ -857,7 +877,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let name_rival = UnitName::new(key_rival).unwrap();
     assert!(pub_rival.put_unit(&name_rival, &FIXED, Bytes::from_static(b"expected-bytes")).await.is_err());
     writer_rival.abort().await.unwrap();
-    assert!(matches!(staging_f.drain(attempt_rival, &units_f).await, Err(_)));
+    assert_eq!(staging_f.drain(attempt_rival, &units_f).await.unwrap(), DrainOutcome::Finished);
 }
 
 #[tokio::test]
@@ -876,7 +896,8 @@ async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
     };
     a.admit(&upload).await.unwrap();
     let token = space.allocate_fork(&upload.key, upload.id, 4).await.unwrap();
-    let attached = a.attach(&upload, token.clone()).await.unwrap();
+    let allocated = a.record_allocation(&upload, token.clone()).await.unwrap();
+    let attached = a.authorize(&allocated).await.unwrap();
     let receipt = space.transfer_fork(&upload.key, upload.id, &token, StagePayload::Bytes(bytes),
         upload.digest, 4).await.unwrap();
     assert!(b.resolved(&attached, receipt).await.is_err());

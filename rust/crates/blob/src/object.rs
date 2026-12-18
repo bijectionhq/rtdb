@@ -306,10 +306,12 @@ impl std::fmt::Debug for ForkUploadToken {
     }
 }
 
-/// Evidence returned by a cancellation of an attached native handle.
+/// Evidence returned by a cancellation of a native fork handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkCancellation {
     Fenced,
+    /// No empty allocation remains. Does not rule out an already issued transfer.
+    AllocationReleased,
     Unconfirmed,
 }
 

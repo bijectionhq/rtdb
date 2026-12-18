@@ -313,16 +313,22 @@ async fn publish_fork_staged(
     };
     fork.admit(&upload).await.map_err(staging_error)?;
     let token = units.allocate_fork(key, upload.id, size).await?;
-    let attached = match fork.attach(&upload, token.clone()).await {
-        Ok(attached) => attached,
+    let allocated = match fork.record_allocation(&upload, token.clone()).await {
+        Ok(allocated) => allocated,
         Err(error) => {
-            match units.cancel_fork(key, upload.id, &token).await {
-                Ok(rtdb_blob::ForkCancellation::Fenced) => {}
-                outcome => tracing::warn!(%key, ?outcome, "Could not confirm cancellation of the unattached fork upload"),
+            // Salvage custody after a transient register failure, even during Draining.
+            // Never authorize on this path. If the slot is already gone, only the
+            // provider can reclaim an empty session whose cancellation is lost.
+            if fork.record_allocation(&upload, token.clone()).await.is_err() {
+                match units.cancel_fork(key, upload.id, &token).await {
+                    Ok(rtdb_blob::ForkCancellation::Fenced | rtdb_blob::ForkCancellation::AllocationReleased) => {}
+                    outcome => tracing::warn!(%key, operation = %upload.id.0, ?outcome, "Empty fork session needs provider cleanup"),
+                }
             }
             return Err(staging_error(error));
         }
     };
+    let attached = fork.authorize(&allocated).await.map_err(staging_error)?;
     let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
     fork.resolved(&attached, receipt).await.map_err(staging_error)
 }

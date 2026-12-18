@@ -1183,17 +1183,11 @@ impl BlobStore for AzureBlobStore {
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
-        let token = token.clone();
-        let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let run = store.fork_block_run(token)?.simple().to_string();
-            let _ = store.discard_uncommitted(token.key(), |id| {
-                base64::engine::general_purpose::STANDARD.decode(id).is_ok_and(|bytes| bytes.starts_with(run.as_bytes()))
-            }).await?;
-            // A delayed Put Block can recreate the same uncommitted ID after the block-list check.
-            Ok(ForkCancellation::Unconfirmed)
-        }).await
+        self.fork_block_run(token)?;
+        // Allocation only minted a local run id. Once attached, a delayed Put Block
+        // remains possible. A blob-wide DELETE could race a sibling between list
+        // and delete, so leave uncommitted blocks to provider expiry.
+        Ok(ForkCancellation::AllocationReleased)
     }
 
     async fn completed_fork(
@@ -1890,6 +1884,8 @@ mod tests {
             cfg.storage_account_endpoint = Some(endpoint);
             let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
             let key = ObjectKey::new("fork").unwrap();
+            let empty = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
+            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
             let token = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
             assert_eq!(blocks.load(Ordering::SeqCst), 0);
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };

@@ -94,10 +94,24 @@
 -- An Azure staged upload whose block upload fails cleans up its own uncommitted blocks and reports MultipartAbort if cleanup fails.
 -- Upload cancellation distinguishes fenced `Revoked`, fenced `AlreadyEnded { completed: Option<BlobMeta> }` (with `completed: Some(meta)` when THIS exact single-use upload committed on any provider), and `Unconfirmed` whenever the provider cannot rule out a racing or delayed write (non-owned S3 `AbortMultipartUpload`, non-owned Azure `discard_uncommitted` or zero-byte tokens, and contradictory GCS `2xx` cancel with no owned object); a GCS `404` naming a missing bucket stays `Error::Remote` and never establishes session termination.
 -- Fork-staged unit publication publishes its `ClaimName` in `UnitStore::sealer` before staging, verifies that its `WritingForkStaging` attempt is open, and checks pre-existing immutable content via `settle_immutable` and tag-stable `get_tagged` read-back before allocating a provider upload handle, preserving immutable dedup on retries across unfenced providers without allocating superfluous handles; if an older completion races between pre-allocate `head` and `transfer_fork`, a fenced provider converges via tag-stable `verify_occupied` while an unfenced provider fails closed (`Error::Closed`) and retains the attached handle in `ForkStaging`.
--- Fork upload settlement (`settle_fork_upload`) routes through `BlobStore::completed_fork`, tag-stable fenced read-back, and `logkeeper_proto::settle_cancelled_upload`: when THIS exact single-use fork upload committed (`Owned`), it resolves `UploadOutcome::Committed` even if `cancel_fork` returned `Unconfirmed` (eliminating S3/Azure lost-success stalls); fenced other-operation same-content convergence resolves `UploadOutcome::ConvergedOther`; fenced absence resolves `UploadOutcome::Abandoned`; fenced rival bytes refuse `ConflictingObject`; whenever cancellation is `Unconfirmed` and this upload did not commit (absent, other-operation identical bytes, or rival bytes), it remains `UploadOutcome::Pending` so an unfenced handle can never be dismissed before physical erasure.
--- Fork staging format 7 caps simultaneous live slots at 64 and refuses excess admission before allocating a provider handle.
--- A newly allocated but unattached session may outlive a crash and needs provider garbage collection.
--- No payload may be sent without successful attachment, so an Unarmed slot holds no delayed payload liability.
+-- Fork staging format 8 caps simultaneous live slots at 64 and refuses excess admission before allocating a provider handle.
+-- The domain, child and fresh attempt name the register, whose ordered slots bind unique operation, relative key, size and digest.
+-- UnitSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
+-- Each operation names one single-use allocation and is never recycled, including after a lost allocation reply.
+-- Unarmed authorizes no payload and contains no native token.
+-- An interruption before durable token recording leaves only empty provider resources.
+-- These require memory store teardown, filesystem stage sweep on exclusive reopen, S3 incomplete multipart lifecycle or GCS session expiry.
+-- Azure mints only a local run id before payload.
+-- Allocated records exact native custody before a separate Writing CAS to Attached authorizes the first payload.
+-- A failed custody write gets one cleanup-only retry, including while Draining still owns the unarmed slot, then direct cancellation if custody cannot be saved.
+-- Failed authorization leaves the recorded session for the due worker.
+-- A closed Allocated slot accepts Fenced or AllocationReleased, never an object observation.
+-- S3 NoSuchUpload after abort and Azure local allocation release prove no empty allocation remains.
+-- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.
+-- For Attached, AllocationReleased and Unconfirmed both leave a racing write possible.
+-- UnitStore returns Logkeeper CancelSettlement directly for transfers, including fenced Conflict, which pays the handle without accepting rival content.
+-- Only verified exact completion or a true cancellation fence with read-back pays Attached.
+-- No settlement grants publication, disposition, object deletion or a child route.
 -- A successful UnitSpace transfer issues a single-use receipt bound to its token, key, size and digest.
 -- An open writer rejects an absent slot even with a valid receipt for a sibling attempt.
 -- A late receipt may resolve only the matching attachment in its attempt and cannot return success after observing closure.
@@ -105,10 +119,10 @@
 -- A retry may discover an immutable image independently and still requires reservation admission, verified cut and create-only head adoption.
 -- Abort or strict witnessed expiry closes Writing before any cleanup I/O.
 -- ForkStaging::drain reads one due-named domain, child and attempt and derives CancelAuthority from its Draining or LogicallyClosed row.
--- One bounded CAS update removes unarmed slots and persists all attached debt together with the selected id in LogicallyClosed before contacting a provider.
+-- One bounded CAS update removes unarmed slots and persists all allocated and attached debt together with the selected id in LogicallyClosed before contacting a provider.
 -- Select the first id strictly after the cursor, wrapping to the first live id, even when the previous operation failed or disappeared.
 -- A five-second wait budget bounds one provider visit and never proves cancellation.
--- Error, interruption, conflict and Pending preserve debt and cannot block the next id under fair durable due delivery and successful register access.
+-- Error, interruption and Pending preserve debt and cannot block the next id under fair durable due delivery and successful register access.
 -- On cancellation error an independently verified completion of this exact operation may still discharge it.
 -- Only explicit GCS session revocation (499) fences cancellation, while 404, 410, 412 and generic successes require independent completion evidence.
 -- Memory removes the exact allocation under lock and filesystem abort serializes against transfer under its stage lock.
@@ -117,7 +131,8 @@
 -- The staging and edge due payload must name the exact attempt encoded in the marker before dispatch.
 -- Exact resolution of the final closed obligation atomically records Finished.
 -- A closed attempt with remaining obligations still blocks deletion, key retirement and erasure through has_writers.
--- collect_fork_staging re-reads closure after errors, releases the edge only under Discarded and returns NotYet while physical debt remains.
+-- collect_fork_staging reserves the provider turn before retrying an independent discard, re-reads closure after errors, releases the edge only under Discarded and returns NotYet while physical debt remains.
+-- Cleanup carries the observed tag and write identity to conditional deletion, with a non-reused tag fencing the send and write identity distinguishing supersession on uncertain read-back.
 -- Disposal preserves the keyed due, which retries at the escalation ceiling even if another child progresses.
 -- Provider stage-expiry lifecycle configuration (`StageExpiry`) is never promoted into an operation-specific cancellation fence without a provider guarantee covering already-issued handles; under weaker provider contracts (S3 multipart abort races and Azure uncommitted block lists without per-attempt fenced sessions), physical termination of a permanently absent attached upload is impossible without stronger provider or credential fencing.
 -- An S3 denial by status (401/403) or service code takes precedence over unchanged, occupied, conflict and retry outcomes, and Logkeeper S3Objects refuses weak ETags (`W/`) and `"*"` in preconditions and replies.
@@ -289,10 +304,10 @@ entity PublicationReceipt {
 -- Read admission checks every held cutoff against its own clock and preserves the cutoff kind on expiry.
 -- A read context preserves every active cancellation signal and releases each scoped overlay with its own guard.
 -- An attached upload keeps its custody during drain until the provider outcome is established.
--- When attachment fails, the publisher requests cancellation of its native allocation before returning the attachment refusal.
+-- Cleanup may record a returned native allocation during Draining but cannot authorize it.
 -- A failed upload-intent write is returned even if the subsequent abort fails.
 -- An erase publication retains each unreleased claim until its deletion succeeds.
--- Activation of staging register format 5 requires stopping the old workers and accounting for their attempts under format 4 before enabling the new workers.
+-- Fork staging rejects previous formats.
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
 -- Every filesystem publication has a distinct durable generation, including a replacement with identical bytes.
 -- The filesystem resolves a completed upload only from the generation written by its exact staging token.

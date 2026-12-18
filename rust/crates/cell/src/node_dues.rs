@@ -462,11 +462,11 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
         let stages = self.databases.collection().fork_staging(child)?;
-        let Some(mut observed) = stages.observe(attempt).await? else {
+        let Some(mut observed) = stages.observe_identified(attempt).await? else {
             return Ok(FireOutcome::Done);
         };
         if matches!(observed.value, ForkStagingPhase::Preparing { .. }) {
-            stages.settle(attempt, &observed).await?;
+            stages.settle_identified(attempt, &observed).await?;
             return Ok(FireOutcome::Done);
         }
         if observed.value.deadline().is_some() {
@@ -474,20 +474,13 @@ impl PoolDueWork for NodePoolDueWork {
             let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
-        // A claimed discard must finish under its own order, including birth verification.
-        // Attached children and attempts without a disposition confer no head-drop authority.
-        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { order, target }) =
-            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
-        {
-            self.acts.discard_fork(child, order, target).await?;
-        }
         let mut deferred = None;
         if !matches!(observed.value, ForkStagingPhase::Finished) {
             match stages.drain(attempt, self.databases.opener().store().as_ref()).await {
                 Ok(DrainOutcome::Finished | DrainOutcome::LogicallyClosedPhysicalOwed { .. }) => {}
                 Err(error) => deferred = Some(error),
             }
-            let Some(settled) = stages.observe(attempt).await? else {
+            let Some(settled) = stages.observe_identified(attempt).await? else {
                 return Ok(FireOutcome::Done);
             };
             if let Some(error) = deferred {
@@ -495,6 +488,13 @@ impl PoolDueWork for NodePoolDueWork {
                 tracing::warn!(%child, %attempt, %error, "Fork settlement deferred after durable closure");
             }
             observed = settled;
+        }
+        // A claimed discard must finish under its own order, including birth verification.
+        // Attached children and attempts without a disposition confer no head-drop authority.
+        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { order, target }) =
+            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
+        {
+            self.acts.discard_fork(child, order, target).await?;
         }
         if let Some(named) = self.registers.control_records().named(&self.cell, child).await?.map(|s| s.value)
             && let Some(source) = named.fork_source
@@ -512,7 +512,7 @@ impl PoolDueWork for NodePoolDueWork {
             // child cannot starve other due children and stays rediscoverable across restarts.
             return Ok(FireOutcome::NotYet);
         }
-        stages.settle(attempt, &observed).await?;
+        stages.settle_identified(attempt, &observed).await?;
         Ok(FireOutcome::Done)
     }
 }

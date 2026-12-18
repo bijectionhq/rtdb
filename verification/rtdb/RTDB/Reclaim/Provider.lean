@@ -55,6 +55,8 @@ namespace Fork
 open Logkeeper.MutationSettlement
 
 structure Handle where
+  providerNamespace : Nat
+  qualifiedKey : Nat
   domain : Nat
   child : Nat
   attempt : Nat
@@ -105,7 +107,7 @@ theorem reserve_requires_fence (phase next : Phase) (owed : List Handle)
 def pay (owed : List Handle) (receipt : Handle) (result : CancelSettlement) : List Handle :=
   match settleCancelObligation .logicallyClosed result with
   | .physicallyDischarged .committed | .physicallyDischarged .abandoned
-  | .physicallyDischarged .convergedOther => owed.filter (fun h => decide (h ≠ receipt))
+  | .physicallyDischarged .conflict | .physicallyDischarged .convergedOther => owed.filter (fun h => decide (h ≠ receipt))
   | _ => owed
 
 theorem foreign_receipt_preserves_debt (owed : List Handle) (h other : Handle)
@@ -121,6 +123,61 @@ theorem equal_bytes_need_operation (owed : List Handle) (h : Handle) (op : Nat)
 
 theorem delayed_commit_pays_only_its_handle (owed : List Handle) (h : Handle) :
     h ∉ pay owed h (settleCancelledUpload false true true true) := by
+  change h ∉ owed.filter (fun x => decide (x ≠ h))
+  simp
+
+-- The register owns a token before it owns any right to transfer.
+inductive Slot
+  | unarmed
+  | allocated (h : Handle)
+  | attached (h : Handle)
+deriving DecidableEq
+
+def authorize (phase : Phase) (slot : Slot) (request : Handle) : Option Slot :=
+  match phase, slot with
+  | .writing _, .allocated h => if h = request then some (.attached request) else none
+  | _, _ => none
+
+theorem authorization_requires_custody (phase : Phase) (slot : Slot) (h : Handle) :
+    authorize phase slot h = some (.attached h) ↔
+      (∃ deadline, phase = .writing deadline) ∧ slot = .allocated h := by
+  cases phase <;> cases slot <;> simp [authorize] <;> split <;> simp_all
+
+inductive Cancellation
+  | unconfirmed | allocationReleased | fenced
+deriving DecidableEq
+
+-- The closed register supplies the slot. The adapter supplies the scoped observation.
+def discharge (slot : Slot) (receipt : Handle) (cancel : Cancellation)
+    (present content operation : Bool) : Bool :=
+  match slot with
+  | .unarmed => false
+  | .allocated h => decide (h = receipt ∧ cancel ≠ .unconfirmed)
+  | .attached h =>
+    decide (h = receipt) && cancelPhysicallySettled
+      (settleCancelledUpload (decide (cancel = .fenced)) present content operation)
+
+theorem release_is_not_a_fence (h : Handle) (present content : Bool) :
+    discharge (.allocated h) h .allocationReleased present content false = true ∧
+    discharge (.attached h) h .allocationReleased present content false = false ∧
+    discharge (.attached h) h .fenced false false false = true := by
+  cases present <;> cases content <;>
+    simp [discharge, settleCancelledUpload, settleStagedUpload, cancelPhysicallySettled]
+
+theorem stale_cleanup_cannot_pay (h other : Handle) (different : h ≠ other)
+    (c : Cancellation) (p d op : Bool) :
+    discharge (.allocated h) other c p d op = false ∧
+    discharge (.attached h) other c p d op = false := by
+  simp [discharge, different]
+
+theorem attached_discharge_is_exact (h : Handle) (c : Cancellation) (p d op : Bool) :
+    discharge (.attached h) h c p d op = true ↔
+      c = .fenced ∨ (p = true ∧ d = true ∧ op = true) := by
+  cases c <;> cases p <;> cases d <;> cases op <;>
+    simp [discharge, settleCancelledUpload, settleStagedUpload, cancelPhysicallySettled]
+
+theorem fenced_conflict_only_pays_debt (owed : List Handle) (h : Handle) :
+    h ∉ pay owed h (settleCancelledUpload true true false false) := by
   change h ∉ owed.filter (fun x => decide (x ≠ h))
   simp
 
@@ -141,6 +198,30 @@ theorem failed_prefix_cannot_starve (before after : List Handle) (target : Handl
   | cons h rest ih =>
     simp only [List.length_cons, List.cons_append, turns, turn, List.append_assoc]
     exact ih (after ++ [h])
+
+-- Cursor order is the strictly greater suffix followed by the wrapped prefix.
+-- A completed turn deletes the head. Every interruption retains it behind the suffix.
+def visits (paid : Nat → Bool) : Nat → List Handle → List Handle
+  | 0, queue => queue
+  | _n + 1, [] => []
+  | n + 1, h :: rest => visits paid n (if paid n then rest else rest ++ [h])
+
+theorem mixed_revisits (paid : Nat → Bool) (before after : List Handle) (target : Handle) :
+    (visits paid before.length (before ++ target :: after)).head? = some target := by
+  induction before generalizing after with
+  | nil => rfl
+  | cons h rest ih =>
+    simp only [List.length_cons, List.cons_append, visits]
+    split
+    · exact ih after
+    · rw [List.append_assoc]
+      exact ih (after ++ [h])
+
+theorem indefinite_pending (h : Handle) (n : Nat) :
+    visits (fun _ => false) n [h] = [h] := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact ih
 
 -- A successful Writing.finish hands the staged result to its own adoption path.
 def canFinish (phase : Phase) (owed : List Handle) : Bool :=
