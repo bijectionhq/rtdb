@@ -253,7 +253,7 @@ impl ExactVectorCounter {
 
     pub fn record_insert(&mut self, distance: F64) -> Result<(), RefillReason> {
         self.examined = self.examined.checked_add(1).ok_or(RefillReason::Poisoned)?;
-        if self.within.is_some_and(|ceiling| distance > ceiling) {
+        if crate::query::beyond_ceiling(distance, self.within) {
             self.beyond = self.beyond.checked_add(1).ok_or(RefillReason::Poisoned)?;
         }
         Ok(())
@@ -261,7 +261,7 @@ impl ExactVectorCounter {
 
     pub fn record_delete(&mut self, distance: F64) -> Result<(), RefillReason> {
         self.examined = self.examined.checked_sub(1).ok_or(RefillReason::Poisoned)?;
-        if self.within.is_some_and(|ceiling| distance > ceiling) {
+        if crate::query::beyond_ceiling(distance, self.within) {
             self.beyond = self.beyond.checked_sub(1).ok_or(RefillReason::Poisoned)?;
         }
         Ok(())

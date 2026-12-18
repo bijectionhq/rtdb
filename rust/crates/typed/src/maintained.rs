@@ -23,7 +23,7 @@ pub use fused_top_k::{
 pub use ranked_state::{
     FusedLegSpec, FusedLegSpecKind, JoinKeyColumn, JoinedPartnerSpec, MAX_SEED_PAGES,
     MaintainedRankedState, RankedAnswerFingerprint, RankedChangeEvent, RankedChangePage, RankedColumns,
-    RankedCommitGroup, RankedEntry, RankedProjection, RankedSeedReadKind, RankedSeedSession,
+    RankedCommitGroup, RankedEntry, RankedProjection, RankedSeedPage, RankedSeedReadKind, RankedSeedSession,
     RankedSeedStep, RankedSnapshot, RankedSourceRequirements, RankedStateSpec, RankedStateStep,
     SpatialLegSpec, TextLegSpec,
     VectorLegSpec, partner_table_identity,

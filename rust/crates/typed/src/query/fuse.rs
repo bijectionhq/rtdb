@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{read::Admission, workspace};
 use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, ReadFootprint, Shape, Staged};
-use crate::{filter::Predicate, model::{F32, F64, Row, TableName, Value}};
+use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 use rtdb_index::router::cosine_distance;
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;
@@ -67,6 +67,16 @@ impl FuseComponent {
         };
         Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None }
     }
+}
+
+/// Every component ceiling applies to all hits of the same physical table,
+/// even if this row did not enter the vector window.
+pub(crate) fn meets_ceiling(
+    row: &Row, column: &str, probe: impl ExactSizeIterator<Item = f32>, within: F64,
+) -> bool {
+    let Some(crate::model::Value::Vector(stored)) = row.columns.get(column) else { return false };
+    cosine_distance(stored.iter().map(|value| value.0), probe)
+        .is_some_and(|distance| !super::beyond_ceiling(F64(distance), Some(within)))
 }
 
 pub(crate) fn valid_weights(weights: impl Iterator<Item = F64>) -> bool {
@@ -133,7 +143,7 @@ impl Query {
                 return Err("A fused page cannot read expired rows".into());
             }
             if let FuseRank::Vector { within, .. } = &component.rank {
-                super::check_within(*within)?;
+                super::checked_within(within.map(|d| d.0))?;
             }
         }
         if !valid_weights(components.iter().map(|component| component.weight)) {
@@ -161,11 +171,11 @@ impl Query {
     /// component, resolved by `column` from the component's table and index, with its probe and ceiling.
     fn fuse_ceilings<'q>(
         components: &'q [FuseComponent], column: impl Fn(&TableName, &str) -> Option<String>,
-    ) -> Result<Vec<(&'q TableName, String, &'q [F32], f64)>> {
+    ) -> Result<Vec<(&'q TableName, String, &'q [F32], F64)>> {
         components.iter().filter_map(|component| {
             let FuseRank::Vector { index, vector, within: Some(within), .. } = &component.rank else { return None };
             let table = &component.predicate.table;
-            Some(column(table, index).map(|column| (table, column, vector.as_slice(), within.0)).ok_or_else(|| {
+            Some(column(table, index).map(|column| (table, column, vector.as_slice(), *within)).ok_or_else(|| {
                 Anomaly::from_code(crate::errors::INVALID_PREDICATE, "A fusion vector component names no vector projection")
             }))
         }).collect()
@@ -190,11 +200,7 @@ impl Query {
         let ceilings = Self::fuse_ceilings(components, column)?;
         let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
             .filter(|(bounded, ..)| *bounded == table)
-            .all(|(_, column, probe, within)| match row.columns.get(column) {
-                Some(Value::Vector(stored)) => cosine_distance(stored.iter().map(|value| value.0), probe.iter().map(|value| value.0))
-                    .is_some_and(|distance| distance <= *within),
-                _ => false,
-            });
+            .all(|(_, column, probe, within)| meets_ceiling(row, column, probe.iter().map(|value| value.0), *within));
         // The component owners keep the complete images for observation recording.
         // Borrow both the key and the image, comparing values even for disabled legs.
         type Key<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
@@ -292,6 +298,7 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Value;
     use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;

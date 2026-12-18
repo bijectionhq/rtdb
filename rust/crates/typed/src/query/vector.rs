@@ -203,7 +203,7 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
-        if self.within.is_some_and(|within| distance > within) {
+        if super::beyond_ceiling(distance, self.within) {
             self.beyond += 1;
             return Ok(());
         }

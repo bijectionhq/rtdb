@@ -1141,6 +1141,27 @@ Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or
 
 ### Maintained exact ranked state and bounded joined partner repair
 
+An admitted [typed query](../../rust/crates/typed/src/query.rs) supplies the probe, physical index and entire predicate for each ranked role.
+Use `narrow_vector` at the f64 boundary and `checked_within` for the closed cosine distance.
+The snapshot and maintained rankers exclude zero norm after f32 rounding and compare distances numerically, including equality at either signed zero.
+In fusion every ceiling applies to every candidate of that physical table, even a text-only hit.
+The fused ordering prefix is descending score then ascending table, place and ID.
+Only snapshots need the additional valid-slice tie breaker.
+
+[`VectorLegSpec::from_query`, `TextLegSpec::from_query` and `SpatialLegSpec::from_query`](../../rust/crates/typed/src/maintained/ranked_state.rs) consume committed first pages with the corresponding installed column and dimensions or analyzer.
+The enclosing specification supplies the visible projection, window, lookahead and any partner.
+The held-cut reader still checks the declaration, including spatial partition prefixes, and supplies eligible index and corpus metadata.
+An unspecified or approximate vector mode cannot seed an exact watch, except that an explicit recall of one requires exact execution.
+Staging, continuation, indexed membership, temporal selection, dynamic text patterns and unsupported compositions require separate evaluation.
+A maintenance refusal does not invalidate a legal snapshot.
+
+Seed and refill ask the snapshot operator for indexed pages.
+Each leg fixes its own fetch projection and page size across the walk and returns the original continuation to that operator at the same cut.
+A refill starts from the beginning with a new session.
+The reader owns the observation footprint and passes only rows with origins and scores, resume position and metadata as `RankedSeedPage`, plus any vector report.
+The session never synthesizes a public cursor from retained rows.
+A client needing a continuation must get it from the admitted snapshot operation.
+
 [`RankedStateSpec::requirements`](../../rust/crates/typed/src/maintained/ranked_state.rs) derives one change interest per physical table and separate ranked and partner payloads for indexed reads.
 The caller must admit the required scope before opening the feed or reading a page.
 Repeated roles must agree on places, families and valid time.

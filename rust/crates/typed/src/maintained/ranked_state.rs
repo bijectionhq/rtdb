@@ -52,7 +52,7 @@ use super::{
     },
     vector_top_k::{
         ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
-        exact_cosine_distance, exact_vector_state_from_stored,
+        exact_vector_state_from_stored,
     },
 };
 
@@ -198,6 +198,77 @@ pub struct TextLegSpec {
     pub column: String,
     pub analyzer: TextAnalyzer,
     pub query_text: String,
+}
+
+/// Extract the physical probe from an admitted first page. The enclosing
+/// state owns output and windowing, including the fixed depth of fused legs.
+/// Never strip a cursor or overlay to make a snapshot maintainable.
+fn committed_leg(query: Query) -> Result<(Predicate, Shape), RefillReason> {
+    if !query.staged.is_empty() || query.section_after.is_some() {
+        return Err(RefillReason::InvalidSeed);
+    }
+    match &query.shape {
+        Shape::Vector { after: None, project, limit, .. }
+        | Shape::Text { after: None, project, limit, .. }
+        | Shape::Spatial { after: None, project, limit, .. } if *limit > 0 => validate_projection(project)?,
+        _ => return Err(RefillReason::InvalidSeed),
+    }
+    validate_predicate(&query.predicate)?;
+    Ok((query.predicate, query.shape))
+}
+
+impl VectorLegSpec {
+    /// Bind the column and dimensions of the selected index. An unspecified
+    /// mode can resolve to a router and is never evidence of exactness.
+    pub fn from_query(
+        query: Query, column: &str, dimensions: u16, tracks_counters: bool,
+    ) -> Result<Self, RefillReason> {
+        let (predicate, shape) = committed_leg(query)?;
+        let Shape::Vector { index, vector, near: Some(mode), within, .. } = shape else {
+            return Err(RefillReason::InvalidSeed);
+        };
+        if !mode.requires_exact() || vector.len() != usize::from(dimensions) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let leg = Self {
+            predicate, index, column: column.to_owned(), query_vector: vector, within, tracks_counters,
+        };
+        leg.validate_probe()?;
+        Ok(leg)
+    }
+
+    fn validate_probe(&self) -> Result<(), RefillReason> {
+        crate::query::check_probe(self.query_vector.iter().map(|v| v.0)).map_err(|_| RefillReason::InvalidSeed)?;
+        crate::query::checked_within(self.within.map(|d| d.0)).map_err(|_| RefillReason::InvalidSeed)?;
+        Ok(())
+    }
+}
+
+impl TextLegSpec {
+    /// Use the selected index's analyzer. A dynamic term dictionary requires a fresh read.
+    pub fn from_query(query: Query, column: &str, analyzer: TextAnalyzer) -> Result<Self, RefillReason> {
+        let (predicate, shape) = committed_leg(query)?;
+        let Shape::Text { index, query: query_text, .. } = shape else { return Err(RefillReason::InvalidSeed) };
+        let leg = Self { predicate, index, column: column.to_owned(), analyzer, query_text };
+        leg.analysis()?;
+        Ok(leg)
+    }
+}
+
+impl SpatialLegSpec {
+    /// Preserve partition restrictions on the predicate. The indexed read
+    /// checks those prefixes against the actual declaration at the held cut.
+    pub fn from_query(query: Query, column: &str) -> Result<Self, RefillReason> {
+        let (predicate, shape) = committed_leg(query)?;
+        let Shape::Spatial { index, area, .. } = shape else { return Err(RefillReason::InvalidSeed) };
+        let leg = Self { predicate, index, column: column.to_owned(), area };
+        leg.scorer()?;
+        Ok(leg)
+    }
+
+    fn scorer(&self) -> Result<SpatialRowScorer, RefillReason> {
+        SpatialRowScorer::new(&self.area, &self.column).map_err(|_| RefillReason::InvalidSeed)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -541,8 +612,7 @@ impl RankedStateSpec {
                 validate_window(*limit, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 validate_predicate(&leg.predicate)?;
-                SpatialRowScorer::new(&leg.area, &leg.column)
-                    .map_err(|_| RefillReason::InvalidSeed)?;
+                leg.scorer()?;
                 Ok(())
             }
             Self::Vector { leg, limit, lookahead, projection } => {
@@ -668,6 +738,21 @@ impl RankedStateSpec {
             }
         }
         Ok(())
+    }
+}
+
+/// The parts of an admitted page used for seed or refill. Observation
+/// dependencies stay with the reader that acquired the page at the held cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedSeedPage {
+    pub rows: Vec<(AdapterRow, F64)>,
+    pub resume: Option<RankedCursor>,
+    pub meta: Option<crate::query::RankedPageMeta>,
+}
+
+impl From<RankedPage<AdapterRow>> for RankedSeedPage {
+    fn from(page: RankedPage<AdapterRow>) -> Self {
+        Self { rows: page.rows, resume: page.resume, meta: page.meta }
     }
 }
 
@@ -1093,7 +1178,7 @@ impl RankedSeedSession {
 
     /// The caller holds the page, including its row payload, cursor and metadata.
     /// Reserve only additional keys, slots and scoring scratch before ingest.
-    pub fn ranked_growth_bytes(&self, index: usize, page: &RankedPage<AdapterRow>) -> Result<u64, RefillReason> {
+    pub fn ranked_growth_bytes(&self, index: usize, page: &RankedSeedPage) -> Result<u64, RefillReason> {
         let (predicate, terms) = match self.legs.get(index) {
             Some(SeedLegState::Spatial { leg, .. }) => (&leg.predicate, 0),
             Some(SeedLegState::Vector { leg, .. }) => (&leg.predicate, 0),
@@ -1295,9 +1380,10 @@ impl RankedSeedSession {
     pub fn ingest_ranked_page(
         &mut self,
         leg_index: usize,
-        page: RankedPage<AdapterRow>,
+        page: impl Into<RankedSeedPage>,
         vector_served: Option<VectorServed>,
     ) -> Result<(), RefillReason> {
+        let page = page.into();
         let Some(meta) = page.meta else {
             self.clear();
             return Err(RefillReason::IndexVersionChanged);
@@ -3185,19 +3271,7 @@ fn validate_predicate(predicate: &Predicate) -> Result<(), RefillReason> {
 
 fn validate_vector_leg(leg: &VectorLegSpec) -> Result<(), RefillReason> {
     validate_predicate(&leg.predicate)?;
-    if leg.query_vector.is_empty()
-        || !leg.query_vector.iter().all(|c| c.0.is_finite())
-        || exact_cosine_distance(&leg.query_vector, &leg.query_vector.iter().map(|c| c.0).collect::<Vec<_>>())
-            .is_none()
-    {
-        return Err(RefillReason::InvalidSeed);
-    }
-    if let Some(ceiling) = leg.within
-        && (!ceiling.0.is_finite() || ceiling.0 < 0.0 || ceiling.0 > 2.0)
-    {
-        return Err(RefillReason::InvalidSeed);
-    }
-    Ok(())
+    leg.validate_probe()
 }
 
 fn validate_text_leg(leg: &TextLegSpec) -> Result<(), RefillReason> {
@@ -3234,8 +3308,7 @@ fn build_seed_legs(
     };
     match spec {
         RankedStateSpec::Spatial { leg, limit, lookahead, .. } => {
-            let scorer = SpatialRowScorer::new(&leg.area, &leg.column)
-                .map_err(|_| RefillReason::InvalidSeed)?;
+            let scorer = leg.scorer()?;
             let columns = ranked(&leg.predicate)?;
             let fetch_projection = columns.fetch.clone();
             let retained_projection = columns.retained.clone();
@@ -4354,21 +4427,9 @@ fn check_fused_ceilings(
     table: &TableName,
     row: &Row,
 ) -> Result<bool, RefillReason> {
-    for ceiling in ceilings {
-        if &ceiling.table != table {
-            continue;
-        }
-        let Some(Value::Vector(stored)) = row.columns.get(&ceiling.column) else {
-            return Ok(false);
-        };
-        let Some(distance) = exact_cosine_distance(stored, &ceiling.query) else {
-            return Ok(false);
-        };
-        if distance > ceiling.within {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(ceilings.iter().filter(|ceiling| &ceiling.table == table).all(|ceiling| {
+        crate::query::meets_ceiling(row, &ceiling.column, ceiling.query.iter().copied(), ceiling.within)
+    }))
 }
 
 fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Option<Value> {
@@ -4785,6 +4846,7 @@ mod tests {
     use rtdb_value::coord::{Cut, Version};
 
     use super::*;
+    use crate::maintained::exact_cosine_distance;
     use crate::{
         filter::Compare,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind},
@@ -4851,6 +4913,71 @@ mod tests {
             restored: false,
             groups: vec![RankedCommitGroup { erasure_clear: true, events }],
         }
+    }
+
+    #[test]
+    fn only_committed_first_pages_with_fixed_terms_can_be_maintained() {
+        let analyzer = TextAnalyzer(rtdb_text::Analyzer::Simple);
+        let read = Query {
+            predicate: pred("docs", &["p"], None),
+            shape: Shape::Text {
+                index: "search".into(), query: "lamp".into(), project: Projection::All, limit: 3, after: None,
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let leg = |q| TextLegSpec::from_query(q, "body", analyzer);
+        assert_eq!(leg(read.clone()).unwrap().predicate, read.predicate);
+        let mut staged = read.clone();
+        staged.staged = Staged::new(vec![], vec![(b"p".to_vec(), b"x".to_vec())]).unwrap();
+        assert_eq!(leg(staged), Err(RefillReason::InvalidSeed));
+        let mut timed = read.clone();
+        timed.predicate.valid = ValidSelect::At(13);
+        assert_eq!(leg(timed), Err(RefillReason::InvalidSeed));
+        let mut pattern = read.clone();
+        let Shape::Text { query, .. } = &mut pattern.shape else { unreachable!() };
+        *query = "lam*".into();
+        assert_eq!(leg(pattern), Err(RefillReason::InvalidSeed));
+        let mut paged = read;
+        let Shape::Text { after, .. } = &mut paged.shape else { unreachable!() };
+        *after = Some(cursor_at(F64(1.0), b"x", b"p"));
+        assert_eq!(leg(paged), Err(RefillReason::InvalidSeed));
+    }
+
+    #[test]
+    fn spatial_reseed_preserves_the_partition_and_closed_radius() {
+        let predicate = pred("shops", &["p"], Some(Filter::Compare {
+            column: Column::Field("country".into()), op: Compare::Eq, value: Value::Utf8("FR".into()),
+        }));
+        let read = |radius_m| Query {
+            predicate: predicate.clone(),
+            shape: Shape::Spatial {
+                index: "near".into(), project: Projection::All, limit: 1, after: None,
+                area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(radius_m) },
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        assert_eq!(SpatialLegSpec::from_query(read(-1.0), "loc"), Err(RefillReason::InvalidSeed));
+        let leg = SpatialLegSpec::from_query(read(0.0), "loc").unwrap();
+        let point = |lon| Value::Point { lon: F64(lon), lat: F64(0.0) };
+        let scorer = leg.scorer().unwrap();
+        assert_eq!(scorer.score_value(&point(0.0)).unwrap().unwrap().score, F64(0.0));
+        assert_eq!(scorer.score_value(&point(0.01)).unwrap(), None);
+        let spec = RankedStateSpec::Spatial {
+            leg, limit: 1, lookahead: 1, projection: RankedProjection::columns(BTreeSet::new()),
+        };
+        let source = &spec.requirements().unwrap()[&predicate.table];
+        assert_eq!(source.coverage, predicate);
+        let seed = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap().next_step();
+        assert_eq!(seed, RankedSeedSession::new(spec, 1 << 20).unwrap().next_step());
+        let RankedSeedStep::Read { query, .. } = seed else { panic!() };
+        assert_eq!(query.predicate, predicate);
+        let Shape::Spatial { area, project, after, .. } = query.shape else { panic!() };
+        assert!(matches!(area, SpatialArea::Near { radius_m, .. } if radius_m == F64(0.0)));
+        assert_eq!(after, None);
+        assert_eq!(project, source.change_projection());
+        assert_eq!(project, Projection::Columns(["country".into(), "loc".into()].into()));
     }
 
     #[test]

@@ -77,7 +77,7 @@ pub fn exact_vector_state_from_stored(
     let Some(distance) = exact_cosine_distance(stored, query) else {
         return VectorRowState::Excluded;
     };
-    if within.is_some_and(|ceiling| distance > ceiling) {
+    if crate::query::beyond_ceiling(distance, within) {
         VectorRowState::Beyond(distance)
     } else {
         VectorRowState::Candidate(distance)
@@ -163,17 +163,8 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         if index_version.router_generation.is_some() {
             return Err(RefillReason::RouterCalibrated);
         }
-        if query.is_empty()
-            || !query.iter().all(|c| c.is_finite())
-            || cosine_distance(query.iter().copied(), query.iter().copied()).is_none()
-        {
-            return Err(RefillReason::InvalidSeed);
-        }
-        if let Some(ceiling) = within
-            && (!ceiling.0.is_finite() || ceiling.0 < 0.0 || ceiling.0 > 2.0)
-        {
-            return Err(RefillReason::InvalidSeed);
-        }
+        crate::query::check_probe(query.iter().copied()).map_err(|_| RefillReason::InvalidSeed)?;
+        crate::query::checked_within(within.map(|d| d.0)).map_err(|_| RefillReason::InvalidSeed)?;
         if counter.within != within || counter.examined < counter.beyond {
             return Err(RefillReason::InvalidSeed);
         }
@@ -183,7 +174,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
             if !score.0.is_finite() || score.0 < 0.0 || score.0 > 2.0 {
                 return Err(RefillReason::InvalidSeed);
             }
-            if within.is_some_and(|ceiling| score > ceiling) {
+            if crate::query::beyond_ceiling(score, within) {
                 return Err(RefillReason::InvalidSeed);
             }
             validated.push((key, score, row));
@@ -402,7 +393,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
                     if !distance.0.is_finite()
                         || distance.0 < 0.0
                         || distance.0 > 2.0
-                        || self.within.is_some_and(|ceiling| distance > ceiling)
+                        || crate::query::beyond_ceiling(distance, self.within)
                     {
                         self.invalidate_with(RefillReason::InvalidSeed);
                         return ExactVectorStep::NeedsRefill(RefillReason::InvalidSeed);

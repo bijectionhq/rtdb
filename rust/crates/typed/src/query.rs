@@ -40,7 +40,7 @@ pub use ranked::{
     checked_ranked_position_bytes, checked_row_page_bytes,
 };
 pub(crate) use ranked::{check_ranked_cut, fused_order};
-pub(crate) use fuse::valid_weights;
+pub(crate) use fuse::{meets_ceiling, valid_weights};
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
 pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRowScorer};
@@ -257,12 +257,41 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
 }
 
-/// A cosine-distance ceiling is finite and lies in `[0, 2]`.
-pub(crate) fn check_within(within: Option<F64>) -> std::result::Result<(), String> {
-    match within {
-        Some(within) if !(0.0..=2.0).contains(&within.0) => Err("A vector distance ceiling lies in [0, 2]".into()),
-        _ => Ok(()),
+/// Narrow caller coordinates once, before choosing a snapshot or maintenance.
+/// Native probe validation separately excludes zero norm after rounding.
+pub fn narrow_vector(vector: &[f64], dimensions: u16) -> Result<Vec<f32>, &'static str> {
+    if vector.is_empty() || vector.len() != usize::from(dimensions) {
+        return Err("The probe must fit the declared vector dimensions");
     }
+    vector.iter().map(|&component| {
+        let narrowed = component as f32;
+        narrowed.is_finite().then_some(narrowed).ok_or("A vector component must fit a finite f32")
+    }).collect()
+}
+
+/// Cosine distance is closed at both endpoints. Preserve the supplied bits for cursors.
+pub fn checked_within(distance: Option<f64>) -> Result<Option<F64>, &'static str> {
+    if distance.is_some_and(|d| !(0.0..=2.0).contains(&d)) {
+        return Err("A vector distance ceiling lies in [0, 2]");
+    }
+    Ok(distance.map(F64))
+}
+
+pub(crate) fn check_probe(vector: impl Iterator<Item = f32>) -> Result<(), &'static str> {
+    let mut nonzero = false;
+    for component in vector {
+        if !component.is_finite() {
+            return Err("A probe vector must be finite and nonzero");
+        }
+        nonzero |= component != 0.0;
+    }
+    nonzero.then_some(()).ok_or("A probe vector must be finite and nonzero")
+}
+
+/// Numeric distance includes zero at either signed zero boundary.
+/// The total ordering of floating keys distinguishes these representations.
+pub(crate) fn beyond_ceiling(distance: F64, within: Option<F64>) -> bool {
+    within.is_some_and(|ceiling| distance.0 > ceiling.0)
 }
 
 /// The row limit a zero or oversized request selects.
@@ -467,12 +496,10 @@ impl Query {
             }
             Shape::Vector { index: name, vector, near, project: projection, within, .. } => {
                 project(projection)?;
-                check_within(*within)?;
+                checked_within(within.map(|d| d.0))?;
                 index(name, &|kind| matches!(kind, IndexKind::Vector { .. }))?;
                 let IndexKind::Vector { column, .. } = &def.index(name).expect("the index was found").kind else { unreachable!() };
-                if vector.iter().any(|value| !value.0.is_finite()) || vector.iter().all(|value| value.0 == 0.0) {
-                    return Err("A probe vector must be finite and nonzero".into());
-                }
+                check_probe(vector.iter().map(|component| component.0))?;
                 if let Some(Nearness::Approximate { recall }) = near && !(recall.0 > 0.0 && recall.0 <= 1.0) {
                     return Err("A vector recall target must lie in (0, 1]".into());
                 }
@@ -1150,6 +1177,117 @@ mod tests {
         }
         let Answer::Nearest { page, served } = ranking.finish() else { panic!("expected nearest answer") };
         Ok((page, served))
+    }
+
+    #[test]
+    fn exact_probe_checks_rounding_mode_dimensions_and_the_closed_zero_boundary() {
+        use crate::maintained::{VectorLegSpec, VectorRowState, exact_vector_state};
+
+        let rounded = narrow_vector(&[1.0 + f64::EPSILON, f64::MIN_POSITIVE], 2).unwrap();
+        assert_eq!(rounded, [1.0, 0.0]);
+        assert!(narrow_vector(&[f64::MAX], 1).is_err());
+        assert!(narrow_vector(&[1.0], 2).is_err());
+        assert!(checked_within(Some(f64::NAN)).is_err());
+        assert!(checked_within(Some(2.1)).is_err());
+        assert_eq!(checked_within(Some(2.0)), Ok(Some(F64(2.0))));
+        let mode = Nearness::Approximate { recall: F64(1.0) };
+        let mut read = with_ceiling(vector_query(Some(mode)), -0.0, 1);
+        let Shape::Vector { vector, .. } = &mut read.shape else { unreachable!() };
+        *vector = rounded.iter().copied().map(F32).collect();
+        let leg = VectorLegSpec::from_query(read.clone(), "v", 2, true).unwrap();
+        assert!(VectorLegSpec::from_query(read.clone(), "v", 3, true).is_err());
+        let visible = [vector_row(b"same", b"p", [1.0, 0.0])];
+        let (page, report) = vector_page(&read, &visible, &[]).unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(report.beyond, 0);
+        assert_eq!(exact_vector_state(&visible[0].0, "v", &rounded, leg.within, |_| true),
+            VectorRowState::Candidate(page.rows[0].1));
+        for near in [None, Some(Nearness::Approximate { recall: F64(0.9) })] {
+            let read = vector_query(near);
+            assert!(read.check(&vector_def()).is_ok());
+            assert!(VectorLegSpec::from_query(read, "v", 2, true).is_err());
+        }
+        let Shape::Vector { vector, .. } = &mut read.shape else { unreachable!() };
+        vector.fill(F32(0.0));
+        assert!(read.check(&vector_def()).is_err());
+        assert!(VectorLegSpec::from_query(read, "v", 2, true).is_err());
+    }
+
+    #[test]
+    fn vector_snapshot_seed_promotion_and_refill_agree_across_a_full_page_of_ties() {
+        use crate::maintained::{
+            ExactVectorCounter, RankedChangeEvent, RankedChangePage, RankedCommitGroup, RankedEntry,
+            RankedIndexVersion, RankedProjection, RankedSeedPage, RankedSeedSession, RankedSeedStep,
+            RankedSnapshot, RankedStateSpec, RankedStateStep, VectorLegSpec,
+        };
+        use crate::read::AdapterOrigin;
+
+        let mut read = with_ceiling(vector_query(Some(Nearness::Exact)), 1.0, 127);
+        let Shape::Vector { project, .. } = &mut read.shape else { unreachable!() };
+        let projection = RankedProjection::columns(["body".into()].into());
+        *project = projection.output.clone();
+        let spec = RankedStateSpec::Vector {
+            leg: VectorLegSpec::from_query(read.clone(), "v", 2, true).unwrap(),
+            limit: 127, lookahead: 2, projection,
+        };
+        let rows: Vec<_> = (0u16..132).map(|i| {
+            let place = if i % 2 == 0 { b"p" } else { b"q" };
+            let row = vector_row(&(i / 2).to_be_bytes(), place, [0.0, 1.0]).0;
+            (row, AdapterOrigin::Committed { database: None, position: u64::from(i) + 1 })
+        }).collect();
+        let def = vector_def();
+        let page = |query: &Query, deleted: usize| {
+            query.check(&def).unwrap();
+            let (_, mut ranking) = query.vector_rank(&def, cut(200 + deleted as u64), [3; 32]).unwrap();
+            for (row, origin) in rows[deleted..].iter().rev() {
+                ranking.add(row, origin, None, &mut Workspace::unlimited()).unwrap();
+            }
+            let meta = RankedPageMeta {
+                index_version: RankedIndexVersion {
+                    table_generation: 1, projection_identity: [3; 32], router_generation: None,
+                },
+                text_served: None,
+            };
+            let Answer::Nearest { page, served } = ranking.finish_bounded(None, Some(meta), 0).unwrap()
+                else { panic!() };
+            (page, served)
+        };
+        let fresh = |deleted| {
+            let (page, served) = page(&read, deleted);
+            RankedSnapshot::Vector {
+                truncated: page.resume.is_some(),
+                entries: page.rows.into_iter().map(|((row, origin), score)| (RankedEntry { row, origin }, score)).collect(),
+                served: ExactVectorCounter::new(served.examined, served.beyond, Some(F64(1.0))),
+            }
+        };
+        let seed = |deleted| {
+            let mut session = RankedSeedSession::new(spec.clone(), 1 << 22).unwrap();
+            let mut pages = 0;
+            while let RankedSeedStep::Read { leg_index, query, .. } = session.next_step() {
+                let (page, served) = page(&query, deleted);
+                let input = RankedSeedPage::from(page);
+                session.ranked_growth_bytes(leg_index, &input).unwrap();
+                session.ingest_ranked_page(leg_index, input, Some(served)).unwrap();
+                pages += 1;
+            }
+            assert_eq!(pages, 2);
+            session.finish().unwrap()
+        };
+        let mut state = seed(0);
+        assert_eq!(state.snapshot_answer(), fresh(0));
+        let delete = |row: &Row| RankedChangePage {
+            restored: false,
+            groups: vec![RankedCommitGroup {
+                erasure_clear: true,
+                events: vec![RankedChangeEvent::Delete {
+                    table: def.table.clone(), id: row.id.clone(), place: row.place.clone(), before: vec![row.clone()],
+                }],
+            }],
+        };
+        assert!(matches!(state.step_page(&delete(&rows[0].0)), RankedStateStep::Changed { .. }));
+        assert_eq!(state.snapshot_answer(), fresh(1));
+        assert!(matches!(state.step_page(&delete(&rows[1].0)), RankedStateStep::NeedsRefill(_)));
+        assert_eq!(seed(2).snapshot_answer(), fresh(2));
     }
 
     #[test]
