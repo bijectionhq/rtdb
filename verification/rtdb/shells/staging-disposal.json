@@ -149,6 +149,18 @@
       }
     },
     {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/birth.rs"],
+      "require": {
+        "ordinary birth checks the staging child after witnessing time": "\\.witness\\(\\)\\.await\\?;\\s*staging\\.ensure_open_for\\(child\\.0\\)\\.await\\?;\\s*let objects = store\\.with_fork_staging\\(staging\\);\\s*match rtdb_fold_persisted::durable_roots::put_birth_root\\(&objects, child\\.0, &cold, Some\\(witnessed\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "prepared birth checks the staging child after witnessing time": "\\.witness\\(\\)\\.await\\?;\\s*staging\\.ensure_open_for\\(child\\.0\\)\\.await\\?;\\s*let objects = storage\\.units\\(\\)\\.with_fork_staging\\(staging\\);\\s*match rtdb_fold_persisted::durable_roots::put_birth_root\\(&objects, child\\.0, &cold, Some\\(witnessed\\)\\)\\.await"
+      }
+    },
+    {
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
         "a staged claim checks its child and attempt before publication": "if let Some\\(staging\\) = &self\\.fork_staging \\{\\s*staging\\.ensure_open_for\\(tag\\.database\\(\\)\\)\\.await\\.map_err\\(\\|error\\| Error::Remote \\{[^}]*\\}\\)\\?;\\s*\\}\\s*tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\)\\.await\\?;"

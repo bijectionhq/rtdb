@@ -2448,6 +2448,12 @@ class ControlPlaneShellTests(ShellCase):
             shell, "fork birth output and its genesis tag use the same staged attempt",
             "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("parent_units.store(),",),
         )
+        for path in ("ordinary", "prepared"):
+            self.check_rejected_replacements(
+                shell, f"{path} birth checks the staging child after witnessing time",
+                "staging.ensure_open_for(child.0).await?;",
+                ("staging.ensure_open().await?;", "staging.ensure_open_for(parent.0).await?;", ""),
+            )
         self.check_rejected_replacements(
             shell, "a staged claim checks its child and attempt before publication",
             "staging.ensure_open_for(tag.database())", ("staging.ensure_open()",),

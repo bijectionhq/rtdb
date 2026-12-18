@@ -113,7 +113,7 @@
 -- Read final retirement, tombstones and permanent DisposalReady in that order for the same child in the storage domain.
 -- Any one closes admission even after the control plane forgets an attached disposition.
 -- A failed read refuses the callback and an unstarted Preparing row cannot transfer.
--- Birth object publication stays within the attempt and checks Writing again after acquiring its time witness.
+-- Both ordinary and prepared fork births pass the staged store to birth publication and check Writing for the intended child after acquiring their time witness.
 -- The domain, child and fresh attempt name the register, whose ordered slots bind unique operation, relative key, size and digest.
 -- UnitSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
 -- Each operation names one single-use allocation and is never recycled, including after a lost allocation reply.
