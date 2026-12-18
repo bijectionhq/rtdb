@@ -22,8 +22,8 @@ impl LifecycleActs {
                 }
                 LifecycleReadAnswer::ForkBirth(birth)
             }
-            LifecycleRead::ForkTime => {
-                let witness = self.heads.fork_time().await?;
+            LifecycleRead::ForkTime { minimum } => {
+                let witness = self.heads.fork_time(minimum).await?;
                 LifecycleReadAnswer::ForkTime {
                     lo_micros: witness.lo_micros(),
                     hi_micros: witness.hi_micros(),

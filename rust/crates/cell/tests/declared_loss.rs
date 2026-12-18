@@ -128,7 +128,7 @@ impl HeadAuthority for QuietHeads {
     async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    async fn fork_time(&self, _minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         rtdb_cell_records::timing::ForkTimeWitness::from_validated(
             100,
             200,

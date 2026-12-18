@@ -172,7 +172,7 @@ impl Seats {
     /// passes `expires_at`, only closes its own `attempt`, and parent collection prunes any expired `BirthAttempt`
     /// edge even if a delayed open lands after the due item fired.
     pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<ArmedForkEdge> {
-        let witness = self.fork_time().await?;
+        let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
@@ -557,7 +557,7 @@ impl Seats {
         let Some(until) = evidence.and_then(|evidence| evidence.retain_until_micros) else {
             return Ok(false);
         };
-        let witness = self.fork_time().await?;
+        let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         let (lower, upper) = (witness.lo_micros(), witness.hi_micros());
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
         if rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(until), Some(rtdb_value::timestamp::Timestamp(lower))) {
@@ -763,7 +763,7 @@ impl Seats {
         let attempt = uuid::Uuid::new_v4();
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
-        let hi = self.fork_time().await?.hi_micros();
+        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
         let bound_ms = rtdb_cell_records::timing::millis(STAGING_BOUND);
         let keeper_deadline = hi.div_euclid(1_000).saturating_add(bound_ms);
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
@@ -804,9 +804,9 @@ impl Seats {
     /// with exact `policy_floor` and fleet `effective_bounds`, checked against this cell under
     /// cluster consistency and the pool's clock bounds: fork expiry and cell-level idle
     /// reclamation rely on it without needing any held database.
-    pub async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    pub async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(uuid::Uuid::nil()))
-            .witness_scope()
+            .witness_scope_for_policy(minimum.into_inner())
             .await
             .map_err(|error| {
                 Anomaly::from_code(

@@ -956,6 +956,19 @@ impl Membership {
         self.pools.read().iter().map(|(pool, view)| (pool.clone(), view.clone())).collect()
     }
 
+    /// One circular window after the durable probe cursor, without copying every view.
+    pub fn receipt_probe_window(&self, after: Option<&str>, limit: usize) -> Vec<Pool> {
+        use std::ops::Bound::{Excluded, Included, Unbounded};
+        let pools = self.pools.read();
+        let cursor = Pool::new(after.unwrap_or_default());
+        pools.range((Excluded(&cursor), Unbounded))
+            .chain(pools.range((Unbounded, Included(&cursor))))
+            .filter(|(pool, _)| pool.as_str() != rtdb_identity::CONTROL_POOL)
+            .take(limit)
+            .map(|(pool, _)| pool.clone())
+            .collect()
+    }
+
     pub fn changes(&self) -> tokio::sync::watch::Receiver<()> { self.changed.subscribe() }
 
     /// Resolve a routing demand through the latest joined publication and one shared bounded probe.

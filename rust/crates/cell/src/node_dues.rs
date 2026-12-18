@@ -848,7 +848,7 @@ impl DueExecutor for NodeDueExecutor {
                     Ok(FireOutcome::Superseded)
                 }
                 HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {
-                    let lo = self.acts.heads().fork_time().await?.lo_micros();
+                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
                     if lo > *at_micros {
                         self.work.collect(db).await?;
                         Ok(FireOutcome::Done)
@@ -860,7 +860,7 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Dispose { .. } => self.run_dispose(db).await,
             DuePurpose::Unbound { at_micros } => {
                 if *at_micros > 0 {
-                    let lo = self.acts.heads().fork_time().await?.lo_micros();
+                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
                     if !rtdb_value::lapse::lapsed(
                         rtdb_value::timestamp::Timestamp(*at_micros),
                         Some(rtdb_value::timestamp::Timestamp(lo)),
@@ -875,7 +875,7 @@ impl DueExecutor for NodeDueExecutor {
                 }
             }
             DuePurpose::Fork { at_micros } => {
-                let lo = self.acts.heads().fork_time().await?.lo_micros();
+                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
                 if !rtdb_value::lapse::lapsed(
                     rtdb_value::timestamp::Timestamp(*at_micros),
                     Some(rtdb_value::timestamp::Timestamp(lo)),
@@ -890,7 +890,7 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::ForkEdge { parent, attempt, at_micros } => {
                 if *at_micros > 0 {
-                    let lo = self.acts.heads().fork_time().await?.lo_micros();
+                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
                     if !rtdb_value::lapse::lapsed(
                         rtdb_value::timestamp::Timestamp(*at_micros),
                         Some(rtdb_value::timestamp::Timestamp(lo)),

@@ -117,7 +117,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
 
     records.forget_attached_fork(&source, child).await.unwrap();
-    records.advance_receipt_watermark(&source, retry.issued_at_millis).await.unwrap();
+    crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
     let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
     assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());
     assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish", "retire source dues"]);
@@ -607,7 +607,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
         assert!(fresh);
         async {
             dispatched.fetch_add(1, Ordering::SeqCst);
-            records.advance_receipt_watermark(&pool, receipt.issued_at_millis).await.unwrap();
+            crate::lifecycle::seed_receipt_watermark(&records, &pool, receipt.issued_at_millis).await.unwrap();
             records.delete_unfinished_receipt(&pool, &receipt, fingerprint).await.unwrap();
             Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) })
         }
@@ -653,7 +653,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                 LifecycleAct::MarkMoved { name, db, to_pool, authority } => {
                     let route = self.records.read_route(&Cell::new("c1"), db).await?.unwrap();
                     assert_eq!(route.value.pool, to_pool);
-                    self.records.advance_receipt_watermark(pool, self.through_millis).await?;
+                    crate::lifecycle::seed_receipt_watermark(&self.records, pool, self.through_millis).await?;
                     let mark_attempts = self.calls.lock().iter()
                         .filter(|(_, act)| matches!(act, LifecycleAct::MarkMoved { .. })).count();
                     if self.start == Start::Published && mark_attempts == 1 {
@@ -711,7 +711,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                 MoveAdmission::Order { name: Some(name.as_str()) },
             ).await.unwrap();
             assert!(matches!(reservation, MoveReservation::Selected(_)));
-            records.advance_receipt_watermark(&source, key.issued_at_millis).await.unwrap();
+            crate::lifecycle::seed_receipt_watermark(&records, &source, key.issued_at_millis).await.unwrap();
         }
 
         if start == Start::Published {
@@ -954,7 +954,7 @@ async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_re
     let request = LifecycleReadRequest {
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
-        read: LifecycleRead::ForkTime,
+        read: LifecycleRead::fork_time(),
     };
     let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
 
@@ -972,7 +972,7 @@ async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_re
         policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
         effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
     });
-    assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
+    assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::fork_time())]);
 }
 
 #[tokio::test]
@@ -1076,7 +1076,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     #[async_trait]
     impl ActDispatcher for Plans {
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert!(matches!(read, LifecycleRead::ForkTime));
+            assert!(matches!(read, LifecycleRead::ForkTime { .. }));
             let lo_micros = 10_000 + 20_000 * self.clock_reads.fetch_add(1, Ordering::SeqCst) as i64;
             Ok(LifecycleReadAnswer::ForkTime {
                 lo_micros,

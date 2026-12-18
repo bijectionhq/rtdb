@@ -35,7 +35,7 @@ pub mod node;
 pub(crate) const CANDIDATES: usize = 3;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
-pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
+pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v2";
 /// How long a peer may take to send its request after the TLS handshake.
 pub(crate) const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
@@ -133,6 +133,8 @@ pub enum Request {
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
     BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
+    /// A certified node joins its own pool policy before publishing presence.
+    RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
     ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
 }
@@ -249,7 +251,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::ReclaimReceiptBirths { .. } =>
+        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,

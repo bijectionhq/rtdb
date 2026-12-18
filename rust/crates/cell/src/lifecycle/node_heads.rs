@@ -232,8 +232,8 @@ impl HeadAuthority for NodeHeads {
         self.seats.birth_evidence(db).await
     }
 
-    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
-        self.seats.fork_time().await
+    async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+        self.seats.fork_time(minimum).await
     }
 
     async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {

@@ -1365,7 +1365,7 @@ mod pool_desk {
 
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
-                LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime {
+                LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: 1_000,
                     hi_micros: 2_000,
                     policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,

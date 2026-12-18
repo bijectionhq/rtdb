@@ -25,6 +25,12 @@ const POOL_BINDING: RegisterAccess = RegisterAccess {
     selection: RegisterSelection::Child(PoolDomainRecord::KEY_SUFFIX),
 };
 
+const WATERMARK: RegisterAccess = RegisterAccess {
+    family: ControlFamily::ReceiptWatermark.declaration(),
+    reach: Reach::EveryPool,
+    selection: RegisterSelection::Descendants,
+};
+
 const ACCOUNT: RegisterAccess = cell_family(CELL_ACCOUNTS);
 const REVOCATION: RegisterAccess = cell_family(ControlFamily::TerminalPrincipalRevocation.declaration());
 const ENROLLMENT: RegisterAccess = cell_family(ControlFamily::FenceEnrollment.declaration());
@@ -136,6 +142,7 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
     let mut statements: Vec<_> = [
         (&REVOCATION, "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
         (&ACCOUNT, "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
+        (&WATERMARK, "DenyForeignReceiptWatermarkWrites", None, Some("DenyReceiptWatermarkRemoval")),
         (&POOL_BINDING, "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
     ].into_iter().flat_map(|(access, foreign, swap, delete)| {
         let foreign_actions = match delete {

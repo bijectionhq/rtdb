@@ -89,6 +89,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     // configured-grant access until Control records its policy. A legacy cell has no stream, so its configured
     // access stays closed with the rest of its root authority.
     if active {
+        plane.acquire_clock_policy().await?;
         let realm = rtdb_domain::names::CellName::try_from(identity.scope().cell.to_string())?;
         plane.record_configured_policy(configured_access.policy_digest(&realm)?).await?;
         plane.carry_terminal_revocations().await?;

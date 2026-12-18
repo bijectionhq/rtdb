@@ -116,7 +116,7 @@ impl LifecycleApi {
             .desk
             .read(
                 caller,
-                LifecycleReadRequest { name: name.clone(), pool: self.pool.clone(), read: LifecycleRead::ForkTime },
+                LifecycleReadRequest { name: name.clone(), pool: self.pool.clone(), read: LifecycleRead::fork_time() },
             )
             .await?
         {

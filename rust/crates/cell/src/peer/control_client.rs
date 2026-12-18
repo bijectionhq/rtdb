@@ -70,6 +70,14 @@ impl ControlLifecycleClient {
         }
     }
 
+    pub(crate) async fn register_receipt_policy(&self, bounds: ValidatedClockBounds) -> Result<()> {
+        let cell = self.dialer.identity().scope().cell;
+        match self.ask_ranked(ControlRank::Reclamation(cell.as_str()), peer::Request::RegisterReceiptPolicy(bounds)).await? {
+            Answer::Done => Ok(()),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
     /// Reports a validated X-7 keeper [`ForkTimeWitness`] (carrying exact `policy_floor` and
     /// `effective_bounds`) to Control and runs one bounded reclamation step behind the durable
     /// `PrincipalReceiptBirthFloor`. Control's durable sweep cursor and
@@ -93,13 +101,9 @@ impl ControlLifecycleClient {
         {
             Answer::ReceiptBirthsReclaimed(deleted) => {
                 if limit == 0 || deleted < u64::from(limit) {
-                    let mut slot = self.reported_floor.lock();
-                    *slot = Some(match *slot {
-                        Some((prev_lo, prev_policy)) if prev_policy.covers(witness.policy_floor()) => {
-                            (prev_lo.max(witness.lo_micros()), prev_policy)
-                        }
-                        _ => (witness.lo_micros(), witness.policy_floor()),
-                    });
+                    // Cache one actual answer. Combining a newer narrow lower with
+                    // an older wide policy could suppress a later covering report.
+                    *self.reported_floor.lock() = Some((witness.lo_micros(), witness.policy_floor()));
                 }
                 Ok(deleted)
             }

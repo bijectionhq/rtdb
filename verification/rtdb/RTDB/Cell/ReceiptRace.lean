@@ -783,3 +783,143 @@ theorem an_unguarded_cleanup_removes_an_answered_receipt :
 end Controls
 
 end RTDB.Cell.ReceiptRace
+
+namespace RTDB.Cell.ReceiptRace.Clock
+
+/-- Microseconds behind and ahead, and parts per million. -/
+structure Bounds where
+  behind : Nat
+  ahead : Nat
+  rate : Nat
+  deriving DecidableEq
+
+def join (a b : Bounds) : Bounds :=
+  ⟨max a.behind b.behind, max a.ahead b.ahead, max a.rate b.rate⟩
+
+def covers (a b : Bounds) : Bool :=
+  decide (b.behind ≤ a.behind ∧ b.ahead ≤ a.ahead ∧ b.rate ≤ a.rate)
+
+theorem joined_covers_both (a b : Bounds) :
+    covers (join a b) a = true ∧ covers (join a b) b = true := by
+  simp [covers, join]
+  <;> omega
+
+/-- One projection of ReceiptSweep/clock and its target register.
+The version abstracts the non-reused write identity and its conditional tag.
+A crash preserves all fields. A pending publication is irrevocable.
+For a pool, required includes its own registered bounds as well as the cell floor. -/
+structure Gate where
+  version : Nat
+  required : Bounds
+  pending : Option Int
+  durable : Option Int
+
+def project (g : Gate) : Gate :=
+  match g.pending with
+  | none => g
+  | some value => { g with durable := some (max (g.durable.getD value) value) }
+
+def acquire (g : Gate) (requested : Bounds) : Gate :=
+  { project g with version := g.version + 1, pending := none, required := join g.required requested }
+
+theorem help_before_widen (g : Gate) (p : Bounds) (n : Int) (h : g.pending = some n) :
+    (acquire g p).durable = some (max (g.durable.getD n) n) ∧
+    (acquire (project g) p).durable = (acquire g p).durable := by
+  simp [acquire, project, h]
+  <;> omega
+
+structure Answer where
+  policy : Bounds
+  effective : Bounds
+  loUs : Int
+
+/-- The caller supplies the fresh roster decision after observing the ready version.
+Coverage uses the policy on the answer, never its effective fleet bounds. -/
+def propose (g : Gate) (seen : Nat) (ranked : Bool) (a : Answer) (value : Int) : Option Gate :=
+  if g.version = seen ∧ g.pending = none ∧ ranked = true ∧ covers a.policy g.required = true then
+    some { g with version := seen + 1, pending := some value }
+  else none
+
+theorem widening_fences_either_proposal (g : Gate) (p : Bounds) (a : Answer) (value : Int) :
+    propose (acquire g p) g.version true a value = none := by
+  simp [propose, acquire]
+
+theorem unranked_refused (g : Gate) (a : Answer) (value : Int) :
+    propose g g.version false a value = none := by simp [propose]
+
+theorem first_contact_survives_departure (g : Gate) (wide narrow : Bounds) :
+    covers (acquire (acquire g wide) narrow).required wide = true := by
+  simp [acquire, covers, join]
+  <;> omega
+
+def reserveMs (p : Bounds) (skew : Int) : Int :=
+  max (max skew 0) (Int.ofNat ((max p.behind p.ahead + 999) / 1000))
+
+def cutoff (g : Gate) (a : Answer) (retryMs skew : Int) : Int :=
+  a.loUs / 1000 - (retryMs + reserveMs g.required skew)
+
+def ordinary (g : Gate) (seen : Nat) (ranked : Bool) (a : Answer) (retryMs skew : Int) : Option Gate :=
+  let n := cutoff g a retryMs skew
+  if 0 ≤ n then propose g seen ranked a n else none
+
+/-- The trusted inputs are the X-7 bound for this answer under sufficient policy
+and the actual issuance skew. The admitted cutoff constructs the admission race step.
+Time is measured in whole milliseconds here, with retry rounded upward by the caller. -/
+theorem ordinary_projection {Out : Type} (w : World Out) (r : Race)
+    (g approved : Gate) (seen : Nat) (ranked : Bool) (a : Answer)
+    (retryMs createdMs endMs : Int)
+    (accepted : ordinary g seen ranked a retryMs r.maxSkew = some approved)
+    (x7 : covers a.policy g.required = true → a.loUs ≤ endMs * 1000 + 999)
+    (issuance : createdMs ≤ r.issuedAt + reserveMs g.required r.maxSkew)
+    (eligible : r.issuedAt ≤ cutoff g a retryMs r.maxSkew) :
+    ranked = true ∧ createdMs + retryMs ≤ endMs ∧
+    ∃ n, approved.pending = some n ∧
+      Step Guards.code r w { w with watermark := if n ≤ w.watermark then w.watermark else n } := by
+  simp only [ordinary, propose] at accepted
+  split at accepted
+  · split at accepted
+    · rename_i guard
+      have lower := x7 guard.2.2.2
+      cases accepted
+      refine ⟨guard.2.2.1, ?_, _, rfl, Step.advance _⟩
+      unfold cutoff at eligible
+      omega
+    · contradiction
+  · contradiction
+
+/-- A perpetual key has no horizon. A finite key lapses at equality. -/
+def elapsed (horizon : Option Int) (floor : Int) : Prop :=
+  ∃ h, horizon = some h ∧ h ≤ floor
+
+theorem birth_projection (g approved : Gate) (seen : Nat) (ranked : Bool) (a : Answer)
+    (endUs : Int) (horizon : Option Int)
+    (accepted : propose g seen ranked a a.loUs = some approved)
+    (x7 : covers a.policy g.required = true → a.loUs ≤ endUs)
+    (eligible : elapsed horizon a.loUs) :
+    ranked = true ∧ approved.pending = some a.loUs ∧ elapsed horizon endUs := by
+  unfold propose at accepted
+  split at accepted
+  · rename_i guard
+    cases accepted
+    obtain ⟨h, key, past⟩ := eligible
+    exact ⟨guard.2.2.1, rfl, h, key, Int.le_trans past (x7 guard.2.2.2)⟩
+  · contradiction
+
+theorem perpetual_never_elapsed (floor : Int) : ¬elapsed none floor := by simp [elapsed]
+
+/-- Distance counts predecessors of a permanently covering source in circular order.
+After four misses the next window starts four names closer, including after restart.
+A covering hit earlier in the window already serves this batch. -/
+def windows (distance : Nat) := distance / 4 + 1
+
+theorem bounded_rotation (distance : Nat) :
+    (distance < 4 → windows distance = 1) ∧
+    (4 ≤ distance → windows (distance - 4) + 1 = windows distance) := by
+  unfold windows
+  omega
+
+example : windows 4 = 2 := by decide
+
+example : covers ⟨500000, 1500000, 500⟩ ⟨120000000, 120000000, 500⟩ = false := by decide
+
+end RTDB.Cell.ReceiptRace.Clock

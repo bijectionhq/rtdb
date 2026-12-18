@@ -22,6 +22,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::{ReceiptLeader, receipt_clock::Publication};
 use super::{
     CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
     Tag, UpdateAction, Uuid,
@@ -37,7 +38,7 @@ use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 pub enum BirthFloorAdvanceEvidence {
     /// No live time witness was obtained on this step; never advance `PrincipalReceiptBirthFloor`,
     /// while still permitting bounded cleanup behind an already-persisted durable floor.
-    NoWitness,
+    NoWitness { target_policy: TargetClockPolicy },
     /// A verified keeper `ForkTime` witness paired with the cell's admissible clock policy.
     Witness {
         witness: ForkTimeWitness,
@@ -290,7 +291,7 @@ impl ControlRecords {
     /// Advances the cell's durable keeper-witnessed floor monotonically when `witness.policy_floor()`
     /// covers `target_policy` joined with any previously persisted `policy_floor`. Refuses to
     /// advance (performing zero writes) when policy coverage fails.
-    pub async fn advance_receipt_birth_floor(
+    pub(super) async fn advance_receipt_birth_floor(
         &self,
         cell: &Cell,
         witness: &ForkTimeWitness,
@@ -345,17 +346,16 @@ impl ControlRecords {
         self.active_authority_incarnation(cell).await.is_ok_and(|active| active == expected)
     }
 
-    /// Atomically advances the monotone floor (when `advance` supplies a covering [`ForkTimeWitness`])
-    /// and claims a fresh monotone sweep tenure `(epoch, owner, authority)` on `PrincipalReceiptBirthFloor`.
+    /// Projects an authorized floor before claiming a fresh monotone sweep tenure `(epoch, owner, authority)` on `PrincipalReceiptBirthFloor`.
     ///
-    /// Returns `Ok(None)` (with zero register writes) when no durable floor exists yet and `advance`
+    /// Returns `Ok(None)` when no durable floor exists yet and `advance`
     /// cannot advance the floor (`NoWitness` or uncovered policy). When `authority` changes relative
     /// to the prior tenure, any mid-pass cursor and `swept_through` marker from the old authority are
     /// discarded while `policy_floor` is preserved monotonically.
-    pub async fn claim_receipt_birth_sweep(
+    async fn claim_receipt_birth_sweep(
         &self,
         cell: &Cell,
-        owner: Uuid,
+        leader: impl ReceiptLeader,
         authority: Option<Uuid>,
         advance: BirthFloorAdvanceEvidence,
         force_fresh_tenure: bool,
@@ -366,6 +366,19 @@ impl ControlRecords {
                 "The requested authority epoch is unavailable for receipt birth sweep",
             ));
         }
+        if let BirthFloorAdvanceEvidence::Witness { witness, target_policy } = advance {
+            self.acquire_cell_policy(cell, target_policy.bounds()).await?;
+            let snapshot = self.ready_clock(cell).await?;
+            if witness.covers(snapshot.value.bounds.into_inner())
+                && self.receipt_birth_floor(cell).await?.is_none_or(|prior| prior.as_micros() < witness.lo_micros())
+            {
+                if !leader.ranked(authority).await? {
+                    return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt birth leadership changed"));
+                }
+                self.decide_clock(cell, &snapshot, Publication::Birth { witness }).await?;
+            }
+        }
+        let owner = leader.instance();
         let key = Self::receipt_birth_floor_key(cell)?;
         let floors = self.receipt_birth_floors();
         for attempt in 0..DEFAULT_CAS_BUDGET {
@@ -376,44 +389,16 @@ impl ControlRecords {
                 ));
             }
             let current = floors.read_identified(&key).await?;
-            let current_floor = current.as_ref().map(|row| {
-                WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(
-                    row.value.witnessed_lo_micros,
-                ))
-            });
-            let current_policy = current.as_ref().and_then(|row| row.value.policy_floor);
-            let (candidate_floor, next_policy) = match advance {
-                BirthFloorAdvanceEvidence::NoWitness => (None, current_policy),
-                BirthFloorAdvanceEvidence::Witness { witness, target_policy } => {
-                    let effective_target = match current_policy {
-                        Some(persisted) => target_policy.join(persisted),
-                        None => target_policy,
-                    };
-                    let required_bounds = effective_target.bounds();
-                    if witness.covers(required_bounds.into_inner()) {
-                        (Some(witness.safe_lower()), Some(required_bounds))
-                    } else {
-                        // Uncovered witness never advances the floor; if an existing floor row is
-                        // already present, record the stronger policy durably so later restarts keep it.
-                        (None, Some(required_bounds))
-                    }
-                }
-            };
-            let next_floor = match (current_floor, candidate_floor) {
-                (Some(cur), Some(lo)) => cur.max_floor(lo),
-                (Some(cur), None) => cur,
-                (None, Some(lo)) => lo,
-                (None, None) => return Ok(None),
-            };
-            let policy_widened = next_policy.is_some_and(|next| {
-                current_policy.is_none_or(|cur| !cur.covers(next))
-            });
+            let Some(floor) = current.as_ref() else { return Ok(None) };
+            let next_floor = WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(
+                floor.value.witnessed_lo_micros,
+            ));
+            let next_policy = floor.value.policy_floor;
             let authority_changed = current.as_ref().is_some_and(|row| {
                 row.value.sweep.is_some_and(|sweep| sweep.authority != authority)
             });
             if !force_fresh_tenure
                 && !authority_changed
-                && !policy_widened
                 && let Some(existing) = &current
                 && existing.value.witnessed_lo_micros >= next_floor.as_micros()
                 && existing.value.pass.is_none()
@@ -447,6 +432,9 @@ impl ControlRecords {
                 policy_floor: next_policy,
             };
             let mut prepared = floors.prepare_cas(&key, current.as_ref(), &next_row)?;
+            if !leader.ranked(authority).await? {
+                return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt birth leadership changed"));
+            }
             match floors.send(&mut prepared).await? {
                 SendOutcome::Applied(tag) => {
                     return Ok(Some(ReceiptBirthSweepLease {
@@ -757,7 +745,7 @@ impl ControlRecords {
     pub async fn reclaim_expired_receipt_births_owned(
         &self,
         cell: &Cell,
-        owner: Uuid,
+        leader: impl ReceiptLeader,
         authority: Option<Uuid>,
         advance: BirthFloorAdvanceEvidence,
         page_limit: usize,
@@ -770,26 +758,22 @@ impl ControlRecords {
                 "The requested authority epoch is unavailable for receipt birth reclamation",
             ));
         }
+        let target = match advance {
+            BirthFloorAdvanceEvidence::Witness { target_policy, .. }
+            | BirthFloorAdvanceEvidence::NoWitness { target_policy } => target_policy,
+        };
+        let acquired = self.acquire_cell_policy(cell, target.bounds()).await?;
         if skip_if_idle {
             let floor_key = Self::receipt_birth_floor_key(cell)?;
             if let Some(existing) = self.receipt_birth_floors().read_identified(&floor_key).await? {
-                let existing_policy = existing.value.policy_floor;
-                let (would_advance_floor, would_widen_policy) = match advance {
-                    BirthFloorAdvanceEvidence::NoWitness => (false, false),
-                    BirthFloorAdvanceEvidence::Witness { witness, target_policy } => {
-                        let effective = match existing_policy {
-                            Some(persisted) => target_policy.join(persisted),
-                            None => target_policy,
-                        };
-                        let required = effective.bounds();
-                        let widen = existing_policy.is_none_or(|cur| !cur.covers(required));
-                        let floor_up = witness.covers(required.into_inner())
-                            && witness.lo_micros() > existing.value.witnessed_lo_micros;
-                        (floor_up, widen)
+                let would_advance_floor = match advance {
+                    BirthFloorAdvanceEvidence::NoWitness { .. } => false,
+                    BirthFloorAdvanceEvidence::Witness { witness, .. } => {
+                        witness.covers(acquired.into_inner())
+                            && witness.lo_micros() > existing.value.witnessed_lo_micros
                     }
                 };
                 if !would_advance_floor
-                    && !would_widen_policy
                     && existing.value.pass.is_none()
                     && existing.value.swept_through_micros.is_some_and(|done| done >= existing.value.witnessed_lo_micros)
                     && existing.value.sweep.is_some_and(|sweep| sweep.authority == authority)
@@ -799,7 +783,7 @@ impl ControlRecords {
             }
         }
         let Some(lease) = self
-            .claim_receipt_birth_sweep(cell, owner, authority, advance, !skip_if_idle)
+            .claim_receipt_birth_sweep(cell, leader, authority, advance, !skip_if_idle)
             .await?
         else {
             return Ok(ReceiptBirthSweepOutcome::default());
@@ -813,7 +797,8 @@ impl ControlRecords {
     /// Deletes up to `limit` expired bounded `PrincipalReceiptBirth` records behind the cell's durable
     /// floor in one bounded, cursor-paginated, tenure-fenced pass. Perpetual bindings and records above
     /// the floor are never deleted.
-    pub async fn reclaim_expired_receipt_births(&self, cell: &Cell, limit: usize) -> Result<usize> {
+    #[cfg(test)]
+    async fn reclaim_expired_receipt_births(&self, cell: &Cell, limit: usize) -> Result<usize> {
         if limit == 0 {
             return Ok(0);
         }
@@ -822,7 +807,7 @@ impl ControlRecords {
                 cell,
                 Uuid::new_v4(),
                 None,
-                BirthFloorAdvanceEvidence::NoWitness,
+                BirthFloorAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::CellWide(ValidatedClockBounds::DEFAULT) },
                 limit,
                 limit,
                 false,
@@ -935,6 +920,10 @@ mod tests {
             ValidatedClockBounds::DEFAULT,
         )
         .unwrap()
+    }
+
+    fn no_witness() -> BirthFloorAdvanceEvidence {
+        BirthFloorAdvanceEvidence::NoWitness { target_policy: default_policy() }
     }
 
     fn evidence_default(micros: i64) -> BirthFloorAdvanceEvidence {
@@ -1221,7 +1210,7 @@ mod tests {
         let restarted = ControlRecords::on(store);
         let owner_b = Uuid::from_u128(20);
         let lease_after_restart = restarted
-            .claim_receipt_birth_sweep(&cell, owner_b, None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_b, None, no_witness(), false)
             .await
             .unwrap()
             .expect("durable floor and cursor survive restart");
@@ -1234,7 +1223,7 @@ mod tests {
             steps += 1;
             assert!(steps <= 16, "bounded cursor sweep must terminate without rescanning from start");
             let step = restarted
-                .reclaim_expired_receipt_births_owned(&cell, owner_b, None, BirthFloorAdvanceEvidence::NoWitness, 3, 3, true)
+                .reclaim_expired_receipt_births_owned(&cell, owner_b, None, no_witness(), 3, 3, true)
                 .await
                 .unwrap();
             assert!(!step.fenced);
@@ -1247,7 +1236,7 @@ mod tests {
 
         // Once the pass wraps to None, an idle tick with no floor advance has zero work.
         let idle = restarted
-            .claim_receipt_birth_sweep(&cell, owner_b, None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_b, None, no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1297,7 +1286,7 @@ mod tests {
 
         // Replacement owner o2 takes over (epoch 2).
         let o2_lease = records
-            .claim_receipt_birth_sweep(&cell, o2, None, BirthFloorAdvanceEvidence::NoWitness, true)
+            .claim_receipt_birth_sweep(&cell, o2, None, no_witness(), true)
             .await
             .unwrap()
             .unwrap();
@@ -1316,7 +1305,7 @@ mod tests {
 
         // Even if o1's exact UUID is later reused (epoch 3), stale_o1_lease (epoch 1, old WriteId) is still fenced!
         let reused_o1_lease = records
-            .claim_receipt_birth_sweep(&cell, o1, None, BirthFloorAdvanceEvidence::NoWitness, true)
+            .claim_receipt_birth_sweep(&cell, o1, None, no_witness(), true)
             .await
             .unwrap()
             .unwrap();
@@ -1353,7 +1342,7 @@ mod tests {
         // Without any durable floor and without a keeper witness, idle sweep does nothing.
         let owner_id = Uuid::from_u128(42);
         let empty = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 64, 64, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 64, 64, true)
             .await
             .unwrap();
         assert_eq!(empty, ReceiptBirthSweepOutcome::default());
@@ -1369,14 +1358,14 @@ mod tests {
 
         // Now even with NoWitness (e.g. zero live data-pool nodes), bounded steps drain all 3 rows.
         let step1 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step1.deleted, 2);
         assert!(step1.more);
 
         let step2 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step2.deleted, 1);
@@ -1384,7 +1373,7 @@ mod tests {
 
         // Next idle call with no new witness sees has_work == false and skips scanning.
         let step3 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step3, ReceiptBirthSweepOutcome::default());
@@ -1421,7 +1410,7 @@ mod tests {
         assert_eq!(step1.scanned, 3);
         assert!(step1.more);
         let mid_lease = records
-            .claim_receipt_birth_sweep(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_id, None, no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1438,7 +1427,7 @@ mod tests {
         assert_eq!(step.deleted, 3);
         assert!(step.more, "wrap-around after mid-pass floor rise must keep more=true to revisit skipped prefix");
         let after_wrap = records
-            .claim_receipt_birth_sweep(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_id, None, no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1451,7 +1440,7 @@ mod tests {
             guard += 1;
             assert!(guard <= 16, "pass must wrap and re-sweep keys skipped under pass_floor=100");
             step = records
-                .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 4, 4, true)
+                .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 4, 4, true)
                 .await
                 .unwrap();
             assert!(!step.fenced);
@@ -1462,7 +1451,7 @@ mod tests {
             assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
         }
         let done = records
-            .claim_receipt_birth_sweep(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_id, None, no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1502,7 +1491,7 @@ mod tests {
 
         // Capture a live lease under auth_1 with an active mid-pass cursor.
         let stale_auth_lease = records
-            .claim_receipt_birth_sweep(&cell, owner_1, Some(auth_1), BirthFloorAdvanceEvidence::NoWitness, true)
+            .claim_receipt_birth_sweep(&cell, owner_1, Some(auth_1), no_witness(), true)
             .await
             .unwrap()
             .unwrap();
@@ -1525,7 +1514,7 @@ mod tests {
         // Claiming under auth_2 must discard auth_1's old cursor and swept_through, while keeping floor monotone.
         let owner_2 = Uuid::from_u128(2);
         let fresh_lease = records
-            .claim_receipt_birth_sweep(&cell, owner_2, Some(auth_2), BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, owner_2, Some(auth_2), no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1627,7 +1616,7 @@ mod tests {
 
         // Duplicate (equal), older, and NoWitness observations — even from a restarted owner UUID — perform 0 writes & 0 list_page calls.
         let owner_2 = Uuid::from_u128(2);
-        for obs in [evidence_default(100), evidence_default(50), BirthFloorAdvanceEvidence::NoWitness] {
+        for obs in [evidence_default(100), evidence_default(50), no_witness()] {
             let idle = records
                 .reclaim_expired_receipt_births_owned(&cell, owner_2, None, obs, 64, 64, true)
                 .await
@@ -1731,7 +1720,7 @@ mod tests {
         // Next pass injects Unknown -> DeleteSettlement::Pending on key 0: still refuses to claim certainty or mark swept.
         *fault.lock().unwrap() = Some((front_qualified, Fault::UnknownPending));
         let pass2 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 64, 64, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 64, 64, true)
             .await
             .unwrap();
         assert_eq!(pass2.deleted, 0);
@@ -1742,7 +1731,7 @@ mod tests {
         // Clear fault: next pass deletes key 0 and cleanly settles swept_through = 100.
         *fault.lock().unwrap() = None;
         let pass3 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, BirthFloorAdvanceEvidence::NoWitness, 64, 64, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, no_witness(), 64, 64, true)
             .await
             .unwrap();
         assert_eq!(pass3.deleted, 1);
@@ -1788,7 +1777,7 @@ mod tests {
         // Step 2: fresh process claims tenure, then crashes before running any page.
         let r2 = ControlRecords::on(store.clone());
         let _abandoned_lease = r2
-            .claim_receipt_birth_sweep(&cell, Uuid::from_u128(2), None, BirthFloorAdvanceEvidence::NoWitness, false)
+            .claim_receipt_birth_sweep(&cell, Uuid::from_u128(2), None, no_witness(), false)
             .await
             .unwrap()
             .unwrap();
@@ -1802,7 +1791,7 @@ mod tests {
                     &cell,
                     Uuid::from_u128(100 + step_idx),
                     None,
-                    BirthFloorAdvanceEvidence::NoWitness,
+                    no_witness(),
                     2,
                     1,
                     true,
@@ -1889,7 +1878,7 @@ mod tests {
                 &cell,
                 Uuid::from_u128(99),
                 None,
-                BirthFloorAdvanceEvidence::NoWitness,
+                no_witness(),
                 64,
                 64,
                 true,

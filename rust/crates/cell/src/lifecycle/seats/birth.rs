@@ -133,7 +133,7 @@ impl Seats {
         use rtdb_cell_due::due_queue::{DueKind, DueMarker};
         const UNBOUND_BIRTH_BOUND: std::time::Duration = std::time::Duration::from_secs(300);
 
-        let hi = self.fork_time().await?.hi_micros();
+        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
         let bound_micros = i64::try_from(UNBOUND_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);

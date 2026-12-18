@@ -43,3 +43,16 @@ pub struct LifecycleLogs {
     pub pools: Arc<dyn PoolLogs>,
     pub parent_roots: Option<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>>,
 }
+
+#[cfg(test)]
+pub(crate) async fn seed_receipt_watermark(
+    records: &rtdb_cell_records::records::ControlRecords,
+    pool: &rtdb_store::register::Pool,
+    through: i64,
+) -> rtdb_value::error::Result<()> {
+    let key = records.receipt_watermark_key(pool)?;
+    records.receipt_watermarks().cas_update(&key, 1, |prior| {
+        Ok(Some(prior.copied().map_or(through, |old| old.max(through))))
+    }).await?.or_contended(&key)?;
+    Ok(())
+}

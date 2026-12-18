@@ -698,7 +698,7 @@ pub enum LifecycleRead {
         log_cut: Option<(Db, TerminalCut, Vec<u8>)>,
     },
     /// The keepers' witnessed time, which a fork's evidence expires by.
-    ForkTime,
+    ForkTime { minimum: rtdb_cell_records::timing::ValidatedClockBounds },
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
     RestoreTime { db: Db, as_of_micros: i64 },
     /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
@@ -721,13 +721,17 @@ pub enum TerminalReplay {
 }
 
 impl LifecycleRead {
+    pub fn fork_time() -> Self {
+        Self::ForkTime { minimum: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT }
+    }
+
     /// The database the read is of; `None` for a pool-wide read.
     pub fn db(&self) -> Option<&Db> {
         match self {
             Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
             | Self::ReplayTerminal { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
-            Self::ForkTime => None,
+            Self::ForkTime { .. } => None,
         }
     }
 }

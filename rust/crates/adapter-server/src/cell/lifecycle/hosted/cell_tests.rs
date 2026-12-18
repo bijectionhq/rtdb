@@ -75,7 +75,7 @@ impl ActDispatcher for RecordingDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.reads.lock().push(read.clone());
         match read {
-            LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime {
+            LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                 lo_micros: 1_000,
                 hi_micros: 2_000,
                 policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
@@ -223,7 +223,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(dropped.unreadable_by_micros, 1_000 + bound);
     assert_eq!(dropped.caller_label, Some(Bytes::from_static(b"tenant-request")));
-    assert_eq!(*dispatcher.reads.lock(), vec![LifecycleRead::ForkTime]);
+    assert_eq!(*dispatcher.reads.lock(), vec![LifecycleRead::fork_time()]);
     assert_eq!(dispatcher.acts.lock().len(), 1);
 }
 

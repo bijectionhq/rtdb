@@ -49,6 +49,8 @@ pub use principal_receipt_births::{
     ReceiptBirthOwner, ReceiptBirthSweepLease, ReceiptBirthSweepOutcome, ReceiptBirthSweepPass,
     ReceiptBirthSweepTenure,
 };
+mod receipt_clock;
+pub use receipt_clock::ReceiptLeader;
 mod receipt_reclamation;
 pub use receipt_reclamation::{
     MAX_RECEIPT_RECLAIM_PAGE, MAX_RECEIPT_RECLAIM_POOLS_PAGE, PoolBacklogBatch, PoolBacklogCursor,
@@ -312,7 +314,7 @@ impl ControlFamily {
             Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ReceiptSweep => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 2,
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
             Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 6),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
@@ -1567,7 +1569,7 @@ impl ControlRecords {
     }
 
     /// Monotone bounded CAS advance of the single per-pool receipt `expired_through` watermark (T37).
-    pub async fn advance_receipt_watermark(&self, pool: &Pool, through_millis: i64) -> Result<UpdateOutcome<i64>> {
+    pub(crate) async fn advance_receipt_watermark(&self, pool: &Pool, through_millis: i64) -> Result<UpdateOutcome<i64>> {
         let key = self.receipt_watermark_key(pool)?;
         self.receipt_watermarks()
             .cas_update(&key, DEFAULT_CAS_BUDGET, |current| {

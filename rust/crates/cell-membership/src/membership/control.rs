@@ -54,6 +54,13 @@ impl Membership {
     ) -> Result<Vec<ControlMember>> {
         let Some(roster) = records.read_control_roster().await? else { return Ok(Vec::new()); };
         let now = rtdb_cell_records::timing::wall_millis(wall);
+        // Bracket the lease test with the same authoritative roster revision. A
+        // delayed first read must not combine an old ranking with a later clock.
+        if matches!(query, ControlQuery::Ranked(ControlRank::Reclamation(_)))
+            && records.read_control_roster().await?.is_none_or(|current| current.tag != roster.tag)
+        {
+            return Ok(Vec::new());
+        }
         let live: Vec<_> = roster.value.live(now)
             .map(|member| ControlMember { member, roster_revision: roster.tag.clone() })
             .collect();

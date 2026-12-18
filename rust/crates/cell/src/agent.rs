@@ -375,6 +375,10 @@ impl Agent {
             crate::peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(&wall))?,
             Arc::clone(&wall),
         ));
+        // Complete registration before installing any pool acts, serving traffic or
+        // advertising membership. A binding alone carries no clock authority.
+        let policy = rtdb_cell_records::timing::ValidatedClockBounds::new(log.policy_floor())?;
+        route_control.register_receipt_policy(policy).await?;
         let residency = Arc::new_cyclic(|me| {
             presence.bind_residency(me.clone());
             let seats = Arc::new(Seats::new(SeatsParts {

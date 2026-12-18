@@ -10,7 +10,7 @@
 //! - Every individual delete re-verifies the active `AuthorityCut` incarnation, the durable
 //!   `ControlFamily::ReceiptSweep` lease `(tag, write_id, tenure)`, and `ControlFamily::ReceiptWatermark`
 //!   before issuing a conditional `prepare_delete`/`send_delete`/`settle_delete` (`C12-16`, `C12-18`).
-//! - Pool nodes advancing `ReceiptWatermark` never fence an active Control sweeper, while competing
+//! - Projecting an approved watermark never fences an active Control sweeper, while competing
 //!   Control sweepers mutually fence each other even when `ReceiptWatermark` does not change.
 
 use std::collections::BTreeSet;
@@ -22,6 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::routes::RouteState;
+use super::{ReceiptLeader, receipt_clock::Publication};
 use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
     LifecycleOutcome, Pool, Register, RegisterKey, Tag, Uuid,
@@ -135,7 +136,6 @@ impl PoolReceiptSweepLease {
 #[serde(rename_all = "snake_case")]
 pub enum PoolBacklogPhase {
     #[default]
-    Live,
     Draining,
     Closed,
     Tracked,
@@ -144,10 +144,9 @@ pub enum PoolBacklogPhase {
 impl PoolBacklogPhase {
     const fn next(self) -> Self {
         match self {
-            Self::Live => Self::Draining,
             Self::Draining => Self::Closed,
             Self::Closed => Self::Tracked,
-            Self::Tracked => Self::Live,
+            Self::Tracked => Self::Draining,
         }
     }
 }
@@ -180,7 +179,7 @@ impl PoolBacklogCursor {
     pub fn initial(authority: Option<Uuid>) -> Self {
         Self {
             authority,
-            phase: PoolBacklogPhase::Live,
+            phase: PoolBacklogPhase::Draining,
             cursor: None,
             cycle_more: false,
             probe_after_pool: None,
@@ -188,7 +187,7 @@ impl PoolBacklogCursor {
     }
 
     pub fn is_wrapped(&self) -> bool {
-        self.phase == PoolBacklogPhase::Live && self.cursor.is_none()
+        self.phase == PoolBacklogPhase::Draining && self.cursor.is_none()
     }
 }
 
@@ -212,7 +211,7 @@ pub struct PoolBacklogBatch {
 pub enum WatermarkAdvanceEvidence {
     /// No live covering witness available; never advance `ReceiptWatermark`, while still allowing
     /// bounded cleanup behind an already-persisted durable watermark.
-    NoWitness,
+    NoWitness { target_policy: TargetClockPolicy },
     /// A verified keeper `ForkTime` witness paired with the target pool's admissible clock policy.
     Witness {
         witness: ForkTimeWitness,
@@ -262,6 +261,27 @@ impl ControlRecords {
         self.active_authority_incarnation(cell).await.is_ok_and(|active| active == expected)
     }
 
+    pub(super) async fn project_pool_policy(
+        &self, cell: &Cell, pool: &Pool, bounds: ValidatedClockBounds,
+    ) -> Result<()> {
+        let key = Self::pool_receipt_sweep_key(cell, pool)?;
+        self.pool_receipt_sweeps().cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
+            if current.and_then(|row| row.policy_floor).is_some_and(|prior| prior.covers(bounds)) {
+                return Ok(None);
+            }
+            // Epoch zero reserves the pool for discovery. No lease is ever issued at epoch zero.
+            let mut row = current.cloned().unwrap_or(PoolReceiptSweepRow {
+                tenure: ReceiptSweepTenure { epoch: 0, owner: Uuid::nil(), authority: None },
+                pass: None,
+                swept_watermark_millis: None,
+                policy_floor: None,
+            });
+            row.policy_floor = Some(row.policy_floor.map_or(bounds, |prior| prior.join(bounds)));
+            Ok(Some(row))
+        }).await?.or_contended(&key)?;
+        Ok(())
+    }
+
     /// Returns the durably persisted monotone clock policy floor for `pool`'s receipt sweep, if any.
     pub async fn pool_sweep_policy_floor(
         &self,
@@ -282,7 +302,6 @@ impl ControlRecords {
     pub async fn next_reclaim_pools_batch(
         &self,
         cell: &Cell,
-        live_pools: &[Pool],
         authority: Option<Uuid>,
         limit: usize,
     ) -> Result<PoolBacklogBatch> {
@@ -313,87 +332,55 @@ impl ControlRecords {
         let mut cursor_state = base_cursor.clone();
         let prev_cycle_more = cursor_state.cycle_more;
 
-        let live_sorted: Vec<Pool> = live_pools
-            .iter()
-            .filter(|pool| pool.as_str() != rtdb_identity::CONTROL_POOL)
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-
         let mut selected: BTreeSet<Pool> = BTreeSet::new();
         let mut phases_checked = 0usize;
 
-        while selected.len() < limit && phases_checked < 4 {
+        while selected.len() < limit && phases_checked < 3 {
             let remaining = limit - selected.len();
-            match cursor_state.phase {
-                PoolBacklogPhase::Live => {
-                    let after = cursor_state.cursor.as_deref();
-                    let matching: Vec<&Pool> = live_sorted
-                        .iter()
-                        .filter(|pool| after.is_none_or(|prev| pool.as_str() > prev))
-                        .collect();
-                    let take_count = matching.len().min(remaining);
-                    for pool in matching.iter().take(take_count) {
-                        selected.insert((*pool).clone());
-                    }
-                    if take_count < matching.len() {
-                        cursor_state.cursor = Some(matching[take_count - 1].as_str().to_owned());
-                        break;
-                    } else {
-                        cursor_state.phase = cursor_state.phase.next();
-                        cursor_state.cursor = None;
-                        phases_checked += 1;
-                    }
+            let prefix = match cursor_state.phase {
+                PoolBacklogPhase::Draining => ControlFamily::RoutePoolDrain.prefix(cell.as_str(), &[])?,
+                PoolBacklogPhase::Closed => ControlFamily::RoutePoolClosure.prefix(cell.as_str(), &[])?,
+                PoolBacklogPhase::Tracked => ControlFamily::ReceiptSweep.prefix(cell.as_str(), &["pool"])?,
+            };
+            let after = cursor_state.cursor.as_deref();
+            let keys = self.store().list(prefix.as_str(), after, remaining).await?;
+            let mut prev_key: Option<&str> = None;
+            for key in &keys {
+                if let Some(after_key) = after
+                    && key.as_str() <= after_key
+                {
+                    return Err(Anomaly::from_code(
+                        rtdb_store::errors::STORE,
+                        "Pool backlog listing cursor did not advance strictly",
+                    ));
                 }
-                PoolBacklogPhase::Draining | PoolBacklogPhase::Closed | PoolBacklogPhase::Tracked => {
-                    let prefix = match cursor_state.phase {
-                        PoolBacklogPhase::Draining => ControlFamily::RoutePoolDrain.prefix(cell.as_str(), &[])?,
-                        PoolBacklogPhase::Closed => ControlFamily::RoutePoolClosure.prefix(cell.as_str(), &[])?,
-                        PoolBacklogPhase::Tracked => ControlFamily::ReceiptSweep.prefix(cell.as_str(), &["pool"])?,
-                        PoolBacklogPhase::Live => unreachable!(),
-                    };
-                    let after = cursor_state.cursor.as_deref();
-                    let keys = self.store().list(prefix.as_str(), after, remaining).await?;
-                    let mut prev_key: Option<&str> = None;
-                    for key in &keys {
-                        if let Some(after_key) = after
-                            && key.as_str() <= after_key
-                        {
-                            return Err(Anomaly::from_code(
-                                rtdb_store::errors::STORE,
-                                "Pool backlog listing cursor did not advance strictly",
-                            ));
-                        }
-                        if let Some(prev) = prev_key
-                            && key.as_str() <= prev
-                        {
-                            return Err(Anomaly::from_code(
-                                rtdb_store::errors::STORE,
-                                "Pool backlog listing returned out-of-order keys",
-                            ));
-                        }
-                        prev_key = Some(key.as_str());
-                        if let Some(name) = key.strip_prefix(prefix.as_str())
-                            && !name.is_empty()
-                            && !name.contains('/')
-                            && name != rtdb_identity::CONTROL_POOL
-                        {
-                            selected.insert(Pool::new(name));
-                        }
-                    }
-                    if keys.len() >= remaining {
-                        cursor_state.cursor = keys.last().cloned();
-                        break;
-                    } else {
-                        let wrapped = cursor_state.phase == PoolBacklogPhase::Tracked;
-                        cursor_state.phase = cursor_state.phase.next();
-                        cursor_state.cursor = None;
-                        phases_checked += 1;
-                        if wrapped {
-                            break;
-                        }
-                    }
+                if let Some(prev) = prev_key
+                    && key.as_str() <= prev
+                {
+                    return Err(Anomaly::from_code(
+                        rtdb_store::errors::STORE,
+                        "Pool backlog listing returned out-of-order keys",
+                    ));
+                }
+                prev_key = Some(key.as_str());
+                if let Some(name) = key.strip_prefix(prefix.as_str())
+                    && !name.is_empty()
+                    && !name.contains('/')
+                    && name != rtdb_identity::CONTROL_POOL
+                {
+                    selected.insert(Pool::new(name));
+                }
+            }
+            if keys.len() >= remaining {
+                cursor_state.cursor = keys.last().cloned();
+                break;
+            } else {
+                let wrapped = cursor_state.phase == PoolBacklogPhase::Tracked;
+                cursor_state.phase = cursor_state.phase.next();
+                cursor_state.cursor = None;
+                phases_checked += 1;
+                if wrapped {
+                    break;
                 }
             }
         }
@@ -453,19 +440,18 @@ impl ControlRecords {
     }
 
     /// Claims a fresh monotone sweep tenure `(epoch, owner, authority)` on `ControlFamily::ReceiptSweep`
-    /// for `pool`, monotonically joining `required_policy` into the row's durable `policy_floor`.
+    /// for `pool`, preserving the policy acquired through the clock register.
     ///
     /// Every claim increments `epoch` strictly and installs a fresh `WriteId` so retired owners (even
     /// after UUID reuse) cannot satisfy the successor's tenure. When `authority` changes relative to the
     /// prior tenure, any mid-pass cursor and `swept_watermark_millis` from the old authority are reset
     /// while `policy_floor` is preserved monotonically.
-    pub async fn claim_pool_receipt_sweep(
+    async fn claim_pool_receipt_sweep(
         &self,
         cell: &Cell,
         pool: &Pool,
-        owner: Uuid,
+        leader: impl ReceiptLeader,
         authority: Option<Uuid>,
-        required_policy: Option<ValidatedClockBounds>,
     ) -> Result<PoolReceiptSweepLease> {
         if !self.receipt_authority_matches(cell, authority).await {
             return Err(Anomaly::from_code(
@@ -493,7 +479,7 @@ impl ControlRecords {
                 .ok_or_else(|| {
                     Anomaly::from_code(rtdb_store::errors::STORE, "Pool receipt sweep tenure epoch overflowed")
                 })?;
-            let tenure = ReceiptSweepTenure { epoch: next_epoch, owner, authority };
+            let tenure = ReceiptSweepTenure { epoch: next_epoch, owner: leader.instance(), authority };
             let (next_pass, next_swept) = if authority_changed {
                 (None, None)
             } else {
@@ -502,13 +488,7 @@ impl ControlRecords {
                     current.as_ref().and_then(|row| row.value.swept_watermark_millis),
                 )
             };
-            let current_policy = current.as_ref().and_then(|row| row.value.policy_floor);
-            let next_policy = match (current_policy, required_policy) {
-                (Some(a), Some(b)) => Some(a.join(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            };
+            let next_policy = current.as_ref().and_then(|row| row.value.policy_floor);
             let next_row = PoolReceiptSweepRow {
                 tenure,
                 pass: next_pass,
@@ -516,6 +496,9 @@ impl ControlRecords {
                 policy_floor: next_policy,
             };
             let mut prepared = sweeps.prepare_cas(&key, current.as_ref(), &next_row)?;
+            if !leader.ranked(authority).await? {
+                return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Pool receipt leadership changed"));
+            }
             match sweeps.send(&mut prepared).await? {
                 SendOutcome::Applied(tag) => {
                     return Ok(PoolReceiptSweepLease {
@@ -657,7 +640,9 @@ impl ControlRecords {
                 scanned += 1;
                 continue;
             };
-            let Ok(key_issued_millis) = issued_str.parse::<i64>() else {
+            let Some(key_issued_millis) = issued_str.parse::<i64>().ok().filter(|_| {
+                issued_str.len() == 20 && issued_str.bytes().all(|byte| byte.is_ascii_digit())
+            }) else {
                 pass_incomplete = true;
                 deferred += 1;
                 last_processed = Some(full.clone());
@@ -697,6 +682,13 @@ impl ControlRecords {
                 Err(error) => return Err(error),
             };
 
+            if observed.value.issued_at_millis.max(0) != key_issued_millis {
+                pass_incomplete = true;
+                deferred += 1;
+                last_processed = Some(full.clone());
+                scanned += 1;
+                continue;
+            }
             // Preserve any unexpired, unfinished, or live-referenced receipt.
             if observed.value.issued_at_millis > watermark.value {
                 had_live_retained = true;
@@ -906,7 +898,7 @@ impl ControlRecords {
         &self,
         cell: &Cell,
         pool: &Pool,
-        owner: Uuid,
+        leader: impl ReceiptLeader,
         authority: Option<Uuid>,
         advance: WatermarkAdvanceEvidence,
         retry_for: Duration,
@@ -927,30 +919,30 @@ impl ControlRecords {
             ));
         }
 
-        let persisted_policy = self.pool_sweep_policy_floor(cell, pool).await?;
+        let wm_key = self.receipt_watermark_key(pool)?;
         let required_policy = match advance {
-            WatermarkAdvanceEvidence::NoWitness => persisted_policy,
+            WatermarkAdvanceEvidence::NoWitness { target_policy } => {
+                Some(self.acquire_pool_policy(cell, pool, target_policy.bounds()).await?)
+            }
             WatermarkAdvanceEvidence::Witness { witness, target_policy } => {
-                let effective_target = match persisted_policy {
-                    Some(persisted) => target_policy.join(persisted),
-                    None => target_policy,
-                };
-                if let ReceiptCutoff::AdvanceTo(cutoff) = crate::timing::receipt_watermark_cutoff(
-                    &witness,
-                    effective_target,
-                    retry_for,
-                    max_future_skew_millis,
-                ) {
-                    if !self.receipt_authority_matches(cell, authority).await {
+                self.acquire_pool_policy(cell, pool, target_policy.bounds()).await?;
+                let snapshot = self.ready_clock(cell).await?;
+                let persisted = self.pool_sweep_policy_floor(cell, pool).await?.ok_or_else(|| {
+                    Anomaly::from_code(rtdb_store::errors::STORE, "Missing acquired receipt policy")
+                })?;
+                let effective = target_policy.join(persisted).join(snapshot.value.bounds);
+                if let ReceiptCutoff::AdvanceTo(through) = crate::timing::receipt_watermark_cutoff(
+                    &witness, effective, retry_for, max_future_skew_millis,
+                ) && self.receipt_watermarks().read(&wm_key).await?.is_none_or(|row| row.value < through) {
+                    if !leader.ranked(authority).await? {
                         return Ok(ReceiptReclaimOutcome { fenced: true, more: true, ..Default::default() });
                     }
-                    let _ = self.advance_receipt_watermark(pool, cutoff).await?;
+                    self.decide_clock(cell, &snapshot, Publication::Watermark { pool: pool.clone(), through }).await?;
                 }
-                Some(effective_target.bounds())
+                Some(persisted)
             }
         };
 
-        let wm_key = self.receipt_watermark_key(pool)?;
         let Some(watermark) = self.receipt_watermarks().read_identified(&wm_key).await? else {
             return Ok(ReceiptReclaimOutcome::default());
         };
@@ -972,7 +964,7 @@ impl ControlRecords {
         }
 
         let lease = self
-            .claim_pool_receipt_sweep(cell, pool, owner, authority, required_policy)
+            .claim_pool_receipt_sweep(cell, pool, leader, authority)
             .await?;
         if skip_if_idle && !lease.has_work_at(watermark.value) {
             return Ok(ReceiptReclaimOutcome::default());
@@ -1032,6 +1024,7 @@ mod tests {
     async fn expired_settled_pool_receipts_reclaim_behind_monotone_watermark_while_live_references_stay() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let pool = Pool::new("p1");
         let dest = Pool::new("p2");
 
@@ -1075,7 +1068,7 @@ mod tests {
                 &pool,
                 Uuid::from_u128(1),
                 None,
-                WatermarkAdvanceEvidence::NoWitness,
+                WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT) },
                 RETRY_FOR,
                 60_000,
                 64,
@@ -1121,6 +1114,7 @@ mod tests {
         let store = RegisterStore::in_memory();
         let records = ControlRecords::on(store.clone());
         let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let pool = Pool::new("p1");
 
         // 8 unfinished receipts precede 4 expired settled receipts, with page_limit = 3.
@@ -1157,7 +1151,7 @@ mod tests {
                     &pool,
                     Uuid::from_u128(1_000 + steps as u128),
                     None,
-                    WatermarkAdvanceEvidence::NoWitness,
+                    WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT) },
                     RETRY_FOR,
                     60_000,
                     3,
@@ -1202,11 +1196,11 @@ mod tests {
         // Owner o1 claims epoch 1 under auth_1 while ReceiptWatermark stays completely unchanged.
         let o1 = Uuid::from_u128(1);
         let o2 = Uuid::from_u128(2);
-        let stale_o1 = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_1), None).await.unwrap();
+        let stale_o1 = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_1)).await.unwrap();
         assert_eq!(stale_o1.tenure(), ReceiptSweepTenure { epoch: 1, owner: o1, authority: Some(auth_1) });
 
         // Replacement owner o2 takes over epoch 2 WITHOUT touching ReceiptWatermark.
-        let o2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1), None).await.unwrap();
+        let o2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1)).await.unwrap();
         assert_eq!(o2_lease.tenure(), ReceiptSweepTenure { epoch: 2, owner: o2, authority: Some(auth_1) });
 
         // Stalled o1 wakes up: fenced immediately by ReceiptSweep tenure with 0 deletes (even though watermark never moved!).
@@ -1222,7 +1216,7 @@ mod tests {
         assert!(page1.next_cursor.is_some());
 
         // Capture a fresh auth_1 lease holding that mid-pass cursor, then rotate AuthorityCut auth_1 -> auth_2.
-        let auth1_cursor_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1), None).await.unwrap();
+        let auth1_cursor_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1)).await.unwrap();
         assert!(auth1_cursor_lease.cursor().is_some());
         let auth_2 = Uuid::from_u128(2002);
         records.rotate_authority_incarnation_for_test(&cell, auth_2).await.unwrap();
@@ -1233,7 +1227,7 @@ mod tests {
         assert_eq!(fenced_auth.deleted, 0);
 
         // Claiming under auth_2 resets old cursor cleanly and finishes remaining receipts.
-        let auth2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_2), None).await.unwrap();
+        let auth2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_2)).await.unwrap();
         assert_eq!(auth2_lease.tenure().authority, Some(auth_2));
         assert_eq!(auth2_lease.cursor(), None, "old pool cursor must not cross authority change");
         let done = records.sweep_expired_receipts_page(&cell, &auth2_lease, 64, 64).await.unwrap();
@@ -1264,7 +1258,7 @@ mod tests {
         }
         let lost_pool = Pool::new("lost-99");
         records.advance_receipt_watermark(&lost_pool, 5_000).await.unwrap();
-        let _ = records.claim_pool_receipt_sweep(&cell, &lost_pool, Uuid::from_u128(1), None, None).await.unwrap();
+        let _ = records.claim_pool_receipt_sweep(&cell, &lost_pool, Uuid::from_u128(1), None).await.unwrap();
         expected_pools.insert(lost_pool);
 
         // Rotate with bounded batch size 3 across fresh ControlRecords handles (restarting after every step).
@@ -1275,7 +1269,7 @@ mod tests {
             assert!(steps <= 12, "durable pool backlog cursor must visit every pool in bounded steps");
             let restarted = ControlRecords::on(store.clone());
             let batch = restarted
-                .next_reclaim_pools_batch(&cell, &[], None, 3)
+                .next_reclaim_pools_batch(&cell, None, 3)
                 .await
                 .unwrap();
             assert!(batch.pools.len() <= 3, "work per step must remain strictly bounded");
@@ -1292,6 +1286,7 @@ mod tests {
     async fn receipt_watermark_cutoff_and_boundaries_remain_conservative_at_exact_cutoff() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let pool = Pool::new("p1");
         let skew_ms = 60_000;
 
@@ -1337,11 +1332,12 @@ mod tests {
         )
         .unwrap();
         let wide_witness = witness_micros(exact_micros, wide_bounds, wide_bounds);
+        let wide_pool = Pool::new("other-wide");
         // Wide ClockBounds (120 s > 60 s skew) reserves the wider bound => cutoff -55_000 ms < 0 (no advance).
         let wide_out = records
             .reclaim_expired_receipts_owned(
                 &cell,
-                &pool,
+                &wide_pool,
                 Uuid::from_u128(1),
                 None,
                 WatermarkAdvanceEvidence::Witness {
@@ -1384,6 +1380,31 @@ mod tests {
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_fork_at).unwrap()).await.unwrap().is_none());
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_above).unwrap()).await.unwrap().is_some());
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_fork_above).unwrap()).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn malformed_first_page_does_not_certify_wrap_or_starve_the_next_key() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let bounds = ValidatedClockBounds::DEFAULT;
+        records.acquire_cell_policy(&cell, bounds).await.unwrap();
+        let bad = ControlFamily::Receipt.key(pool.as_str(), &["00000000000000000001", "p", "bad"]).unwrap();
+        records.store().create(bad.as_str(), bytes::Bytes::from_static(b"{}")).await.unwrap().applied().unwrap();
+        let key = ReceiptKey { issued_at_millis: 2, principal: "p".into(), key: "next".into() };
+        records.begin_receipt(&pool, &key, &settled_receipt(2, Db(Uuid::new_v4()), &pool)).await.unwrap().unwrap();
+        records.advance_receipt_watermark(&pool, 2).await.unwrap();
+        for (deferred, deleted) in [(1, 0), (0, 1), (0, 0), (1, 0)] {
+            let reopened = ControlRecords::on(store.clone());
+            let outcome = reopened.reclaim_expired_receipts_owned(
+                &cell, &pool, Uuid::new_v4(), None,
+                WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(bounds) },
+                RETRY_FOR, 60_000, 1, 1, true,
+            ).await.unwrap();
+            assert_eq!((outcome.deferred, outcome.deleted), (deferred, deleted));
+            assert!(outcome.more);
+        }
     }
 
     #[tokio::test]
@@ -1433,6 +1454,7 @@ mod tests {
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);
         let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let pool = Pool::new("p1");
 
         let k1 = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "a".into() };
@@ -1454,7 +1476,7 @@ mod tests {
                 &pool,
                 Uuid::from_u128(9),
                 None,
-                WatermarkAdvanceEvidence::NoWitness,
+                WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT) },
                 RETRY_FOR,
                 60_000,
                 64,
@@ -1478,7 +1500,7 @@ mod tests {
                 &pool,
                 Uuid::from_u128(9),
                 None,
-                WatermarkAdvanceEvidence::NoWitness,
+                WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT) },
                 RETRY_FOR,
                 60_000,
                 64,
@@ -1500,22 +1522,26 @@ mod tests {
         let cell = Cell::new("c1");
         let pools: Vec<Pool> = ["a", "b", "c", "d", "e"].into_iter().map(Pool::new).collect();
 
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
+        for pool in &pools {
+            records.acquire_pool_policy(&cell, pool, ValidatedClockBounds::DEFAULT).await.unwrap();
+        }
         // Both Leader 1 and Leader 2 observe the initial cursor (None) and select [a, b].
-        let leader1_batch = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
-        let leader2_batch = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        let leader1_batch = records.next_reclaim_pools_batch(&cell, None, 2).await.unwrap();
+        let leader2_batch = records.next_reclaim_pools_batch(&cell, None, 2).await.unwrap();
         assert_eq!(leader1_batch.observed, None);
         assert_eq!(leader2_batch.observed, None);
 
         // Leader 2 advances cursor to v1 (after "b"), then runs a second batch to v2 (after "d").
         assert!(records.advance_pool_backlog_cursor(&cell, leader2_batch.observed.as_ref(), &leader2_batch.next_cursor).await.unwrap());
-        let leader2_step2 = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        let leader2_step2 = records.next_reclaim_pools_batch(&cell, None, 2).await.unwrap();
         assert_eq!(leader2_step2.pools, vec![Pool::new("c"), Pool::new("d")]);
         assert!(records.advance_pool_backlog_cursor(&cell, leader2_step2.observed.as_ref(), &leader2_step2.next_cursor).await.unwrap());
 
         // Stalled Leader 1 now tries to commit its stale batch (observed = None): MUST return false
         // and leave Leader 2's v2 cursor intact (never rereading v2 as CAS predecessor!).
         assert!(!records.advance_pool_backlog_cursor(&cell, leader1_batch.observed.as_ref(), &leader1_batch.next_cursor).await.unwrap());
-        let after = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        let after = records.next_reclaim_pools_batch(&cell, None, 2).await.unwrap();
         assert_eq!(after.pools, vec![Pool::new("e")], "stale leader must not clobber newer backlog cursor");
     }
 
@@ -1524,6 +1550,7 @@ mod tests {
         let store = RegisterStore::in_memory();
         let records = ControlRecords::on(store.clone());
         let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let lost_pool = Pool::new("lost-wide");
         let skew_ms = 60_000;
         let default_b = ValidatedClockBounds::DEFAULT;

@@ -769,7 +769,7 @@ This section records the endgame and the cutover that reaches it; each stage lan
 | Plane | Who connects | Authentication | Serves |
 | --- | --- | --- | --- |
 | Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and Flight SQL |
-| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v1`, pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
+| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v2`, pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
 | Operator | operators and their automation | mutual TLS under an operator identity (see [trust](trust.md)) | `rtdb.operator.v1`, served only by control |
 | Probe | load balancers and orchestrators | none; it carries no data | `/healthz/started`, `/healthz/alive`, `/healthz/ready` |
 

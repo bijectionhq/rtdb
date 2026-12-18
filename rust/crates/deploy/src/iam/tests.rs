@@ -739,6 +739,24 @@ fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
 }
 
 #[test]
+fn pool_members_read_watermarks_but_only_control_can_publish() {
+    let family = ControlFamily::ReceiptWatermark.declaration();
+    let key = format!("{REGISTERS}/registers/{}", family.key("p1", &["through"]).unwrap());
+    for (pool, role, arn, writes) in [
+        (Some("p1"), "node", "arn:aws:iam::1:role/rtdb.c1.p1.node", false),
+        (None, "control", CONTROL_ROLE, true),
+    ] {
+        let effective = [section(pool, role), section(None, "bucket")].concat();
+        let ctx = [("aws:SecureTransport", "true"), ("aws:PrincipalArn", arn)];
+        assert!(s3_allowed(&effective, "s3:GetObject", &key, &ctx));
+        for condition in [("s3:if-match", "etag"), ("s3:if-none-match", "*")] {
+            assert_eq!(s3_allowed(&effective, "s3:PutObject", &key, &[ctx[0], ctx[1], condition]), writes);
+        }
+        assert!(!s3_allowed(&effective, "s3:DeleteObject", &key, &ctx));
+    }
+}
+
+#[test]
 fn the_receipt_sweep_is_nondeletable_and_control_only() {
     let family = ControlFamily::ReceiptSweep.declaration();
     assert_eq!(family.grant_class(), GrantClass::CellControlOnly);

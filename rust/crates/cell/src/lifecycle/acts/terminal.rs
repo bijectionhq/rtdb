@@ -141,7 +141,7 @@ impl LifecycleActs {
             require_terminal_standing(db, &parked_standing, &decision)?;
         }
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
-            let upper = self.heads.fork_time().await?.hi_micros();
+            let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;
@@ -467,7 +467,7 @@ impl LifecycleActs {
             }
             view.standing.require_not_resuming()?;
             self.retain_completed_resume(db, &view.standing).await?;
-            let lo = self.heads.fork_time().await?.lo_micros();
+            let lo = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
             let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
             let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
             let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;

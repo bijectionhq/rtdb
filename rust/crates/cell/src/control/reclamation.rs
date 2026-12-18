@@ -66,6 +66,15 @@ fn best_witness_for(
         .max_by_key(|witness| witness.lo_micros())
 }
 
+#[async_trait::async_trait]
+impl rtdb_cell_records::records::ReceiptLeader for &ControlPlane {
+    fn instance(self) -> Uuid { self.instance }
+
+    async fn ranked(self, authority: Option<Uuid>) -> Result<bool> {
+        Ok(authority.is_some() && self.reclamation_leader_authority().await? == authority)
+    }
+}
+
 impl ControlPlane {
     /// Returns the active `AuthorityCut` incarnation when this Control instance is currently the
     /// ranked `ControlRank::Reclamation` leader for its cell, or `Ok(None)` otherwise.
@@ -129,38 +138,26 @@ impl ControlPlane {
 
         let cell = self.desk.cell();
         let records = self.desk.records();
-        let mut live_pools: Vec<Pool> = self
-            .membership()
-            .pool_views()
-            .into_iter()
-            .map(|(pool, _)| pool)
-            .filter(|pool| pool.as_str() != rtdb_identity::CONTROL_POOL)
-            .collect();
-        live_pools.sort();
-        live_pools.dedup();
-
         // Select the bounded pool batch first so both the selection-time PoolBacklogCursor version
         // (for CAS binding) and every target pool's effective clock policy (including persisted
         // policies on lost/closed pools) guide this step's bounded ForkTime probe loop.
         let batch = records
-            .next_reclaim_pools_batch(cell, &live_pools, Some(authority), MAX_RECLAIM_POOLS_PER_STEP)
+            .next_reclaim_pools_batch(cell, Some(authority), MAX_RECLAIM_POOLS_PER_STEP)
             .await?;
         let observed_backlog = batch.observed;
         let base_cursor = batch.base_cursor;
         let mut next_cursor = batch.next_cursor;
         let backlog_more = batch.more;
 
-        let mut birth_policy = TargetClockPolicy::CellWide(self.clock_policy_floor());
+        let mut birth_policy = TargetClockPolicy::CellWide(self.acquire_clock_policy().await?);
         if let Some(persisted) = records.receipt_birth_floor_policy(cell).await? {
             birth_policy = birth_policy.join(persisted);
         }
         let mut required_probe_policy = birth_policy.bounds();
         let mut pool_policies: Vec<(Pool, TargetClockPolicy)> = Vec::with_capacity(batch.pools.len());
         for pool in &batch.pools {
-            let mut policy = self.target_policy_for_pool(pool);
-            if let Some(persisted) = records.pool_sweep_policy_floor(cell, pool).await? {
-                policy = policy.join(persisted);
-            }
+            let bounds = records.acquire_pool_policy(cell, pool, birth_policy.bounds()).await?;
+            let policy = TargetClockPolicy::PoolPolicy(bounds);
             required_probe_policy = required_probe_policy.join(policy.bounds());
             pool_policies.push((pool.clone(), policy));
         }
@@ -174,24 +171,19 @@ impl ControlPlane {
         let mut probe_more = false;
         let mut next_probe_after_pool = base_cursor.probe_after_pool.clone();
 
+        let live_pools = self.membership().receipt_probe_window(
+            base_cursor.probe_after_pool.as_deref(), MAX_FORK_TIME_PROBES_PER_STEP + 1,
+        );
         if live_pools.is_empty() {
             next_probe_after_pool = None;
         } else {
-            let start_idx = match base_cursor.probe_after_pool.as_deref() {
-                Some(after) => live_pools.partition_point(|pool| pool.as_str() <= after) % live_pools.len(),
-                None => 0,
-            };
             let probe_count = live_pools.len().min(MAX_FORK_TIME_PROBES_PER_STEP);
             let mut covered_step: Option<usize> = None;
-            for step in 0..probe_count {
-                let idx = (start_idx + step) % live_pools.len();
-                let pool = &live_pools[idx];
+            for (step, pool) in live_pools.iter().take(probe_count).enumerate() {
                 let probe_budget =
                     DispatchBudget::until(tokio::time::Instant::now() + FORK_TIME_PROBE_TIMEOUT);
-                if let Ok(answer) = self
-                    .dispatcher
-                    .read(pool, LifecycleRead::ForkTime, probe_budget)
-                    .await
+                let request = LifecycleRead::ForkTime { minimum: required_probe_policy };
+                if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
                     && let Ok(witness) = answer.fork_time_witness()
                 {
                     if witness.covers(required_probe_policy.into_inner()) {
@@ -209,12 +201,12 @@ impl ControlPlane {
                 Some(step) => {
                     // Pin durable rotation directly before the healthy covering pool so the next
                     // step (even after restart) hits it at step 0 with zero subsequent writes.
-                    let prev_idx = (start_idx + step - 1) % live_pools.len();
+                    let prev_idx = step - 1;
                     next_probe_after_pool = Some(live_pools[prev_idx].as_str().to_owned());
                 }
                 None => {
                     if live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP {
-                        let last_idx = (start_idx + probe_count - 1) % live_pools.len();
+                        let last_idx = probe_count - 1;
                         next_probe_after_pool = Some(live_pools[last_idx].as_str().to_owned());
                         probe_more = true;
                     }
@@ -228,18 +220,16 @@ impl ControlPlane {
             return Ok(false);
         }
 
-        let birth_advance = match best_witness_for(covering_witness, &partial_witnesses, birth_policy)
-            .or_else(|| partial_witnesses.first().copied())
-        {
+        let birth_advance = match best_witness_for(covering_witness, &partial_witnesses, birth_policy) {
             Some(witness) => BirthFloorAdvanceEvidence::Witness { witness, target_policy: birth_policy },
-            None => BirthFloorAdvanceEvidence::NoWitness,
+            None => BirthFloorAdvanceEvidence::NoWitness { target_policy: birth_policy },
         };
 
         let mut more = false;
         match records
             .reclaim_expired_receipt_births_owned(
                 cell,
-                self.instance,
+                self,
                 Some(authority),
                 birth_advance,
                 RECEIPT_BIRTH_SWEEP_PAGE,
@@ -271,17 +261,15 @@ impl ControlPlane {
                 fenced = true;
                 break;
             }
-            let pool_advance = match best_witness_for(covering_witness, &partial_witnesses, target_policy)
-                .or_else(|| partial_witnesses.first().copied())
-            {
+            let pool_advance = match best_witness_for(covering_witness, &partial_witnesses, target_policy) {
                 Some(witness) => WatermarkAdvanceEvidence::Witness { witness, target_policy },
-                None => WatermarkAdvanceEvidence::NoWitness,
+                None => WatermarkAdvanceEvidence::NoWitness { target_policy },
             };
             match records
                 .reclaim_expired_receipts_owned(
                     cell,
                     &pool,
-                    self.instance,
+                    self,
                     Some(authority),
                     pool_advance,
                     rtdb_cell_records::timing::RETRY_FOR,
@@ -429,6 +417,7 @@ mod tests {
     #[derive(Clone)]
     enum PoolTimeSource {
         Unreachable,
+        Timeout,
         Fixed(ForkTimeWitness),
         LiveKeeper(rtdb_log::KeeperTime),
     }
@@ -459,7 +448,7 @@ mod tests {
         }
 
         async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert_eq!(read, LifecycleRead::ForkTime);
+            let LifecycleRead::ForkTime { minimum } = read else { panic!("expected ForkTime") };
             self.probed.lock().push(pool.clone());
             let source = self
                 .sources
@@ -469,6 +458,7 @@ mod tests {
                 .unwrap_or(PoolTimeSource::Unreachable);
             match source {
                 PoolTimeSource::Unreachable => Err(dispatch_unavailable()),
+                PoolTimeSource::Timeout => std::future::pending().await,
                 PoolTimeSource::Fixed(witness) => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: witness.lo_micros(),
                     hi_micros: witness.hi_micros(),
@@ -476,7 +466,7 @@ mod tests {
                     effective_bounds: witness.effective_bounds(),
                 }),
                 PoolTimeSource::LiveKeeper(keeper_time) => {
-                    let witnessed = keeper_time.witness_scope().await?;
+                    let witnessed = keeper_time.witness_scope_for_policy(minimum.into_inner()).await?;
                     let witness = ForkTimeWitness::from_witnessed(witnessed)?;
                     Ok(LifecycleReadAnswer::ForkTime {
                         lo_micros: witness.lo_micros(),
@@ -599,8 +589,10 @@ mod tests {
                 clock_bounds,
                 Arc::clone(&self.dispatcher) as Arc<dyn ActDispatcher>,
             );
+            let bounds = plane.acquire_clock_policy().await.unwrap();
             let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
             for pool in live_pools {
+                self.records().acquire_pool_policy(&self.cell, pool, bounds).await.unwrap();
                 let member = MemberRecord {
                     node: NodeId::new(format!("node-{}", pool.as_str())),
                     instance: Uuid::new_v4(),
@@ -647,6 +639,19 @@ mod tests {
         ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()
     }
 
+    #[test]
+    fn fork_time_wire_requires_a_valid_minimum() {
+        let minimum = ValidatedClockBounds::new(wide_120s()).unwrap();
+        let wire = serde_json::to_value(peer::Request::Read(LifecycleRead::ForkTime { minimum })).unwrap();
+        let peer::Request::Read(LifecycleRead::ForkTime { minimum: decoded }) =
+            serde_json::from_value(wire).unwrap() else { panic!("wrong request") };
+        assert_eq!(decoded, minimum);
+        assert!(serde_json::from_value::<LifecycleRead>(serde_json::json!("ForkTime")).is_err());
+        assert!(serde_json::from_value::<LifecycleRead>(serde_json::json!({
+            "ForkTime": { "minimum": { "max_behind_us": 2, "max_ahead_us": 1, "max_rate_ppm": 0 } }
+        })).is_err());
+    }
+
     #[tokio::test]
     async fn dispatch_path_enforces_120s_vs_60s_margin_mixed_fleet_refusal_and_no_double_widening() {
         let pool_narrow = Pool::new("pool-a-narrow");
@@ -676,7 +681,7 @@ mod tests {
 
         let live = vec![pool_narrow.clone(), pool_wide.clone()];
         let (plane, agent) = harness.start_control(&live, ClockBounds::DEFAULT).await;
-        plane.set_pool_clock_policy(pool_wide.clone(), TargetClockPolicy::PoolPolicy(wide_b));
+        records.acquire_pool_policy(&harness.cell, &pool_wide, wide_b).await.unwrap();
 
         // Step 1: only mixed-fleet pool A answers (policy_floor=1.5s, effective=120s).
         // Pool A (1.5 s) advances to +5,000 ms (eq deleted, +1 ms retained).
@@ -773,7 +778,7 @@ mod tests {
         assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
         let active_authority = records.active_authority_incarnation(&harness.cell).await.unwrap();
         let after3 = records
-            .next_reclaim_pools_batch(&harness.cell, &pools, Some(active_authority), 1)
+            .next_reclaim_pools_batch(&harness.cell, Some(active_authority), 1)
             .await
             .unwrap();
         assert_eq!(after3.base_cursor.probe_after_pool.as_deref(), Some("pool-d"));
@@ -782,7 +787,7 @@ mod tests {
 
     #[tokio::test]
     async fn pinned_healthy_source_at_step_zero_performs_zero_writes_across_restarts() {
-        // 3 pools (3 live + 3 tracked = 6 < MAX_RECLAIM_POOLS_PER_STEP = 8), pool-a unreachable,
+        // 3 tracked pools (< MAX_RECLAIM_POOLS_PER_STEP = 8), pool-a unreachable,
         // pool-b healthy: Step 1 pins probe_after_pool = Some("pool-a") when pool-b answers at
         // step 1; after restart, Step 2 probes pool-b at step 0 with ZERO register writes!
         let pools = vec![Pool::new("pool-a"), Pool::new("pool-b"), Pool::new("pool-c")];
@@ -833,7 +838,7 @@ mod tests {
         // without advancing the watermark!
         let k_old = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "prior".into() };
         records.begin_receipt(&pools[0], &k_old, &settled_receipt(1_000, Db(Uuid::from_u128(88)), &pools[0])).await.unwrap().unwrap();
-        records.advance_receipt_watermark(&pools[0], 2_000).await.unwrap();
+        crate::lifecycle::seed_receipt_watermark(&records, &pools[0], 2_000).await.unwrap();
         let _ = plane.reclaim_cell_step().await.unwrap();
         assert!(records.receipts().read(&records.receipt_key(&pools[0], &k_old).unwrap()).await.unwrap().is_none());
         assert_eq!(
@@ -842,6 +847,33 @@ mod tests {
             "no time quorum must never advance durable watermark",
         );
         agent.withdraw().await;
+    }
+
+    #[tokio::test]
+    async fn withdrawn_leader_cannot_publish_either_clock() {
+        let pool = Pool::new("gone");
+        let harness = TestControlHarness::new(BTreeMap::new()).await;
+        let (plane, agent) = harness.start_control(std::slice::from_ref(&pool), ClockBounds::DEFAULT).await;
+        let records = harness.records();
+        let authority = plane.reclamation_leader_authority().await.unwrap();
+        assert!(authority.is_some());
+        agent.withdraw().await;
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let lo = (millis(RETRY_FOR) + 70_000) * 1_000;
+        let witness = ForkTimeWitness::from_validated(lo, lo, bounds, bounds).unwrap();
+        let target_policy = TargetClockPolicy::CellWide(bounds);
+        let outcome = records.reclaim_expired_receipts_owned(
+            &harness.cell, &pool, plane.as_ref(), authority,
+            WatermarkAdvanceEvidence::Witness { witness, target_policy },
+            RETRY_FOR, 60_000, 1, 1, true,
+        ).await.unwrap();
+        assert!(outcome.fenced);
+        assert!(records.reclaim_expired_receipt_births_owned(
+            &harness.cell, plane.as_ref(), authority,
+            BirthFloorAdvanceEvidence::Witness { witness, target_policy }, 1, 1, true,
+        ).await.is_err());
+        assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_none());
+        assert!(records.receipt_watermarks().read(&records.receipt_watermark_key(&pool).unwrap()).await.unwrap().is_none());
     }
 
     #[test]
@@ -886,27 +918,29 @@ mod tests {
             let pool = Pool::new("pool-live");
             let mut sources = BTreeMap::new();
             sources.insert(pool.clone(), PoolTimeSource::LiveKeeper(kt));
+            for name in ["a", "b", "c", "d"] {
+                sources.insert(Pool::new(name), PoolTimeSource::Timeout);
+            }
             let harness = TestControlHarness::new(sources).await;
             let records = harness.records();
 
-            // Control configured at 120 s rejects the live 1.5 s pool witness for birth floor advancement.
-            let (plane_wide, agent1) = harness.start_control(std::slice::from_ref(&pool), wide_120s()).await;
-            let _ = plane_wide.reclaim_cell_step().await.unwrap();
-            assert_eq!(
-                records.receipt_birth_floor(&harness.cell).await.unwrap(),
-                None,
-                "live 1.5 s keeper witness must not advance a 120 s cell birth floor",
-            );
-            agent1.withdraw().await;
+            let (wide, first) = harness.start_control(&[], wide_120s()).await;
+            wide.reclaim_cell_step().await.unwrap();
+            assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_none());
+            first.withdraw().await;
 
-            // Widening the pool's log policy to 120 s makes the exact same live KeeperTime path cover 120 s!
-            db_log.widen_policy_floor(wide_120s());
-            let (plane_wide2, agent2) = harness.start_control(std::slice::from_ref(&pool), wide_120s()).await;
-            let _ = plane_wide2.reclaim_cell_step().await.unwrap();
-            assert!(
-                records.receipt_birth_floor(&harness.cell).await.unwrap().is_some(),
-                "widened 120 s live KeeperTime witness covers Control's 120 s cell birth floor",
-            );
+            let pools = ["a", "b", "c", "d", "pool-live"].map(Pool::new);
+            let (narrow, second) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+            assert!(narrow.reclaim_cell_step().await.unwrap());
+            assert_eq!(harness.dispatcher.take_probed(), pools[..4].to_vec());
+            assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_none());
+            second.withdraw().await;
+
+            let (restarted, agent2) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+            restarted.reclaim_cell_step().await.unwrap();
+            assert_eq!(harness.dispatcher.take_probed(), vec![pool]);
+            assert_eq!(db_log.policy_floor(), ClockBounds::DEFAULT);
+            assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_some());
             assert_eq!(
                 records.receipt_birth_floor_policy(&harness.cell).await.unwrap(),
                 Some(ValidatedClockBounds::new(wide_120s()).unwrap()),
@@ -944,7 +978,7 @@ mod tests {
 
         // Step 1: probes p01..p04 (all narrow 1.5 s), p01 target is 120 s -> uncovered, cycle_more=true.
         let (plane1, agent1) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
-        plane1.set_pool_clock_policy(pools[0].clone(), TargetClockPolicy::PoolPolicy(wide_b));
+        records.acquire_pool_policy(&harness.cell, &pools[0], wide_b).await.unwrap();
         assert!(plane1.reclaim_cell_step().await.unwrap());
         assert_eq!(harness.dispatcher.take_probed(), pools[..4].to_vec());
         assert!(records.receipt_watermarks().read(&records.receipt_watermark_key(&pools[0]).unwrap()).await.unwrap().is_none());
@@ -955,7 +989,6 @@ mod tests {
         // falling back to the 30 s idle interval before p01 is reclaimed.
         for step_idx in 0..6 {
             let (plane, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
-            plane.set_pool_clock_policy(pools[0].clone(), TargetClockPolicy::PoolPolicy(wide_b));
             let more = plane.reclaim_cell_step().await.unwrap();
             assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
             agent.withdraw().await;

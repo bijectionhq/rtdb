@@ -351,7 +351,7 @@ impl HeadAuthority for Trace {
         Ok(self.births.lock().iter().any(|(born, _)| *born == child).then(|| child.0.as_bytes().to_vec()))
     }
 
-    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    async fn fork_time(&self, _minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         rtdb_cell_records::timing::ForkTimeWitness::from_validated(
             100,
             200,
@@ -1471,7 +1471,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
         panic!("a born database answers its head");
     };
     assert_eq!((view.version, view.position, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
-    assert_eq!(acts.read(LifecycleRead::ForkTime).await.unwrap(), LifecycleReadAnswer::ForkTime {
+    assert_eq!(acts.read(LifecycleRead::fork_time()).await.unwrap(), LifecycleReadAnswer::ForkTime {
         lo_micros: 100,
         hi_micros: 200,
         policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,

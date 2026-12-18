@@ -1,0 +1,233 @@
+//! Receipt policy and publication share a single conditional decision point.
+//! A contender must finish the one durable decision before changing policy.
+//! Projections only join, so a delayed helper cannot undo a later decision.
+
+use super::{
+    BirthFloorAdvance, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Pool, Register,
+    RegisterKey, SendOutcome, UpdateOutcome, Uuid,
+};
+use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
+use rtdb_store::register::Identified;
+use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+
+#[async_trait::async_trait]
+pub trait ReceiptLeader: Copy + Send + Sync {
+    fn instance(self) -> Uuid;
+    async fn ranked(self, authority: Option<Uuid>) -> Result<bool>;
+}
+
+#[cfg(test)]
+#[async_trait::async_trait]
+impl ReceiptLeader for Uuid {
+    fn instance(self) -> Uuid { self }
+    async fn ranked(self, _: Option<Uuid>) -> Result<bool> { Ok(true) }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) enum Publication {
+    PoolPolicy { pool: Pool, bounds: ValidatedClockBounds },
+    Watermark { pool: Pool, through: i64 },
+    Birth { witness: ForkTimeWitness },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct ReceiptClock {
+    pub bounds: ValidatedClockBounds,
+    pending: Option<Publication>,
+}
+
+fn busy() -> Anomaly {
+    Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt clock decision changed or remains unsettled")
+}
+
+impl ControlRecords {
+    fn receipt_clock(&self, cell: &Cell) -> Result<(Register<ReceiptClock>, RegisterKey)> {
+        let family = ControlFamily::ReceiptSweep;
+        Ok((self.store().family(family.declaration()), family.key(cell.as_str(), &["clock"])?))
+    }
+
+    async fn project_clock(&self, cell: &Cell, clock: &ReceiptClock) -> Result<()> {
+        match &clock.pending {
+            None => {}
+            Some(Publication::PoolPolicy { pool, bounds }) => {
+                self.project_pool_policy(cell, pool, *bounds).await?;
+            }
+            Some(Publication::Watermark { pool, through }) => {
+                if matches!(self.advance_receipt_watermark(pool, *through).await?, UpdateOutcome::Contended) {
+                    return Err(busy());
+                }
+            }
+            Some(Publication::Birth { witness }) => {
+                let target = TargetClockPolicy::CellWide(clock.bounds);
+                if let BirthFloorAdvance::UncoveredPolicy { .. } =
+                    self.advance_receipt_birth_floor(cell, witness, target).await?
+                {
+                    return Err(busy());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Help an interrupted publication before accepting another decision. Never clear a
+    /// successor's pending slot, even if its value is byte-for-byte identical.
+    pub(super) async fn ready_clock(&self, cell: &Cell) -> Result<Identified<ReceiptClock>> {
+        let (rows, key) = self.receipt_clock(cell)?;
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let current = rows.read_identified(&key).await?.ok_or_else(busy)?;
+            if current.value.pending.is_none() {
+                return Ok(current);
+            }
+            self.project_clock(cell, &current.value).await?;
+            let ready = ReceiptClock { bounds: current.value.bounds, pending: None };
+            let mut clear = rows.prepare_replace(&key, &current, &ready)?;
+            if let SendOutcome::Applied(tag) = rows.send(&mut clear).await? {
+                return Ok(Identified { value: ready, tag, write: clear.write_id() });
+            }
+        }
+        Err(busy())
+    }
+
+    /// Only called with a ready snapshot taken BEFORE reading target policy and ranking.
+    /// No blind retry on a newer generation. Unknown delivery is helped on the next turn.
+    pub(super) async fn decide_clock(
+        &self, cell: &Cell, snapshot: &Identified<ReceiptClock>, publication: Publication,
+    ) -> Result<()> {
+        let (rows, key) = self.receipt_clock(cell)?;
+        let next = ReceiptClock { bounds: snapshot.value.bounds, pending: Some(publication) };
+        let mut proposal = rows.prepare_replace(&key, snapshot, &next)?;
+        if !matches!(rows.send(&mut proposal).await?, SendOutcome::Applied(_)) {
+            return Err(busy());
+        }
+        self.ready_clock(cell).await?;
+        Ok(())
+    }
+
+    pub async fn acquire_cell_policy(
+        &self, cell: &Cell, requested: ValidatedClockBounds,
+    ) -> Result<ValidatedClockBounds> {
+        let (rows, key) = self.receipt_clock(cell)?;
+        let current = match rows.read_identified(&key).await? {
+            Some(row) if row.value.pending.is_some() => Some(self.ready_clock(cell).await?),
+            other => other,
+        };
+        let bounds = current.as_ref().map_or(requested, |row| row.value.bounds.join(requested));
+        if current.as_ref().is_some_and(|row| row.value.bounds == bounds) {
+            return Ok(bounds);
+        }
+        let mut proposal = rows.prepare_cas(&key, current.as_ref(), &ReceiptClock { bounds, pending: None })?;
+        match rows.send(&mut proposal).await? {
+            SendOutcome::Applied(_) => Ok(bounds),
+            SendOutcome::NotApplied | SendOutcome::Unknown => Err(busy()),
+        }
+    }
+
+    pub async fn acquire_pool_policy(
+        &self, cell: &Cell, pool: &Pool, requested: ValidatedClockBounds,
+    ) -> Result<ValidatedClockBounds> {
+        let snapshot = self.ready_clock(cell).await?;
+        let required = requested.join(snapshot.value.bounds);
+        let persisted = self.pool_sweep_policy_floor(cell, pool).await?;
+        let bounds = persisted.map_or(required, |prior| prior.join(required));
+        if persisted != Some(bounds) {
+            self.decide_clock(cell, &snapshot, Publication::PoolPolicy { pool: pool.clone(), bounds }).await?;
+        }
+        Ok(bounds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_store::register::RegisterStore;
+    use crate::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvidence};
+    use crate::timing::{RETRY_FOR, millis};
+
+    fn wide() -> ValidatedClockBounds {
+        ValidatedClockBounds::new(logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn departing_pool_without_time_survives_restart_and_blocks_stale_through() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c");
+        let pool = Pool::new("departed");
+        let narrow = ValidatedClockBounds::DEFAULT;
+        records.acquire_cell_policy(&cell, narrow).await.unwrap();
+        let stale = records.ready_clock(&cell).await.unwrap();
+        let first = WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(wide()) };
+        records.reclaim_expired_receipts_owned(&cell, &pool, Uuid::new_v4(), None, first, RETRY_FOR, 60_000, 2, 2, true).await.unwrap();
+        let reopened = ControlRecords::on(store);
+        assert_eq!(reopened.next_reclaim_pools_batch(&cell, None, 8).await.unwrap().pools, vec![pool.clone()]);
+        assert!(records.decide_clock(&cell, &stale, Publication::Watermark { pool: pool.clone(), through: 1 }).await.is_err());
+        let lo = (millis(RETRY_FOR) + 125_000) * 1_000;
+        let witness = ForkTimeWitness::from_validated(lo, lo, narrow, wide()).unwrap();
+        let evidence = WatermarkAdvanceEvidence::Witness { witness, target_policy: TargetClockPolicy::PoolPolicy(narrow) };
+        reopened.reclaim_expired_receipts_owned(&cell, &pool, Uuid::new_v4(), None, evidence, RETRY_FOR, 60_000, 2, 2, true).await.unwrap();
+        assert!(reopened.receipt_watermarks().read(&records.receipt_watermark_key(&pool).unwrap()).await.unwrap().is_none());
+        assert_eq!(reopened.pool_sweep_policy_floor(&cell, &pool).await.unwrap(), Some(wide()));
+    }
+
+    #[tokio::test]
+    async fn cell_policy_without_birth_floor_fences_a_prepared_narrow_answer() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c");
+        let narrow = ValidatedClockBounds::DEFAULT;
+        records.acquire_cell_policy(&cell, narrow).await.unwrap();
+        let stale = records.ready_clock(&cell).await.unwrap();
+        let first = BirthFloorAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::CellWide(wide()) };
+        records.reclaim_expired_receipt_births_owned(&cell, Uuid::new_v4(), None, first, 2, 2, true).await.unwrap();
+        let witness = ForkTimeWitness::from_validated(100, 100, narrow, narrow).unwrap();
+        assert!(records.decide_clock(&cell, &stale, Publication::Birth { witness }).await.is_err());
+        let reopened = ControlRecords::on(store);
+        assert_eq!(reopened.acquire_cell_policy(&cell, narrow).await.unwrap(), wide());
+        let next = BirthFloorAdvanceEvidence::Witness { witness, target_policy: TargetClockPolicy::CellWide(narrow) };
+        reopened.reclaim_expired_receipt_births_owned(&cell, Uuid::new_v4(), None, next, 2, 2, true).await.unwrap();
+        assert!(reopened.receipt_birth_floor(&cell).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn restart_before_and_after_projection_finishes_the_decision_before_widening() {
+        let cell = Cell::new("c");
+        let pool = Pool::new("p");
+        let narrow = ValidatedClockBounds::DEFAULT;
+        let witness = ForkTimeWitness::from_validated(100, 100, narrow, narrow).unwrap();
+        for action in [
+            Publication::PoolPolicy { pool: pool.clone(), bounds: wide() },
+            Publication::Birth { witness },
+            Publication::Watermark { pool: pool.clone(), through: 10 },
+        ] {
+            for projected in [false, true] {
+                let store = RegisterStore::in_memory();
+                let records = ControlRecords::on(store.clone());
+                records.acquire_cell_policy(&cell, narrow).await.unwrap();
+                records.acquire_pool_policy(&cell, &pool, narrow).await.unwrap();
+                let ready = records.ready_clock(&cell).await.unwrap();
+                let pending = ReceiptClock { bounds: narrow, pending: Some(action.clone()) };
+                let (rows, key) = records.receipt_clock(&cell).unwrap();
+                let mut write = rows.prepare_replace(&key, &ready, &pending).unwrap();
+                assert!(matches!(rows.send(&mut write).await.unwrap(), SendOutcome::Applied(_)));
+                if projected {
+                    records.project_clock(&cell, &pending).await.unwrap();
+                }
+                let recovered = ControlRecords::on(store.clone());
+                recovered.acquire_cell_policy(&cell, wide()).await.unwrap();
+                let again = ControlRecords::on(store);
+                assert_eq!(again.ready_clock(&cell).await.unwrap().value.bounds, wide());
+                assert!(records.decide_clock(&cell, &ready, action.clone()).await.is_err());
+                records.project_clock(&cell, &pending).await.unwrap();
+                match &action {
+                    Publication::Birth { .. } => assert_eq!(again.receipt_birth_floor(&cell).await.unwrap().unwrap().as_micros(), 100),
+                    Publication::PoolPolicy { .. } => assert_eq!(again.pool_sweep_policy_floor(&cell, &pool).await.unwrap(), Some(wide())),
+                    Publication::Watermark { .. } => {
+                        let key = again.receipt_watermark_key(&pool).unwrap();
+                        assert_eq!(again.receipt_watermarks().read(&key).await.unwrap().unwrap().value, 10);
+                    }
+                }
+            }
+        }
+    }
+}

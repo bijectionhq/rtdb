@@ -9,7 +9,6 @@ pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
 mod reclamation;
-use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -254,11 +253,7 @@ pub struct ControlPlane {
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
     instance: Uuid,
-    /// Cell-wide admissible X-7 clock policy floor configured for this cell (monotonically widenable).
-    clock_policy_floor: parking_lot::RwLock<ValidatedClockBounds>,
-    /// Optional per-pool target clock policy overrides (each always joined with `clock_policy_floor`
-    /// and any durably persisted `PoolReceiptSweepRow.policy_floor`).
-    pool_clock_policies: parking_lot::RwLock<BTreeMap<Pool, TargetClockPolicy>>,
+    configured_clock_policy: ValidatedClockBounds,
     /// Serializes Control's background reclamation loop and incoming `ReclaimReceiptBirths` RPCs
     /// so one Control replica never self-fences its own durable sweep tenure.
     reclamation_turn: tokio::sync::Mutex<()>,
@@ -449,8 +444,7 @@ impl ControlPlane {
             desk,
             route_appender,
             instance,
-            clock_policy_floor: parking_lot::RwLock::new(clock_policy_floor),
-            pool_clock_policies: parking_lot::RwLock::new(BTreeMap::new()),
+            configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
         }), appender_driver)
     }
@@ -504,42 +498,24 @@ impl ControlPlane {
             desk,
             route_appender,
             instance,
-            clock_policy_floor: parking_lot::RwLock::new(clock_policy_floor),
-            pool_clock_policies: parking_lot::RwLock::new(BTreeMap::new()),
+            configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
         }), appender_driver)
     }
 
-    /// Current cell-wide admissible X-7 clock policy floor.
-    pub fn clock_policy_floor(&self) -> ValidatedClockBounds {
-        *self.clock_policy_floor.read()
+    /// Join the deployment before serving, and reopen any stronger prior deployment on every turn.
+    pub async fn acquire_clock_policy(&self) -> Result<ValidatedClockBounds> {
+        self.desk.records().acquire_cell_policy(self.desk.cell(), self.configured_clock_policy).await
     }
 
-    /// Monotonically widens the cell-wide admissible X-7 clock policy floor (e.g., when a stronger
-    /// policy arrives mid-pass or on sealing).
-    pub fn widen_clock_policy_floor(&self, required: ValidatedClockBounds) -> ValidatedClockBounds {
-        let mut guard = self.clock_policy_floor.write();
-        *guard = guard.join(required);
-        *guard
-    }
-
-    /// Registers or monotonically widens a pool-specific target clock policy floor.
-    pub fn set_pool_clock_policy(&self, pool: Pool, policy: TargetClockPolicy) {
-        let mut policies = self.pool_clock_policies.write();
-        policies
-            .entry(pool)
-            .and_modify(|existing| *existing = existing.join(policy.bounds()))
-            .or_insert(policy);
-    }
-
-    /// Admissible target clock policy for `pool`: the cell-wide floor joined with any configured
-    /// per-pool policy.
-    pub fn target_policy_for_pool(&self, pool: &Pool) -> TargetClockPolicy {
-        let cell_floor = self.clock_policy_floor();
-        match self.pool_clock_policies.read().get(pool).copied() {
-            Some(pool_policy) => pool_policy.join(cell_floor),
-            None => TargetClockPolicy::CellWide(cell_floor),
-        }
+    async fn register_receipt_policy(&self, peer: Certified, bounds: ValidatedClockBounds) -> Result<()> {
+        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        records.require_active_authority_cut(cell).await?;
+        let required = bounds.join(self.acquire_clock_policy().await?);
+        records.acquire_pool_policy(cell, &pool, required).await?;
+        Ok(())
     }
 
     pub fn membership(&self) -> &Arc<rtdb_cell_membership::membership::Membership> { self.edge.membership() }
@@ -862,7 +838,7 @@ impl ControlPlane {
                     .read_until(caller, LifecycleReadRequest {
                         name: db_name.clone(),
                         pool: pool.clone(),
-                        read: LifecycleRead::ForkTime,
+                        read: LifecycleRead::fork_time(),
                     }, budget)
                     .await?
                 {
@@ -1296,13 +1272,13 @@ impl ControlHandler {
         let records = self.plane.desk.records();
         let authority = records.active_authority_incarnation(cell).await?;
         let bound = (limit as usize).min(rtdb_cell_records::records::MAX_RECEIPT_BIRTH_SWEEP_PAGE);
-        let target_policy = TargetClockPolicy::CellWide(self.plane.clock_policy_floor());
+        let target_policy = TargetClockPolicy::CellWide(self.plane.acquire_clock_policy().await?);
         let _turn = self.plane.reclamation_turn.lock().await;
         if bound > 0 && self.plane.reclamation_leader_authority().await? == Some(authority) {
             let outcome = records
                 .reclaim_expired_receipt_births_owned(
                     cell,
-                    self.plane.instance,
+                    self.plane.as_ref(),
                     Some(authority),
                     rtdb_cell_records::records::BirthFloorAdvanceEvidence::Witness { witness, target_policy },
                     bound,
@@ -1312,8 +1288,7 @@ impl ControlHandler {
                 .await?;
             return Ok(outcome.deleted as u64);
         }
-        let _ = records.advance_receipt_birth_floor(cell, &witness, target_policy).await?;
-        Ok(0)
+        Err(crate::lifecycle::dispatch_unavailable())
     }
 
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
@@ -1428,6 +1403,10 @@ impl Handler for ControlHandler {
             },
             peer::Request::BindReceiptBirth { owner, birth } => match self.bind_receipt_birth(peer, owner, birth).await {
                 Ok(birth) => Answer::ReceiptBirth(Some(birth)),
+                Err(error) => Answer::refused(&error),
+            },
+            peer::Request::RegisterReceiptPolicy(bounds) => match self.plane.register_receipt_policy(peer, bounds).await {
+                Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),
             },
             peer::Request::ReclaimReceiptBirths { witness, limit } => {

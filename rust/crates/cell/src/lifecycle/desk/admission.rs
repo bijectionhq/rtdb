@@ -58,7 +58,7 @@ impl LifecycleDesk {
                 if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
                 }
-                let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::ForkTime, budget).await?
+                let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
                 (name, self.drop_record(lo_micros, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros)
             }
@@ -489,7 +489,7 @@ impl LifecycleDesk {
         let known = records.read(&key).await?.filter(|record| record.value.request_fingerprint == fingerprint)
             .ok_or_else(unsettled)?;
         if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
-        let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::ForkTime, budget).await?
+        let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::fork_time(), budget).await?
             else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
         let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
         let outcome = records.cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |current| {
