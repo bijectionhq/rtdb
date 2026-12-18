@@ -1189,6 +1189,35 @@ theorem productive_birth (g : Gate) (o : Observation) (a : Answer)
       have lt := newer n prior
       simp [project, prior] <;> omega
 
+/-- The first turn can disappear immediately after reserving four names.
+The next reservation preserves the target, and just one returned answer
+can authorize an advancing projection on a matching ready clock. -/
+theorem restarted_fifth (generation target : Nat) (g : Gate) (o : Observation)
+    (reply : Nat → Option Answer) (a : Answer)
+    (fifth : reply 5 = some a) (covered : covers a.policy g.required = true)
+    (ready : g.pending = none) (rank : eligible o = true)
+    (newer : ∀ n, g.durable = some n → n < a.loUs) :
+    let names := [1,2,3,4,5]
+    let start : Navigation := ⟨generation, target, 0⟩
+    ∃ r s approved, beforeDispatch start start names = some r ∧
+      beforeDispatch r r names = some s ∧ s.target = target ∧
+      beforeDispatch s r names = none ∧
+      firstCover (probeNames names r.afterName) 0 reply g.required = none ∧
+      firstCover (probeNames names r.afterName) 1 reply g.required = some 5 ∧
+      deliver g g.version o a a.loUs = some approved ∧
+      (project approved).durable = some a.loUs := by
+  intro names start
+  obtain ⟨r, first, saved, cursor, _⟩ := fifth_reserves start names 1 2 3 4 5 rfl
+  have window : probeNames names r.afterName = [5,1,2,3,4] := by rw [cursor] <;> rfl
+  obtain ⟨s, second, kept, _, stale⟩ := fifth_reserves r names 5 1 2 3 4 window
+  obtain ⟨approved, accepted, published⟩ := productive_birth g o a ready rank covered newer
+  refine ⟨r, s, approved, first, second, kept.trans saved, stale, ?_, ?_, accepted, published⟩
+  · rw [window] <;> rfl
+  · rw [window]
+    have one : [5,1,2,3,4].take (min 1 4) = [5] := rfl
+    simp only [firstCover, one]
+    simp [List.find?, fifth, covered]
+
 theorem stalled_help (g : Gate) (n later : Int) (a : Answer) (o : Observation)
     (blocked : g.pending = some n) (prior : Int) (old : g.durable = some prior)
     (between : prior < later) (approved : later ≤ n) :

@@ -470,6 +470,7 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 ForkStaging::drain reserves one of at most 64 ids before ProviderBackend::settle_fork_upload races cancellation against an exact lookup.
 Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and recurrent_owned and indefinite_sibling the projection onto one surviving handle.
 The visit model counts a terminal reply only with durable payment, and represents a lost payment by interruptedAfterReply.
+Fork.exact_removal and resolve_turn relate that projection to the current full slot and actual CAS landing even when its reply is lost.
 The queue abstracts away concurrent exact removals, which may shorten the prefix but cannot insert new ids.
 The staging-disposal shell binds these steps and the five-second outer timeout.
 Provider truth, unique single-use handles, stable reads, X-1 digest binding, X-2 conditional storage and X-3 durable restart remain premises.
@@ -480,6 +481,7 @@ RTDB.Cell.ReceiptRace.Clock.ordered_sample, delayed_helper, blocked_projection, 
 Clock.fifth_reserves and probe_cap bind Membership::receipt_probe_window to four timed probes and a fifth lookahead.
 Clock.covered_prefix, completed_miss and changing_membership distinguish completed replies from reservations.
 Clock.recurring_reservations_miss repeats the five-window cancellation history.
+Clock.restarted_fifth takes two actual reservations through a restart, stale completion refusal, the first useful reply and a ready projection.
 Clock.productive_birth projects an advancing answer on the observed ready generation under rank, while stalled_help preserves prior eligibility under a pending publication.
 Unknown helper delivery may have changed the projected row, so cleanup re-reads that row.
 Clock.Quiet.mixed_files, bounded_stays_due and retirement_requires_empty connect ReceiptWork::from_files and maintain_held to maintenance_fire_outcome and the generation and rearm guards of DueRegisters.

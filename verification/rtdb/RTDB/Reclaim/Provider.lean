@@ -267,8 +267,7 @@ theorem next_after_removed (last first : Nat) (low high : List Nat)
       have old := passed i (by simp)
       have tail := ih (fun j hj => passed j (by simp [hj]))
       simp [List.find?, Nat.not_lt.mpr old, tail]
-  unfold nextId
-  rw [found] <;> rfl
+  simp only [nextId, found]
 
 theorem wrap_after_last (last first : Nat) (rest : List Nat)
     (passed : ∀ i ∈ first :: rest, i ≤ last) :
@@ -281,8 +280,7 @@ theorem wrap_after_last (last first : Nat) (rest : List Nat)
     | cons i xs ih =>
       intro prior
       simp [List.find?, Nat.not_lt.mpr (prior i (by simp)), ih (fun j hj => prior j (by simp [hj]))]
-  unfold nextId
-  rw [missed _ passed] <;> rfl
+  simp only [nextId, missed _ passed]
 
 /-- A visit can lose an exact result before its payment CAS. A concurrent
 lookup supplies ownership only. Other conclusions use a post-fence read. -/
@@ -320,6 +318,35 @@ def settleTurn (slot : Handle → Slot) (v : Visit) : List Handle → List Handl
   | [] => []
   | h :: rest => if paidAt h (slot h) v then rest else rest ++ [h]
 
+/-- Project the resolve CAS onto the reserved id. Another worker may have
+removed it. A different slot or a failed write preserves the current row.
+Landing describes the actual store history, independent of reply delivery. -/
+def resolveAttached (h creator : Handle) (current : Option Slot) (landed : Bool) : Option Slot :=
+  if paidAt h (.attached h) (.concurrent creator) &&
+      decide (current = some (.attached h)) && landed then none else current
+
+theorem exact_removal (h creator : Handle) (current : Slot) (landed : Bool) :
+    resolveAttached h creator (some current) landed = none ↔
+      creator = h ∧ current = .attached h ∧ landed = true := by
+  unfold resolveAttached
+  split
+  · rename_i paid
+    simpa [concurrent_exact, and_assoc] using paid
+  · rename_i retained
+    constructor
+    · intro absent; contradiction
+    · intro paid
+      exact (retained (by simpa [concurrent_exact, and_assoc] using paid)).elim
+
+theorem resolve_turn (slot : Handle → Slot) (h creator : Handle) (rest : List Handle)
+    (attached : slot h = .attached h) (landed : Bool) :
+    let visit := if landed then Visit.concurrent creator else Visit.interruptedAfterReply
+    settleTurn slot visit (h :: rest) =
+      if resolveAttached h creator (some (slot h)) landed = none then rest else rest ++ [h] := by
+  cases landed with
+  | false => simp [settleTurn, attached, exact_removal, paidAt]
+  | true => simp [settleTurn, attached, exact_removal, concurrent_exact]
+
 def runVisits (slot : Handle → Slot) : List Visit → List Handle → List Handle
   | [], q => q
   | v :: vs, q => runVisits slot vs (settleTurn slot v q)
@@ -342,10 +369,10 @@ theorem one_cycle (slot : Handle → Slot) (before after : List Handle) (h : Han
       simp only [List.length_append, List.length_cons] at bounded
       simp only [List.cons_append, runVisits, settleTurn]
       split
-      · obtain ⟨tail, path, len, _⟩ := ih after vs size (by simp <;> omega)
+      · obtain ⟨tail, path, len, _⟩ := ih (after := after) (vs := vs) size (by simp <;> omega)
         exact ⟨tail, path, by simp <;> omega, by simp <;> omega⟩
       · rw [List.append_assoc]
-        obtain ⟨tail, path, len, _⟩ := ih (after ++ [x]) vs size (by simp <;> omega)
+        obtain ⟨tail, path, len, _⟩ := ih (after := after ++ [x]) (vs := vs) size (by simp <;> omega)
         simp only [List.length_append, List.length_cons, List.length_nil] at len
         exact ⟨tail, path, by simp <;> omega, by simp <;> omega⟩
 
