@@ -385,12 +385,19 @@ theorem Register.race (r : Register D) (a b : D) (won : r.winner = some a) (othe
       (r.add b true).winner ≠ some b := by
   simp [Register.add, Register.protects, won, Ne.symm other]
 
+/-- The basis and loss declaration are decoded from this particular object.
+    Neither can be supplied from the requesting checkpoint or another read. -/
+structure Returned (D : Type) where
+  fetched : RootFetch Nat D (Header D)
+  stored : RootWitness Nat D
+  loss : Option (List Nat)
+
 structure Store (A D : Type) where
   digest : Pages A → D
   hash : Header D → D
   noRoot : D
   pages : D → Option (Pages A)
-  lookup : RootRef Nat D → Option (RootFetch Nat D (Header D))
+  lookup : RootRef Nat D → Option (Returned D)
   policy : RootPolicy Nat D
   register : Nat → Nat → Register D
   validHeader : Header D → Prop
@@ -447,11 +454,11 @@ theorem Published.history (pub : Published line src store i n s ref) (inj : Chai
     about a decoded image, or access to a covered page of the log, is required. -/
 structure Opened (store : Store A D) (ref : RootRef Nat D) where
   fetched : RootFetch Nat D (Header D)
-  found : store.lookup ref = some fetched
   evidence : _root_.Logkeeper.Ideal.Evidence D
   maskingBase : Nat
   stored : RootWitness Nat D
   loss : Option (List Nat)
+  found : store.lookup ref = some ⟨fetched, stored, loss⟩
   checkedBasis : RootWitness.Completed store.policy store.hash store.noRoot
     ⟨ref, evidence, maskingBase⟩ stored loss fetched
   raised : fetched.bytes.mask ≤ ref.lastMasking
@@ -464,6 +471,15 @@ structure Opened (store : Store A D) (ref : RootRef Nat D) where
 
 theorem Opened.exactRef (read : Opened store ref) :
     ref.Matches store.hash store.noRoot read.fetched := read.checkedBasis.matched
+
+theorem Opened.no_rewrap (read : Opened store ref) (other : Returned D)
+    (changed : other.loss ≠ read.loss ∨ other.stored.evidence ≠ read.stored.evidence ∨
+      other.stored.maskingBase ≠ read.stored.maskingBase) :
+    store.lookup ref ≠ some other := by
+  intro alt
+  have same := Option.some.inj (alt.symm.trans read.found)
+  subst other
+  simp at changed
 
 theorem Opened.no_swap (read : Opened store ref) (other : RootRef Nat D)
     (changed : other.db ≠ ref.db ∨ other.lastMasking ≠ ref.lastMasking ∨ other.root ≠ ref.root) :
@@ -734,12 +750,19 @@ variable (row : Nat → Packet V)
 private def referenceA : RootRef Nat (Token V) :=
   ⟨1, 3, (HistoryA.root row).chain, [none, none, none], 0⟩
 
-private def inventoryA : Register (Token V) :=
+/-- A register observation independent of the packet trace. A live native flush
+    would consume another slot for RootPublish. HistoryA establishes the packet
+    and checkpoint API path and does not model that native publication traffic. -/
+structure RegistrationA (V : Type) where
+  observed : Register (Token V)
+  promoted : observed.winner = some [none]
+
+def sampleRegistration (V : Type) : RegistrationA V :=
   let staged : Register (Token V) := (Register.mk [] none []).add [none] false
   let won := staged.add [none] true
-  won.add [none, none] true
+  ⟨won.add [none, none] true, rfl⟩
 
-private def storeA (xs : Chunk V A) : Store A (Token V) where
+private def storeA (registration : RegistrationA V) (xs : Chunk V A) : Store A (Token V) where
   digest := pageToken
   hash := headerToken
   noRoot := []
@@ -751,13 +774,14 @@ private def storeA (xs : Chunk V A) : Store A (Token V) where
     | _ => none
   lookup key :=
     if key.db = 1 ∧ key.through = 3 ∧ key.root.length = 3 then
-      some ⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩
+      some ⟨⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩,
+        ⟨referenceA row, .committed 1 (HistoryA.batch3 row), 0⟩, none⟩
     else none
   policy := ⟨fun db e p d => db = 1 ∧ e.Installed HistoryA.hash [] (HistoryA.states row 0) p d, 3, 2⟩
   register db through :=
-    if db = 1 ∧ through = 3 then inventoryA else ⟨[], none, []⟩
+    if db = 1 ∧ through = 3 then registration.observed else ⟨[], none, []⟩
 
-private theorem bindingA (xs : Chunk V A) : Binding (storeA row xs) := by
+private theorem bindingA (registration : RegistrationA V) (xs : Chunk V A) : Binding (storeA row registration xs) := by
   constructor
   · intro x y hx hy eq
     rcases hx with rfl | rfl <;> rcases hy with rfl | rfl
@@ -776,9 +800,9 @@ private theorem bindingA (xs : Chunk V A) : Binding (storeA row xs) := by
       exact False.elim ((by decide : (2 : Nat) ≠ 1) h)
     · rfl
 
-private def publishedA (codec : Multi.Record.Codec V A Command)
+private def publishedA (registration : RegistrationA V) (codec : Multi.Record.Codec V A Command)
     (producer : Multi.Record.Producer V A) (xs : Chunk V A) :
-    Published (HistoryA.line row) (sourceA codec producer) (storeA row xs) 0 3
+    Published (HistoryA.line row) (sourceA codec producer) (storeA row registration xs) 0 3
       (initialA xs) (referenceA row) where
   cp := HistoryA.root row
   verified := (HistoryA.«prefix» row).verified
@@ -792,16 +816,16 @@ private def publishedA (codec : Multi.Record.Codec V A Command)
   emitted := rfl
   canonical := Or.inl rfl
   encoded := Or.inl rfl
-  registered := Or.inl rfl
-  won := rfl
+  registered := Or.inl registration.promoted
+  won := registration.promoted
 
-private def openedA (xs : Chunk V A) : Opened (storeA row xs) (referenceA row) where
+private def openedA (registration : RegistrationA V) (xs : Chunk V A) : Opened (storeA row registration xs) (referenceA row) where
   fetched := ⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩
-  found := rfl
   evidence := (HistoryA.root row).evidence
   maskingBase := 0
   stored := ⟨referenceA row, .committed 1 (HistoryA.batch3 row), 0⟩
   loss := none
+  found := rfl
   checkedBasis :=
     ⟨⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩, by intro h; cases h, rfl,
      ⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩,
@@ -888,13 +912,14 @@ theorem recoverA {front back : List (Core.Framed V)}
     (valid₂ : Multi.Record.Valid producer (Retained.project (events [xs])) ys)
     (plain₁ : xs.map Multi.Record.Item.command = [none, none, none])
     (plain₂ : ys.map Multi.Record.Item.command = [none, none, none])
-    (links₁ : linkedA 0 front = true) (links₂ : linkedA 3 back = true) :
+    (links₁ : linkedA 0 front = true) (links₂ : linkedA 3 back = true)
+    (registration : RegistrationA V) :
     RecoveredA row (sourceA codec producer) xs ys := by
   let src := sourceA codec producer
-  let store := storeA row xs
-  let pub := publishedA row codec producer xs
-  let read := openedA row xs
-  have binding := bindingA row xs
+  let store := storeA row registration xs
+  let pub := publishedA row registration codec producer xs
+  let read := openedA row registration xs
+  have binding := bindingA row registration xs
   have first : Page (HistoryA.line row) src [] 0 0 0 3 xs :=
     .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decode₁ valid₁
   have second : Page (HistoryA.line row) src [xs] 0 3 15 6 ys :=
@@ -942,7 +967,22 @@ theorem recovered_example :
     (codec := Multi.Record.ExampleA.codec Command) (producer := Multi.Record.ExampleA.producer)
     (front := beforeFrames) (back := afterFrames) (xs := front Command) (ys := back Command)
     early late (read_front Command) (read_back Command) (first Command) (second Command)
-    rfl rfl rfl rfl
+    rfl rfl rfl rfl (sampleRegistration Nat)
+
+theorem stored_substitutions (xs : Chunk V A) (registration : RegistrationA V) :
+    let read := openedA row registration xs
+    (storeA row registration xs).lookup (referenceA row) ≠
+      some ⟨read.fetched, read.stored, some [1,1]⟩ ∧
+    (storeA row registration xs).lookup (referenceA row) ≠
+      some ⟨read.fetched, { read.stored with evidence := .sealed 1 }, none⟩ ∧
+    (storeA row registration xs).lookup (referenceA row) ≠
+      some ⟨read.fetched, { read.stored with maskingBase := 1 }, none⟩ := by
+  let read := openedA row registration xs
+  refine ⟨read.no_rewrap _ (.inl ?_), read.no_rewrap _ (.inr (.inl ?_)),
+    read.no_rewrap _ (.inr (.inr ?_))⟩
+  · intro h; cases h
+  · intro h; cases h
+  · intro h; cases h
 
 end
 end AfterTrim
