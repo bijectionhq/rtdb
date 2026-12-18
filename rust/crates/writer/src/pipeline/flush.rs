@@ -956,10 +956,11 @@ impl FlushWriter<'_> {
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
     /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
-        let Some(request) = prepare_job(request, reply)? else { return Ok(None) };
+        let Some(publication) = prepare_job(request, reply)? else { return Ok(None) };
         self.database.refresh().await?;
-        let prepared = self.database.flush_read().publication_basis()?
-            .prepare(request, &self.database.buffers).await?;
+        let mut prepared = self.database.flush_read().publication_basis()?
+            .prepare(publication, &self.database.buffers).await?;
+        prepared.with_upload_expires(request.root.upload_expires);
         let decision = match self.publish_derived(prepared).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
             decided => decided?,
@@ -1504,12 +1505,6 @@ impl FlushWriter<'_> {
                 "An erase rewrite needs its output sketches at the new ordered prefix"));
         }
         if decision == Decision::Applied {
-            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
-                return Err(Anomaly::from_code(
-                    crate::errors::ROOT_OVERTAKEN,
-                    "The derived job upload lease is too close to expiry to publish; re-plan at a fresh root",
-                ));
-            }
             if let Some(cold) = cold {
                 let Some(root) = self.database.flush_read().job_root() else { return Err(no_writer()); };
                 if (root.digest, root.through, root.frontier()) != (cold.root, cold.through, cold.frontier) {
@@ -1518,12 +1513,20 @@ impl FlushWriter<'_> {
                 resident.check_cold_archive(&cold)?;
                 resident.catalog().verify_cold_manifest(&cold).await?;
             }
+            // Confirm the lease still covered every claim write. After this handoff the
+            // tail protects the objects even if the final ledger read stalls.
+            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
+            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+                return Err(Anomaly::from_code(
+                    crate::errors::ROOT_OVERTAKEN,
+                    "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
+                ));
+            }
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
                 return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
-            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
@@ -2800,6 +2803,14 @@ mod publication_tests {
         let cold = winner.publication.cold_replacement().unwrap();
         assert_ne!(other.publication.cold_replacement().unwrap().summary.manifest_key, cold.summary.manifest_key);
         assert!(cell.reader(DATABASE).await.head().cold_archive(&table()).is_none());
+
+        let mut expired = request.clone();
+        expired.root.upload_expires = 1;
+        let prior = writer.state().head;
+        let error = writer.flush_writer().accept_job(&expired, JobReply::ColdOffloaded(other.clone())).await.unwrap_err();
+        assert_eq!(error.code.name, crate::errors::ROOT_OVERTAKEN.name);
+        assert_eq!(writer.state().head, prior);
+        assert!(writer.head().cold_archive(&table()).is_none());
 
         // A live tail keeps the catalog-only checkpoint from committing.
         writer.apply_transaction(&put(4, 3, "tail")).await.unwrap();

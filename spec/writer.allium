@@ -741,7 +741,11 @@ rule AdmitDerivationWork {
     -- A changed section predecessor, erase dependency or missing current page sends the original job back for preparation under its original ledger mark.
     -- The writer accepts a prepared decision only at the identical predecessor with the same metadata, catalog and held compaction horizon.
     -- Otherwise a file rewrite is decided again over current live inputs, restore bounds and the held compaction horizon at that successor.
-    -- Only Applied claims the actual log tail, checks every lineage ledger as its last pre-append await and appends the checked entry.
+    -- Only an Applied decision can claim the actual log tail.
+    -- Both direct and queued jobs retain the planning root's upload expiry.
+    -- After the last claim write a leased job must still have a witnessed commit margin.
+    -- Unavailable time or an exhausted margin leaves no publication.
+    -- Tail claims then protect the objects through the final lineage ledger read and append until a root covers their position.
     -- An overtaken job leaves no publication and is planned again.
     -- A flush cut's derived publication waits through upload, checkpoint preparation and erase retries in a bounded queue between append groups.
     -- Once a cut releases its queue, erasure rewrites run by deadline before the catalog seal.
