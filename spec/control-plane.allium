@@ -106,7 +106,14 @@
 -- ReceiptSweep/clock orders one pending publication at a time, either a pool policy, an approved pool cutoff or a principal witness.
 -- A contender completes the pending monotone projection and conditionally clears that exact version before it may widen policy or approve another publication.
 -- Each time decision reads the ready version before target policy and rank, samples lease validity between identical durable roster revisions and checks the active one-way AuthorityCut.
--- Its exact ready-version CAS orders the decision at that rank observation, so a later leader may finish the projection but cannot reuse an old decision against a widened policy.
+-- Identical active non-recurrent AuthorityCut incarnations bracket both roster reads.
+-- Under X-2, a successful exact ready-version CAS certifies the unchanged policy generation across that sample.
+-- Eligibility is judged at the sample, not by an atomic multi-register test at delivery.
+-- Later rank loss does not revoke this decision, but any intervening policy publication defeats the prepared CAS.
+-- Helpers may replay monotone projections and clear only the exact pending generation, including when a successor repeats its payload.
+-- An already covered Control deployment may reopen without helping a pending projection.
+-- If helping or policy acquisition fails, DrainOnly still claims bounded cleanup under rank and authority behind projected values only.
+-- A deployment requiring a wider policy must still finish the pending projection before admission.
 -- No stale contender retries on a new version without recomputing coverage and reopening rank.
 -- Control sends the join of the cell and selected pool requirements on ForkTime.
 -- The receiving node verifies a fresh scoped round under at least that minimum and its own policy, including any strengthening during acquisition.
@@ -125,7 +132,15 @@
 -- Control drains expired, settled `ControlFamily::Receipt` rows via durable per-pool sweep leases and the CAS-bound cell-wide `PoolBacklogCursor` in `ControlFamily::ReceiptSweep` (whose conditional update binds strictly to the selection-time observed cursor version and never rereads a concurrent leader's newer state) while preserving unfinished, move-referenced (`RouteState::Moving`), unexpired, and active-fork (`ForkDisposition::{Attaching, Discarding}` or `fork_expires_at > watermark`) receipts.
 -- Each bounded step selects at most eight targets by paging the draining, closed and registered pool prefixes, and reads at most five data-pool names in circular order after PoolBacklogCursor.probe_after_pool.
 -- The first four receive at most one two-second dispatch budget each and the fifth indicates whether another window exists.
--- With no covering answer, rotation advances past all four if another source exists, independently of time permission and of cleanup behind prior durable evidence.
+-- With a fifth name, a selection-version CAS reserves past all four before dispatch while preserving the target batch.
+-- A cancelled turn leaves that reservation and a completing turn may update navigation only against its exact successor identity.
+-- A conflicting reservation defers dispatch.
+-- Up to two navigation writes are needed with a fifth name even on a healthy hit.
+-- No dispatch or rotation is needed in DrainOnly mode.
+-- Four budgets bound dispatch to eight seconds of budget, excluding scheduling, rank and store latency.
+-- Each turn attempts one principal page and at most eight pool pages of 128 entries and 64 deletions each.
+-- After interruptions, progress requires recurrent target selection and completed turns including a covering dispatch and successful projection for that target.
+-- Repeated cancellation of just the helpful windows or permanent authority or I/O failure defeats liveness.
 -- A covering answer pins its predecessor so the next step tries the same source first.
 -- If the finite pool set stabilizes, a source continuously covers every requested join, and successive leader turns complete their conditional writes, repeated uncovered windows strictly reduce the circular distance to that source.
 -- Earlier covering hits already serve that batch and cannot move beyond that source.

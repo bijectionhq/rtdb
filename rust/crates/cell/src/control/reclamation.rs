@@ -15,8 +15,7 @@
 //!   the CAS-bound cell-wide `PoolBacklogCursor` in `ControlFamily::ReceiptSweep`.
 //! - Separates durable scheduler navigation (`PoolBacklogCursor.probe_after_pool`, rotated by
 //!   stable pool name strictly when `live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP` or to pin a
-//!   healthy covering source after a failure) from expiry permission, avoiding idle churn when a
-//!   healthy covering source keeps answering or when `<= MAX_FORK_TIME_PROBES_PER_STEP` pools fail.
+//!   healthy covering source after a failure) from expiry permission.
 
 use tokio_util::sync::CancellationToken;
 
@@ -98,7 +97,8 @@ impl ControlPlane {
         }) {
             return Ok(None);
         }
-        Ok(Some(authority))
+        // AuthorityCut incarnations cannot recur. Bracket the roster's lease sample too.
+        Ok((records.active_authority_incarnation(cell).await? == authority).then_some(authority))
     }
 
     /// Active Object driving bounded, restartable cell-level reclamation on Control.
@@ -144,28 +144,41 @@ impl ControlPlane {
         let batch = records
             .next_reclaim_pools_batch(cell, Some(authority), MAX_RECLAIM_POOLS_PER_STEP)
             .await?;
-        let observed_backlog = batch.observed;
-        let base_cursor = batch.base_cursor;
-        let mut next_cursor = batch.next_cursor;
+        let mut observed_backlog = batch.observed.clone();
+        let base_cursor = &batch.base_cursor;
+        let mut next_cursor = batch.next_cursor.clone();
         let backlog_more = batch.more;
 
-        let mut birth_policy = TargetClockPolicy::CellWide(self.acquire_clock_policy().await?);
-        if let Some(persisted) = records.receipt_birth_floor_policy(cell).await? {
-            birth_policy = birth_policy.join(persisted);
-        }
-        let mut required_probe_policy = birth_policy.bounds();
-        let mut pool_policies: Vec<(Pool, TargetClockPolicy)> = Vec::with_capacity(batch.pools.len());
-        for pool in &batch.pools {
-            let bounds = records.acquire_pool_policy(cell, pool, birth_policy.bounds()).await?;
-            let policy = TargetClockPolicy::PoolPolicy(bounds);
-            required_probe_policy = required_probe_policy.join(policy.bounds());
-            pool_policies.push((pool.clone(), policy));
-        }
+        // A failed helper blocks new decisions, never previously approved cleanup.
+        let policies: Result<_> = async {
+            let mut birth_policy = TargetClockPolicy::CellWide(
+                records.acquire_cell_policy(cell, self.configured_clock_policy).await?,
+            );
+            if let Some(persisted) = records.receipt_birth_floor_policy(cell).await? {
+                birth_policy = birth_policy.join(persisted);
+            }
+            let mut required_probe_policy = birth_policy.bounds();
+            let mut pool_policies: Vec<(Pool, TargetClockPolicy)> = Vec::with_capacity(batch.pools.len());
+            for pool in &batch.pools {
+                let bounds = records.acquire_pool_policy(cell, pool, birth_policy.bounds()).await?;
+                let policy = TargetClockPolicy::PoolPolicy(bounds);
+                required_probe_policy = required_probe_policy.join(policy.bounds());
+                pool_policies.push((pool.clone(), policy));
+            }
+            Ok((birth_policy, required_probe_policy, pool_policies))
+        }.await;
+        let (birth_policy, required_probe_policy, pool_policies) = match policies {
+            Ok((birth, required, pools)) => (
+                Some(birth), Some(required),
+                pools.into_iter().map(|(pool, policy)| (pool, Some(policy))).collect::<Vec<_>>(),
+            ),
+            Err(error) => {
+                tracing::debug!(code = %error.code, "Draining behind durable receipt floors");
+                (None, None, batch.pools.iter().cloned().map(|pool| (pool, None)).collect())
+            }
+        };
 
-        // Probe at most MAX_FORK_TIME_PROBES_PER_STEP live pools starting strictly after the durable
-        // `probe_after_pool` stable name. Never substitute a host wall clock when no covering quorum
-        // answers, and never write scheduler navigation when the first probed pool keeps answering
-        // or when every live pool already fit within the single-step probe cap.
+        // Reserve before dispatch so cancellation cannot keep retrying the same four.
         let mut covering_witness: Option<ForkTimeWitness> = None;
         let mut partial_witnesses: Vec<ForkTimeWitness> = Vec::new();
         let mut probe_more = false;
@@ -174,41 +187,51 @@ impl ControlPlane {
         let live_pools = self.membership().receipt_probe_window(
             base_cursor.probe_after_pool.as_deref(), MAX_FORK_TIME_PROBES_PER_STEP + 1,
         );
-        if live_pools.is_empty() {
-            next_probe_after_pool = None;
-        } else {
-            let probe_count = live_pools.len().min(MAX_FORK_TIME_PROBES_PER_STEP);
-            let mut covered_step: Option<usize> = None;
-            for (step, pool) in live_pools.iter().take(probe_count).enumerate() {
-                let probe_budget =
-                    DispatchBudget::until(tokio::time::Instant::now() + FORK_TIME_PROBE_TIMEOUT);
-                let request = LifecycleRead::ForkTime { minimum: required_probe_policy };
-                if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
-                    && let Ok(witness) = answer.fork_time_witness()
-                {
-                    if witness.covers(required_probe_policy.into_inner()) {
-                        covering_witness = Some(witness);
-                        covered_step = Some(step);
-                        break;
+        if let Some(required_probe_policy) = required_probe_policy {
+            if live_pools.is_empty() {
+                next_probe_after_pool = None;
+            } else {
+                let probe_count = live_pools.len().min(MAX_FORK_TIME_PROBES_PER_STEP);
+                if live_pools.len() > probe_count {
+                    if self.reclamation_leader_authority().await? != Some(authority) {
+                        return Ok(false);
                     }
-                    partial_witnesses.push(witness);
+                    let Some(reserved) = records.reserve_probe_window(cell, &batch, &live_pools[probe_count - 1]).await?
+                        else { return Ok(true); };
+                    observed_backlog = Some(reserved);
                 }
-            }
-            match covered_step {
-                Some(0) => {
-                    // Steady state: the first probed pool already covers every target policy.
+                let mut covered_step: Option<usize> = None;
+                for (step, pool) in live_pools.iter().take(probe_count).enumerate() {
+                    let probe_budget =
+                        DispatchBudget::until(tokio::time::Instant::now() + FORK_TIME_PROBE_TIMEOUT);
+                    let request = LifecycleRead::ForkTime { minimum: required_probe_policy };
+                    if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
+                        && let Ok(witness) = answer.fork_time_witness()
+                    {
+                        if witness.covers(required_probe_policy.into_inner()) {
+                            covering_witness = Some(witness);
+                            covered_step = Some(step);
+                            break;
+                        }
+                        partial_witnesses.push(witness);
+                    }
                 }
-                Some(step) => {
-                    // Pin durable rotation directly before the healthy covering pool so the next
-                    // step (even after restart) hits it at step 0 with zero subsequent writes.
-                    let prev_idx = step - 1;
-                    next_probe_after_pool = Some(live_pools[prev_idx].as_str().to_owned());
-                }
-                None => {
-                    if live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP {
-                        let last_idx = probe_count - 1;
-                        next_probe_after_pool = Some(live_pools[last_idx].as_str().to_owned());
-                        probe_more = true;
+                match covered_step {
+                    Some(0) => {
+                        // Steady state: the first probed pool already covers every target policy.
+                    }
+                    Some(step) => {
+                        // Pin durable rotation directly before the healthy covering pool so the next
+                        // step (even after restart) hits it at step 0.
+                        let prev_idx = step - 1;
+                        next_probe_after_pool = Some(live_pools[prev_idx].as_str().to_owned());
+                    }
+                    None => {
+                        if live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP {
+                            let last_idx = probe_count - 1;
+                            next_probe_after_pool = Some(live_pools[last_idx].as_str().to_owned());
+                            probe_more = true;
+                        }
                     }
                 }
             }
@@ -220,12 +243,15 @@ impl ControlPlane {
             return Ok(false);
         }
 
-        let birth_advance = match best_witness_for(covering_witness, &partial_witnesses, birth_policy) {
-            Some(witness) => BirthFloorAdvanceEvidence::Witness { witness, target_policy: birth_policy },
-            None => BirthFloorAdvanceEvidence::NoWitness { target_policy: birth_policy },
+        let birth_advance = match birth_policy {
+            None => BirthFloorAdvanceEvidence::DrainOnly,
+            Some(birth_policy) => match best_witness_for(covering_witness, &partial_witnesses, birth_policy) {
+                Some(witness) => BirthFloorAdvanceEvidence::Witness { witness, target_policy: birth_policy },
+                None => BirthFloorAdvanceEvidence::DrainOnly,
+            },
         };
 
-        let mut more = false;
+        let mut more = birth_policy.is_none();
         match records
             .reclaim_expired_receipt_births_owned(
                 cell,
@@ -261,9 +287,12 @@ impl ControlPlane {
                 fenced = true;
                 break;
             }
-            let pool_advance = match best_witness_for(covering_witness, &partial_witnesses, target_policy) {
-                Some(witness) => WatermarkAdvanceEvidence::Witness { witness, target_policy },
-                None => WatermarkAdvanceEvidence::NoWitness { target_policy },
+            let pool_advance = match target_policy {
+                None => WatermarkAdvanceEvidence::DrainOnly,
+                Some(target_policy) => match best_witness_for(covering_witness, &partial_witnesses, target_policy) {
+                    Some(witness) => WatermarkAdvanceEvidence::Witness { witness, target_policy },
+                    None => WatermarkAdvanceEvidence::DrainOnly,
+                },
             };
             match records
                 .reclaim_expired_receipts_owned(
@@ -418,6 +447,7 @@ mod tests {
     enum PoolTimeSource {
         Unreachable,
         Timeout,
+        Interrupted(Arc<tokio::sync::Notify>),
         Fixed(ForkTimeWitness),
         LiveKeeper(rtdb_log::KeeperTime),
     }
@@ -458,6 +488,10 @@ mod tests {
                 .unwrap_or(PoolTimeSource::Unreachable);
             match source {
                 PoolTimeSource::Unreachable => Err(dispatch_unavailable()),
+                PoolTimeSource::Interrupted(entered) => {
+                    entered.notify_one();
+                    std::future::pending().await
+                }
                 PoolTimeSource::Timeout => std::future::pending().await,
                 PoolTimeSource::Fixed(witness) => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: witness.lo_micros(),
@@ -725,7 +759,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn five_pool_four_probe_restart_after_each_step_reaches_pool_e_and_avoids_idle_churn() {
+    async fn interrupted_fourth_dispatch_resumes_at_fifth_and_fences_old_cursor() {
+        let pools = ["a", "b", "c", "d", "e"].map(Pool::new);
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let witness = ForkTimeWitness::from_validated(100, 101, bounds, bounds).unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let harness = TestControlHarness::new(BTreeMap::from([
+            (pools[3].clone(), PoolTimeSource::Interrupted(entered.clone())),
+            (pools[4].clone(), PoolTimeSource::Fixed(witness)),
+        ])).await;
+        let (first, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+        let records = harness.records();
+        let authority = records.active_authority_incarnation(&harness.cell).await.unwrap();
+        let stale = records.next_reclaim_pools_batch(&harness.cell, Some(authority), 8).await.unwrap();
+        tokio::select! {
+            result = first.reclaim_cell_step() => panic!("unexpected completed turn {result:?}"),
+            _ = entered.notified() => {}
+        }
+        assert_eq!(harness.dispatcher.take_probed(), pools[..4].to_vec());
+        assert!(records.reserve_probe_window(&harness.cell, &stale, &pools[3]).await.unwrap().is_none());
+        agent.withdraw().await;
+        let (next, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+        next.reclaim_cell_step().await.unwrap();
+        assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
+        assert_eq!(records.receipt_birth_floor(&harness.cell).await.unwrap().unwrap().as_micros(), 100);
+        agent.withdraw().await;
+    }
+
+    #[tokio::test]
+    async fn five_pool_four_probe_restart_after_each_step_reaches_pool_e_and_repins() {
         let pools: Vec<Pool> = ["pool-a", "pool-b", "pool-c", "pool-d", "pool-e"]
             .into_iter()
             .map(Pool::new)

@@ -505,7 +505,7 @@ impl ControlPlane {
 
     /// Join the deployment before serving, and reopen any stronger prior deployment on every turn.
     pub async fn acquire_clock_policy(&self) -> Result<ValidatedClockBounds> {
-        self.desk.records().acquire_cell_policy(self.desk.cell(), self.configured_clock_policy).await
+        self.desk.records().open_cell_policy(self.desk.cell(), self.configured_clock_policy).await
     }
 
     async fn register_receipt_policy(&self, peer: Certified, bounds: ValidatedClockBounds) -> Result<()> {

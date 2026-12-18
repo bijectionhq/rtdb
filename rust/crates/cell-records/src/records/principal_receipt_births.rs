@@ -36,6 +36,8 @@ use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 /// persisted `policy_floor`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BirthFloorAdvanceEvidence {
+    /// Claim only work already authorized by the durable birth floor.
+    DrainOnly,
     /// No live time witness was obtained on this step; never advance `PrincipalReceiptBirthFloor`,
     /// while still permitting bounded cleanup behind an already-persisted durable floor.
     NoWitness { target_policy: TargetClockPolicy },
@@ -758,18 +760,20 @@ impl ControlRecords {
                 "The requested authority epoch is unavailable for receipt birth reclamation",
             ));
         }
-        let target = match advance {
+        let acquired = match advance {
+            BirthFloorAdvanceEvidence::DrainOnly => None,
             BirthFloorAdvanceEvidence::Witness { target_policy, .. }
-            | BirthFloorAdvanceEvidence::NoWitness { target_policy } => target_policy,
+            | BirthFloorAdvanceEvidence::NoWitness { target_policy } => {
+                Some(self.acquire_cell_policy(cell, target_policy.bounds()).await?)
+            }
         };
-        let acquired = self.acquire_cell_policy(cell, target.bounds()).await?;
         if skip_if_idle {
             let floor_key = Self::receipt_birth_floor_key(cell)?;
             if let Some(existing) = self.receipt_birth_floors().read_identified(&floor_key).await? {
                 let would_advance_floor = match advance {
-                    BirthFloorAdvanceEvidence::NoWitness { .. } => false,
+                    BirthFloorAdvanceEvidence::DrainOnly | BirthFloorAdvanceEvidence::NoWitness { .. } => false,
                     BirthFloorAdvanceEvidence::Witness { witness, .. } => {
-                        witness.covers(acquired.into_inner())
+                        acquired.is_some_and(|bounds| witness.covers(bounds.into_inner()))
                             && witness.lo_micros() > existing.value.witnessed_lo_micros
                     }
                 };
@@ -1133,7 +1137,10 @@ mod tests {
         assert_eq!(records.receipt_birth_floor(&cell).await.unwrap(), Some(lo(100)));
 
         // Reclamation deletes only bounded_100; bounded_200 and perpetual stay.
-        assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
+        let drained = records.reclaim_expired_receipt_births_owned(
+            &cell, Uuid::new_v4(), None, BirthFloorAdvanceEvidence::DrainOnly, 64, 64, true,
+        ).await.unwrap();
+        assert_eq!(drained.deleted, 1);
         assert_eq!(read_birth(&records.receipt_births(), &bounded_100.key(&cell).unwrap(), &bounded_100).await.unwrap(), None);
         assert_eq!(records.receipt_birth(&cell, &bounded_200).await.unwrap(), Some(original.clone()));
         assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original.clone()));

@@ -923,3 +923,110 @@ example : windows 4 = 2 := by decide
 example : covers ⟨500000, 1500000, 500⟩ ⟨120000000, 120000000, 500⟩ = false := by decide
 
 end RTDB.Cell.ReceiptRace.Clock
+
+namespace RTDB.Cell.ReceiptRace.Clock
+
+/-- The active incarnation and roster revision are non-recurrent under X-2.
+The ranked list contains live (node, instance) pairs in rendezvous order at the sampled wall time. -/
+structure Observation where
+  authority : Nat
+  beforeCut : Option Nat
+  afterCut : Option Nat
+  beforeRoster : Nat
+  afterRoster : Nat
+  live : List (Nat × Nat)
+  owner : Nat × Nat
+
+def eligible (o : Observation) : Bool :=
+  decide (o.beforeCut = some o.authority ∧ o.afterCut = some o.authority ∧
+    o.beforeRoster = o.afterRoster ∧ o.live.head? = some o.owner)
+
+/-- The successful write orders an observed eligibility sample.
+Only the clock generation is a CAS precondition at delivery. -/
+def deliver (current : Gate) (seen : Nat) (o : Observation) (a : Answer) (n : Int) :=
+  propose current seen (eligible o) a n
+
+theorem ordered_sample (g approved : Gate) (seen : Nat) (o : Observation) (a : Answer) (n : Int)
+    (accepted : deliver g seen o a n = some approved) :
+    g.version = seen ∧ g.pending = none ∧
+    (o.beforeCut = some o.authority ∧ o.afterCut = some o.authority ∧
+      o.beforeRoster = o.afterRoster ∧ o.live.head? = some o.owner) ∧
+    covers a.policy g.required = true ∧ approved.pending = some n := by
+  unfold deliver propose at accepted
+  split at accepted
+  · rename_i h
+    cases accepted
+    exact ⟨h.1, h.2.1, of_decide_eq_true h.2.2.1, h.2.2.2, rfl⟩
+  · contradiction
+
+/-- Projection and clear are separate store operations.
+A helper uses its own snapshot even after another leader has installed a successor. -/
+def replayProjection (current snapshot : Gate) : Gate :=
+  { current with durable := (project { snapshot with durable := current.durable }).durable }
+
+def clearGeneration (current snapshot : Gate) : Gate :=
+  if current.version = snapshot.version then
+    { current with version := current.version + 1, pending := none }
+  else current
+
+theorem delayed_helper (current snapshot : Gate) (later : snapshot.version < current.version) :
+    (clearGeneration (replayProjection current snapshot) snapshot).pending = current.pending ∧
+    (clearGeneration (replayProjection current snapshot) snapshot).version = current.version := by
+  simp [clearGeneration, replayProjection, Nat.ne_of_gt later]
+
+def drain (g : Gate) (horizon : Option Int) : Prop :=
+  ∃ n, g.durable = some n ∧ elapsed horizon n
+
+theorem blocked_projection (g : Gate) (n : Int) (a : Answer) (o : Observation)
+    (pending : g.pending = some n) (prior : Int) (durable : g.durable = some prior) :
+    deliver g g.version o a a.loUs = none ∧ drain g (some prior) ∧ ¬drain g none := by
+  simp [deliver, propose, pending, drain, durable, elapsed]
+
+/-- One pool projection, with its first contact before departure.
+The repeated payload is a storage-level ABA challenge even if the caller normally suppresses equal writes. -/
+def crashHistory : Bool :=
+  let narrow : Bounds := ⟨1, 2, 1⟩
+  let wide : Bounds := ⟨120000000, 120000000, 500⟩
+  let start : Gate := ⟨0, narrow, none, none⟩
+  let joined := acquire start wide
+  let old : Observation := ⟨7, some 7, some 7, 3, 3, [(1, 4)], (1, 4)⟩
+  let changed := { old with afterRoster := 4 }
+  let next := { old with beforeRoster := 4, afterRoster := 4, live := [(2, 5)], owner := (2, 5) }
+  let answer : Answer := ⟨wide, wide, 120010000⟩
+  let n := cutoff joined answer 0 0
+  match deliver joined start.version old answer n,
+      deliver joined joined.version old { answer with policy := narrow } n,
+      deliver joined joined.version changed answer n,
+      deliver joined joined.version old answer n with
+  | none, none, none, some first =>
+    let crashed := project first
+    let ready := clearGeneration (replayProjection crashed first) first
+    match deliver ready ready.version next answer n with
+    | some second =>
+      let resumed := clearGeneration (replayProjection second first) first
+      decide (resumed.pending = some 10 ∧ resumed.durable = some 10 ∧ resumed.version = 4)
+    | none => false
+  | _, _, _, _ => false
+
+theorem crash_history : crashHistory = true := by decide
+
+/-- A reservation does not consume any target.
+Completion (including a pin) must compare the exact returned generation. -/
+structure Navigation where
+  generation : Nat
+  target : Nat
+  afterName : Nat
+  deriving DecidableEq
+
+def reserve (current seen : Navigation) (fourth : Nat) : Option Navigation :=
+  if current.generation = seen.generation then
+    some ⟨seen.generation + 1, seen.target, fourth⟩
+  else none
+
+theorem interrupted_window (s : Navigation) (fourth : Nat) :
+    ∃ r, reserve s s fourth = some r ∧ r.target = s.target ∧ r.afterName = fourth ∧
+      reserve r s fourth = none := by
+  refine ⟨⟨s.generation + 1, s.target, fourth⟩, ?_⟩
+  simp [reserve]
+
+end RTDB.Cell.ReceiptRace.Clock

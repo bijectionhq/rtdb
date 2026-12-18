@@ -209,6 +209,8 @@ pub struct PoolBacklogBatch {
 /// and an explicit admissible [`TargetClockPolicy`]; there is no `None` fallback for clock bounds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WatermarkAdvanceEvidence {
+    /// Use only a previously projected watermark, without acquiring any new policy.
+    DrainOnly,
     /// No live covering witness available; never advance `ReceiptWatermark`, while still allowing
     /// bounded cleanup behind an already-persisted durable watermark.
     NoWitness { target_policy: TargetClockPolicy },
@@ -420,15 +422,36 @@ impl ControlRecords {
         if observed.is_none() && *next == PoolBacklogCursor::initial(next.authority) {
             return Ok(true);
         }
+        Ok(self.replace_pool_backlog_cursor(cell, observed, next).await?.is_some())
+    }
+
+    /// Keep the exact successor identity for a later conditional completion.
+    /// A reservation moves only probe navigation, never the target batch.
+    pub async fn reserve_probe_window(
+        &self, cell: &Cell, batch: &PoolBacklogBatch, last: &Pool,
+    ) -> Result<Option<Identified<PoolBacklogCursor>>> {
+        let mut reserved = batch.base_cursor.clone();
+        if !self.receipt_authority_matches(cell, reserved.authority).await {
+            return Ok(None);
+        }
+        reserved.probe_after_pool = Some(last.as_str().to_owned());
+        self.replace_pool_backlog_cursor(cell, batch.observed.as_ref(), &reserved).await
+    }
+
+    async fn replace_pool_backlog_cursor(
+        &self, cell: &Cell, observed: Option<&Identified<PoolBacklogCursor>>, next: &PoolBacklogCursor,
+    ) -> Result<Option<Identified<PoolBacklogCursor>>> {
         let key = Self::pool_backlog_cursor_key(cell)?;
         let register = self.pool_backlog_cursors();
         let mut prepared = register.prepare_cas(&key, observed, next)?;
         match register.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(true),
-            SendOutcome::NotApplied => Ok(false),
+            SendOutcome::Applied(tag) => Ok(Some(Identified {
+                value: next.clone(), tag, write: prepared.write_id(),
+            })),
+            SendOutcome::NotApplied => Ok(None),
             SendOutcome::Unknown => match register.settle(&prepared).await? {
-                WriteSettlement::Applied(_) => Ok(true),
-                WriteSettlement::NotApplied(_) => Ok(false),
+                WriteSettlement::Applied(row) => Ok(Some(row)),
+                WriteSettlement::NotApplied(_) => Ok(None),
                 WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
                     Err(Anomaly::from_code(
                         rtdb_store::errors::OUTCOME_UNKNOWN,
@@ -921,6 +944,7 @@ impl ControlRecords {
 
         let wm_key = self.receipt_watermark_key(pool)?;
         let required_policy = match advance {
+            WatermarkAdvanceEvidence::DrainOnly => None,
             WatermarkAdvanceEvidence::NoWitness { target_policy } => {
                 Some(self.acquire_pool_policy(cell, pool, target_policy.bounds()).await?)
             }

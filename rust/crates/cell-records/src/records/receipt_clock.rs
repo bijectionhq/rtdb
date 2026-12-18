@@ -104,6 +104,20 @@ impl ControlRecords {
         Ok(())
     }
 
+    /// Reopen a covered deployment even while a projection is blocked.
+    /// Maintenance explicitly helps before collecting any new evidence.
+    pub async fn open_cell_policy(
+        &self, cell: &Cell, requested: ValidatedClockBounds,
+    ) -> Result<ValidatedClockBounds> {
+        let (rows, key) = self.receipt_clock(cell)?;
+        if let Some(current) = rows.read_identified(&key).await?
+            && current.value.bounds.covers(requested)
+        {
+            return Ok(current.value.bounds);
+        }
+        self.acquire_cell_policy(cell, requested).await
+    }
+
     pub async fn acquire_cell_policy(
         &self, cell: &Cell, requested: ValidatedClockBounds,
     ) -> Result<ValidatedClockBounds> {
@@ -229,5 +243,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn departed_policy_rank_handoff_and_equal_pending_bytes_keep_distinct_generations() {
+        let store = RegisterStore::in_memory();
+        let old = ControlRecords::on(store.clone());
+        let cell = Cell::new("c");
+        let pool = Pool::new("departed");
+        let narrow = ValidatedClockBounds::DEFAULT;
+        old.acquire_cell_policy(&cell, narrow).await.unwrap();
+        let stale = old.ready_clock(&cell).await.unwrap();
+        old.acquire_pool_policy(&cell, &pool, wide()).await.unwrap();
+        let receipt = crate::standing::ReceiptKey { issued_at_millis: 10, principal: "p".into(), key: "equal".into() };
+        let database = rtdb_store::register::Db(Uuid::new_v4());
+        old.begin_receipt(&pool, &receipt, &crate::records::ReceiptRecord {
+            request_fingerprint: [1; 32], planned: Some(database), fork_expires_at: None, drop_plan: None,
+            outcome: Some(crate::records::LifecycleOutcome::Created {
+                database, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
+            }),
+            issued_at_millis: 10,
+        }).await.unwrap().unwrap();
+        let action = Publication::Watermark { pool: pool.clone(), through: 10 };
+        assert!(old.decide_clock(&cell, &stale, action.clone()).await.is_err());
+        let ready = old.ready_clock(&cell).await.unwrap();
+        let (rows, key) = old.receipt_clock(&cell).unwrap();
+        let pending = ReceiptClock { bounds: narrow, pending: Some(action) };
+        let mut first = rows.prepare_replace(&key, &ready, &pending).unwrap();
+        assert!(matches!(rows.send(&mut first).await.unwrap(), SendOutcome::Applied(_)));
+        let helper = ControlRecords::on(store.clone());
+        let seen = rows.read_identified(&key).await.unwrap().unwrap();
+        helper.project_clock(&cell, &seen.value).await.unwrap();
+        let mut delayed = rows.prepare_replace(&key, &seen, &ready.value).unwrap();
+        let successor = ControlRecords::on(store);
+        let reopened = successor.ready_clock(&cell).await.unwrap();
+        let mut second = rows.prepare_replace(&key, &reopened, &pending).unwrap();
+        assert!(matches!(rows.send(&mut second).await.unwrap(), SendOutcome::Applied(_)));
+        assert_ne!(first.write_id(), second.write_id());
+        assert_eq!(successor.open_cell_policy(&cell, narrow).await.unwrap(), narrow);
+        let drained = successor.reclaim_expired_receipts_owned(
+            &cell, &pool, Uuid::new_v4(), None, WatermarkAdvanceEvidence::DrainOnly,
+            RETRY_FOR, 60_000, 2, 2, true,
+        ).await.unwrap();
+        assert_eq!(drained.deleted, 1);
+        helper.project_clock(&cell, &seen.value).await.unwrap();
+        assert!(matches!(rows.send(&mut delayed).await.unwrap(), SendOutcome::NotApplied));
+        assert_eq!(rows.read_identified(&key).await.unwrap().unwrap().write, second.write_id());
+        successor.ready_clock(&cell).await.unwrap();
+        assert_eq!(successor.pool_sweep_policy_floor(&cell, &pool).await.unwrap(), Some(wide()));
+        let wm = successor.receipt_watermark_key(&pool).unwrap();
+        assert_eq!(successor.receipt_watermarks().read(&wm).await.unwrap().unwrap().value, 10);
     }
 }
