@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler},
+    fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler},
     register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
         GrantClass, Identified, Millis, Register, RegisterFamily, RegisterKey, RegisterPrefix,
         RegisterStore, Tagged, WriteDiscipline, is_outcome_unknown},
@@ -260,6 +260,11 @@ impl ForkStaging {
         self.register.key(&self.domain, &[&self.child, &attempt.simple().to_string()])
     }
 
+    /// Name a slot in this family. Payment still requires a matching conditional base.
+    pub fn obligation(&self, attempt: Uuid, upload: ForkUpload) -> Result<ForkObligation> {
+        Ok(ForkObligation { attempt: self.key(attempt)?, upload })
+    }
+
     pub async fn prepare(&self, attempt: Uuid, deadline: Millis) -> Result<PendingForkStaging> {
         let CasOutcome::Applied(tag) = self.register.create(&self.key(attempt)?, &ForkStagingPhase::Preparing { deadline }).await? else {
             return Err(staging_pending());
@@ -376,9 +381,11 @@ impl ForkStaging {
             Some(ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. }
                 | ForkStagingPhase::Draining { .. }) => return Err(staging_pending()),
         };
-        let receipt = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&upload))
+        let obligation = self.obligation(attempt, upload)?;
+        let receipt = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&obligation))
             .await.map_err(|_| staging_pending())??;
-        let outcome = receipt.into_outcome(&upload).ok_or_else(staging_pending)?;
+        let outcome = receipt.into_outcome(&obligation).ok_or_else(staging_pending)?;
+        let upload = obligation.upload;
         use crate::fork_upload::UploadOutcome;
         let paid = match (&upload.fence, outcome) {
             (ForkUploadFence::Allocated(_), UploadOutcome::Allocation(evidence)) =>
@@ -414,11 +421,13 @@ impl ForkStaging {
     }
 
     /// Lists only the durable obligations of logically closed attempts.
-    pub async fn physical_obligations(&self) -> Result<Vec<ForkUpload>> {
+    pub async fn physical_obligations(&self) -> Result<Vec<ForkObligation>> {
         let mut obligations = Vec::new();
-        self.scan_until(|_, phase| {
+        self.scan_until(|key, phase| {
             if let Some(owed) = phase.physical_obligations() {
-                obligations.extend(owed.values().cloned());
+                obligations.extend(owed.values().cloned().map(|upload| ForkObligation {
+                    attempt: key.clone(), upload,
+                }));
             }
             false
         }).await?;
@@ -430,6 +439,7 @@ impl ForkStaging {
         let mut continuation = None;
         loop {
             let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
+            if page.len() > 128 { return Err(staging_pending()); }
             cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
             for key in &page {
                 if let Some(row) = self.register.read(key).await?
@@ -533,8 +543,8 @@ mod tests {
         struct PendingSettler;
         #[async_trait::async_trait]
         impl ForkUploadSettler for PendingSettler {
-            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
-                Ok(UploadReceipt { upload: upload.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending) })
+            async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
+                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending) })
             }
         }
 
@@ -582,7 +592,7 @@ mod tests {
         assert!(!closed.value.has_open_writers());
         assert!(closed.value.has_physical_obligations());
         assert!(closed.value.has_writers());
-        assert_eq!(staging.physical_obligations().await.unwrap(), vec![attached.clone()]);
+        assert_eq!(staging.physical_obligations().await.unwrap(), vec![staging.obligation(attempt, attached.clone()).unwrap()]);
         assert!(staging.settle_identified(attempt, &closed).await.is_err());
 
         // Late writer resolution of the last attached obligation discharges LogicallyClosed -> Finished atomically.
@@ -601,8 +611,8 @@ mod tests {
         struct Reply(UploadOutcome);
         #[async_trait::async_trait]
         impl ForkUploadSettler for Reply {
-            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
-                Ok(UploadReceipt { upload: upload.clone(), outcome: self.0 })
+            async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
+                Ok(UploadReceipt { obligation: obligation.clone(), outcome: self.0 })
             }
         }
 
@@ -625,7 +635,7 @@ mod tests {
         let pending = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::Unconfirmed));
         assert_eq!(reopen().drain(attempt, &pending).await.unwrap(),
             DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
-        assert_eq!(reopen().physical_obligations().await.unwrap(), vec![allocated]);
+        assert_eq!(reopen().physical_obligations().await.unwrap(), vec![reopen().obligation(attempt, allocated).unwrap()]);
         let released = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::AllocationReleased));
         assert_eq!(reopen().drain(attempt, &released).await.unwrap(), DrainOutcome::Finished);
         assert!(writer.finish().await.is_err());
@@ -650,7 +660,7 @@ mod tests {
         struct Interrupted(tokio::sync::Notify);
         #[async_trait::async_trait]
         impl ForkUploadSettler for Interrupted {
-            async fn settle_fork_upload(&self, _: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
+            async fn settle_fork_upload(&self, _: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
                 self.0.notify_one();
                 std::future::pending().await
             }
@@ -659,13 +669,14 @@ mod tests {
         struct Provider;
         #[async_trait::async_trait]
         impl ForkUploadSettler for Provider {
-            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
+            async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
+                let upload = obligation.upload();
                 if upload.id.0.as_u128() == 1 {
                     return Err(rtdb_blob::error::Error::PermissionDenied {
                         key: upload.key.to_string(), message: "cancel denied".into(),
                     });
                 }
-                Ok(UploadReceipt { upload: upload.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed) })
+                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed) })
             }
         }
 
@@ -689,10 +700,18 @@ mod tests {
         assert!(reopen().drain(attempt, &Provider).await.is_err());
         let left = reopen().physical_obligations().await.unwrap();
         assert_eq!(left.len(), 3);
-        let mut wrong = left[0].clone();
-        wrong.fence = left[1].fence.clone();
+        let mut wrong = left[0].upload.clone();
+        wrong.fence = left[1].upload.fence.clone();
         assert!(reopen().resolve(attempt, &wrong).await.is_err());
-        let held = &left[1];
+        let held = left[1].upload();
+        for other in [
+            reopen().obligation(Uuid::from_u128(9), held.clone()).unwrap(),
+            ForkStaging::new(&store, "domain", db(8)).unwrap().obligation(attempt, held.clone()).unwrap(),
+            ForkStaging::new(&store, "foreign", db(7)).unwrap().obligation(attempt, held.clone()).unwrap(),
+        ] {
+            let receipt = Provider.settle_fork_upload(&other).await.unwrap();
+            assert!(receipt.into_outcome(&left[1]).is_none());
+        }
         let other_token = ForkUploadToken::mint(
             held.id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), vec![99],
         );
@@ -702,8 +721,8 @@ mod tests {
             ForkUpload { digest: [0; 32], ..held.clone() },
             ForkUpload { length: 2, ..held.clone() },
         ] {
-            let receipt = Provider.settle_fork_upload(held).await.unwrap();
-            assert!(receipt.into_outcome(&changed).is_none());
+            let receipt = Provider.settle_fork_upload(&left[1]).await.unwrap();
+            assert!(receipt.into_outcome(&reopen().obligation(attempt, changed.clone()).unwrap()).is_none());
             assert!(reopen().resolve(attempt, &changed).await.is_err());
         }
         assert_eq!(reopen().physical_obligations().await.unwrap(), left);

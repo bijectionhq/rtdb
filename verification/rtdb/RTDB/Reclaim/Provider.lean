@@ -645,6 +645,100 @@ theorem payment_witness (d : Debt) (t : Nat) :
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
   simp [Debt.paid, List.any_eq_true, resolve_turn]
 
+-- Trials record the order in which the register actually linearized each
+-- attempted replacement. A stale base is refused, regardless of reply order.
+theorem Debt.paid_later {d : Debt} {t u : Nat} (later : t ≤ u)
+    (paid : d.paid t = true) : d.paid u = true := by
+  obtain ⟨trial, found, time, exactSlot⟩ := (payment_witness d t).mp paid
+  exact (payment_witness d u).mpr ⟨trial, found, Nat.le_trans time later, exactSlot⟩
+
+theorem Debt.conservation (d : Debt) {t u : Nat} (later : t ≤ u) :
+    d.paid u = false ↔ d.paid t = false ∧
+      ¬ ∃ trial ∈ d.trials, t < trial.1 ∧ trial.1 ≤ u ∧
+        removes d.handle d.slot trial.2 = true := by
+  constructor
+  · intro unpaid
+    constructor
+    · cases prior : d.paid t with
+      | false => rfl
+      | true => rw [Debt.paid_later later prior] at unpaid; contradiction
+    · rintro ⟨trial, mem, _, time, yes⟩
+      have paid := (payment_witness d u).mpr
+        ⟨trial, mem, time, (resolve_turn _ _ _).mp yes⟩
+      rw [paid] at unpaid
+      contradiction
+  · rintro ⟨prior, none⟩
+    cases paid : d.paid u with
+    | false => rfl
+    | true =>
+      obtain ⟨trial, mem, time, evidence⟩ := (payment_witness d u).mp paid
+      by_cases after : t < trial.1
+      · apply False.elim
+        apply none
+        exact ⟨trial, mem, after, time, (resolve_turn _ _ _).mpr evidence⟩
+      · rw [(payment_witness d t).mpr ⟨trial, mem, by omega, evidence⟩] at prior
+        contradiction
+
+-- A finite family after all admissions and custody transitions have closed.
+-- Count each slot once, even if a changing listing repeats a register.
+def remaining (family : List Debt) (t : Nat) :=
+  family.filter fun d => !d.paid t
+
+theorem remaining_cons (d : Debt) (ds : List Debt) (t : Nat) :
+    (remaining (d :: ds) t).length =
+      (remaining ds t).length + (if d.paid t then 0 else 1) := by
+  cases h : d.paid t <;> simp [remaining, h]
+
+theorem remaining_shrinks (family : List Debt) {t u : Nat} (later : t ≤ u) :
+    (remaining family u).length ≤ (remaining family t).length ∧
+    (∀ d ∈ family, d.paid t = false → d.paid u = true →
+      (remaining family u).length < (remaining family t).length) := by
+  induction family with
+  | nil => simp [remaining]
+  | cons d ds ih =>
+    have head : (if d.paid u then 0 else 1) ≤ (if d.paid t then 0 else 1) := by
+      cases a : d.paid t with
+      | false => cases d.paid u <;> decide
+      | true => simp [Debt.paid_later later a]
+    simp only [remaining_cons]
+    constructor
+    · exact Nat.add_le_add ih.1 head
+    · intro other member old new
+      rcases List.mem_cons.mp member with same | tail
+      · subst other
+        simpa [old, new] using Nat.lt_succ_of_le ih.1
+      · have less := ih.2 other tail old new
+        omega
+
+-- One window is a bound on *joint* service, including reread and CAS.
+-- Fair scheduling alone does not provide it. Siblings may finish in any order.
+theorem bounded_settlement (family : List Debt) (start window : Nat)
+    (service : ∀ t ≥ start, remaining family t ≠ [] →
+      ∃ d ∈ family, d.paid t = false ∧ ∃ trial ∈ d.trials,
+        t < trial.1 ∧ trial.1 ≤ t + window ∧ Service d.handle d.slot trial.2) :
+    remaining family (start + (remaining family start).length * window) = [] := by
+  have bound (n : Nat) : ∀ t ≥ start, (remaining family t).length ≤ n →
+      remaining family (t + n * window) = [] := by
+    induction n with
+    | zero =>
+      intro t _ size
+      simpa using size
+    | succ n ih =>
+      intro t reached size
+      rw [Nat.succ_mul, Nat.add_comm (n * window), ← Nat.add_assoc]
+      apply ih (t + window) (by omega)
+      have step := remaining_shrinks family (t := t) (u := t + window) (by omega)
+      by_cases empty : remaining family t = []
+      · have le := step.1
+        rw [empty, List.length_nil] at le
+        omega
+      obtain ⟨d, member, old, trial, mem, _, time, useful⟩ := service t reached empty
+      have paid := (payment_witness d (t + window)).mpr
+        ⟨trial, mem, time, (resolve_turn _ _ _).mp useful.pays⟩
+      have drop := step.2 d member old paid
+      omega
+  exact bound _ start (Nat.le_refl _) (Nat.le_refl _)
+
 -- Before the drain CAS (or a successful empty finish), even an empty
 -- Writing or Draining row holds. Afterwards only the unpaid set matters.
 -- A time beyond the observed prefix represents an unreached transition.
@@ -674,9 +768,7 @@ theorem continuous_writer {a : Attempt} {t u : Nat} (started : a.writing ≤ t)
     cases paid : d.paid t with
     | false => rfl
     | true =>
-      obtain ⟨trial, found, time, exactSlot⟩ := (payment_witness d t).mp paid
-      have later := (payment_witness d u).mpr ⟨trial, found, Nat.le_trans time earlier, exactSlot⟩
-      rw [later] at unpaid
+      rw [Debt.paid_later earlier paid] at unpaid
       contradiction
 
 abbrev Attempts := Nat → Kernel.Db → Nat → Option Attempt
@@ -780,21 +872,57 @@ def sibling : Handle := { original with operation := 10, generation := 11 }
 -- after cancellation stalled. A different reservation wins the first CAS.
 -- The final fence pays the sibling only on the later scan.
 def debtRow : Attempt := ⟨2, 6, [
-  ⟨original, true, [(8, owned original .refused), (10, owned original .appliedReplyLost)]⟩,
+  ⟨original, true, [(7, owned original .interrupted),
+    (8, owned original .refused), (10, owned original .appliedReplyLost)]⟩,
   ⟨sibling, true, [
     (9, ⟨.attached sibling, .readBack .allocationReleased true true, some (.attached sibling), .interrupted⟩),
+    (11, ⟨.attached sibling, openReply sibling original (.concurrent original),
+      some (.attached sibling), .interrupted⟩),
+    (12, ⟨.attached { sibling with attempt := 1 }, .readBack .fenced true true,
+      some (.attached sibling), .interrupted⟩),
     (13, ⟨.attached sibling, .readBack .fenced true true, some (.attached sibling), .applied⟩)]⟩]⟩
+
+-- B sorts before page one's id 2. B entered after an interrupted pre-close
+-- scan started, then paid before A. C announces after retirement and fails
+-- the marker check. Its empty Writing row may still cause a positive scan.
+def behind : Handle := { original with attempt := 1, operation := 12, generation := 13 }
+def earlier : Attempt := ⟨3, 5, [⟨behind, true, [(7, ⟨.attached behind,
+  .readBack .fenced true true, some (.attached behind), .applied⟩)]⟩]⟩
+def late : Attempt := ⟨9, 11, []⟩
 
 def book : Attempts := fun domain child id =>
   if domain = 3 ∧ child = 1 then
-    if id = 2 then some ⟨1, 7, []⟩ else if id = 4 then some debtRow else none
+    if id = 0 then some late else if id = 1 then some earlier else
+    if id = 2 then some ⟨1, 2, []⟩ else if id = 4 then some debtRow else none
   else none
 
-def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop none with tombstone := true }
+-- Database 1 denotes CHILD. The previously checked successor 77 is
+-- historical here. A recorded loss uses no successor test in the swept arm.
+def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop none with
+  ending := ⟨1, 8, .lost 77⟩, tombstone := true, parent := some 42 }
 def first : Page := ⟨3, 1, [(2, 8)], some 77⟩
 def second : Page := ⟨3, 1, [(4, 11)], none⟩
 def restart : Page := ⟨3, 1, [(4, 14)], none⟩
+def finalPage : Page := ⟨3, 1, [(4, 17)], none⟩
 def short : List Page := [{ first with next := none }]
+
+-- A terminal driver discards all navigation at process loss. The evidence
+-- function is the authoritative inventory read at the indicated position.
+def postScan (pages : List Page) (inventory : Nat → Kernel.Evidence)
+    (sample : Nat) : Option Kernel.Verdict :=
+  if (reads pages).all (fun r => decide (r.2 < sample)) then
+    terminal book 3 pages (inventory sample)
+  else none
+
+def inventoryAt (t : Nat) : Kernel.Evidence :=
+  { e with remainingObjects := decide (2 ≤ t ∧ t < 16) }
+
+theorem fresh_inventory :
+    postScan [first] inventoryAt 9 = none ∧
+    postScan [restart] inventoryAt 1 = none ∧
+    postScan [restart] inventoryAt 15 = some .sweep ∧
+    postScan [finalPage] inventoryAt 18 = some (.gone 1) := by
+  decide
 
 theorem changed_page :
     terminal book 3 [first] e = none ∧
@@ -829,24 +957,64 @@ theorem misplaced :
 
 theorem restarted_grant :
     ∀ d ∈ debtRow.uploads, d.atKey 3 1 4 ∧
-      ∃ trial ∈ d.trials, trial.1 ≤ 14 ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ 17 ∧
       trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
-  have listed : Covers book 3 1 [restart] 12 14 := by
+  have listed : Covers book 3 1 [finalPage] 16 17 := by
     intro id a row live
-    by_cases earlier : id = 2
-    · have eq : (⟨1, 7, []⟩ : Attempt) = a := by simpa [book, earlier] using row
-      subst a
-      have held := live 12 (by decide) (by decide)
-      simp [Attempt.blocks] at held
     by_cases current : id = 4
     · subst id
-      exact ⟨14, by decide, by decide, by decide⟩
-    simp [book, earlier, current] at row
-  exact (grant_requires_payments (book := book) (domain := 3) (pages := [restart])
-    (start := 12) (stop := 14) (e := e) (db := 1) (f := ⟨4,5,16⟩)
+      exact ⟨17, by decide, by decide, by decide⟩
+    have held := live 16 (by decide) (by decide)
+    by_cases c : id = 0
+    · subst id
+      have eq : late = a := Option.some.inj row
+      rw [← eq] at held
+      exact False.elim ((by decide : late.blocks 16 ≠ true) held)
+    by_cases b : id = 1
+    · subst id
+      have eq : earlier = a := Option.some.inj row
+      rw [← eq] at held
+      exact False.elim ((by decide : earlier.blocks 16 ≠ true) held)
+    by_cases prior : id = 2
+    · subst id
+      have eq : (⟨1, 2, []⟩ : Attempt) = a := Option.some.inj row
+      rw [← eq] at held
+      simp [Attempt.blocks] at held
+    simp [book, c, b, prior, current] at row
+  have fresh : terminal book 3 [finalPage] (inventoryAt 18) = some (.gone 1) :=
+    fresh_inventory.2.2.2
+  exact (grant_requires_payments (book := book) (domain := 3) (pages := [finalPage])
+    (start := 16) (stop := 17) (e := inventoryAt 18) (db := 1) (f := ⟨4,5,19⟩)
     (id := 4) (a := debtRow) (first := 3) (second := 3) (third := 3)
-    (by decide) (by decide) listed (by decide) rfl keyed (by simp [passes])).2
+    (by decide) (by decide) listed fresh rfl keyed (by simp [passes])).2
+
+def residual (t : Nat) :=
+  (remaining (earlier.uploads ++ debtRow.uploads) t).map Debt.handle
+
+theorem interrupted_family :
+    residual 6 = [behind, original, sibling] ∧
+    residual 7 = [original, sibling] ∧ residual 9 = [original, sibling] ∧
+    residual 10 = [sibling] ∧ residual 12 = [sibling] ∧ residual 13 = [] ∧
+    terminal book 3 [⟨3, 1, [(2, 2)], some 71⟩] { e with tombstone := false } = none ∧
+    terminal book 3 [⟨3, 1, [(1, 6)], some 72⟩, second] e =
+      some (.await .forkStagingActive) ∧
+    late.blocks 10 = true ∧ late.blocks 11 = false ∧
+    terminal book 3 [restart] { e with lineageHolds := true } = some .sweep ∧
+    terminal book 3 [restart] { e with coverage := .unknown } = some .sweep := by
+  decide
+
+-- A receipt for an equal slot in a different register cannot pay.
+-- Model a landed outcome to isolate the scope check from transport errors.
+theorem wrong_attempt (h wrong : Handle) (different :
+    wrong.domain ≠ h.domain ∨ wrong.child ≠ h.child ∨ wrong.attempt ≠ h.attempt) :
+    removes h (.attached h)
+      ⟨.attached wrong, .readBack .fenced true true, some (.attached h), .applied⟩ = false := by
+  have mismatch : wrong ≠ h := by
+    intro same
+    subst wrong
+    simp at different
+  simp [removes, mismatch]
 
 theorem late_attempt :
     ¬ passes ⟨4,5,12⟩ 9 10 11 12 ∧ ¬ passes ⟨4,5,12⟩ 14 15 16 17 := by

@@ -27,7 +27,7 @@ use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKe
 use rtdb_store::{
     ExpectedObject, ObjectRead, StoredObject, UploadStaging, digest_mismatch, sha256,
     wrong_size,
-    fork_upload::{ForkUpload, ForkUploadSettler, UploadReceipt, staging::WritingForkStaging},
+    fork_upload::{ForkObligation, ForkUploadSettler, UploadReceipt, staging::WritingForkStaging},
 };
 use rtdb_blob::{
     CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
@@ -1235,8 +1235,8 @@ impl ScanWindow {
 
 #[async_trait]
 impl ForkUploadSettler for UnitStore {
-    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadReceipt> {
-        upload.settle(&self.inner.units).await
+    async fn settle_fork_upload(&self, obligation: &ForkObligation) -> Result<UploadReceipt> {
+        obligation.settle(&self.inner.units).await
     }
 }
 

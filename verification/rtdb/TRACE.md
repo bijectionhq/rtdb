@@ -488,7 +488,12 @@ BlobStore leaves bind transfer and completion replies to the native token and ex
 UnitSpace opens ForkReply before using the outcome.
 Fork.foreign_native_unpaid and completion_needs_request cover cross-operation replies, while attached_discharge_is_exact consumes Logkeeper.MutationSettlement.authorized_discharge.
 Only an unsent allocation can rely on allocation release alone.
-ForkUpload::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.
+ForkObligation::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.
+ForkStaging::scan_until visits at most 128 keys per page and may require arbitrarily many pages.
+Fork.Debt.conservation and Fork.Pages.interrupted_family retain each unpaid sibling across interrupted scans and a lost successful reply.
+Fork.Pages.fresh_inventory requires a fresh observation after scanning.
+Fork.bounded_settlement charges one joint provider, readback and CAS window per remaining obligation in a fixed family.
+Permanent uncertainty has no such bound.
 Fork.resolve_turn, exact_removal and readback_payment require that receipt, provider evidence, a matching current slot and actual CAS landing.
 Fork.foreign_or_stale, sibling_survives and restart_payment separate interruption before replacement from loss of the reply after replacement.
 unit-store/tests/fork_staging.rs interrupts the provider read and the register reply, then returns the paid sibling’s actual receipt to drain.

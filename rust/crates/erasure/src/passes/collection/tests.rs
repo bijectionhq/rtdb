@@ -903,7 +903,7 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     use rtdb_blob::{ForkUploadId, sha256};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
     use rtdb_store::{
-        fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{DrainOutcome, ForkStaging}},
+        fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{DrainOutcome, ForkStaging}},
         register::{Db, RegisterStore},
     };
     use rtdb_unit_store::publication::claims::Claimant;
@@ -913,8 +913,8 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
 
     #[async_trait::async_trait]
     impl ForkUploadSettler for PaySibling<'_> {
-        async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
-            let receipt = self.2.settle_fork_upload(upload).await?;
+        async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
+            let receipt = self.2.settle_fork_upload(obligation).await?;
             assert_eq!(self.0.drain(self.1, self.2).await.unwrap(),
                 DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
             Ok(receipt)
@@ -964,7 +964,7 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
         DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
     let remaining = reopen().physical_obligations().await.unwrap();
     assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].id, ForkUploadId(Uuid::from_u128(133)));
+    assert_eq!(remaining[0].upload().id, ForkUploadId(Uuid::from_u128(133)));
     assert!(!reopen().has_open_writers().await.unwrap());
     assert_eq!(observe().await.unwrap(), held);
     assert!(matches!(reclamation.forget_ended(CHILD, None).await.unwrap().1,

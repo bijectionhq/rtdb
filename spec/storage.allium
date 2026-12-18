@@ -127,7 +127,11 @@
 -- S3 NoSuchUpload after abort and Azure local allocation release prove no empty allocation remains.
 -- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.
 -- For Attached, AllocationReleased and Unconfirmed both leave a racing write possible.
--- ForkUpload::settle binds allocation release or Logkeeper CancelSettlement to the full reserved slot in a single-use UploadReceipt.
+-- ForkObligation pairs the validated domain, child and attempt register key with the full upload slot.
+-- ForkObligation::settle binds allocation release or Logkeeper CancelSettlement to that pair in a single-use UploadReceipt.
+-- Changing the attempt key alone invalidates the receipt even for a byte-for-byte identical slot.
+-- The reservation revision and the queue generation may change while this obligation remains due.
+-- The closed-only diagnostic retains the register key on each entry and never supplies negative disposal evidence.
 -- Each native leaf binds transfer, cancellation and completion replies to the exact token before any decorator forwards them.
 -- Transfer and completion also bind the supplied digest and length even when the lookup misses or the provider reports no digest.
 -- UnitSpace checks the reply before using any outcome, including the cancellation needed to converge on an occupied object.

@@ -2426,11 +2426,15 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "only full child page exhaustion clears staging",
+            "if page.len() > 128 { return Err(staging_pending()); }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "only full child page exhaustion clears staging",
             "continuation = Some(next);", ("return Ok(false);",),
         )
         self.check_rejected_replacements(
             shell, "settlement evidence is scoped to the complete allocation or attachment",
-            "&self.upload == expected", ("self.upload.digest == expected.digest",),
+            "&self.obligation == expected", ("self.obligation.upload == expected.upload",),
         )
         self.check_rejected_replacements(
             shell, "retirement keeps upload tags while fork staging is unresolved",

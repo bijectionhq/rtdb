@@ -19,7 +19,7 @@ use rtdb_layout::FIXED;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{
-        ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome, UploadReceipt,
+        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome, UploadReceipt,
         staging::{DrainOutcome, ForkStaging, ForkStagingPhase},
     },
     register::{Db, RegisterStore},
@@ -406,8 +406,11 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
-    let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
+    let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain",
+        Db(Uuid::from_u128(0x6666))).unwrap();
+    let scope = |upload| staging.obligation(Uuid::from_u128(1), upload).unwrap();
     // 1. Lost success on an S3/Azure-like Unconfirmed provider: THIS exact upload landed,
     //    so completed_fork proves Owned -> settle_fork_upload resolves Committed (not stuck Pending).
     let owned_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/owned").unwrap();
@@ -438,9 +441,11 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(owned_token),
     };
+    let owned_upload = scope(owned_upload);
     assert!(matches!(units.settle_fork_upload(&owned_upload).await, Err(Error::CorruptUnit { .. })));
     misdirect.store(false, Ordering::SeqCst);
-    let stale = ForkUpload { fence: ForkUploadFence::Attached(other_native), ..owned_upload.clone() };
+    let stale = ForkUpload { fence: ForkUploadFence::Attached(other_native), ..owned_upload.upload().clone() };
+    let stale = scope(stale);
     assert!(units.settle_fork_upload(&owned_upload).await.unwrap().into_outcome(&stale).is_none());
     assert_eq!(
         units.settle_fork_upload(&owned_upload).await.unwrap().into_outcome(&owned_upload).unwrap(),
@@ -459,6 +464,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(racing_token),
     };
+    let racing_upload = scope(racing_upload);
     assert_eq!(
         units.settle_fork_upload(&racing_upload).await.unwrap().into_outcome(&racing_upload).unwrap(),
         UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending),
@@ -492,6 +498,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         digest: sha256(&bytes),
         fence: ForkUploadFence::Attached(rival_token),
     };
+    let rival_upload = scope(rival_upload);
     blob.create(&full_rival, Bytes::from_static(b"rival-sealed-bytes-mismatch!")).await.unwrap();
     assert_eq!(
         units.settle_fork_upload(&rival_upload).await.unwrap().into_outcome(&rival_upload).unwrap(),
@@ -506,7 +513,10 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, _) = blob.open_with_retirement(&root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
-    let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain",
+        Db(Uuid::from_u128(0x8888))).unwrap();
+    let scope = |upload| staging.obligation(Uuid::from_u128(1), upload).unwrap();
     let payload = Bytes::from_static(b"fenced-matrix-sealed-bytes");
     let expected = ExpectedObject { sha256: sha256(&payload), length: Some(payload.len() as u64) };
 
@@ -517,6 +527,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t1 = blob.allocate_fork(&f1, id1, payload.len() as u64).await.unwrap();
     blob.transfer_fork(&t1, StagePayload::Bytes(payload.clone()), expected).await.unwrap();
     let u1 = ForkUpload { id: id1, key: k1, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t1) };
+    let u1 = scope(u1);
     assert_eq!(
         units.settle_fork_upload(&u1).await.unwrap().into_outcome(&u1).unwrap(),
         UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed),
@@ -529,6 +540,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t2 = blob.allocate_fork(&f2, id2, payload.len() as u64).await.unwrap();
     blob.create(&f2, payload.clone()).await.unwrap();
     let u2 = ForkUpload { id: id2, key: k2, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t2) };
+    let u2 = scope(u2);
     assert_eq!(
         units.settle_fork_upload(&u2).await.unwrap().into_outcome(&u2).unwrap(),
         UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::ConvergedOther),
@@ -541,6 +553,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let t3 = blob.allocate_fork(&f3, id3, payload.len() as u64).await.unwrap();
     blob.create(&f3, Bytes::from_static(b"different-length-rival")).await.unwrap();
     let u3 = ForkUpload { id: id3, key: k3, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t3) };
+    let u3 = scope(u3);
     assert_eq!(
         units.settle_fork_upload(&u3).await.unwrap().into_outcome(&u3).unwrap(),
         UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Conflict),
@@ -552,6 +565,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let id4 = ForkUploadId(Uuid::from_u128(0x8884));
     let t4 = blob.allocate_fork(&f4, id4, payload.len() as u64).await.unwrap();
     let u4 = ForkUpload { id: id4, key: k4, length: payload.len() as u64, digest: sha256(&payload), fence: ForkUploadFence::Attached(t4) };
+    let u4 = scope(u4);
     assert_eq!(
         units.settle_fork_upload(&u4).await.unwrap().into_outcome(&u4).unwrap(),
         UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Abandoned),
@@ -571,6 +585,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         paid: Arc<Notify>,
         before_payment: Arc<Notify>,
         resume_payment: Arc<Notify>,
+        oversized: Arc<AtomicBool>,
         pause_page: Arc<AtomicBool>,
         between_pages: Arc<Notify>,
         resume_page: Arc<Notify>,
@@ -605,7 +620,13 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
                 self.between_pages.notify_one();
                 self.resume_page.notified().await;
             }
-            self.inner.list_page(prefix, continuation, limit.min(1), ctx).await
+            let mut page = self.inner.list_page(prefix, continuation, limit.min(1), ctx).await?;
+            if self.oversized.swap(false, Ordering::SeqCst) {
+                let first = page.entries[0].clone();
+                page.entries.resize(limit + 1, first);
+                page.next = None;
+            }
+            Ok(page)
         }
         async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
         async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
@@ -657,6 +678,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let resume_payment = Arc::new(Notify::new());
     let between_pages = Arc::new(Notify::new());
     let resume_page = Arc::new(Notify::new());
+    let oversized = Arc::new(AtomicBool::new(false));
     let pause_page = Arc::new(AtomicBool::new(false));
     let (opened, _) = blob
         .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider {
@@ -664,6 +686,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
             foreign_completion: foreign_completion.clone(),
             pause_payment: AtomicBool::new(false), lose_retry_reply: AtomicBool::new(false), paid: paid.clone(),
             before_payment: before_payment.clone(), resume_payment: resume_payment.clone(),
+            oversized: oversized.clone(),
             pause_page: pause_page.clone(), between_pages: between_pages.clone(), resume_page: resume_page.clone(),
         }))
         .unwrap();
@@ -710,6 +733,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let sibling_token = blob.allocate_fork(&full_delayed, sibling.id, sibling.length).await.unwrap();
     let allocated = writer.record_allocation(&sibling, sibling_token).await.unwrap();
     let sibling = writer.authorize(&allocated).await.unwrap();
+    let sibling = staging.obligation(attempt, sibling).unwrap();
+    let attached = staging.obligation(attempt, attached).unwrap();
 
     staging.close_expired(attempt, 51).await.unwrap();
     assert_eq!(
@@ -741,6 +766,39 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     );
     assert!(restarted.has_writers().await.unwrap());
 
+    let first = Uuid::from_u128(0x9980);
+    restarted.start(restarted.prepare(first, 50).await.unwrap()).await.unwrap().finish().await.unwrap();
+    oversized.store(true, Ordering::SeqCst);
+    assert!(restarted.has_writers().await.is_err());
+    let behind = Uuid::from_u128(0x9971);
+    pause_page.store(true, Ordering::SeqCst);
+    let earlier = {
+        let mut partial = std::pin::pin!(restarted.physical_obligations());
+        tokio::select! {
+            result = &mut partial => panic!("scan ended before interruption {result:?}"),
+            _ = between_pages.notified() => {}
+        }
+        let writer = restarted.start(restarted.prepare(behind, 50).await.unwrap()).await.unwrap();
+        let intent = ForkUpload { id: ForkUploadId(Uuid::from_u128(0x9905)), ..delayed_unarmed.clone() };
+        writer.admit(&intent).await.unwrap();
+        let native = blob.allocate_fork(&full_delayed, intent.id, intent.length).await.unwrap();
+        let allocated = writer.record_allocation(&intent, native).await.unwrap();
+        let earlier = writer.authorize(&allocated).await.unwrap();
+        writer.abort().await.unwrap();
+        assert_eq!(restarted.drain(behind, &units).await.unwrap(),
+            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+        restarted.obligation(behind, earlier).unwrap()
+    };
+    let reopened = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+    assert_ne!(earlier.attempt(), attached.attempt());
+    assert_eq!(reopened.physical_obligations().await.unwrap(),
+        vec![earlier, attached.clone(), sibling.clone()]);
+    fence.store(true, Ordering::SeqCst);
+    assert_eq!(reopened.drain(behind, &units).await.unwrap(), DrainOutcome::Finished);
+    fence.store(false, Ordering::SeqCst);
+    let paid_earlier = reopened.observe_identified(behind).await.unwrap().unwrap();
+    reopened.settle_identified(behind, &paid_earlier).await.unwrap();
+
     stall.store(true, Ordering::SeqCst);
     tokio::select! {
         result = restarted.drain(attempt, &units) => panic!("unexpected completed visit {result:?}"),
@@ -748,7 +806,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     }
     let resumed = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
     let closed = resumed.observe(attempt).await.unwrap().unwrap();
-    assert!(matches!(closed.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.id));
+    assert!(matches!(closed.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.upload().id));
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![attached.clone(), sibling.clone()]);
 
     let expected = ExpectedObject { sha256: sha256(&delayed_bytes), length: Some(delayed_bytes.len() as u64) };
@@ -771,7 +829,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     }
     let resumed = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
     let row = resumed.observe(attempt).await.unwrap().unwrap();
-    assert!(matches!(row.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.id));
+    assert!(matches!(row.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.upload().id));
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     assert!(resumed.drain(attempt, &units).await.is_err());
     stall.store(false, Ordering::SeqCst);
@@ -781,10 +839,10 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     *foreign_completion.lock().unwrap() = None;
 
-    struct Misrouted<'a>(&'a UnitStore, &'a ForkUpload);
+    struct Misrouted<'a>(&'a UnitStore, &'a ForkObligation);
     #[async_trait::async_trait]
     impl ForkUploadSettler for Misrouted<'_> {
-        async fn settle_fork_upload(&self, _: &ForkUpload) -> Result<UploadReceipt> {
+        async fn settle_fork_upload(&self, _: &ForkObligation) -> Result<UploadReceipt> {
             self.0.settle_fork_upload(self.1).await
         }
     }
@@ -793,12 +851,10 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     assert_eq!(resumed.drain(attempt, &units).await.unwrap(),
         DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
-    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling]);
+    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     assert!(writer.finish().await.is_err());
     assert!(resumed.has_writers().await.unwrap());
 
-    let first = Uuid::from_u128(0x9980);
-    resumed.start(resumed.prepare(first, 50).await.unwrap()).await.unwrap().finish().await.unwrap();
     let old = resumed.observe_identified(first).await.unwrap().unwrap();
     pause_page.store(true, Ordering::SeqCst);
     let mut scan = std::pin::pin!(resumed.has_writers());
@@ -812,6 +868,9 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     resume_page.notify_one();
     assert!(scan.await.unwrap());
     fence.store(true, Ordering::SeqCst);
+    let wrong_attempt = resumed.obligation(late, sibling.upload().clone()).unwrap();
+    assert!(resumed.drain(attempt, &Misrouted(&units, &wrong_attempt)).await.is_err());
+    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling]);
     assert_eq!(resumed.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
     assert!(resumed.has_writers().await.unwrap());
     late_writer.finish().await.unwrap();

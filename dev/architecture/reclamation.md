@@ -36,6 +36,16 @@ The listing must include continuously present keys despite concurrent deletion o
 Pages request 128 entries, with a retained set of continuation tokens for cycle refusal.
 The total work depends on all returned attempts, including finished rows awaiting cleanup.
 The due worker settles one operation independently of the scan, with at most 64 slots per attempt and a five-second provider wait per reservation.
+Closed-attempt diagnostics carry the full register key with every upload, as does each provider receipt.
+The key fixes domain, child and attempt while the slot fixes operation, native allocation generation, authority, target and bytes.
+A retimed invitation or a sibling's payment can change the queue generation or register revision without creating a new upload.
+A successful provider call alone leaves its slot owed until conditional removal lands.
+A lost removal reply requires observing the current register again.
+Only the full writer scan covers attempts still able to acquire more slots.
+An interrupted scan discards its cursor, and an oversized attempt page fails the observation.
+For a stable finite family with D residual slots, a winning exact removal of a still-unpaid slot in every W units of service while debt remains suffices to drain within D times W.
+The bound assumes response and durable replacement in the same visit, including contention, renewal and scheduling.
+The independent final scan still needs an uninterrupted window covering all pages and a fresh lineage, coverage, root and inventory observation.
 Expired time, completed inherited erases and a drained sibling cannot pay another handle.
 Claimed ordinary inputs wait for upload collection to resolve the claims, including log-tail coverage by a published registration or a durable checkpoint.
 A pending registration alone cannot discharge replay.

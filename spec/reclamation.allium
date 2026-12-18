@@ -398,6 +398,8 @@ rule DestroyDisposedGenerationSeries {
     -- A pre-fence writer remains visible until completion, including when a late attachment enters its open row during the scan.
     -- An attempt starting behind the cursor after the fence cannot pass storage admission.
     -- Provider pagination must cover every key continuously present across the scan even if settled entries disappear between pages.
+    -- An interrupted scan conveys no negative evidence even if it visited every previously known attempt.
+    -- Reject a returned attempt page larger than the requested 128 keys before sampling those rows.
     -- Restart at the first page on every verdict, including the final grant after sweeping.
     -- A parent releasing a pin keeps the child's tombstone until DisposalReady is durable even if birth and lineage are already absent.
     -- The scan sees the actual conditional replacement after restart, including a payment whose reply was lost.
