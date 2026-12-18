@@ -14,20 +14,13 @@ use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_ob
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
 /// A root object's presence or checkpoint alone is insufficient.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct RegisteredRetainedRoot {
     database: Uuid,
     through: Lsn,
     digest: [u8; 32],
     // A selected fork has stronger evidence than the catalog register alone.
-    reference: Option<Reference>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Reference {
-    root: [u8; 32],
-    chain: [u8; 32],
-    last_masking: Lsn,
+    reference: Option<logkeeper_contract::RootReference>,
 }
 
 impl RegisteredRetainedRoot {
@@ -57,7 +50,7 @@ impl RegisteredRetainedRoot {
     }
 
     /// Converts the provisional edge pin to a source only after rechecking K11's walk.
-    pub async fn pin_fork(self, store: &UnitStore, child: Uuid, now: i64) -> Result<()> {
+    pub async fn pin_fork(&self, store: &UnitStore, child: Uuid, now: i64) -> Result<()> {
         let target = (self.through.0, self.digest);
         loop {
             let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;
@@ -70,7 +63,7 @@ impl RegisteredRetainedRoot {
     }
 
     /// The selected fork cut must cover the floor of its root and the parent's floor at registration.
-    pub async fn check_fork_floor(self, store: &UnitStore, cut: Version, parent_floor: Version) -> Result<()> {
+    pub async fn check_fork_floor(&self, store: &UnitStore, cut: Version, parent_floor: Version) -> Result<()> {
         let (_, root) = self.image(store).await?;
         check_fork_floor(cut, Version(root.root_publish.writer_history_floor), parent_floor)
     }
@@ -83,36 +76,33 @@ impl RegisteredRetainedRoot {
             .map(|(through, digest)| Self { database, through: Lsn(through), digest, reference: None }))
     }
 
-    pub fn database(self) -> Uuid { self.database }
+    pub fn database(&self) -> Uuid { self.database }
 
     /// The catalog publication's physical position and digest.
-    pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
+    pub fn identity(&self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
     /// Resolve a fork by the root bytes it inherited even if a later publisher certified the same catalog.
-    pub fn at_checkpoint(self, checkpoint: &Checkpoint) -> Result<Self> {
+    pub fn at_checkpoint(&self, checkpoint: &Checkpoint) -> Result<Self> {
         if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
             return Err(unregistered());
         }
-        let reference = Reference { root: checkpoint.root, chain: checkpoint.chain, last_masking: checkpoint.last_masking };
-        if self.reference.is_some_and(|selected| selected != reference) {
+        let reference = checkpoint.reference();
+        if self.reference.as_ref().is_some_and(|selected| selected != &reference) {
             return Err(unregistered());
         }
-        Ok(Self { reference: Some(reference), ..self })
+        Ok(Self { reference: Some(reference), ..self.clone() })
     }
 
-    pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let named = self.reference.map_or(RootNamed::Catalog(self.digest), |r| RootNamed::Object(r.root));
+    pub async fn image(&self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
+        let named = self.reference.as_ref().map_or(RootNamed::Catalog(self.digest), RootNamed::Checkpoint);
         let image = object_at(store, self.database, self.through, named).await?;
         let root = self.bind(&image)?;
         Ok((image, root))
     }
 
-    pub fn bind(self, image: &ColdImage) -> Result<RootRef> {
+    pub fn bind(&self, image: &ColdImage) -> Result<RootRef> {
         image.require_owner(self.database)?;
-        if let Some(reference) = self.reference
-            && !image.basis.checkpoint().is_some_and(|cp| cp.root == reference.root
-                && cp.chain == reference.chain && cp.last_masking == reference.last_masking)
-        {
+        if let Some(reference) = &self.reference && !RootNamed::Checkpoint(reference).names(image)? {
             return Err(unregistered());
         }
         if let ColdRoot::Root(root) = image.decode()?
@@ -125,7 +115,7 @@ impl RegisteredRetainedRoot {
     }
 
     /// Opens the logical frontier of the registered image named by a birth checkpoint.
-    pub(super) async fn open_checkpoint_basis(self, store: &UnitStore, checkpoint: &Checkpoint) -> Result<OpenedBasis<ColdImage>> {
+    pub(super) async fn open_checkpoint_basis(&self, store: &UnitStore, checkpoint: &Checkpoint) -> Result<OpenedBasis<ColdImage>> {
         let (image, root) = self.at_checkpoint(checkpoint)?.image(store).await?;
         let publish = root.root_publish;
         let head = Cut::new(self.database.into_bytes(), publish.frontier.0);

@@ -6,7 +6,7 @@
       ],
       "note": "The single Home log verifies the checkpoint and catalog publication at the same physical position.",
       "require": {
-        "registered catalog identity stays on the Home publication physical line": "pub fn identity\\(self\\) -> \\(CatalogLsn, \\[u8; 32\\]\\)[\\s\\S]*?\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
+        "registered catalog identity stays on the Home publication physical line": "pub fn identity\\(&self\\) -> \\(CatalogLsn, \\[u8; 32\\]\\)[\\s\\S]*?\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       }
     },
     {

@@ -687,7 +687,7 @@ impl Forks<'_> {
 
     /// The checkpoint this database's root object at `through` carries, the one its flush took there, and the family
     /// erases that root still owes.
-    async fn root_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<(Checkpoint, Vec<AppliedClosure>)> {
+    async fn root_checkpoint(&self, registered: &RegisteredRetainedRoot) -> Result<(Checkpoint, Vec<AppliedClosure>)> {
         let (image, _) = registered.image(self.database.store.as_ref()).await?;
         let owed = image.decode()?.owed().to_vec();
         Ok((checkpoint(image)?, owed))
@@ -715,7 +715,7 @@ impl Forks<'_> {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
-            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.root)).await?;
+            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&durable.reference())).await?;
             if root_digest(&image.root) != durable.root || image.chain() != durable.chain || image.last_masking != durable.last_masking {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
@@ -795,7 +795,7 @@ impl Forks<'_> {
             {
                 return Err(Anomaly::gone("The fork parent has been disposed"));
             }
-            let (parent, owed) = self.root_checkpoint(registered).await?;
+            let (parent, owed) = self.root_checkpoint(&registered).await?;
             let (cap, exact, window) = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
             Ok(PinnedFork { parent, owed, cap, exact, window })
         }.await;
@@ -816,6 +816,7 @@ impl Forks<'_> {
             ForkFrom::Exact { position, time } => (BasisRequest::Exact(Version(position)), Some(time)),
             ForkFrom::Bitemporal { position: Some(position), system_time, .. } => (BasisRequest::Exact(Version(position)), system_time),
         };
+        let database = registered.database();
         let (head, publication, opened) = rtdb_fold_persisted::catalog::roots::open_fork_basis(
             registered, request, ceiling, &self.database.catalogs,
         ).await?;
@@ -825,7 +826,7 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
         rtdb_erase_ledger::retirement::require_lineage_basis(
-            self.database.store.as_ref(), &self.database.options.domain, registered.database(), version.0,
+            self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;
         let exact = (!matches!(from, ForkFrom::Head) || version != publication.frontier).then_some((version, time));
         Ok((opened.effective_cap(), exact, head.meta.readable_window()))

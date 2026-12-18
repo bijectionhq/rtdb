@@ -1063,6 +1063,7 @@ pub fn root_key_position(db: Uuid, key: &ObjectKey) -> Option<Lsn> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootNamed<'a> {
     Object(Digest32),
+    Checkpoint(&'a logkeeper_contract::RootReference),
     Catalog([u8; 32]),
     Publication(&'a RootPublish),
 }
@@ -1070,6 +1071,7 @@ pub enum RootNamed<'a> {
 impl RootNamed<'_> {
     fn names(self, image: &ColdImage) -> Result<bool> {
         Ok(match self {
+            Self::Checkpoint(reference) => image.basis.checkpoint().is_some_and(|cp| &cp.reference() == reference),
             Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish.root == digest),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
@@ -1254,7 +1256,7 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
 /// names. The parked head published that root, and a park or a wake that stopped before its register write left it
 /// pending. A checkpoint whose root object names no root of `db`'s own is malformed.
 pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked: &Checkpoint) -> Result<()> {
-    let image = object_at(store, db, parked.through, RootNamed::Object(parked.root)).await?;
+    let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let ColdRoot::Root(root) = image.decode()? else { return Err(malformed("a parked checkpoint names no published root")) };
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
         .add_root(db, epoch, (root.root_publish.through.0, root.root_publish.root), true).await?;
@@ -2028,6 +2030,10 @@ mod tests {
             let mut altered = checkpoint.clone();
             altered.chain[0] ^= 1;
             assert!(registered.at_checkpoint(&altered).unwrap().image(&store).await.is_err());
+            let mut changed = checkpoint.reference();
+            changed.last_masking = Lsn(1);
+            assert!(object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&changed)).await.is_err());
+            assert_eq!(object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&checkpoint.reference())).await.unwrap(), image);
             let mut object = image.object();
             object.basis = RootBasis::Checkpoint(Box::new(altered));
             assert!(RootObject::stored(db, &key, &object.encode().unwrap()).is_err());

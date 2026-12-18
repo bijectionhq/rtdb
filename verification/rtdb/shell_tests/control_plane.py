@@ -3442,13 +3442,13 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_and_lineage_use_the_selected_version_of_the_checked_root(self):
         for law, original, mutants in (
             ("a head birth takes the frontier only from the exact named checkpoint",
-             "Ok(basis.cut().version())",
+             "ForkCut::Head | ForkCut::DeclaredLoss { .. } => Ok(frontier)",
              ("Ok(Version(fork.at))",)),
             ("the registered source binds the checkpoint before opening the logical frontier",
              "checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through",
              ("checkpoint.through != self.through", "checkpoint.db.db.0 != self.database.as_u128()")),
             ("the registered source binds the checkpoint before opening the logical frontier",
-             "!checkpoint.names(&image.root)",
+             "!RootNamed::Checkpoint(reference).names(image)?",
              ("false",)),
             ("only a confirmed fork admits the successor order",
              "decide::successor_fork(birth, version, evidence.cut_time_micros)",

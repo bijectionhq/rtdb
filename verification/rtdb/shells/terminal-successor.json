@@ -14,7 +14,7 @@
       ],
       "note": "The source checkpoint authenticates its own physical position and the registered publication authenticates the selected version.",
       "require": {
-        "a head birth takes the frontier only from the exact named checkpoint": "ForkCut::Head \\| ForkCut::DeclaredLoss \\{ \\.\\. \\} => \\{\\s*let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis else \\{ return Err\\(retained::unregistered\\(\\)\\); \\};\\s*let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*Ok\\(basis\\.cut\\(\\)\\.version\\(\\)\\)"
+        "a head birth takes the frontier only from the exact named checkpoint": "let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis[\\s\\S]*?let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*let frontier = basis\\.cut\\(\\)\\.version\\(\\);[\\s\\S]*?ForkCut::Head \\| ForkCut::DeclaredLoss \\{ \\.\\. \\} => Ok\\(frontier\\)"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "the registered source binds the checkpoint before opening the logical frontier": "pub\\(super\\) async fn open_checkpoint_basis\\([\\s\\S]*?checkpoint\\.db\\.db\\.0 != self\\.database\\.as_u128\\(\\) \\|\\| checkpoint\\.through != self\\.through[\\s\\S]*?let \\(image, root\\) = self\\.image\\(store\\)\\.await\\?;\\s*if !checkpoint\\.names\\(&image\\.root\\)[\\s\\S]*?let head = Cut::new\\(self\\.database\\.into_bytes\\(\\), publish\\.frontier\\.0\\);[\\s\\S]*?history\\.open_basis\\(BasisSelector::Head, \\[\\], \\|_\\| Ok\\(\\(recorded_time, image\\)\\)\\)"
+        "the registered source binds the checkpoint before opening the logical frontier": "pub fn at_checkpoint\\([\\s\\S]*?checkpoint\\.db\\.db\\.0 != self\\.database\\.as_u128\\(\\) \\|\\| checkpoint\\.through != self\\.through[\\s\\S]*?let reference = checkpoint\\.reference\\(\\);[\\s\\S]*?!RootNamed::Checkpoint\\(reference\\)\\.names\\(image\\)\\?[\\s\\S]*?pub\\(super\\) async fn open_checkpoint_basis\\([\\s\\S]*?self\\.at_checkpoint\\(checkpoint\\)\\?\\.image\\(store\\)\\.await\\?;[\\s\\S]*?let head = Cut::new\\(self\\.database\\.into_bytes\\(\\), publish\\.frontier\\.0\\);[\\s\\S]*?history\\.open_basis\\(BasisSelector::Head, \\[\\], \\|_\\| Ok\\(\\(recorded_time, image\\)\\)\\)"
       }
     },
     {

@@ -104,7 +104,8 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
 /// landed and whose object did not.
 pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    match object_at(store, db, image.through, RootNamed::Object(root_digest(&image.root))).await {
+    let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
+    match object_at(store, db, image.through, RootNamed::Checkpoint(&checkpoint.reference())).await {
         Ok(_) => Ok(()),
         Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await,
         Err(error) => Err(error),

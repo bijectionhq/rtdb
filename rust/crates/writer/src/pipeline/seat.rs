@@ -1165,7 +1165,7 @@ impl SeatLifecycle<'_> {
                 }
                 let image = match fork.checkpoint_image(parent)? {
                     Some(image) => image,
-                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(parent.root)).await?,
+                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&parent.reference())).await?,
                 };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
