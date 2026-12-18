@@ -2442,38 +2442,315 @@ mod tests {
         assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
     }
 
+    /// Authentic test clock that signs real Ed25519 3-zone `SignedWitness` quorums
+    /// and feeds them through `DatabaseLog::over` -> `KeeperTime::witness_scope()`
+    /// so tests exercise the real production verification pipeline with zero legacy
+    /// `Witnessed` constructors or visibility overrides (F14-07).
+    struct AuthenticTestClock {
+        keepers: [(logkeeper_contract::KeeperId, logkeeper_contract::Zone, logkeeper_contract::Signer); 3],
+        clock_bounds: logkeeper_contract::ClockBounds,
+        raw_at_us: std::sync::atomic::AtomicI64,
+        next_nonce: std::sync::atomic::AtomicU64,
+    }
+
+    struct TestKeeperSigner<'a> {
+        id: logkeeper_contract::KeeperId,
+        signer: &'a logkeeper_contract::Signer,
+    }
+
+    impl logkeeper_contract::IdentitySigner for TestKeeperSigner<'_> {
+        fn node(&self) -> logkeeper_contract::NodeId {
+            logkeeper_contract::NodeId(self.id.0)
+        }
+
+        fn sign(
+            &self,
+            kind: logkeeper_contract::SignKind,
+            bytes: &[u8],
+        ) -> std::io::Result<logkeeper_contract::IdentitySignature> {
+            logkeeper_contract::IdentitySignature::new(
+                vec![self.signer.public_key().to_vec()],
+                logkeeper_contract::ED25519,
+                self.signer.sign(kind, bytes).to_vec(),
+            )
+        }
+    }
+
+    impl AuthenticTestClock {
+        fn new(clock_bounds: logkeeper_contract::ClockBounds) -> Self {
+            use logkeeper_contract::{KeeperId, Signer, Zone};
+            Self {
+                keepers: [
+                    (KeeperId(1), Zone::new("az1").unwrap(), Signer::from_seed(&[1u8; 32])),
+                    (KeeperId(2), Zone::new("az2").unwrap(), Signer::from_seed(&[2u8; 32])),
+                    (KeeperId(3), Zone::new("az3").unwrap(), Signer::from_seed(&[3u8; 32])),
+                ],
+                clock_bounds,
+                raw_at_us: std::sync::atomic::AtomicI64::new(0),
+                next_nonce: std::sync::atomic::AtomicU64::new(1),
+            }
+        }
+
+        fn set_target_lower(&self, lower_us: i64) {
+            let ahead = i64::try_from(self.clock_bounds.max_ahead_us).unwrap();
+            self.raw_at_us.store(lower_us + ahead, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    impl logkeeper_contract::IdentityVerifier for AuthenticTestClock {
+        fn replication(&self) -> logkeeper_contract::Replication {
+            logkeeper_contract::Replication::Standard
+        }
+
+        fn verify_identity(
+            &self,
+            keeper: logkeeper_contract::KeeperId,
+            _at_ms: u64,
+            kind: logkeeper_contract::SignKind,
+            bytes: &[u8],
+            signature: &logkeeper_contract::IdentitySignature,
+        ) -> Option<logkeeper_contract::Zone> {
+            let (_, zone, signer) = self.keepers.iter().find(|(id, _, _)| *id == keeper)?;
+            if signature.scheme != logkeeper_contract::ED25519 {
+                return None;
+            }
+            let sig = <&[u8; 64]>::try_from(signature.signature()).ok()?;
+            logkeeper_contract::verify_signature(&signer.public_key(), kind, bytes, sig)
+                .then(|| zone.clone())
+        }
+
+        fn verify_keeper_node(
+            &self,
+            _keeper: logkeeper_contract::KeeperId,
+            _cell: &logkeeper_contract::CellId,
+            _at_ms: u64,
+            _kind: logkeeper_contract::SignKind,
+            _bytes: &[u8],
+            _signature: &logkeeper_contract::IdentitySignature,
+        ) -> bool {
+            false
+        }
+
+        fn verify_caller(
+            &self,
+            _at_ms: u64,
+            _kind: logkeeper_contract::SignKind,
+            _bytes: &[u8],
+            _signature: &logkeeper_contract::IdentitySignature,
+        ) -> Option<logkeeper_contract::Caller> {
+            None
+        }
+    }
+
+    impl logkeeper_contract::Clock for AuthenticTestClock {
+        fn witness<'a>(
+            &'a self,
+            scope: &'a logkeeper_contract::Scope,
+        ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
+            let at_us = self.raw_at_us.load(std::sync::atomic::Ordering::Relaxed);
+            let seq = self.next_nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut nonce = [0u8; 32];
+            nonce[..8].copy_from_slice(&seq.to_be_bytes());
+            let answers: Vec<logkeeper_contract::SignedWitness> = self
+                .keepers
+                .iter()
+                .map(|(id, zone, signer)| {
+                    logkeeper_contract::SignedWitness::sign(
+                        &TestKeeperSigner { id: *id, signer },
+                        &scope.cell,
+                        zone,
+                        at_us,
+                        self.clock_bounds,
+                        &nonce,
+                    )
+                    .expect("valid Ed25519 witness signature")
+                })
+                .collect();
+            Box::pin(async move { Ok(logkeeper_contract::Witnessed::of(nonce, answers)) })
+        }
+    }
+
+    impl logkeeper_contract::Heads for AuthenticTestClock {
+        fn birth<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::Birth)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn retire_unborn(&self, _: logkeeper_contract::RetireUnborn)
+            -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::RetireUnbornOutcome>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn seal(&self, _: logkeeper_contract::SealEnvelope)
+            -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::Sealed>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn set_annex<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::HeadVersion, _: Bytes)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+    }
+
+    impl logkeeper_contract::HeadReads for AuthenticTestClock {
+        fn head<'a>(&'a self, _: &'a logkeeper_contract::DbRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn fresh<'a>(&'a self, _: &'a logkeeper_contract::DbRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Fresh>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn feed<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::Lsn, _: usize)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Feed>> {
+            unimplemented!("clock-only witness test harness")
+        }
+    }
+
+    impl logkeeper_contract::SegmentReads for AuthenticTestClock {
+        fn query<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn read<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn, _: usize)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn read_sealed<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint, _: logkeeper_contract::Lsn, _: usize)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn predecessor<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn genesis<'a>(&'a self, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn latest_seal<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn seals_after<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn, _: usize)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn seal_holding<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn plain_batch<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn recovery_bound<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::BatchSeal)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn stamp<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn quorum_fence<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+            unimplemented!("clock-only witness test harness")
+        }
+    }
+
+    impl logkeeper_contract::Maintenance for AuthenticTestClock {
+        fn fence<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn trim<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn drop_segment<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            unimplemented!("clock-only witness test harness")
+        }
+    }
+
+    impl logkeeper_contract::SegmentKeys for AuthenticTestClock {
+        fn create<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_contract::Key32)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn get<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKey, logkeeper_contract::SegmentKeyError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn delete<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn list<'a>(&'a self, _: logkeeper_contract::DbId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+    }
+
     /// X08-3: retired key-lease records preserve monotone L_KEY deadlines per scope, prune past entries on write,
     /// and collapse conservatively to `Unbounded` above MAX_RETIRED_KEY_LEASES.
     #[tokio::test]
     async fn retired_key_leases_merge_prune_and_bound_entries() {
+        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
         use rtdb_value::timestamp::Timestamp;
 
-        let now = |micros| rtdb_log::Witnessed::from_verified(Timestamp(micros), Timestamp(micros)).unwrap();
+        let db = Uuid::from_u128(9);
+        let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
+        let scope = Scope {
+            cell: CellId::new("cell").unwrap(),
+            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
+        };
+        let db_log = rtdb_log::DatabaseLog::over(
+            Arc::clone(&clock),
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            &scope,
+            db,
+        );
+        let keeper_time = rtdb_log::KeeperTime::new(&db_log);
+        let witness_at = |target_lower: i64| {
+            let clock = Arc::clone(&clock);
+            let keeper_time = keeper_time.clone();
+            async move {
+                clock.set_target_lower(target_lower);
+                let witnessed = keeper_time.witness_scope().await.unwrap();
+                assert_eq!(witnessed.lower(), Timestamp(target_lower));
+                assert!(witnessed.is_online());
+                witnessed
+            }
+        };
+
         let until = rtdb_log::WitnessedDeadline::from_micros;
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
-        let db = Uuid::from_u128(9);
 
+        let w100 = witness_at(100).await;
         records.record_retired_key_leases(db, &[
             RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 5 }, lease_deadline: until(200) },
             RetiredKeyLease { scope: LeaseScope::RetirementAt { at: 10 }, lease_deadline: until(150) },
-        ], Some(now(100))).await.unwrap();
+        ], Some(w100)).await.unwrap();
         let stored = records.retired_key_leases(db).await.unwrap();
-        assert!(stored.holds_erase(10, 12, now(100)), "projected 5 < reflected 10 holds until 200");
-        assert!(!stored.holds_erase(5, 8, now(100)), "projected 5 >= reflected 5 and retirement 10 > bound 8");
-        assert!(!stored.holds_unbounded(now(100)));
-        assert!(!stored.holds_erase(10, 12, now(200)), "once keeper lower bound reaches deadline, lease is past");
+        assert!(stored.holds_erase(10, 12, w100), "projected 5 < reflected 10 holds until 200");
+        assert!(!stored.holds_erase(5, 8, w100), "projected 5 >= reflected 5 and retirement 10 > bound 8");
+        assert!(!stored.holds_unbounded(w100));
 
+        let w200 = witness_at(200).await;
+        assert!(!stored.holds_erase(10, 12, w200), "once keeper lower bound reaches deadline, lease is past");
+
+        let w250 = witness_at(250).await;
         let overflow: Vec<_> = (1..=(MAX_RETIRED_KEY_LEASES as u64 + 5))
             .map(|i| RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: i }, lease_deadline: until(300 + i as i64) })
             .collect();
-        records.record_retired_key_leases(db, &overflow, Some(now(250))).await.unwrap();
+        records.record_retired_key_leases(db, &overflow, Some(w250)).await.unwrap();
         let collapsed = records.retired_key_leases(db).await.unwrap();
         assert_eq!(collapsed.entries, vec![RetiredKeyLease {
             scope: LeaseScope::Unbounded,
             lease_deadline: until(300 + MAX_RETIRED_KEY_LEASES as i64 + 5),
         }]);
-        assert!(collapsed.holds_unbounded(now(250)));
+        assert!(collapsed.holds_unbounded(w250));
     }
 
     #[tokio::test]

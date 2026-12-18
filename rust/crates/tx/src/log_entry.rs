@@ -1549,3 +1549,223 @@ mod wal_batch_codec_tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 }
+
+#[cfg(test)]
+mod idle_witness_tests {
+    use logkeeper_contract::{
+        ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,
+        PositionState, SegmentId, SignKind, SignedPosition, Signer, Stamps,
+    };
+    use rtdb_fold_persisted::sections::HistoryPinReleased;
+    use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+    use rtdb_history::{
+        Entry as HistoryEntry,
+        frame_header::{
+            ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment,
+            IdleRound,
+        },
+    };
+    use rtdb_log::segment_log::{
+        SegmentLog, commitment::OpeningPurpose, unframe_frame_payload,
+    };
+    use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
+    use uuid::Uuid;
+
+    use super::{
+        OpenedBody, Record, agrees_with_header, check_idle_witness, encode_continuing, payload_body,
+    };
+
+    struct TestSigner {
+        id: KeeperId,
+        signer: Signer,
+    }
+
+    impl IdentitySigner for TestSigner {
+        fn node(&self) -> NodeId {
+            NodeId(self.id.0)
+        }
+
+        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+            IdentitySignature::new(
+                vec![self.signer.public_key().to_vec()],
+                ED25519,
+                self.signer.sign(kind, bytes).to_vec(),
+            )
+        }
+    }
+
+    fn idle_header(
+        segment: SegmentId,
+        at: Lsn,
+        lo: Timestamp,
+        bounds: ClockBounds,
+        commitment: Option<HeaderCommitment>,
+    ) -> FrameHeader {
+        let nonce = [0x7a; 32];
+        let floor = match &commitment {
+            Some(HeaderCommitment::IdleTail(evidence)) => evidence.floor,
+            _ => ClockBounds::EXACT,
+        };
+        let effective = bounds.union(floor).unwrap();
+        let raw_at = lo.0 + i64::try_from(effective.max_ahead_us).unwrap();
+        let stamps = [1u8, 2, 3]
+            .into_iter()
+            .map(|k| {
+                let signer = TestSigner {
+                    id: KeeperId(u128::from(k)),
+                    signer: Signer::from_seed(&[k; 32]),
+                };
+                SignedPosition::sign(
+                    &signer,
+                    segment,
+                    PositionState::Open,
+                    Lsn(at.0.saturating_sub(1)),
+                    [0xaa; 32],
+                    raw_at,
+                    bounds,
+                    nonce,
+                )
+                .expect("valid test SignedPosition")
+            })
+            .collect();
+        FrameHeader::Continuing(ContinuingHeader {
+            segment,
+            idle_rounds: vec![IdleRound {
+                through: at,
+                stamps: Stamps { segment, nonce: Some(nonce), stamps },
+            }],
+            time: ContinuingTime::Idle(lo),
+            coordinates: FrameCoordinates::aligned(0),
+            digest: [0x11; 32],
+            commitment,
+        })
+    }
+
+    /// Independent consumer regression for idle Beacon decode, `unframe_frame_payload`,
+    /// `payload_body`, `check_idle_witness`, and `agrees_with_header` across differing
+    /// widened lower bounds and paired negative controls.
+    #[test]
+    fn idle_beacon_payload_body_and_check_idle_witness_enforce_exact_widened_lower_bound() {
+        let database = Uuid::from_u128(55);
+        let log = SegmentLog::new(database);
+        let segment = SegmentId(9);
+        let at = Lsn(4);
+        let epoch = WriterEpoch(2);
+        let empty_sections = HistoryEntry::default();
+        let beacon_bytes = encode_continuing(&Record::Beacon, &empty_sections).unwrap();
+        let plain = log.prepare_plain(at, epoch, &beacon_bytes, false).unwrap();
+        let wide = ClockBounds { max_behind_us: 10_000_000, max_ahead_us: 10_000_000, max_rate_ppm: 500 };
+        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
+
+        // Positive: differing widened bounds (10 s signed -> 10_000_000, 1.5 s signed -> 18_500_000,
+        // and durable 3 s floor over 1.5 s signed -> 17_000_000) round-trip through
+        // unframe_frame_payload -> payload_body -> agrees_with_header with zero double margin
+        // and preserve exact `widened_under()` provenance (F15-P8-9).
+        for (lo, signed_bounds, commitment, expected_widened_under) in [
+            (Timestamp(10_000_000), wide, None, wide),
+            (Timestamp(18_500_000), ClockBounds::DEFAULT, None, ClockBounds::DEFAULT),
+            (Timestamp(17_000_000), ClockBounds::DEFAULT, HeaderCommitment::idle(floor_3s, Default::default()), floor_3s),
+        ] {
+            let header = idle_header(segment, at, lo, signed_bounds, commitment);
+            let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();
+            assert_eq!(framed.epoch, epoch);
+            assert_eq!(framed.witnessed.len(), 1);
+            assert_eq!(framed.witnessed[0].through, at);
+            assert_eq!(framed.witnessed[0].safe_lower().as_micros(), lo.0);
+            assert_eq!(framed.witnessed[0].durable_fact().widened_under(), expected_widened_under);
+
+            let (opened_epoch, body) = payload_body(plain.bytes(), &header, at).unwrap();
+            assert_eq!(opened_epoch, epoch);
+            assert!(matches!(&body, OpenedBody::Sections(sections) if sections.is_empty()));
+            assert!(agrees_with_header(
+                database,
+                at.0,
+                epoch,
+                &body,
+                &header,
+                OpeningPurpose::Read,
+                || [0; 32],
+                |_| Ok([0; 32]),
+            ).unwrap());
+        }
+
+        // Negative 1: wrong fresh round position (`through != at`) rejected by payload_body / check_idle_witness.
+        let wrong_pos_header = idle_header(segment, Lsn(at.0 - 1), Timestamp(18_500_000), ClockBounds::DEFAULT, None);
+        let err = payload_body(plain.bytes(), &wrong_pos_header, at).unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
+
+        // Negative 2: perturbed header idle_witness (+1 us / -1 us) rejected by check_idle_witness.
+        let valid_header = idle_header(segment, at, Timestamp(18_500_000), ClockBounds::DEFAULT, None);
+        let framed = unframe_frame_payload(plain.bytes(), &valid_header).unwrap();
+        for perturbed in [Timestamp(18_500_001), Timestamp(18_499_999)] {
+            let perturbed_header = idle_header(segment, at, perturbed, ClockBounds::DEFAULT, None);
+            let err = check_idle_witness(&perturbed_header, at, &framed.witnessed, &Record::Beacon, &empty_sections)
+                .unwrap_err();
+            assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
+        }
+
+        // Negative 3: non-empty sections on an idle Beacon rejected by both payload_body and agrees_with_header.
+        let non_empty_sections = HistoryEntry::single(&HistoryPinReleased { name: "p".into() }).unwrap();
+        let non_empty_bytes = encode_continuing(&Record::Beacon, &non_empty_sections).unwrap();
+        let non_empty_plain = log.prepare_plain(at, epoch, &non_empty_bytes, false).unwrap();
+        let err = payload_body(non_empty_plain.bytes(), &valid_header, at).unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert!(!agrees_with_header(
+            database,
+            at.0,
+            epoch,
+            &OpenedBody::Sections(non_empty_sections.clone()),
+            &valid_header,
+            OpeningPurpose::Read,
+            || [0; 32],
+            |_| Ok([0; 32]),
+        ).unwrap());
+
+        // Negative 4: non-Beacon record (Reservation) on an idle Beacon rejected by payload_body,
+        // check_idle_witness, and agrees_with_header.
+        let reservation = Record::Reservation(ReservationRecord {
+            sequence: 7,
+            event: ReservationEvent::Ended,
+        });
+        let reservation_bytes = encode_continuing(&reservation, &empty_sections).unwrap();
+        let reservation_plain = log.prepare_plain(at, epoch, &reservation_bytes, false).unwrap();
+        let err = payload_body(reservation_plain.bytes(), &valid_header, at).unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(
+            check_idle_witness(&valid_header, at, &framed.witnessed, &reservation, &empty_sections)
+                .unwrap_err()
+                .code,
+            rtdb_log::errors::LOG_CORRUPTED,
+        );
+
+        // Negative 5: non-idle HeaderCommitment::Restore on an idle Beacon refused by agrees_with_header.
+        let restore_header = idle_header(
+            segment,
+            at,
+            Timestamp(18_500_000),
+            ClockBounds::DEFAULT,
+            Some(HeaderCommitment::Restore([0x33; 32])),
+        );
+        assert!(!agrees_with_header(
+            database,
+            at.0,
+            epoch,
+            &OpenedBody::Sections(empty_sections),
+            &restore_header,
+            OpeningPurpose::Read,
+            || [0; 32],
+            |_| Ok([0; 32]),
+        ).unwrap());
+
+        // Negative 6: idle Beacon carrying non-empty RTE\x03 payload witnesses rejected by unframe_frame_payload.
+        let mut with_payload_witness = b"RTE\x03".to_vec();
+        with_payload_witness.extend_from_slice(&epoch.0.to_be_bytes());
+        with_payload_witness.extend_from_slice(&1u32.to_be_bytes());
+        with_payload_witness.extend_from_slice(&3u64.to_be_bytes());
+        with_payload_witness.extend_from_slice(&18_500_000i64.to_be_bytes());
+        with_payload_witness.extend_from_slice(&21_500_000i64.to_be_bytes());
+        with_payload_witness.extend_from_slice(&beacon_bytes);
+        let err = unframe_frame_payload(&with_payload_witness, &valid_header).unwrap_err();
+        assert_eq!(err.code, rtdb_log::errors::LOG_ENTRY);
+    }
+}

@@ -2344,7 +2344,146 @@ mod stream_index_tests {
         assert_eq!(state.head, marker_lsn);
         assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
     }
+}
 
+#[cfg(test)]
+mod idle_witness_replay_tests {
+    use std::sync::Arc;
 
+    use logkeeper_contract::{
+        ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,
+        PositionState, SegmentId, SignKind, SignedPosition, Signer, Stamps,
+    };
+    use rtdb_history::{
+        Entry as HistoryEntry,
+        frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound},
+    };
+    use rtdb_log::segment_log::{Entry, SegmentLog, unframe_frame_payload};
+    use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
+    use uuid::Uuid;
 
+    use super::{Committed, Record};
+    use crate::log_entry::encode_continuing;
+
+    struct TestSigner {
+        id: KeeperId,
+        signer: Signer,
+    }
+
+    impl IdentitySigner for TestSigner {
+        fn node(&self) -> NodeId {
+            NodeId(self.id.0)
+        }
+
+        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+            IdentitySignature::new(
+                vec![self.signer.public_key().to_vec()],
+                ED25519,
+                self.signer.sign(kind, bytes).to_vec(),
+            )
+        }
+    }
+
+    /// Independent replay regression (F14-1):
+    /// Replaying idle Beacons produced under differing signed `ClockBounds` policies folds each
+    /// already-widened `ContinuingTime::Idle` lower bound into `DbHead.witnessed_lo()` and
+    /// `Committed.witnessed` with zero double subtraction and preserves monotonicity when a
+    /// subsequent idle Beacon carries a lower bound (e.g. wider policy or lagging quorum).
+    #[tokio::test]
+    async fn idle_beacon_replay_folds_widened_lower_bound_monotonically_without_double_margin() {
+        let database = Uuid::from_u128(77);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let meta = head.meta.advance(TimedCut {
+            basis: Cut::new(*database.as_bytes(), 1),
+            system_time: Timestamp(1_000_000),
+        }).unwrap();
+        let head = head.with_meta(Arc::new(meta));
+        let coordinates = FrameCoordinates::aligned(0);
+        let mut state = Committed::over(
+            head,
+            &catalogs,
+            std::time::Duration::from_secs(60),
+            Lsn(2),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let log = SegmentLog::new(database);
+        let segment = SegmentId(42);
+        let epoch = WriterEpoch(1);
+        let beacon_bytes = encode_continuing(&Record::Beacon, &HistoryEntry::default()).unwrap();
+        let wide = ClockBounds { max_behind_us: 10_000_000, max_ahead_us: 10_000_000, max_rate_ppm: 500 };
+        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
+
+        let idle_entry = |at: Lsn, lo: Timestamp, signed_bounds: ClockBounds, floor: ClockBounds| {
+            let nonce = [0x5a; 32];
+            let effective = signed_bounds.union(floor).unwrap();
+            let raw_at = lo.0 + i64::try_from(effective.max_ahead_us).unwrap();
+            let stamps = [1u8, 2, 3]
+                .into_iter()
+                .map(|k| {
+                    let signer = TestSigner {
+                        id: KeeperId(u128::from(k)),
+                        signer: Signer::from_seed(&[k; 32]),
+                    };
+                    SignedPosition::sign(
+                        &signer,
+                        segment,
+                        PositionState::Open,
+                        Lsn(at.0 - 1),
+                        [0xaa; 32],
+                        raw_at,
+                        signed_bounds,
+                        nonce,
+                    )
+                    .expect("valid test SignedPosition")
+                })
+                .collect();
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                segment,
+                idle_rounds: vec![IdleRound {
+                    through: at,
+                    stamps: Stamps { segment, nonce: Some(nonce), stamps },
+                }],
+                time: ContinuingTime::Idle(lo),
+                coordinates,
+                digest: [0x22; 32],
+                commitment: rtdb_history::frame_header::HeaderCommitment::idle(floor, Default::default()),
+            });
+            let plain = log.prepare_plain(at, epoch, &beacon_bytes, false).unwrap();
+            let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();
+            assert_eq!(framed.witnessed[0].durable_fact().widened_under(), effective);
+            Entry {
+                epoch: framed.epoch,
+                record: Record::Beacon,
+                witnessed: framed.witnessed,
+                fork: None,
+                sections: HistoryEntry::default(),
+                coordinates,
+            }
+        };
+
+        // Step 1: idle Beacon widened under a 10 s signed policy (raw 20 s -> lo 10 s).
+        state.apply(Lsn(2), idle_entry(Lsn(2), Timestamp(10_000_000), wide, ClockBounds::EXACT), 0).await.unwrap();
+        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(10_000_000)));
+        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(10_000_000));
+        assert_eq!(state.witnessed.map(|fact| fact.widened_under()), Some(wide));
+
+        // Step 2: subsequent idle Beacon with a lower bound (9 s) must never lower witnessed_lo.
+        state.apply(Lsn(3), idle_entry(Lsn(3), Timestamp(9_000_000), wide, ClockBounds::EXACT), 0).await.unwrap();
+        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(10_000_000)));
+        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(10_000_000));
+
+        // Step 3: idle Beacon with durable 3 s floor over 1.5 s signed stamps (raw 20 s -> lo 17 s).
+        state.apply(Lsn(4), idle_entry(Lsn(4), Timestamp(17_000_000), ClockBounds::DEFAULT, floor_3s), 0).await.unwrap();
+        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(17_000_000)));
+        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(17_000_000));
+
+        // Step 4: idle Beacon under a 1.5 s signed policy (raw 20 s -> lo 18.5 s) advances cleanly.
+        state.apply(Lsn(5), idle_entry(Lsn(5), Timestamp(18_500_000), ClockBounds::DEFAULT, ClockBounds::EXACT), 0).await.unwrap();
+        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(18_500_000)));
+        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(18_500_000));
+    }
 }

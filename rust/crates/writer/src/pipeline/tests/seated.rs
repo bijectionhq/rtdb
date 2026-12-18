@@ -107,10 +107,26 @@ impl Mem {
 
     /// Node `key`'s log of `db`, which fetches the roots its checkpoints name from `cell`'s root objects.
     fn log(&self, cell: &Cell, key: KeyDigest, db: Uuid) -> DatabaseLog {
+        self.log_with_bounds(cell, key, db, logkeeper_contract::ClockBounds::DEFAULT)
+    }
+
+    fn log_with_bounds(
+        &self,
+        cell: &Cell,
+        key: KeyDigest,
+        db: Uuid,
+        clock_bounds: logkeeper_contract::ClockBounds,
+    ) -> DatabaseLog {
         let (keys, verifier) = self.roles();
-        rtdb_log::PoolLog::over(Arc::new(self.handle(cell, key)), keys.clone(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope())
-            .with_segment_key_reconciliation(Arc::new(MemoryKeyTombstones(keys)))
-            .database(db)
+        rtdb_log::PoolLog::over(
+            Arc::new(self.handle(cell, key)),
+            keys.clone(),
+            verifier,
+            rtdb_log::CellLimits::TEST_DEFAULT.with_clock_bounds(clock_bounds),
+            scope(),
+        )
+        .with_segment_key_reconciliation(Arc::new(MemoryKeyTombstones(keys)))
+        .database(db)
     }
 
     fn handle(&self, cell: &Cell, key: KeyDigest) -> MemoryLog {
@@ -126,6 +142,7 @@ impl Mem {
     fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
     fn lose_member(&self, segment: SegmentId) { self.world().lose_member(segment) }
     fn set_time(&self, micros: i64) { self.world().set_time(micros) }
+    fn set_clock_bounds(&self, bounds: logkeeper_contract::ClockBounds) { self.world().set_clock_bounds(bounds) }
     fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
     fn limit_appends(&self, writer: KeyDigest, appends: usize) { self.world().limit_appends(writer, appends) }
     fn accept_on_minority(&self, segment: SegmentId, record: KeeperRecord) { self.world().accept_on_minority(segment, record) }
@@ -3690,6 +3707,85 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
     assert!(child.head().meta.witnessed_lo().unwrap() >= witness);
     let receipt = child.apply_transaction(&put(3, 3, "child")).await.unwrap();
     assert!(receipt.system_time > witness);
+}
+
+/// Independent end-to-end idle-progress consumer regression (F14-1, C05-1, C05-6, C05-7):
+/// 1. Configured `3 s` node policy over `1.5 s`-signed keepers seals, folds, and offline-verifies
+///    `ContinuingTime::Idle` at `raw - 3 s`, keeps `advance_receipt_witness` strictly conservative
+///    (`RetrySoon` inside `[raw - 3 s, raw + 3 s]`), and advances cleanly after `+1.2 s` without
+///    stalling across the `configured - signed` gap.
+/// 2. Failover to a fresh node with tighter `500 ms` config while keepers widen to `5 s` replays
+///    the prior `3 s`-floor idle Beacons without `Corrupted` and never shrinks below `5 s` signed.
+#[tokio::test(start_paused = true)]
+async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and_failover() {
+    use crate::pipeline::writer::ReceiptWitness;
+    use logkeeper_contract::ClockBounds;
+
+    let configured_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
+    let configured_500ms = ClockBounds { max_behind_us: 500_000, max_ahead_us: 500_000, max_rate_ppm: 500 };
+    let signed_5s = ClockBounds { max_behind_us: 5_000_000, max_ahead_us: 5_000_000, max_rate_ppm: 500 };
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    world.set_clock_bounds(ClockBounds::DEFAULT);
+    world.set_time(10_000_000);
+    let handle = world.log_with_bounds(&cell, KEY, DATABASE, configured_3s);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = handle.heads.birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root)).await.unwrap();
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+
+    let first = writer.transact(put(1, 1, "initial")).await.unwrap();
+    world.set_time(20_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+
+    // Horizon 18 s is strictly inside [20 - 3, 20 + 3] = [17 s, 23 s] under configured 3 s
+    // (even though raw - 1.5 s = 18.5 s), so advance_receipt_witness MUST stay conservative.
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(18_000_000)).await.unwrap(),
+        ReceiptWitness::RetrySoon,
+    );
+
+    let (at, first_witness) = n1_idle_floor_read(&writer, &handle, first.basis.position()).await;
+    assert_eq!(first_witness, Timestamp(17_000_000));
+    assert_eq!(writer.applied_head().await.unwrap().meta.witnessed_lo(), Some(Timestamp(17_000_000)));
+
+    // Advance by +1.2 s (past IDLE_INTERVAL, inside configured-minus-signed 1.5 s): must not stall.
+    world.set_time(21_200_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (next_at, next_witness) = n1_idle_floor_read(&writer, &handle, at.0).await;
+    assert!(next_at > at);
+    assert_eq!(next_witness, Timestamp(18_200_000));
+    assert_eq!(writer.applied_head().await.unwrap().meta.witnessed_lo(), Some(Timestamp(18_200_000)));
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(18_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+
+    // At raw 22 s, sample.lower() = 19 s reaches horizon 19 s and advances receipt witness.
+    world.set_time(22_000_000);
+    let ReceiptWitness::Advanced(receipt_at) =
+        writer.advance_receipt_witness(Timestamp(19_000_000)).await.unwrap()
+    else {
+        panic!("expected receipt witness advancement at raw 22 s under 3 s configured floor");
+    };
+    assert_eq!(writer.applied_head().await.unwrap().meta.witnessed_lo(), Some(Timestamp(19_000_000)));
+    drop(writer);
+
+    // Failover onto a fresh node with tighter 500 ms config while keepers widen to 5 s signed.
+    world.silence(KEY);
+    world.set_clock_bounds(signed_5s);
+    let successor_log = world.log_with_bounds(&cell, [2; 32], DATABASE, configured_500ms);
+    let successor = n1_idle_floor_failover(&cell, &successor_log).await;
+    assert_eq!(successor.head().meta.witnessed_lo(), Some(Timestamp(19_000_000)));
+
+    let successor = crate::WriterHandle::new(successor);
+    world.set_time(30_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (after_failover, inverse_witness) = n1_idle_floor_read(&successor, &successor_log, receipt_at.0).await;
+    assert!(after_failover > receipt_at);
+    assert_eq!(inverse_witness, Timestamp(25_000_000), "500 ms config must never shrink below 5 s signed keeper bounds");
+    assert_eq!(successor.applied_head().await.unwrap().meta.witnessed_lo(), Some(Timestamp(25_000_000)));
 }
 
 /// The flush cut that is `segment`'s first record, from the writer's retained records.

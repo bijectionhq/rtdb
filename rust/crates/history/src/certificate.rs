@@ -338,3 +338,1002 @@ fn verify_single_log_time_witness(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use logkeeper_contract::{
+        BatchSeal, Caller, CellId, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
+        IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
+        NodeId, PlainCommitmentPath, PoolId, PoolName, PositionState, Predecessor, Replication,
+        RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
+        Stamps, ZERO_NONCE, Zone, plain_root, verify_signature,
+    };
+    use rtdb_domain::cell::CellRange;
+    use rtdb_value::{
+        coord::{HOME_OWNER, Lsn as HomeLsn},
+        timestamp::Timestamp,
+    };
+
+    use super::{
+        ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
+        Verdict, judge, verify_single_log_owner_cut,
+    };
+    use crate::frame_header::{
+        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
+        HeaderCommitment, IdleRound,
+    };
+
+    struct TestKeeper {
+        id: KeeperId,
+        zone: Zone,
+        signer: Signer,
+    }
+
+    struct TestKeeperSigner<'a> {
+        id: KeeperId,
+        signer: &'a Signer,
+    }
+
+    impl IdentitySigner for TestKeeperSigner<'_> {
+        fn node(&self) -> NodeId {
+            NodeId(self.id.0)
+        }
+
+        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+            IdentitySignature::new(
+                vec![self.signer.public_key().to_vec()],
+                ED25519,
+                self.signer.sign(kind, bytes).to_vec(),
+            )
+        }
+    }
+
+    struct TestVerifier {
+        keepers: Vec<TestKeeper>,
+    }
+
+    impl TestVerifier {
+        fn standard() -> Self {
+            Self {
+                keepers: vec![
+                    TestKeeper {
+                        id: KeeperId(1),
+                        zone: Zone::new("az1").unwrap(),
+                        signer: Signer::from_seed(&[1u8; 32]),
+                    },
+                    TestKeeper {
+                        id: KeeperId(2),
+                        zone: Zone::new("az2").unwrap(),
+                        signer: Signer::from_seed(&[2u8; 32]),
+                    },
+                    TestKeeper {
+                        id: KeeperId(3),
+                        zone: Zone::new("az3").unwrap(),
+                        signer: Signer::from_seed(&[3u8; 32]),
+                    },
+                ],
+            }
+        }
+
+        fn members(&self) -> Vec<Member> {
+            self.keepers[..3]
+                .iter()
+                .map(|keeper| Member { keeper: keeper.id, zone: keeper.zone.clone() })
+                .collect()
+        }
+
+        fn sign_position(
+            &self,
+            keeper_index: usize,
+            segment: SegmentId,
+            state: PositionState,
+            accepted: Lsn,
+            chain: [u8; 32],
+            at_us: i64,
+            clock_bounds: ClockBounds,
+            nonce: [u8; 32],
+        ) -> SignedPosition {
+            let keeper = &self.keepers[keeper_index];
+            SignedPosition::sign(
+                &TestKeeperSigner { id: keeper.id, signer: &keeper.signer },
+                segment,
+                state,
+                accepted,
+                chain,
+                at_us,
+                clock_bounds,
+                nonce,
+            )
+            .expect("valid Ed25519 SignedPosition")
+        }
+    }
+
+    impl IdentityVerifier for TestVerifier {
+        fn replication(&self) -> Replication {
+            Replication::Standard
+        }
+
+        fn verify_identity(
+            &self,
+            keeper: KeeperId,
+            _at_ms: u64,
+            kind: SignKind,
+            bytes: &[u8],
+            signature: &IdentitySignature,
+        ) -> Option<Zone> {
+            let entry = self.keepers.iter().find(|entry| entry.id == keeper)?;
+            if signature.scheme != ED25519 {
+                return None;
+            }
+            let sig = <&[u8; 64]>::try_from(signature.signature()).ok()?;
+            verify_signature(&entry.signer.public_key(), kind, bytes, sig)
+                .then(|| entry.zone.clone())
+        }
+
+        fn verify_keeper_node(
+            &self,
+            _keeper: KeeperId,
+            _cell: &CellId,
+            _at_ms: u64,
+            _kind: SignKind,
+            _bytes: &[u8],
+            _signature: &IdentitySignature,
+        ) -> bool {
+            false
+        }
+
+        fn verify_caller(
+            &self,
+            _at_ms: u64,
+            _kind: SignKind,
+            _bytes: &[u8],
+            _signature: &IdentitySignature,
+        ) -> Option<Caller> {
+            None
+        }
+    }
+
+    fn db_ref(db_u128: u128) -> DbRef {
+        DbRef {
+            cell: CellId::new("cell").unwrap(),
+            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
+            db: DbId(db_u128),
+        }
+    }
+
+    fn test_genesis(
+        db_u128: u128,
+        base: Lsn,
+        last_allowed: Lsn,
+        nonce: u128,
+        segment_signer: &Signer,
+        members: Vec<Member>,
+    ) -> SegmentGenesis {
+        let db = db_ref(db_u128);
+        let predecessor = if base == Lsn(1) {
+            Predecessor::Empty
+        } else {
+            Predecessor::Root {
+                digest: [0x11; 32],
+                through: Lsn(base.0 - 1),
+                chain: [0x22; 32],
+                basis: RootBasis::Empty,
+            }
+        };
+        let writer_binding = IdentitySignature::new(
+            vec![segment_signer.public_key().to_vec()],
+            ED25519,
+            vec![0u8; 64],
+        )
+        .unwrap();
+        SegmentGenesis {
+            format: LOG_FORMAT,
+            feed_key: FeedKey::for_database(db.db),
+            db,
+            writer: [0x33; 32],
+            writer_node: NodeId(42),
+            writer_binding,
+            segment_key: segment_signer.public_key(),
+            base,
+            predecessor,
+            members,
+            masking_base: Lsn(0),
+            nonce,
+            last_allowed,
+        }
+    }
+
+    fn seal_frame(
+        genesis: &SegmentGenesis,
+        segment_signer: &Signer,
+        at: Lsn,
+        header: FrameHeader,
+    ) -> SealedFrame {
+        let opening = FrameOpening { header, record_leaf: [0x44; 32] };
+        let commitment = opening.commitment().expect("encodable frame opening");
+        let root = plain_root(at, std::iter::once(commitment)).expect("1-leaf plain root");
+        let seal = BatchSeal::sign_batch(
+            segment_signer,
+            genesis.id(),
+            at,
+            Lsn(at.0 - 1),
+            [0x55; 32],
+            [0x66; 32],
+            root,
+            at,
+        );
+        SealedFrame {
+            genesis: genesis.clone(),
+            seal,
+            opening,
+            path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
+        }
+    }
+
+    fn idle_header_with_floor(
+        segment: SegmentId,
+        lo: Timestamp,
+        floor: ClockBounds,
+        rounds: Vec<IdleRound>,
+        tail: BTreeMap<SegmentId, SegmentHeader>,
+    ) -> FrameHeader {
+        FrameHeader::Continuing(ContinuingHeader {
+            segment,
+            idle_rounds: rounds,
+            time: ContinuingTime::Idle(lo),
+            coordinates: FrameCoordinates::aligned(0),
+            digest: [0x77; 32],
+            commitment: HeaderCommitment::idle(floor, tail),
+        })
+    }
+
+    fn idle_header(
+        segment: SegmentId,
+        lo: Timestamp,
+        rounds: Vec<IdleRound>,
+        tail: BTreeMap<SegmentId, SegmentHeader>,
+    ) -> FrameHeader {
+        idle_header_with_floor(segment, lo, ClockBounds::EXACT, rounds, tail)
+    }
+
+    fn untimed_header(segment: SegmentId) -> FrameHeader {
+        FrameHeader::Continuing(ContinuingHeader {
+            segment,
+            idle_rounds: Vec::new(),
+            time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::aligned(0),
+            digest: [0x88; 32],
+            commitment: None,
+        })
+    }
+
+    fn default_selection() -> Selection {
+        Selection { tables: vec![1], windows: vec![CellRange::ALL] }
+    }
+
+    fn wide_bounds() -> ClockBounds {
+        ClockBounds { max_behind_us: 10_000_000, max_ahead_us: 10_000_000, max_rate_ppm: 500 }
+    }
+
+    fn fresh_round(
+        verifier: &TestVerifier,
+        segment: SegmentId,
+        through: Lsn,
+        accepted: Lsn,
+        nonce: [u8; 32],
+        readings: [(i64, ClockBounds); 3],
+    ) -> IdleRound {
+        let stamps = (0..3)
+            .map(|idx| {
+                let (at_us, bounds) = readings[idx];
+                verifier.sign_position(
+                    idx,
+                    segment,
+                    PositionState::Open,
+                    accepted,
+                    [0xaa; 32],
+                    at_us,
+                    bounds,
+                    nonce,
+                )
+            })
+            .collect();
+        IdleRound { through, stamps: Stamps { segment, nonce: Some(nonce), stamps } }
+    }
+
+    fn append_round(
+        verifier: &TestVerifier,
+        segment: SegmentId,
+        through: Lsn,
+        accepted: Lsn,
+        readings: [(i64, ClockBounds); 3],
+    ) -> IdleRound {
+        let stamps = (0..3)
+            .map(|idx| {
+                let (at_us, bounds) = readings[idx];
+                verifier.sign_position(
+                    idx,
+                    segment,
+                    PositionState::Open,
+                    accepted,
+                    [0xbb; 32],
+                    at_us,
+                    bounds,
+                    ZERO_NONCE,
+                )
+            })
+            .collect();
+        IdleRound { through, stamps: Stamps { segment, nonce: None, stamps } }
+    }
+
+    /// Independent offline certificate regression (F14-1):
+    /// `verify_single_log_owner_cut` and `judge` verify idle-Beacon lower bounds purely from
+    /// each keeper's signed `ClockBounds`, supporting default (1.5 s), wide (10 s), and mixed
+    /// heterogeneous keeper bounds (`per-answer` lowers), and failing closed when keepers or
+    /// bounds disagree.
+    #[test]
+    fn single_log_owner_cut_verifies_idle_witness_across_differing_and_mixed_signed_policies() {
+        let verifier = TestVerifier::standard();
+        let db_u128 = 7u128;
+        let database = db_u128.to_be_bytes();
+        let seg_signer = Signer::from_seed(&[11u8; 32]);
+        let genesis = test_genesis(db_u128, Lsn(1), Lsn(1000), 1, &seg_signer, verifier.members());
+        let seg = genesis.id();
+        let at = Lsn(5);
+        let nonce = [0x91; 32];
+        let selection = default_selection();
+        let kind = ReadKind::OwnerPage {
+            after: 0,
+            owner: HOME_OWNER,
+            witness: Some(SingleLogTimeWitness::Judge),
+        };
+
+        // Policy 1: uniform 1.5 s signed bounds (raw 20 s -> lo 18.5 s).
+        let default_round = fresh_round(
+            &verifier,
+            seg,
+            at,
+            Lsn(4),
+            nonce,
+            [(20_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let default_frame = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header(seg, Timestamp(18_500_000), vec![default_round], BTreeMap::new()),
+        );
+        let verified = verify_single_log_owner_cut(
+            &default_frame,
+            database,
+            at.0,
+            &selection,
+            &kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("1.5 s signed idle witness must verify offline");
+        assert_eq!(verified.owner_page.unwrap().time, Some(Timestamp(18_500_000)));
+        assert!(matches!(
+            judge(
+                &CutEvidence::SingleLog { frame: Box::new(default_frame.clone()) },
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Ok(Verdict::Certified(_))
+        ));
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &default_frame,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                None,
+            ),
+            Err(Invalid::Judge),
+            "offline idle verification must fail closed without a keeper IdentityVerifier"
+        );
+
+        // Policy 2: uniform 10 s signed bounds (raw 20 s -> lo 10 s; old 1.5 s bound 18.5 s rejected).
+        let wide_round = fresh_round(
+            &verifier,
+            seg,
+            at,
+            Lsn(4),
+            nonce,
+            [(20_000_000, wide_bounds()); 3],
+        );
+        let wide_frame = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header(seg, Timestamp(10_000_000), vec![wide_round.clone()], BTreeMap::new()),
+        );
+        let verified_wide = verify_single_log_owner_cut(
+            &wide_frame,
+            database,
+            at.0,
+            &selection,
+            &kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("10 s signed idle witness must verify offline");
+        assert_eq!(verified_wide.owner_page.unwrap().time, Some(Timestamp(10_000_000)));
+
+        let stale_policy_frame = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header(seg, Timestamp(18_500_000), vec![wide_round], BTreeMap::new()),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &stale_policy_frame,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge),
+            "10 s signed stamps must reject a 1.5 s-widened Idle timestamp"
+        );
+
+        // Policy 3: mixed keeper fleet (k1 signs 1.5 s at 21.5 s; k2, k3 sign 10 s at 30 s).
+        // Per-answer lowers are [20 s, 20 s, 20 s] -> exact proven lo = 20 s.
+        // Uniform union-all widening (applying 10 s to k1) would produce 11.5 s and must be rejected.
+        let mixed_round = fresh_round(
+            &verifier,
+            seg,
+            at,
+            Lsn(4),
+            nonce,
+            [
+                (21_500_000, ClockBounds::DEFAULT),
+                (30_000_000, wide_bounds()),
+                (30_000_000, wide_bounds()),
+            ],
+        );
+        let mixed_ok = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header(seg, Timestamp(20_000_000), vec![mixed_round.clone()], BTreeMap::new()),
+        );
+        let verified_mixed = verify_single_log_owner_cut(
+            &mixed_ok,
+            database,
+            at.0,
+            &selection,
+            &kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("mixed per-answer signed bounds must verify at exact per-answer median");
+        assert_eq!(verified_mixed.owner_page.unwrap().time, Some(Timestamp(20_000_000)));
+
+        let mixed_uniform_wrong = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header(seg, Timestamp(11_500_000), vec![mixed_round], BTreeMap::new()),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &mixed_uniform_wrong,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge)
+        );
+
+        // Policy 4 (Option b durable floor): configured 3 s floor over 1.5 s-signed stamps widens
+        // conservatively to 17 s and verifies offline without deployment config; inverse 500 ms
+        // floor over 10 s-signed stamps cannot shrink below 10 s.
+        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
+        let floor_500ms = ClockBounds { max_behind_us: 500_000, max_ahead_us: 500_000, max_rate_ppm: 500 };
+        let signed_1_5s_round = fresh_round(
+            &verifier,
+            seg,
+            at,
+            Lsn(4),
+            nonce,
+            [(20_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let widened_by_floor = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header_with_floor(seg, Timestamp(17_000_000), floor_3s, vec![signed_1_5s_round.clone()], BTreeMap::new()),
+        );
+        let verified_floor = verify_single_log_owner_cut(
+            &widened_by_floor,
+            database,
+            at.0,
+            &selection,
+            &kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("3 s durable floor over 1.5 s signed stamps must verify offline at 17 s");
+        assert_eq!(verified_floor.owner_page.unwrap().time, Some(Timestamp(17_000_000)));
+        assert_eq!(widened_by_floor.opening.header.idle_floor(), Some(floor_3s));
+
+        let unapplied_floor = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header_with_floor(seg, Timestamp(18_500_000), floor_3s, vec![signed_1_5s_round], BTreeMap::new()),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &unapplied_floor,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge),
+            "idle Beacon with 3 s durable floor must reject 1.5 s-only lower bound"
+        );
+
+        let signed_10s_round = fresh_round(
+            &verifier,
+            seg,
+            at,
+            Lsn(4),
+            nonce,
+            [(20_000_000, wide_bounds()); 3],
+        );
+        let inverse_floor_ok = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header_with_floor(seg, Timestamp(10_000_000), floor_500ms, vec![signed_10s_round.clone()], BTreeMap::new()),
+        );
+        let verified_inverse = verify_single_log_owner_cut(
+            &inverse_floor_ok,
+            database,
+            at.0,
+            &selection,
+            &kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("tight 500 ms floor must never shrink below 10 s signed keeper bounds");
+        assert_eq!(verified_inverse.owner_page.unwrap().time, Some(Timestamp(10_000_000)));
+
+        let inverse_shrunk = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header_with_floor(seg, Timestamp(19_500_000), floor_500ms, vec![signed_10s_round], BTreeMap::new()),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &inverse_shrunk,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge),
+            "tight durable floor must never allow shrinking below signed keeper bounds"
+        );
+    }
+
+    /// Independent offline certificate regression (F14-1 / C05-4):
+    /// Across segment rollover, a prior-segment append round in `idle_tail` may dominate the
+    /// fresh round; foreign-database tails, out-of-order appends, missing tail headers, and
+    /// stale or pre-incarnation `OwnerFrame` witnesses are all rejected.
+    #[test]
+    fn single_log_owner_cut_prior_segment_tail_dominates_and_rejects_stale_or_foreign_tails() {
+        let verifier = TestVerifier::standard();
+        let db_u128 = 19u128;
+        let database = db_u128.to_be_bytes();
+        let prev_signer = Signer::from_seed(&[21u8; 32]);
+        let curr_signer = Signer::from_seed(&[22u8; 32]);
+        let prev_genesis = test_genesis(db_u128, Lsn(1), Lsn(1000), 1, &prev_signer, verifier.members());
+        let curr_genesis = test_genesis(db_u128, Lsn(11), Lsn(1010), 2, &curr_signer, verifier.members());
+        let prev_id = prev_genesis.id();
+        let curr_id = curr_genesis.id();
+        let at = Lsn(15);
+        let nonce = [0x92; 32];
+        let selection = default_selection();
+        let judge_kind = ReadKind::OwnerPage {
+            after: 0,
+            owner: HOME_OWNER,
+            witness: Some(SingleLogTimeWitness::Judge),
+        };
+
+        // S_prev append signed under 1.5 s (raw 20 s -> lo 18.5 s) beats S_curr fresh round
+        // signed under 10 s (raw 25 s -> lo 15 s).
+        let prev_append = append_round(
+            &verifier,
+            prev_id,
+            Lsn(8),
+            Lsn(9),
+            [(20_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let curr_fresh = fresh_round(
+            &verifier,
+            curr_id,
+            at,
+            Lsn(14),
+            nonce,
+            [(25_000_000, wide_bounds()); 3],
+        );
+        let tail = BTreeMap::from([(prev_id, prev_genesis.header())]);
+        let dominating_frame = seal_frame(
+            &curr_genesis,
+            &curr_signer,
+            at,
+            idle_header(curr_id, Timestamp(18_500_000), vec![prev_append.clone(), curr_fresh.clone()], tail.clone()),
+        );
+        let verified = verify_single_log_owner_cut(
+            &dominating_frame,
+            database,
+            at.0,
+            &selection,
+            &judge_kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("prior-segment append in idle_tail must dominate lower fresh round");
+        assert_eq!(verified.owner_page.unwrap().time, Some(Timestamp(18_500_000)));
+
+        // Sealing only the fresh bound (15 s) while carrying the dominating 18.5 s append fails.
+        let ignoring_append = seal_frame(
+            &curr_genesis,
+            &curr_signer,
+            at,
+            idle_header(curr_id, Timestamp(15_000_000), vec![prev_append.clone(), curr_fresh.clone()], tail.clone()),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &ignoring_append,
+                database,
+                at.0,
+                &selection,
+                &judge_kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge)
+        );
+
+        // Missing prior-segment header from idle_tail fails header encoding and checked_idle_witness.
+        let missing_tail_header = idle_header(
+            curr_id,
+            Timestamp(18_500_000),
+            vec![prev_append.clone(), curr_fresh.clone()],
+            BTreeMap::new(),
+        );
+        assert!(missing_tail_header.encode().is_err());
+        assert!(missing_tail_header.checked_idle_witness(&curr_genesis.header(), at, &verifier).is_none());
+
+        // Foreign-database segment header in idle_tail encodes cleanly but must be rejected as Invalid::Judge.
+        let foreign_genesis = test_genesis(999u128, Lsn(1), Lsn(1000), 3, &prev_signer, verifier.members());
+        let foreign_id = foreign_genesis.id();
+        let foreign_append = append_round(
+            &verifier,
+            foreign_id,
+            Lsn(8),
+            Lsn(9),
+            [(20_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let foreign_frame = seal_frame(
+            &curr_genesis,
+            &curr_signer,
+            at,
+            idle_header(
+                curr_id,
+                Timestamp(18_500_000),
+                vec![foreign_append, curr_fresh.clone()],
+                BTreeMap::from([(foreign_id, foreign_genesis.header())]),
+            ),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &foreign_frame,
+                database,
+                at.0,
+                &selection,
+                &judge_kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge),
+            "prior-segment tail from another database must be rejected"
+        );
+
+        // Out-of-order append rounds (through 9 followed by through 7) must be rejected.
+        let earlier_append = append_round(
+            &verifier,
+            prev_id,
+            Lsn(7),
+            Lsn(7),
+            [(19_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let non_monotonic_frame = seal_frame(
+            &curr_genesis,
+            &curr_signer,
+            at,
+            idle_header(
+                curr_id,
+                Timestamp(18_500_000),
+                vec![prev_append, earlier_append, curr_fresh],
+                tail,
+            ),
+        );
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &non_monotonic_frame,
+                database,
+                at.0,
+                &selection,
+                &judge_kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Judge),
+            "non-monotonic prior append rounds must be rejected"
+        );
+
+        // SingleLogTimeWitness::OwnerFrame: earlier idle Beacon at Lsn(12) certifies untimed judge
+        // at Lsn(15), but fails when OwnerFrame version >= through or precedes client incarnation.
+        let owner_at = Lsn(12);
+        let owner_fresh = fresh_round(
+            &verifier,
+            curr_id,
+            owner_at,
+            Lsn(11),
+            [0x93; 32],
+            [(20_000_000, ClockBounds::DEFAULT); 3],
+        );
+        let owner_idle_frame = seal_frame(
+            &curr_genesis,
+            &curr_signer,
+            owner_at,
+            idle_header(curr_id, Timestamp(18_500_000), vec![owner_fresh], BTreeMap::new()),
+        );
+        let untimed_judge = seal_frame(&curr_genesis, &curr_signer, at, untimed_header(curr_id));
+        let owner_kind = ReadKind::OwnerPage {
+            after: 0,
+            owner: HOME_OWNER,
+            witness: Some(SingleLogTimeWitness::OwnerFrame(Box::new(owner_idle_frame.clone()))),
+        };
+        let verified_owner = verify_single_log_owner_cut(
+            &untimed_judge,
+            database,
+            at.0,
+            &selection,
+            &owner_kind,
+            &mut ClientState::default(),
+            Some(&verifier),
+        )
+        .expect("earlier idle OwnerFrame must certify untimed judge frame");
+        assert_eq!(verified_owner.owner_page.unwrap().time, Some(Timestamp(18_500_000)));
+
+        // OwnerFrame at same version as judge (`opened.version >= through`) is rejected as Invalid::Feed.
+        let same_version_kind = ReadKind::OwnerPage {
+            after: 0,
+            owner: HOME_OWNER,
+            witness: Some(SingleLogTimeWitness::OwnerFrame(Box::new(dominating_frame))),
+        };
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &untimed_judge,
+                database,
+                at.0,
+                &selection,
+                &same_version_kind,
+                &mut ClientState::default(),
+                Some(&verifier),
+            ),
+            Err(Invalid::Feed)
+        );
+
+        // OwnerFrame from before client's latest authenticated restore incarnation is rejected.
+        let mut post_restore = ClientState { incarnation_lsn: HomeLsn(14) };
+        assert_eq!(
+            verify_single_log_owner_cut(
+                &untimed_judge,
+                database,
+                at.0,
+                &selection,
+                &owner_kind,
+                &mut post_restore,
+                Some(&verifier),
+            ),
+            Err(Invalid::Feed),
+            "stale OwnerFrame preceding client incarnation_lsn must be rejected"
+        );
+    }
+
+    /// Independent offline certificate negative controls:
+    /// wrong signer, mismatched certified zone, duplicate keeper, wrong round/nonce/position,
+    /// mutated signed `ClockBounds`, perturbed `ContinuingTime::Idle`, and wrong batch seal key.
+    #[test]
+    fn single_log_owner_cut_rejects_wrong_signer_zone_round_position_and_altered_evidence() {
+        let mut verifier = TestVerifier::standard();
+        let rogue_signer = Signer::from_seed(&[99u8; 32]);
+        verifier.keepers.push(TestKeeper {
+            id: KeeperId(99),
+            zone: Zone::new("az4").unwrap(),
+            signer: Signer::from_seed(&[99u8; 32]),
+        });
+        let db_u128 = 31u128;
+        let database = db_u128.to_be_bytes();
+        let seg_signer = Signer::from_seed(&[31u8; 32]);
+        let genesis = test_genesis(db_u128, Lsn(1), Lsn(1000), 1, &seg_signer, verifier.members());
+        let seg = genesis.id();
+        let at = Lsn(5);
+        let nonce = [0x94; 32];
+        let selection = default_selection();
+        let kind = ReadKind::OwnerPage {
+            after: 0,
+            owner: HOME_OWNER,
+            witness: Some(SingleLogTimeWitness::Judge),
+        };
+        let check = |frame: &SealedFrame, v: &dyn IdentityVerifier| {
+            verify_single_log_owner_cut(
+                frame,
+                database,
+                at.0,
+                &selection,
+                &kind,
+                &mut ClientState::default(),
+                Some(v),
+            )
+        };
+
+        // 1. Wrong signer: non-member KeeperId(99) replaces member 1.
+        let wrong_signer_round = IdleRound {
+            through: at,
+            stamps: Stamps {
+                segment: seg,
+                nonce: Some(nonce),
+                stamps: vec![
+                    verifier.sign_position(0, seg, PositionState::Open, Lsn(4), [0xaa; 32], 20_000_000, ClockBounds::DEFAULT, nonce),
+                    verifier.sign_position(3, seg, PositionState::Open, Lsn(4), [0xaa; 32], 20_000_000, ClockBounds::DEFAULT, nonce),
+                ],
+            },
+        };
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![wrong_signer_round], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "non-member signer must be rejected");
+
+        // 2. Mismatched certified zone: verifier reports az-wrong for KeeperId(1) vs genesis az1.
+        let mut wrong_zone_verifier = TestVerifier::standard();
+        wrong_zone_verifier.keepers[0].zone = Zone::new("az-wrong").unwrap();
+        let good_round = fresh_round(&verifier, seg, at, Lsn(4), nonce, [(20_000_000, ClockBounds::DEFAULT); 3]);
+        let good_frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&good_frame, &wrong_zone_verifier), Err(Invalid::Judge), "certified zone mismatch must be rejected");
+
+        // 3. Duplicate keeper (same keeper twice -> only 1 distinct member).
+        let dup_stamp = verifier.sign_position(0, seg, PositionState::Open, Lsn(4), [0xaa; 32], 20_000_000, ClockBounds::DEFAULT, nonce);
+        let dup_round = IdleRound {
+            through: at,
+            stamps: Stamps { segment: seg, nonce: Some(nonce), stamps: vec![dup_stamp.clone(), dup_stamp] },
+        };
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![dup_round], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "duplicate keeper stamps must be rejected");
+
+        // 4. Wrong fresh round through != at, and fresh accepted >= at.
+        let bad_through = fresh_round(&verifier, seg, Lsn(4), Lsn(3), nonce, [(20_000_000, ClockBounds::DEFAULT); 3]);
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![bad_through], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "fresh round with through != at must be rejected");
+
+        let bad_accepted = fresh_round(&verifier, seg, at, at, nonce, [(20_000_000, ClockBounds::DEFAULT); 3]);
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![bad_accepted], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "fresh round with accepted >= at must be rejected");
+
+        // 5. Wrong append round state (Fenced), position (accepted < through, accepted >= at, through >= at),
+        //    and conflicting chains at the same accepted position.
+        let fenced_append = IdleRound {
+            through: Lsn(3),
+            stamps: Stamps {
+                segment: seg,
+                nonce: None,
+                stamps: (0..3)
+                    .map(|idx| verifier.sign_position(idx, seg, PositionState::Fenced, Lsn(3), [0xbb; 32], 21_000_000, ClockBounds::DEFAULT, ZERO_NONCE))
+                    .collect(),
+            },
+        };
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(19_500_000), vec![fenced_append, good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "Fenced append stamp must be rejected");
+
+        let under_accepted_append = append_round(&verifier, seg, Lsn(4), Lsn(3), [(21_000_000, ClockBounds::DEFAULT); 3]);
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(19_500_000), vec![under_accepted_append, good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "append with accepted < through must be rejected");
+
+        let at_accepted_append = append_round(&verifier, seg, Lsn(4), at, [(21_000_000, ClockBounds::DEFAULT); 3]);
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(19_500_000), vec![at_accepted_append, good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "append with accepted >= at must be rejected");
+
+        let at_through_append = append_round(&verifier, seg, at, at, [(21_000_000, ClockBounds::DEFAULT); 3]);
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(19_500_000), vec![at_through_append, good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "append with through >= at must be rejected");
+
+        let split_chain_append = IdleRound {
+            through: Lsn(3),
+            stamps: Stamps {
+                segment: seg,
+                nonce: None,
+                stamps: vec![
+                    verifier.sign_position(0, seg, PositionState::Open, Lsn(3), [0xc1; 32], 21_000_000, ClockBounds::DEFAULT, ZERO_NONCE),
+                    verifier.sign_position(1, seg, PositionState::Open, Lsn(3), [0xc2; 32], 21_000_000, ClockBounds::DEFAULT, ZERO_NONCE),
+                    verifier.sign_position(2, seg, PositionState::Open, Lsn(3), [0xc2; 32], 21_000_000, ClockBounds::DEFAULT, ZERO_NONCE),
+                ],
+            },
+        };
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(19_500_000), vec![split_chain_append, good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "conflicting chains at same accepted LSN must be rejected");
+
+        // 6. Wrong nonces (ZERO_NONCE on fresh round; non-zero nonce on append round) fail both
+        //    header encoding and checked_idle_witness.
+        let zero_nonce_fresh = fresh_round(&verifier, seg, at, Lsn(4), ZERO_NONCE, [(20_000_000, ClockBounds::DEFAULT); 3]);
+        let zero_nonce_header = idle_header(seg, Timestamp(18_500_000), vec![zero_nonce_fresh], BTreeMap::new());
+        assert!(zero_nonce_header.encode().is_err());
+        assert!(zero_nonce_header.checked_idle_witness(&genesis.header(), at, &verifier).is_none());
+
+        let non_zero_append = fresh_round(&verifier, seg, Lsn(3), Lsn(3), [0x95; 32], [(20_000_000, ClockBounds::DEFAULT); 3]);
+        let non_zero_append_header = idle_header(seg, Timestamp(18_500_000), vec![non_zero_append, good_round.clone()], BTreeMap::new());
+        assert!(non_zero_append_header.encode().is_err());
+        assert!(non_zero_append_header.checked_idle_witness(&genesis.header(), at, &verifier).is_none());
+
+        // 7. Altered evidence: mutating stamp.clock_bounds after signing breaks Ed25519 signature
+        //    even when ContinuingTime::Idle is adjusted to match the forged tighter bounds.
+        let mut tampered_bounds_round = fresh_round(&verifier, seg, at, Lsn(4), nonce, [(20_000_000, wide_bounds()); 3]);
+        for stamp in &mut tampered_bounds_round.stamps.stamps {
+            stamp.clock_bounds = ClockBounds::DEFAULT;
+        }
+        let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![tampered_bounds_round], BTreeMap::new()));
+        assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "forged post-signature ClockBounds must fail Ed25519 verification");
+
+        // 8. Perturbed ContinuingTime::Idle (+1 us or -1 us) is rejected (strict equality never relaxed).
+        for perturbed in [Timestamp(18_500_001), Timestamp(18_499_999)] {
+            let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, perturbed, vec![good_round.clone()], BTreeMap::new()));
+            assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "perturbed Idle timestamp {perturbed:?} must be rejected");
+        }
+
+        // 9. Wrong segment batch seal signer fails seal authentication.
+        let rogue_sealed = seal_frame(&genesis, &rogue_signer, at, idle_header(seg, Timestamp(18_500_000), vec![good_round.clone()], BTreeMap::new()));
+        assert_eq!(check(&rogue_sealed, &verifier), Err(Invalid::Seal), "forged segment batch seal must fail authentication");
+
+        // 10. Post-seal mutation of the durable widening floor breaks the batch seal commitment.
+        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
+        let mut mutated_floor = seal_frame(
+            &genesis,
+            &seg_signer,
+            at,
+            idle_header_with_floor(seg, Timestamp(17_000_000), floor_3s, vec![good_round], BTreeMap::new()),
+        );
+        if let FrameHeader::Continuing(header) = &mut mutated_floor.opening.header {
+            header.commitment = HeaderCommitment::idle(ClockBounds::EXACT, BTreeMap::new());
+        }
+        assert_eq!(
+            check(&mutated_floor, &verifier),
+            Err(Invalid::Seal),
+            "mutating durable widening floor after sealing must break BatchSeal commitment"
+        );
+    }
+}
+
