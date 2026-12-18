@@ -1917,3 +1917,87 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
         Err(error) if error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS));
     Ok(())
 }
+
+#[tokio::test]
+async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence() -> Result<()> {
+    use rtdb_fold_persisted::{history::RestoreRecord, persisted::{ReadSet, prefetch, read_admission}};
+    use rtdb_typed::submit::{Branch, Evidence, Head};
+    use rtdb_value::coord::{LogCut, LogId, Version};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let database = [4; 16];
+    let mut head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis(database), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+    );
+    let live_key = test_key(&[11; 16]);
+    let undone_key = test_key(&[12; 16]);
+    let absent_key = test_key(&[13; 16]);
+    let fingerprint = [9; 32];
+    let log = LogId::of(rtdb_value::coord::DatabaseId(database));
+
+    for (position, key) in [(1u64, &live_key), (2u64, &undone_key)] {
+        let cut = Cut { basis: Basis::new(database, position), system_time: Timestamp(30) };
+        let stored = StoredReceipt {
+            receipt: Receipt {
+                key: key.clone(),
+                basis: cut.basis,
+                system_time: cut.system_time,
+                outcome: Outcome::Then,
+                replayed: false,
+                erasure: None,
+                adapter: Some(Evidence::Validated {
+                    head: Head { cut: LogCut { log, through: Version(position) }, time: Some(cut.system_time) },
+                    branch: Branch::Primary,
+                    fences: None,
+                }),
+                reservation_guard: None,
+                extension: None,
+                admission: None,
+                cancelled_deadlines: Vec::new(),
+            },
+            fingerprint,
+            receipt_namespace: None,
+            publication_intent: None,
+            anchor: Place::Home,
+        };
+        let row = stored.row(None, &BTreeSet::new())?;
+        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+            head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
+        )?;
+        row.append(cut, &mut buffer)?;
+        let write = buffer.stage()?;
+        let live = head.live().apply(&write)?;
+        let meta = Arc::new(head.meta.advance(cut)?);
+        head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
+    }
+    // Restore to cap 1 so position 2 reads as redacted/undone, then witness time past adapter retention.
+    let restored_meta = head.meta.restored(RestoreRecord {
+        position: 1, cap: Timestamp(30), marker_commit: Some(Timestamp(50)), at: 3, through: 2,
+        root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    })?;
+    let meta = Arc::new(restored_meta.witnessed(Timestamp(1_000_000)));
+    head = HeadState::from_parts((**head.catalog()).clone(), meta, head.live().clone(), head.snapshot().lineage_keys().clone())?;
+
+    let state = TransactState::new(head, budget)
+        .with_adapter_receipt_retention(std::time::Duration::from_micros(100));
+    let keys = BTreeSet::from([
+        TransactState::anchored_receipt_read_key(&live_key, None, Place::Home),
+        TransactState::anchored_receipt_read_key(&undone_key, None, Place::Home),
+        TransactState::anchored_receipt_read_key(&absent_key, None, Place::Home),
+    ]);
+    let mut admission = read_admission(4 << 20)?;
+    let reads: ReadSet = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await?;
+    let wanted = ReceiptMatch::AdapterFingerprint(fingerprint);
+
+    for expired_key in [&live_key, &undone_key] {
+        let error = state.anchored_tx_status(&reads, expired_key, None, Place::Home, wanted).unwrap_err();
+        assert_eq!(error.code, crate::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
+        assert!(error.prior_use_unknown(), "expired receipt must preserve prior_use_unknown");
+    }
+    let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).unwrap_err();
+    assert_eq!(missing.code, crate::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
+    Ok(())
+}

@@ -1203,7 +1203,7 @@ impl ReceiptRow {
     }
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
-    fn append(self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+    pub(super) fn append(self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         let table = receipts_table();
         let iid = buffer.iids(&table).at(self.anchor, &self.id());
         buffer.append(

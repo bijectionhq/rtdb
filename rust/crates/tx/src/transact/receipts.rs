@@ -402,15 +402,22 @@ impl TransactState {
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             let expired = retained.as_ref().expired(key, retention, meta.witnessed_lo());
-            if matches!((&retained, wanted), (Retained::Redacted { .. }, ReceiptMatch::AdapterFingerprint(_))) && expired {
-                return Err(unknown_receipt());
+            if let (Retained::Redacted { system_time, .. }, ReceiptMatch::AdapterFingerprint(_)) = (&retained, wanted)
+                && expired
+            {
+                let deadline = rtdb_value::lapse::deadline(*system_time, retention);
+                return Err(crate::ledger::expired_key(deadline));
             }
             let stored = retained.body()?;
             match wanted {
                 ReceiptMatch::AdapterFingerprint(fingerprint) => {
                     match stored.decide(expired, Some(stored.fingerprint), fingerprint) {
                         ReceiptStep::Replay(()) if stored.receipt.adapter.is_some() => {}
-                        ReceiptStep::Replay(()) | ReceiptStep::KeyExpired => return Err(unknown_receipt()),
+                        ReceiptStep::Replay(()) => return Err(unknown_receipt()),
+                        ReceiptStep::KeyExpired => {
+                            let deadline = rtdb_value::lapse::deadline(stored.receipt.system_time, retention);
+                            return Err(crate::ledger::expired_key(deadline));
+                        }
                         ReceiptStep::KeyConflict => return Err(conflicting_key()),
                         ReceiptStep::RetryUnverifiable { position } => return Err(crate::ledger::retry_unverifiable(position)),
                         ReceiptStep::Proceed => return Err(invalid_record()),
