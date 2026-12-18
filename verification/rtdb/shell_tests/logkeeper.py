@@ -12,6 +12,14 @@ class LogkeeperShellTests(ShellCase):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for manifest, law, original, changed in (
+            (LOGKEEPER_FRAME_COMMITMENT, "writerless construction carries the next boundary and both masking floors",
+             "end.0.checked_add(1) != Some(hot.base.0)", "end.0 >= hot.base.0"),
+            (LOGKEEPER_FRAME_COMMITMENT, "writerless construction carries the next boundary and both masking floors",
+             "sealed.genesis.masking_base.max(hot.masking_base)", "sealed.genesis.masking_base"),
+            (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
+             "if last >= next {", "if last > next {"),
+            (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
+             "*at <= end && at.0 < u64::MAX", "*at <= end"),
             (LOGKEEPER_FRAME_COMMITMENT, "checkpoint opening rechecks the full stored reference and its evidence",
              "if fetched.reference().as_ref() != Some(&reference) {", "if fetched.through != self.through {"),
             (LOGKEEPER_FRAME_COMMITMENT, "checkpoint opening rechecks the full stored reference and its evidence",
