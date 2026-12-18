@@ -510,7 +510,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
     assert!(pending.holds());
     assert_eq!(capacity.try_totals().unwrap().groups, 0);
-    assert_eq!(pending.await.unwrap().0, Lsn(count));
+    assert_eq!(pending.await.unwrap().head, Lsn(count));
     let rows = registry.metrics().unwrap();
     let counter = |suffix: &str| rows.rows().iter().find_map(|row| match row {
         CatalogMetric::Counter { name, tags, count } if name == &format!("rtdb.keeper.client.{suffix}") => {

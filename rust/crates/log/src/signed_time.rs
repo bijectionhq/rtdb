@@ -158,8 +158,23 @@ struct Unfolded {
     folded: FoldedWitness,
     /// The idle Beacon can still attest to this round before an entry folds it.
     stamps: Stamps,
+    /// Minimum policy floor already applied to `folded`.
+    policy_floor: ClockBounds,
     /// Exact log positions where entries carrying this witness were sealed.
     carried_at: std::collections::BTreeSet<Lsn>,
+}
+
+impl Unfolded {
+    /// Returns `folded` strengthened under `self.policy_floor ∪ required_floor` if a stricter
+    /// clock policy installed before sealing; never shrinks `self.policy_floor`.
+    fn folded_under(&self, faulty: usize, required_floor: ClockBounds) -> FoldedWitness {
+        let floor = if required_floor.is_valid() { required_floor } else { ClockBounds::DEFAULT };
+        let effective = self.policy_floor.union(floor).unwrap_or(floor);
+        if effective == self.policy_floor {
+            return self.folded.clone();
+        }
+        FoldedWitness::from_stamps_with_bounds(self.folded.through, &self.stamps, faulty, effective)
+    }
 }
 
 impl WitnessedTime {
@@ -173,8 +188,9 @@ impl WitnessedTime {
     /// The lower bound never falls: a keeper whose clock lags a later quorum's
     /// cannot take back an instant an earlier quorum already witnessed.
     pub fn witnessed(&self, through: Lsn, stamps: Stamps, faulty: usize, bounds: ClockBounds) {
+        let policy_floor = if bounds.is_valid() { bounds } else { ClockBounds::DEFAULT };
         let raw_now = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
-        let folded = FoldedWitness::from_stamps_with_bounds(through, &stamps, faulty, bounds);
+        let folded = FoldedWitness::from_stamps_with_bounds(through, &stamps, faulty, policy_floor);
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let merged_fact = match state.latest {
             Some(prev) => prev.durable_fact().max_floor(folded.durable_fact()),
@@ -188,7 +204,12 @@ impl WitnessedTime {
             None => raw_now,
         };
         state.latest = Some(LatestWitness::Online { fact: merged_fact, raw: merged_raw });
-        state.unfolded.push(Unfolded { folded, stamps, carried_at: std::collections::BTreeSet::new() });
+        state.unfolded.push(Unfolded {
+            folded,
+            stamps,
+            policy_floor,
+            carried_at: std::collections::BTreeSet::new(),
+        });
     }
 
     /// The verified entries at `from..=through` committed: the witnesses carried by any entry in that range are folded.
@@ -267,6 +288,12 @@ impl WitnessedTime {
         self.carry_unfolded(at, |unfolded| unfolded.folded.clone())
     }
 
+    /// The witnesses an entry sealed at `at` folds, strengthened under `policy_floor` if a stricter
+    /// clock policy installed before sealing.
+    pub fn unfolded_under(&self, at: Lsn, faulty: usize, policy_floor: ClockBounds) -> Vec<FoldedWitness> {
+        self.carry_unfolded(at, |unfolded| unfolded.folded_under(faulty, policy_floor))
+    }
+
     pub(crate) fn unfolded_rounds(&self, at: Lsn) -> Vec<rtdb_history::frame_header::IdleRound> {
         self.carry_unfolded(at, |unfolded| rtdb_history::frame_header::IdleRound {
             through: unfolded.folded.through, stamps: unfolded.stamps.clone(),
@@ -314,6 +341,18 @@ impl WitnessedTime {
             .unfolded
             .iter()
             .map(|unfolded| unfolded.folded.safe_lower())
+            .reduce(SafeLowerBound::max_floor)
+    }
+
+    /// The newest already-widened true-time lower bound among witnesses no committed entry carries yet,
+    /// strengthened under `policy_floor` if a stricter clock policy installed before sealing.
+    /// Callers MUST NOT subtract `max_ahead_us` again.
+    pub fn pending_lower_under(&self, faulty: usize, policy_floor: ClockBounds) -> Option<SafeLowerBound> {
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .unfolded
+            .iter()
+            .map(|unfolded| unfolded.folded_under(faulty, policy_floor).safe_lower())
             .reduce(SafeLowerBound::max_floor)
     }
 
@@ -485,6 +524,25 @@ mod tests {
         let replayed = cold.latest().expect("replayed floor recorded");
         assert!(!replayed.is_online(), "replayed recovery floor must never forge Online provenance");
         assert_eq!(replayed.safe_lower().as_micros(), 20_000_000);
+    }
+
+    #[test]
+    fn unfolded_under_and_pending_lower_under_strengthen_for_stricter_policy_floor_before_seal() {
+        let time = WitnessedTime::new();
+        let initial = ClockBounds::DEFAULT; // behind = 500ms, ahead = 1.5s
+        let stricter = ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
+        let narrower = ClockBounds::new(100_000, 100_000, 50).unwrap();
+
+        time.witnessed(Lsn(4), test_stamps(Lsn(4), 10_000_000, 10_200_000), 1, initial);
+        assert_eq!(time.pending_lower().map(SafeLowerBound::as_micros), Some(8_500_000));
+        assert_eq!(time.pending_lower_under(1, stricter).map(SafeLowerBound::as_micros), Some(6_000_000));
+        assert_eq!(time.pending_lower_under(1, narrower).map(SafeLowerBound::as_micros), Some(8_500_000));
+
+        let strengthened = time.unfolded_under(Lsn(5), 1, stricter);
+        assert_eq!(strengthened.len(), 1);
+        assert_eq!(strengthened[0].through, Lsn(4));
+        assert_eq!(strengthened[0].safe_lower().as_micros(), 6_000_000);
+        assert_eq!(strengthened[0].wire_bounds(), (6_000_000, 12_200_000));
     }
 }
 

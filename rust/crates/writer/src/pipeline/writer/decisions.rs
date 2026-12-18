@@ -343,7 +343,7 @@ impl Writes<'_> {
             Planned::Answer(receipt) => Ok(receipt),
             Planned::Append(write) => {
                 let position = stream.version(write.at)?.0;
-                let (_, receipts) = self.commit_one(authority, write).await?;
+                let receipts = self.commit_one(authority, write).await?;
                 receipt_for(receipts, position, key.key.as_bytes())
             }
         }
@@ -1377,7 +1377,7 @@ impl WriterCore {
         if erases || write.reaction_edits {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
-        let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
+        let receipts = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, request.key.as_bytes())?;
         if erases {
             // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured

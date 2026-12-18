@@ -1554,7 +1554,7 @@ mod tests {
         assert!(matches!(second_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         let authority = writer.authority().unwrap();
         let Staged { work, write } = staged.pop_front().unwrap();
-        let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
         joined.answer(&writer, work, Ok(receipts.into_iter().next().unwrap())).await;
         let prefix = first_reply.await.unwrap().unwrap().0;
         while !side.is_empty() {
@@ -1568,7 +1568,7 @@ mod tests {
         assert_eq!(staged.len(), 1);
         let Staged { work, write } = staged.pop_front().unwrap();
         assert_eq!(write.at, Lsn(next.0 + 1));
-        let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
         joined.answer(&writer, work, Ok(receipts.into_iter().next().unwrap())).await;
         let receipt = second_reply.await.unwrap().unwrap().0;
         assert_eq!(receipt.basis.position(), prefix.basis.position() + 1);
@@ -1938,7 +1938,7 @@ mod tests {
 
         let Staged { work, write } = staged.pop_front().unwrap();
         let authority = writer.authority().unwrap();
-        let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
         let [applied]: [Receipt; 1] = receipts.try_into().unwrap();
         joined.answer(&writer, work, Ok(applied.clone())).await;
 

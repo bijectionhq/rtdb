@@ -890,4 +890,190 @@ mod tests {
         let confirmed = db.db_log.folded_witness_through_in(retried_lsn..=retried_lsn).await.unwrap();
         assert_eq!(confirmed, std::collections::BTreeSet::from([seed_lsn]));
     }
+
+    #[tokio::test]
+    async fn history_a_takeover_settles_interior_prefix_and_lost_group_two_absent_vs_committed_across_same_node_return() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed};
+        use rtdb_log::{
+            PoolLog,
+            cold_image::ColdImage,
+            seat::test_support::{AckRewrite, InterceptAck},
+        };
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        for group2_committed in [false, true] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let log_a = PoolLog::over(
+                Arc::new(cell.logs.handle(1)),
+                cell.logs.segment_keys(),
+                cell.logs.verifier(),
+                rtdb_log::CellLimits::TEST_DEFAULT,
+                crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+            )
+            .database(DATABASE);
+            let current = log_a.head().await.unwrap();
+            let root = ColdImage::of_cold_head(&current.value).unwrap();
+            let Sealed::Hot { head: head_a, writer: writer_a } = log_a
+                .heads
+                .seal(SealEnvelope::new(&log_a.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }))
+                .await
+                .unwrap()
+            else {
+                panic!("expected hot seal for writer A");
+            };
+            let script = Arc::new(Mutex::new(VecDeque::new()));
+            let (wrapped_a, _) = InterceptAck::new(writer_a, Arc::clone(&script));
+            let mut db_a = cell.storage.writer_state(DATABASE).await.unwrap();
+            db_a.seat_lifecycle()
+                .open_writer(crate::recovery::Won {
+                    log: log_a,
+                    writer: Box::new(wrapped_a),
+                    version: head_a.version,
+                    root,
+                    tail: Vec::new(),
+                })
+                .await
+                .unwrap();
+            let epoch_a = db_a.authority().unwrap();
+
+            // Writer A sends Group 1 containing two transactions (interior position + end position).
+            let req1_interior = put(1, 1, "g1-interior");
+            let req1_end = put(2, 2, "g1-end");
+            let Planned::Append(mut w1_interior) = db_a
+                .writes()
+                .decide_one(
+                    &req1_interior,
+                    TransactionOrder::Local,
+                    &VerifiedClaims::default(),
+                    None,
+                    rtdb_tx::adapter::FreshPremises::NONE,
+                )
+                .await
+                .unwrap()
+            else {
+                panic!("expected fresh interior decision");
+            };
+            let Planned::Append(mut w1_end) = db_a
+                .writes()
+                .decide_one(
+                    &req1_end,
+                    TransactionOrder::Local,
+                    &VerifiedClaims::default(),
+                    None,
+                    rtdb_tx::adapter::FreshPremises::NONE,
+                )
+                .await
+                .unwrap()
+            else {
+                panic!("expected fresh end decision");
+            };
+            w1_interior.materialize_entry().unwrap();
+            w1_end.materialize_entry().unwrap();
+            let group1_receipts = db_a
+                .writes()
+                .commit_group(epoch_a, vec![w1_interior, w1_end])
+                .await
+                .unwrap();
+            assert_eq!(group1_receipts.len(), 2);
+            let interior_pos = group1_receipts[0].basis.position();
+            let end1_pos = group1_receipts[1].basis.position();
+            assert_eq!(end1_pos, interior_pos + 1);
+
+            // Group 2 is submitted by Writer A with an unknown answer (either absent or actually committed on keepers).
+            let req2 = put(3, 3, "g2-uncertain");
+            if group2_committed {
+                script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
+                let err = db_a.apply_transaction(&req2).await.unwrap_err();
+                assert_eq!(err.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+                assert_eq!(err.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+                assert!(db_a.db_log.seat().unwrap().stand().unknown_seen());
+            } else {
+                let Planned::Append(w2) = db_a
+                    .writes()
+                    .decide_one(
+                        &req2,
+                        TransactionOrder::Local,
+                        &VerifiedClaims::default(),
+                        None,
+                        rtdb_tx::adapter::FreshPremises::NONE,
+                    )
+                    .await
+                    .unwrap()
+                else {
+                    panic!("expected fresh group 2 decision");
+                };
+                let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
+                let _prepared = authority.prepare(vec![w2], 0).await.unwrap();
+                let _ = db_a.writes().begin_write_recovery(AttemptError::MayHold(SegmentLogError::Unavailable));
+            }
+            assert!(db_a.seat.phase.recovering());
+
+            // Writer B on node 2 takes over with a strictly higher epoch.
+            let mut db_b = cell.writer(DATABASE, 2).await;
+            let epoch_b = db_b.authority().unwrap();
+            assert!(epoch_b.epoch.0 > epoch_a.epoch.0);
+
+            // Stale Writer A can no longer recover or serve under epoch A.
+            assert!(db_a.writes().recover_writer().await.is_err());
+
+            // Writer B preserves Group 1's interior and end receipts identically.
+            let b_interior = db_b.writes().tx_status(&req1_interior.key).await.unwrap();
+            let b_end = db_b.writes().tx_status(&req1_end.key).await.unwrap();
+            assert_eq!(b_interior.basis.position(), interior_pos);
+            assert_eq!(b_end.basis.position(), end1_pos);
+
+            // Group 2 settles cleanly without double apply or double settlement.
+            if group2_committed {
+                let replayed = db_b.apply_transaction(&req2).await.unwrap();
+                assert!(replayed.replayed, "committed group 2 must replay its exact receipt on B");
+                assert_eq!(replayed.basis.position(), end1_pos + 1);
+            } else {
+                assert!(db_b.writes().tx_status(&req2.key).await.is_err());
+                let fresh = db_b.apply_transaction(&req2).await.unwrap();
+                assert!(!fresh.replayed, "absent group 2 commits freshly on B");
+                assert_eq!(fresh.basis.position(), end1_pos + 1);
+            }
+
+            // A retained reader independently verifies both Group 1 interior position and Group 2.
+            let mut reader = cell.reader(DATABASE).await;
+            assert_eq!(reader.writes().tx_status(&req1_interior.key).await.unwrap().basis.position(), interior_pos);
+            assert_eq!(reader.writes().tx_status(&req1_end.key).await.unwrap().basis.position(), end1_pos);
+            assert_eq!(reader.writes().tx_status(&req2.key).await.unwrap().basis.position(), end1_pos + 1);
+
+            // Writer A returns on the SAME node 1 later with a strictly higher epoch (`A -> B -> A`).
+            let mut db_a2 = cell.writer(DATABASE, 1).await;
+            let epoch_a2 = db_a2.authority().unwrap();
+            assert!(epoch_a2.epoch.0 > epoch_b.epoch.0);
+            let after_return = db_a2.apply_transaction(&put(4, 4, "a-returned")).await.unwrap();
+            assert_eq!(after_return.basis.position(), end1_pos + 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn history_a_explicit_declared_loss_surfaces_ended_loss_without_fabricating_history() {
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let _durable_receipt = db.apply_transaction(&put(1, 1, "durable-prefix")).await.unwrap();
+        let (durable_at, _) = db.forks().retained_root(None).await.unwrap();
+        let _uncheckpointed = db.apply_transaction(&put(2, 2, "above-durable")).await.unwrap();
+
+        let successor = Uuid::from_u128(0xdead_beef);
+        let lost = cell.logs.declare_loss(DATABASE, successor, durable_at).await.unwrap();
+        assert_eq!(lost.db(), DATABASE);
+        assert_eq!(lost.durable(), Some(durable_at));
+        assert_eq!(lost.successor(), successor);
+
+        // Opening a writer on the declared-loss database fails explicitly (`Gone`) rather than fabricating history.
+        let reopen_err = cell.logs.writer(DATABASE, 2).await.unwrap_err();
+        assert!(reopen_err.is(&rtdb_value::error::Kind::Gone));
+    }
 }

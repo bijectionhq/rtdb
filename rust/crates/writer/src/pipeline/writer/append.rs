@@ -66,9 +66,6 @@ pub(in crate::pipeline) struct Authority {
 }
 
 pub(in crate::pipeline) struct Appended {
-    /// The `hi` the keepers witnessed at this append: a before-T write's verdict. `MAX` where nothing witnessed it,
-    /// which refuses every before-T write.
-    pub(super) upper: Timestamp,
     pub(super) accepted: Acknowledged<Append>,
     pub(super) frame_digests: Vec<[u8; 32]>,
     pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
@@ -436,9 +433,9 @@ impl Authority {
             let landed = async move {
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
                 match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
-                    Ok((head, upper)) => {
+                    Ok(head) => {
                         drop(ticket);
-                        batch.acknowledge(head, upper)
+                        batch.acknowledge(head)
                     }
                     Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
                         if let Some(ticket) = ticket { ticket.unsent(); }
@@ -480,13 +477,14 @@ impl Authority {
                 let sent_seat = self.db_log.seat().map(|seat| (Arc::clone(&seat.writer), seat.stand()));
                 let task = drive_claim(pending.complete());
                 futures::future::Either::Right(async move {
+                    let mut cancel_guard = CancelUnknownGuard { seat: sent_seat };
                     let completed = match task.await {
-                        Ok(completed) => completed,
+                        Ok(completed) => {
+                            cancel_guard.settle();
+                            completed
+                        }
                         Err(error) => {
-                            if let Some((writer, sent_stand)) = sent_seat {
-                                sent_stand.mark_unknown();
-                                writer.stand().mark_unknown();
-                            }
+                            drop(cancel_guard);
                             return Err(error);
                         }
                     };
@@ -497,17 +495,37 @@ impl Authority {
             }
         };
         let landed = async move {
-            let (head, witnessed) = match pending.await {
+            let observed = match pending.await {
                 Ok(landed) => landed,
                 Err(AppendFailure::Definite(error)) => {
                     return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) });
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),
             };
-            let upper = witnessed.map_or(Timestamp::MAX, |witness| witness.latest().map_or(Timestamp::MAX, Timestamp));
-            batch.acknowledge(head, upper)
+            batch.acknowledge(observed.head)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
+    }
+}
+
+/// Synchronously marks the sending stand unknown if a driven submit claim is dropped before completion,
+/// without waiting for the aborted child task to unwind asynchronously.
+struct CancelUnknownGuard {
+    seat: Option<(Arc<rtdb_log::seat::Seat>, Arc<rtdb_log::seat::Stand>)>,
+}
+
+impl CancelUnknownGuard {
+    fn settle(&mut self) {
+        self.seat = None;
+    }
+}
+
+impl Drop for CancelUnknownGuard {
+    fn drop(&mut self) {
+        if let Some((writer, sent_stand)) = self.seat.take() {
+            sent_stand.mark_unknown();
+            writer.stand().mark_unknown();
+        }
     }
 }
 
@@ -537,12 +555,12 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
-    fn acknowledge(self, head: Lsn, upper: Timestamp) -> std::result::Result<Appended, AppendFailed> {
+    fn acknowledge(self, head: Lsn) -> std::result::Result<Appended, AppendFailed> {
         let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
         })?;
-        Ok(Appended { upper, accepted, frame_digests, restore_opening })
+        Ok(Appended { accepted, frame_digests, restore_opening })
     }
 }
 
@@ -830,7 +848,7 @@ impl Writes<'_> {
         &mut self,
         writer_epoch: AppendAuthority,
         write: Append,
-    ) -> Result<(Timestamp, Vec<Receipt>)> {
+    ) -> Result<Vec<Receipt>> {
         self.commit_one_reserving(writer_epoch, write, 0).await
     }
 
@@ -839,7 +857,7 @@ impl Writes<'_> {
         writer_epoch: AppendAuthority,
         mut write: Append,
         reserve: u64,
-    ) -> Result<(Timestamp, Vec<Receipt>)> {
+    ) -> Result<Vec<Receipt>> {
         Box::pin(async move {
         write.materialize_entry()?;
         if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
@@ -847,15 +865,13 @@ impl Writes<'_> {
         }
         self.database.write_view().require_append_admitted(&write.entry)?;
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { upper, accepted, frame_digests, .. } = match authority.append(vec![write], reserve).await {
+        let Appended { accepted, frame_digests, .. } = match authority.append(vec![write], reserve).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
-        let receipts = self
-            .publish_staged(writer_epoch, accepted, frame_digests)
+        self.publish_staged(writer_epoch, accepted, frame_digests)
             .await
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-        Ok((upper, receipts))
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
         }).await
     }
 
@@ -1218,5 +1234,110 @@ mod tests {
         writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
         assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
         assert!(writer.head().meta.pin("f15-p8-3").is_some(), "deterministic fold agrees with writer prediction");
+    }
+
+    #[tokio::test]
+    async fn cancelling_submitted_claim_marks_stand_unknown_synchronously() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteError};
+        use rtdb_log::{
+            PoolLog,
+            cold_image::ColdImage,
+            seat::test_support::{AckRewrite, InterceptAck},
+        };
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let log = PoolLog::over(
+            Arc::new(cell.logs.handle(1)),
+            cell.logs.segment_keys(),
+            cell.logs.verifier(),
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+        )
+        .database(DATABASE);
+        let current = log.head().await.unwrap();
+        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let Sealed::Hot { head, writer } = log
+            .heads
+            .seal(SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected hot seal");
+        };
+        let (_release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Hold(release_rx)])));
+        let (wrapped, _) = InterceptAck::new(writer, script);
+        let mut db = cell.storage.writer_state(DATABASE).await.unwrap();
+        db.seat_lifecycle()
+            .open_writer(crate::recovery::Won {
+                log,
+                writer: Box::new(wrapped),
+                version: head.version,
+                root,
+                tail: Vec::new(),
+            })
+            .await
+            .unwrap();
+        let epoch = db.authority().unwrap();
+        let write = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
+        let prepared = authority.prepare(vec![write], 0).await.unwrap();
+        let Sending::Sent(sent) = authority.send(prepared, AppendKind::Submits).await else {
+            panic!("expected sent submit claim");
+        };
+        let seat = db.db_log.seat().unwrap().clone();
+        assert!(!seat.stand().unknown_seen());
+
+        // Drop `Sent` synchronously (without polling to completion or yielding): the drop guard marks stand unknown immediately.
+        drop(sent);
+        assert!(seat.stand().unknown_seen());
+        assert_eq!(
+            seat.writer.roll(seat.segment().id, None).await,
+            Err(WriteError::unknown(UnknownCause::Append)),
+        );
+    }
+
+    #[tokio::test]
+    async fn pending_lower_under_matches_stricter_policy_floor_before_seal() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+
+        let seed = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![seed], 0).await else {
+            panic!("append seed");
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        authority.refresh_published(writer.write_view()).unwrap();
+
+        let seat = authority.db_log.seat().unwrap();
+        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
+        assert_eq!(
+            seat.witnessed.pending_lower_under(faulty, seat.log.policy_floor()).map(|lo| lo.as_micros()),
+            Some(8_500_000),
+        );
+
+        // Install a stricter policy floor BEFORE the carrier frame seals.
+        let stricter = logkeeper_contract::ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
+        seat.log.widen_policy_floor(stricter);
+        let predicted = seat
+            .witnessed
+            .pending_lower_under(faulty, seat.log.policy_floor())
+            .expect("strengthened pending lower");
+        assert_eq!(predicted.as_micros(), 6_000_000);
+
+        let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![carrier], 0).await else {
+            panic!("append carrier");
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(6_000_000)));
     }
 }

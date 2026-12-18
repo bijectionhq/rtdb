@@ -3391,8 +3391,8 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
 
     let Ok(Claim::Sent(first)) = send(next.0).await else { panic!("the first batch is claimed") };
     let Ok(Claim::Sent(second)) = send(next.0 + 1).await else { panic!("a second batch is claimed with the first in flight") };
-    assert_eq!(first.await.unwrap().0, next);
-    assert_eq!(second.await.unwrap().0, Lsn(next.0 + 1), "outcomes return in position order");
+    assert_eq!(first.await.unwrap().head, next);
+    assert_eq!(second.await.unwrap().head, Lsn(next.0 + 1), "outcomes return in position order");
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
     let Ok(Claim::Sent(failed)) = send(next.0 + 2).await else { panic!("claimed") };
@@ -3400,7 +3400,7 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
     assert!(matches!(failed.await, Err(AppendFailure::Definite(_))));
     assert!(matches!(behind.await, Err(AppendFailure::Definite(_))), "a batch behind a definite failure fails definitely");
     let Ok(Claim::Sent(again)) = send(next.0 + 2).await else { panic!("the rewound position is claimed again") };
-    assert_eq!(again.await.unwrap().0, Lsn(next.0 + 2));
+    assert_eq!(again.await.unwrap().head, Lsn(next.0 + 2));
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
     let Ok(Claim::Sent(unknown)) = send(next.0 + 3).await else { panic!("claimed") };

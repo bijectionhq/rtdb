@@ -1360,7 +1360,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
     assert!(matches!(blocked, decisions::GroupDecision::Decided(Err(error)) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
     let decisions::GroupDecision::Decided(Ok(Planned::Append(write))) = sibling else { panic!("the unrelated submission must append") };
-    let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+    let receipts = writer.writes().commit_one(authority, write).await.unwrap();
     let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 }

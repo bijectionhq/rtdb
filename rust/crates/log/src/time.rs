@@ -11,6 +11,7 @@ use std::{
 
 use logkeeper_contract::{
     BoundedInterval, ClockBounds, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
+    VerifiedClockRound,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -196,10 +197,11 @@ pub enum Due {
 }
 
 /// A single-use online stamp round for a request already present when the round began.
-/// An old segment cannot keep a writer alive or authorize its successor.
+/// An old segment cannot keep a writer alive or authorize its successor, and a stricter
+/// clock policy floor installed before consumption is applied before releasing bounds.
 pub struct PreparedWitness {
     stand: Weak<Stand>,
-    bounds: OnlineBounds,
+    round: VerifiedClockRound,
 }
 
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
@@ -213,32 +215,38 @@ impl Iterator for PreparedCohort {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.remaining = self.remaining.checked_sub(1)?;
-        Some(PreparedWitness { stand: self.sample.stand.clone(), bounds: self.sample.bounds })
+        Some(PreparedWitness { stand: self.sample.stand.clone(), round: self.sample.round.clone() })
     }
 }
 
-type WaitingRoom = OnceCell<Result<OnlineBounds>>;
+type WaitingRoom<T> = OnceCell<Result<T>>;
 
 /// One monitor per stand. Only waiting callers own the room, one strong reference each.
 /// The async mutex guard hands off the physical round on both completion and cancellation.
-#[derive(Debug, Default)]
-pub(crate) struct WitnessRounds {
+#[derive(Debug)]
+pub(crate) struct WitnessRounds<T = VerifiedClockRound> {
     flight: Mutex<()>,
-    next: parking_lot::Mutex<Weak<WaitingRoom>>,
+    next: parking_lot::Mutex<Weak<WaitingRoom<T>>>,
+}
+
+impl<T> Default for WitnessRounds<T> {
+    fn default() -> Self {
+        Self { flight: Mutex::new(()), next: parking_lot::Mutex::new(Weak::new()) }
+    }
 }
 
 // Trimming the tail publishes a distinct stand even though its segment is unchanged.
-impl Clone for WitnessRounds {
+impl<T> Clone for WitnessRounds<T> {
     fn clone(&self) -> Self { Self::default() }
 }
 
-enum Admission<'a> {
+enum Admission<'a, T> {
     Lead(MutexGuard<'a, ()>),
-    Wait(Arc<WaitingRoom>),
+    Wait(Arc<WaitingRoom<T>>),
 }
 
-impl WitnessRounds {
-    fn enter(&self) -> Admission<'_> {
+impl<T: Clone> WitnessRounds<T> {
+    fn enter(&self) -> Admission<'_, T> {
         let mut next = self.next.lock();
         if let Some(room) = next.upgrade() {
             return Admission::Wait(room);
@@ -251,9 +259,9 @@ impl WitnessRounds {
         Admission::Wait(room)
     }
 
-    async fn collect<F: Future<Output = Result<OnlineBounds>>>(
+    async fn collect<F: Future<Output = Result<T>>>(
         &self, challenge: impl FnOnce(usize) -> F,
-    ) -> Result<OnlineBounds> {
+    ) -> Result<T> {
         match self.enter() {
             Admission::Lead(_guard) => challenge(1).await,
             Admission::Wait(room) => room.get_or_init(|| async {
@@ -277,15 +285,15 @@ impl crate::segment_log::SeatedLog {
     /// Issue no more subscriptions than the number of already admitted members.
     pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
         let stand = self.stand();
-        let time = self.stamp_round(&stand, members.get()).await?;
-        Ok(PreparedCohort { sample: PreparedWitness::new(&stand, time), remaining: members.get() })
+        let round = self.stamp_round(&stand, members.get()).await?;
+        Ok(PreparedCohort { sample: PreparedWitness::new(&stand, round), remaining: members.get() })
     }
 
     /// Collect evidence without changing the ordered clock on a preparation task.
     pub async fn prepare_witness(&self) -> Result<PreparedWitness> {
         let stand = self.stand();
-        let time = stand.witnesses.collect(|members| self.stamp_round(&stand, members)).await?;
-        Ok(PreparedWitness::new(&stand, time))
+        let round = stand.witnesses.collect(|members| self.stamp_round(&stand, members)).await?;
+        Ok(PreparedWitness::new(&stand, round))
     }
 
     #[cfg(feature = "test-fixtures")]
@@ -293,7 +301,7 @@ impl crate::segment_log::SeatedLog {
         self.writer.stamp_rounds.load(Ordering::Relaxed)
     }
 
-    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<OnlineBounds> {
+    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<VerifiedClockRound> {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
@@ -310,14 +318,13 @@ impl crate::segment_log::SeatedLog {
             self.log.policy_floor(),
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
-        let round = round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)?;
-        Ok(round.online_bounds())
+        round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)
     }
 }
 
 impl PreparedWitness {
-    fn new(stand: &Arc<Stand>, bounds: OnlineBounds) -> Self {
-        Self { stand: Arc::downgrade(stand), bounds }
+    fn new(stand: &Arc<Stand>, round: VerifiedClockRound) -> Self {
+        Self { stand: Arc::downgrade(stand), round }
     }
 }
 
@@ -366,21 +373,27 @@ impl KeeperTime {
 
     pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
 
-    /// Consume evidence only on its original live seat and segment.
+    /// Consume evidence only on its original live seat and segment, re-applying the active
+    /// policy floor so any stricter clock policy installed after preparation governs the witness.
     /// A concurrent lower bound beyond the interval requires another fresh round.
     pub fn consume(&self, sample: PreparedWitness) -> Option<Witnessed> {
-        let stand = self.seat.as_ref()?.stand();
-        if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?) || stand.fence_seen() || stand.unknown_seen() {
+        let seat = self.seat.as_ref()?;
+        let stand = seat.stand();
+        if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?)
+            || !stand.is_current_authority()
+            || seat.writer.is_withdrawn()
+        {
             return None;
         }
-        self.advance_online(sample.bounds).ok()
+        let strengthened = sample.round.strengthen_policy(self.log.policy_floor()).ok()?;
+        self.advance_online(strengthened.online_bounds()).ok()
     }
 
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
-        let bounds = seat.stamp_round(&seat.stand(), 1).await?;
-        self.advance_online(bounds)
+        let round = seat.stamp_round(&seat.stand(), 1).await?;
+        self.advance_online(round.online_bounds())
     }
 
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
@@ -438,7 +451,7 @@ mod tests {
     async fn only_live_subscribers_count_when_membership_closes() {
         use futures::{FutureExt, poll};
 
-        let rounds = WitnessRounds::default();
+        let rounds = WitnessRounds::<OnlineBounds>::default();
         let mut first = Box::pin(rounds.collect(|members| {
             assert_eq!(members, 1);
             std::future::pending()
@@ -585,5 +598,58 @@ mod tests {
             let ok = kt.witness().await.unwrap();
             assert!(ok.lower() <= ok.upper());
         });
+    }
+
+    #[tokio::test]
+    async fn prepared_witness_consume_strengthens_under_stricter_policy_and_rejects_fenced_or_withdrawn_seat() {
+        use bytes::Bytes;
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_value::coord::WriterEpoch;
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        world.lock().unwrap().set_time(100_000_000);
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(31) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { head, writer } = handle.seal(
+            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot writer") };
+        let scope = Scope { cell, pool };
+        let database = uuid::Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                .database(database)
+        };
+        let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
+        let seat = crate::segment_log::SeatedLog {
+            log: log.clone(),
+            writer: Arc::clone(&seat_writer),
+            epoch: WriterEpoch(head.version.0),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+
+        let sample_before = seat.prepare_witness().await.unwrap();
+        let baseline = KeeperTime::seated(&seat).consume(sample_before).unwrap();
+        assert_eq!(baseline.clock_bounds(), ClockBounds::DEFAULT);
+
+        let prepared_before_tightening = seat.prepare_witness().await.unwrap();
+        let stricter = ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
+        log.widen_policy_floor(stricter);
+        let consumed = KeeperTime::seated(&seat).consume(prepared_before_tightening).unwrap();
+        assert_eq!(consumed.clock_bounds(), stricter);
+        assert!(consumed.lower() < baseline.lower());
+        assert!(consumed.upper() > baseline.upper());
+
+        // Equality at strict deadline upper bound fails strict `< cutoff` (`Verdict::Undetermined`, not `NotYet`).
+        let strict_cutoff = WitnessedDeadline::from_micros(consumed.upper().0);
+        assert_eq!(strict_cutoff.judge(consumed), Verdict::Undetermined);
+        assert_eq!(WitnessedDeadline::from_micros(consumed.upper().0 + 1).judge(consumed), Verdict::NotYet);
+
+        let after_withdraw = seat.prepare_witness().await.unwrap();
+        let _ = seat_writer.withdraw().await;
+        assert!(KeeperTime::seated(&seat).consume(after_withdraw).is_none());
     }
 }

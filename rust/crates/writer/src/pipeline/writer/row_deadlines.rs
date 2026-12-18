@@ -652,65 +652,66 @@ impl DeadlineAppendFailure {
     }
 }
 
+struct PrefixCancelGuard<'a> {
+    seat: &'a SeatedLog,
+    armed: bool,
+}
+
+impl Drop for PrefixCancelGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.seat.stand().mark_unknown();
+        }
+    }
+}
+
 impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
     pub async fn append(
         &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
-    ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
+    ) -> std::result::Result<Lsn, DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
         let mut landed = None;
+        let mut cancel_guard = PrefixCancelGuard { seat: &self.seat, armed: false };
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
             let frames = &records[group];
-            let (at, upper) = self.append_group(frame_edits, frames, kind, max_wall_us).await
-                .map_err(|error| if landed.is_some() { error.after_prefix() } else { error })?;
-            landed = Some((at, upper));
+            let at = match self.append_group(frame_edits, frames, kind, max_wall_us).await {
+                Ok(at) => at,
+                Err(error) => {
+                    cancel_guard.armed = false;
+                    return Err(if landed.is_some() { error.after_prefix() } else { error });
+                }
+            };
+            landed = Some(at);
+            cancel_guard.armed = true;
         }
+        cancel_guard.armed = false;
         landed.ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
     }
 
     async fn append_group(
         &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
-    ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
-        let at = records[0].0;
-        let expected = records[records.len() - 1].0;
+    ) -> std::result::Result<Lsn, DeadlineAppendFailure> {
         loop {
             self.seat.writer.ready().await;
             let segment = self.seat.segment().id;
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
-            let outcome = match self.seat.writer.send_group(
-                records,
-                kind,
-                max_wall_us,
-                Arc::clone(&self.seat.log.verifier),
-            ).await {
+            let outcome = match self.seat.send_group_on(segment, records, kind, max_wall_us).await {
                 Ok(pending) => pending.await,
                 Err(error) => Err(VerifiedAppendError::Write(error)),
             };
             match outcome {
-                Ok(verified) => {
-                    if verified.end() != expected {
-                        self.seat.stand().mark_unknown();
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)));
-                    }
-                    if verified.at() != at {
-                        self.seat.stand().mark_unknown();
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
-                    }
-                    let (through, stamps) = rtdb_log::segment_log::observe_verified_group(
-                        &self.seat.log,
-                        &self.seat.witnessed,
-                        verified,
-                    );
-                    let upper = stamps.latest().map_or(Timestamp::MAX, Timestamp);
+                Ok(observation) => {
+                    let observed = observation.observe();
                     if let Some(reserved) = reserved {
                         reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
                     }
-                    return Ok((through, upper));
+                    return Ok(observed.end);
                 }
                 Err(error) => {
                     let retry_busy = matches!(
@@ -1584,7 +1585,7 @@ mod tests {
 
             // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
             let first = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"g1"), [1; 32]))];
-            let (end1, _) = deadline_writer.append(&DeadlineBatch(vec![None]), &first, AppendKind::Submits, None)
+            let end1 = deadline_writer.append(&DeadlineBatch(vec![None]), &first, AppendKind::Submits, None)
                 .await
                 .ok()
                 .expect("verified first deadline group");
@@ -1615,5 +1616,82 @@ mod tests {
                 "carried pending witness W0 must remain preserved after rejected or wrong-end reply",
             );
         }
+    }
+
+    #[tokio::test]
+    async fn deadline_writer_refuses_send_on_rolled_segment_and_marks_unknown_on_mid_batch_cancel() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use bytes::Bytes;
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_value::coord::WriterEpoch;
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        world.lock().unwrap().set_time(100_000_000);
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+        ));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(78) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { head, writer } = handle
+            .seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected hot writer");
+        };
+        let scope = Scope { cell, pool };
+        let database = Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .database(database)
+        };
+        let (_hold_tx, hold_rx) = tokio::sync::oneshot::channel();
+        let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Pass, AckRewrite::Hold(hold_rx)])));
+        let (wrapped, _) = InterceptAck::new(writer, script);
+        let seat_writer = Arc::new(Seat::new(Box::new(wrapped), Vec::new(), std::time::Instant::now));
+        let seated = SeatedLog {
+            log: log.clone(),
+            writer: Arc::clone(&seat_writer),
+            epoch: WriterEpoch(head.version.0),
+            witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
+        };
+
+        // 1. `send_group_on` refuses `Definite(Expired)` if the seat rolled off `s1` before claiming.
+        let s1 = seat_writer.segment();
+        seat_writer.roll(s1.id, None).await.unwrap();
+        assert_ne!(seat_writer.segment().id, s1.id);
+        let record_at_1 = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"stale-seg"), [1; 32]))];
+        let refused = seated.send_group_on(s1.id, &record_at_1, AppendKind::Submits, None).await;
+        assert!(matches!(refused, Err(WriteError::Definite(Refusal::Expired))));
+        assert!(!seat_writer.stand().unknown_seen());
+
+        // 2. Dropping a multi-group `DeadlineWriter::append` after Group 0 lands marks stand unknown immediately.
+        let deadline_writer = DeadlineWriter {
+            seat: seated,
+            db: Db(database),
+            reported: Db(database),
+            objects: RegisterStore::in_memory(),
+            memory: MemoryBudget::new(1 << 20),
+            reporter: None,
+        };
+        let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
+        let records: Vec<_> = (1..=count)
+            .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"d"), [(i & 0xff) as u8; 32])))
+            .collect();
+        let batch = DeadlineBatch(vec![None; records.len()]);
+        {
+            let append_fut = deadline_writer.append(&batch, &records, AppendKind::Submits, None);
+            futures::pin_mut!(append_fut);
+            // Poll past Group 0 (which passes immediately) until Group 1 blocks on `AckRewrite::Hold`, then drop on scope exit.
+            let _ = tokio::time::timeout(Duration::from_millis(20), &mut append_fut).await;
+        }
+        assert!(seat_writer.stand().unknown_seen());
     }
 }

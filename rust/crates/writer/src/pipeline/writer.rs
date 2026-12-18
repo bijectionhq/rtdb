@@ -2530,7 +2530,7 @@ impl Writes<'_> {
         if self.database.ledger_overtaken(ancestors, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
-        let (_, receipts) = self.commit_one(authority, write).await?;
+        let receipts = self.commit_one(authority, write).await?;
         receipt_for(receipts, position, key.key.as_bytes())
     }
 
@@ -2846,9 +2846,15 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
         let mut meta = self.database.head().meta.as_ref().clone();
-        // Both `meta.witnessed_lo()` and `pending_lower()` are already widened once, so this
-        // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3).
-        if let Some(lo) = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()) {
+        // Both `meta.witnessed_lo()` and `pending_lower_under()` are already widened once, so this
+        // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3)
+        // and reflects any stricter clock policy floor installed before sealing.
+        if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
+            seat.witnessed.pending_lower_under(
+                seat.log.verifier.replication().clock_fault_tolerance(),
+                seat.log.policy_floor(),
+            )
+        }) {
             meta = meta.witnessed(Timestamp(lo.as_micros()));
         }
         if let Some(enrollment) = pin.original_at {

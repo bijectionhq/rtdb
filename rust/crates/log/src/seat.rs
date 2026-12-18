@@ -77,6 +77,8 @@ pub struct Seat {
     #[cfg(feature = "test-fixtures")]
     pub(crate) stamp_rounds: AtomicI64,
     held: Arc<RwLock<Option<Box<dyn Writer>>>>,
+    /// Set once this seat permanently yields or loses its capability (`withdraw` or failed fenced roll).
+    withdrawn: Arc<AtomicBool>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
@@ -157,6 +159,9 @@ impl Stand {
 
     pub fn unknown_seen(&self) -> bool { self.unknown_seen.load(Ordering::Acquire) }
 
+    /// Whether no fence or unknown append outcome has been observed on this stand.
+    pub fn is_current_authority(&self) -> bool { !self.fence_seen() && !self.unknown_seen() }
+
     /// The segments a read walks, newest first.
     pub fn newest_first(&self) -> impl Iterator<Item = &SegmentRef> {
         once(&self.segment).chain(self.tail.iter().rev())
@@ -183,11 +188,25 @@ impl Stand {
         self.tail.first().unwrap_or(&self.segment).genesis.base
     }
 
-    /// The end of `from` that the roll off it recovered: the position before the segment that continues it.
-    fn rolled_end(&self, from: SegmentId) -> Lsn {
-        let next = self.tail.iter().chain(once(&self.segment)).skip_while(|segment| segment.id != from).nth(1)
-            .unwrap_or(&self.segment);
-        Lsn(next.genesis.base.0.saturating_sub(1))
+    /// The end of `from` that this seat's own roll off `from` recovered, derived strictly from
+    /// an authentic owned successor segment naming `from` as its `Predecessor::Segment`.
+    /// Returns `None` if `from` is unrelated to this seat, is still active, or its immediate
+    /// owned successor is no longer retained in this stand.
+    pub fn rolled_end(&self, from: SegmentId) -> Option<Lsn> {
+        if !self.owns_segment(from) || self.segment.id == from {
+            return None;
+        }
+        self.tail
+            .iter()
+            .chain(once(&self.segment))
+            .find(|segment| {
+                self.owns_segment(segment.id)
+                    && matches!(
+                        &segment.genesis.predecessor,
+                        logkeeper_contract::Predecessor::Segment { id, .. } if *id == from
+                    )
+            })
+            .map(|successor| successor.genesis.predecessor_end())
     }
 }
 
@@ -267,8 +286,10 @@ impl Seat {
         runtime_now: impl Fn() -> std::time::Instant + Send + Sync + 'static,
     ) -> Self {
         let installed_head = writer.as_ref().map(|writer| writer.installed_head().clone());
+        let withdrawn = Arc::new(AtomicBool::new(writer.is_none()));
         Self {
             held: Arc::new(RwLock::new(writer)),
+            withdrawn,
             stand: Mutex::new(Arc::new(Stand::seated(segment, installed_head, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
@@ -374,6 +395,9 @@ impl Seat {
 
     pub fn segment(&self) -> SegmentRef { self.stand().segment.clone() }
 
+    /// Whether this seat was constructed without a writer capability or has permanently yielded it.
+    pub fn is_withdrawn(&self) -> bool { self.withdrawn.load(Ordering::Acquire) }
+
     /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
     /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers
     /// at receipt, and a successor's fence needs an intersecting quorum, so at least one keeper must first see a full
@@ -405,7 +429,7 @@ impl Seat {
         let Some(sent) = *lock(&stand.acknowledged_send) else { return false };
         let Some(elapsed) = lease_now().and_then(|now| now.checked_sub(sent)) else { return false };
         logkeeper_contract::head_lease_holds_with_rate(elapsed, quiet, max_rate_ppm)
-            && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
+            && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 
     /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
@@ -489,6 +513,38 @@ impl Seat {
         verifier: Arc<dyn IdentityVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        self.send_group_on_held(held, None, group, kind, max_wall_us, verifier).await
+    }
+
+    /// Like [`Self::send_group`], refusing `Definite(Expired)` before claiming if the seat's
+    /// active segment rolled away from `expected_segment` since preparation or reservation.
+    pub async fn send_group_for_segment(
+        &self,
+        expected_segment: SegmentId,
+        group: &[(Lsn, Record)],
+        kind: AppendKind,
+        max_wall_us: Option<i64>,
+        verifier: Arc<dyn IdentityVerifier>,
+    ) -> WriteResult<VerifiedPending> {
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        self.send_group_on_held(held, Some(expected_segment), group, kind, max_wall_us, verifier).await
+    }
+
+    async fn send_group_on_held(
+        &self,
+        held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>,
+        expected_segment: Option<SegmentId>,
+        group: &[(Lsn, Record)],
+        kind: AppendKind,
+        max_wall_us: Option<i64>,
+        verifier: Arc<dyn IdentityVerifier>,
+    ) -> WriteResult<VerifiedPending> {
+        if let Some(expected_segment) = expected_segment {
+            let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+            if writer.segment().id != expected_segment {
+                return Err(WriteError::Definite(Refusal::Expired));
+            }
+        }
         let at = group.first().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
         let records = group.iter().enumerate().map(|(index, (position, record))| {
             if at.0.checked_add(index as u64) != Some(position.0) {
@@ -551,7 +607,18 @@ impl Seat {
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        let (segment, outcome) = self.send_waiting(at, &records, kind, max_wall_us, Arc::clone(&verifier)).await;
+        self.append_with_ceiling_stand(at, records, kind, max_wall_us, verifier).await.1
+    }
+
+    pub(crate) async fn append_with_ceiling_stand(
+        &self,
+        at: Lsn,
+        records: Vec<Record>,
+        kind: AppendKind,
+        max_wall_us: Option<i64>,
+        verifier: Arc<dyn IdentityVerifier>,
+    ) -> (Arc<Stand>, Result<VerifiedAppend, VerifiedAppendError>) {
+        let (sent_stand, outcome) = self.send_waiting_stand(at, &records, kind, max_wall_us, Arc::clone(&verifier)).await;
         let outcome = match outcome {
             Ok(pending) => pending.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
@@ -559,33 +626,39 @@ impl Seat {
         match outcome {
             Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)))
                 if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}
-            outcome => return outcome,
+            outcome => return (sent_stand, outcome),
         }
-        if self.roll(segment, None).await.is_err() {
-            return Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)));
+        if self.roll(sent_stand.segment.id, None).await.is_err() {
+            return (sent_stand, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
         }
-        match self.send_waiting(at, &records, kind, max_wall_us, verifier).await.1 {
+        let (rolled_stand, retry) = self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await;
+        let outcome = match retry {
             Ok(pending) => pending.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
-        }
+        };
+        (rolled_stand, outcome)
     }
 
-    async fn send_waiting(
+    async fn send_waiting_stand(
         &self,
         at: Lsn,
         records: &[Record],
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
-    ) -> (SegmentId, WriteResult<VerifiedPending>) {
+    ) -> (Arc<Stand>, WriteResult<VerifiedPending>) {
         loop {
             let held = Arc::clone(&self.held).read_owned().await;
-            let segment = self.stand().segment.id;
-            let Some(writer) = held.as_ref() else { return (segment, Err(WriteError::Definite(Refusal::Fenced))) };
+            let stand = self.stand();
+            let Some(writer) = held.as_ref() else { return (stand, Err(WriteError::Definite(Refusal::Fenced))) };
             self.wait_for_pipeline_room(writer.as_ref()).await;
             match self.send_on(held, at, records.to_vec(), kind, max_wall_us, Arc::clone(&verifier)).await {
                 Err(WriteError::Definite(Refusal::Busy)) => {}
-                outcome => return (segment, outcome),
+                Ok(pending) => {
+                    let sent_stand = Arc::clone(pending.stand());
+                    return (sent_stand, Ok(pending));
+                }
+                Err(error) => return (stand, Err(error)),
             }
         }
     }
@@ -658,12 +731,16 @@ impl Seat {
             drop(held);
             return Ok(VerifiedPending {
                 expected: caller_expected,
+                stand,
                 outcome: Box::pin(std::future::ready(Err(VerifiedAppendError::ExpectationMismatch))),
             });
         };
+        let withdrawn = Arc::clone(&self.withdrawn);
+        let pending_stand = Arc::clone(&stand);
         let mut guard = InFlightGuard::new(Arc::clone(&stand), held);
         Ok(VerifiedPending {
             expected: bound,
+            stand: pending_stand,
             outcome: Box::pin(async move {
                 let raw = observed(&stand, pending.await);
                 let verified = match raw {
@@ -702,7 +779,11 @@ impl Seat {
                         ) => capacity.unknown(&round),
                     }
                 }
-                if verified.is_ok() && let Some(sent) = sent {
+                if verified.is_ok()
+                    && stand.is_current_authority()
+                    && !withdrawn.load(Ordering::Acquire)
+                    && let Some(sent) = sent
+                {
                     let mut last = lock(&stand.acknowledged_send);
                     *last = (*last).max(Some(sent));
                 }
@@ -813,13 +894,17 @@ impl Seat {
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;
         let stand = self.stand();
-        if stand.segment.id != from {
-            return Ok(stand.rolled_end(from));
-        }
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
         // caller's `unfenced` check is seen here, and refuses the roll in place.
         if stand.fence_seen() {
             return Err(WriteError::Definite(Refusal::Fenced));
+        }
+        if stand.segment.id != from {
+            return match stand.rolled_end(from) {
+                Some(end) => Ok(end),
+                None if stand.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
+                None => Err(WriteError::Definite(Refusal::Fenced)),
+            };
         }
         if stand.unknown_seen() {
             return Err(WriteError::unknown(UnknownCause::Append));
@@ -832,7 +917,10 @@ impl Seat {
             Ok(fresh) => self.install_rolled(&mut held, &stand, fresh, Vec::new()).await,
             Err(failed) => {
                 *held = failed.writer;
-                if held.is_none() { stand.mark_fenced(); }
+                if held.is_none() {
+                    stand.mark_fenced();
+                    self.withdrawn.store(true, Ordering::Release);
+                }
                 self.observed(Err(failed.error))
             }
         }
@@ -849,7 +937,11 @@ impl Seat {
             return Err(Refusal::Fenced.into());
         }
         if stand.segment.id != from {
-            return Ok(Some(stand.rolled_end(from)));
+            return match stand.rolled_end(from) {
+                Some(end) => Ok(Some(end)),
+                None if stand.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
+                None => Err(Refusal::Fenced.into()),
+            };
         }
         if !stand.unknown_seen() {
             return Ok(None);
@@ -952,18 +1044,39 @@ impl Seat {
         &self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, fresh: Box<dyn Writer>, intervening: Vec<SegmentRef>,
     ) -> WriteResult<Lsn> {
         let segment = fresh.segment().clone();
+        // Verify continuous `Predecessor::Segment` lineage from `stand.segment.id` through
+        // `intervening` to `segment` before registering or installing the rolled stand.
+        let mut expected_predecessor = stand.segment.id;
+        for step in intervening.iter().chain(once(&segment)) {
+            if step.genesis.db != stand.segment.genesis.db
+                || step.genesis.writer != stand.segment.genesis.writer
+                || step.genesis.writer_node != stand.segment.genesis.writer_node
+                || !matches!(
+                    &step.genesis.predecessor,
+                    logkeeper_contract::Predecessor::Segment { id, .. } if *id == expected_predecessor
+                )
+            {
+                stand.mark_fenced();
+                self.withdrawn.store(true, Ordering::Release);
+                return Err(Refusal::Corrupted.into());
+            }
+            expected_predecessor = step.id;
+        }
         // The reseal CAS installs the segment before registration and before the seat can append there.
         if let Some(registration) = &self.registration {
             let registrar = lock(registration).registrar.clone();
             if let Some(registrar) = registrar {
                 if registrar.register(SegmentOpening::from(&segment)).await.is_err() {
                     stand.mark_fenced();
+                    self.withdrawn.store(true, Ordering::Release);
                     return Err(Refusal::Fenced.into());
                 }
                 lock(registration).acknowledged = Some((segment.id, registrar.binding()));
             }
         }
-        let end = intervening.first().map_or(segment.genesis.base, |first| first.genesis.base);
+        let end = intervening
+            .first()
+            .map_or(segment.genesis.predecessor_end(), |first| first.genesis.predecessor_end());
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());
@@ -974,7 +1087,7 @@ impl Seat {
         own_segments.extend(intervening.iter().map(|seg| seg.id));
         *published = Arc::new(Stand::seated_with_owned(segment, installed_head, tail, own_segments, (self.runtime_now)()));
         *held = Some(fresh);
-        Ok(Lsn(end.0.saturating_sub(1)))
+        Ok(end)
     }
 
     /// Releases the settled prefix while keeping the successor evidence for every remaining segment.
@@ -994,6 +1107,7 @@ impl Seat {
     /// Takes the capability out for a reseal, once every call in flight has returned. `None` once withdrawn.
     pub async fn withdraw(&self) -> Option<Box<dyn Writer>> {
         let mut held = self.held.write().await;
+        self.withdrawn.store(true, Ordering::Release);
         self.stand().mark_fenced();
         held.take()
     }
@@ -1020,6 +1134,7 @@ impl Seat {
 #[must_use = "dropping a VerifiedPending does not withdraw its append; await it to learn its outcome"]
 pub struct VerifiedPending {
     expected: AppendExpectation,
+    stand: Arc<Stand>,
     outcome: BoxFuture<'static, Result<VerifiedAppend, VerifiedAppendError>>,
 }
 
@@ -1031,6 +1146,9 @@ impl VerifiedPending {
     pub const fn at(&self) -> Lsn { self.expected.at() }
 
     pub const fn last(&self) -> Lsn { self.expected.last() }
+
+    /// The exact [`Stand`] on which this append was claimed.
+    pub fn stand(&self) -> &Arc<Stand> { &self.stand }
 }
 
 impl std::future::Future for VerifiedPending {
@@ -1394,9 +1512,9 @@ mod tests {
             assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: wall })));
             assert_eq!(log.head().await.unwrap(), Lsn(at.0 - 1));
             let Claim::Sent(accepted) = send(wall).await.unwrap() else { panic!("released position") };
-            let (end, stamps) = accepted.await.unwrap();
-            assert_eq!(end, at);
-            assert_eq!(stamps.unwrap().latest(), Some(wall));
+            let observed = accepted.await.unwrap();
+            assert_eq!(observed.head, at);
+            assert_eq!(observed.stamps.unwrap().latest(), Some(wall));
         }
 
         #[tokio::test]
@@ -1799,8 +1917,8 @@ mod tests {
             clock.sleep(Duration::from_millis(5)).await;
             assert!(first.observation_delay() >= Duration::from_millis(5));
             assert!(second.observation_delay() > first.observation_delay());
-            assert_eq!(first.observe().unwrap().0, Lsn(base.0 + 1));
-            assert_eq!(second.observe().unwrap().0, Lsn(base.0 + 2));
+            assert_eq!(first.observe().unwrap().head, Lsn(base.0 + 1));
+            assert_eq!(second.observe().unwrap().head, Lsn(base.0 + 2));
             let folded = witnessed.unfolded(Lsn(base.0 + 3));
             assert_eq!(folded.iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(base.0 + 1), Lsn(base.0 + 2)]);
         });
@@ -1851,7 +1969,7 @@ mod tests {
             let started = clock.now();
             let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
             assert!(pending.holds());
-            assert_eq!(pending.await.unwrap().0, Lsn(base.0 + count));
+            assert_eq!(pending.await.unwrap().head, Lsn(base.0 + count));
             assert!(clock.now() - started < Duration::from_millis(250));
             let totals = capacity.try_totals().unwrap();
             assert_eq!((totals.submit_groups, totals.submits, totals.overlapping_groups), (3, count, 2));
@@ -2973,6 +3091,96 @@ mod tests {
             assert!(!seat.has_head_lease(Q));
             assert_eq!(capacity.try_totals(), None);
             assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
+        });
+    }
+
+    #[tokio::test]
+    async fn rolled_end_derives_authentic_predecessor_end_and_refuses_evicted_or_unrelated_segments() {
+        let (world, handle, capability) = hot_writer().await;
+        let verifier = identities(&world);
+        let db = capability.segment().db().clone();
+        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(
+                Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
+            )
+            .database(uuid::Uuid::from_u128(db.db.0))
+        };
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
+        let s1 = seat.segment();
+        assert_eq!(seat.stand().rolled_end(s1.id), None);
+
+        seat.append(s1.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+        let end1 = seat.roll(s1.id, None).await.unwrap();
+        let s2 = seat.segment();
+        assert_eq!(end1, s1.genesis.base);
+        assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
+
+        seat.append(s2.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+        let end2 = seat.roll(s2.id, None).await.unwrap();
+        let s3 = seat.segment();
+        assert_eq!(end2, s2.genesis.base);
+        assert_eq!(seat.stand().rolled_end(s3.id), None);
+        assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
+        assert_eq!(seat.stand().rolled_end(s2.id), Some(end2));
+
+        // Dropping S1 alone preserves S2 in `tail`, whose `Predecessor::Segment` still certifies S1's end.
+        seat.forget(&[s1.id]);
+        assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
+        assert_eq!(seat.roll(s1.id, None).await, Ok(end1));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(end1)));
+
+        // Dropping S2 as well removes the only segment certifying S1's predecessor end: never fabricate S3's predecessor end.
+        seat.forget(&[s2.id]);
+        assert_eq!(seat.stand().rolled_end(s1.id), None);
+        assert_eq!(seat.stand().rolled_end(s2.id), Some(end2));
+        assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::unknown(UnknownCause::Append)));
+
+        // An unrelated segment is refused Fenced rather than attributed S3's predecessor end.
+        let foreign = SegmentId(999_999);
+        assert_eq!(seat.stand().rolled_end(foreign), None);
+        assert_eq!(seat.roll(foreign, None).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert_eq!(seat.recover_append(&log, foreign, 1).await, Err(WriteError::Definite(Refusal::Fenced)));
+
+        // Once fenced, even an already-rolled segment refuses Fenced before returning `rolled_end`.
+        seat.stand().mark_fenced();
+        assert_eq!(seat.roll(s2.id, None).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert_eq!(seat.recover_append(&log, s2.id, 1).await, Err(WriteError::Definite(Refusal::Fenced)));
+    }
+
+    #[test]
+    fn late_verified_reply_after_fence_or_withdraw_never_extends_head_lease() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (world, _, capability) = hot_writer().await;
+            let verifier = identities(&world);
+            let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+            let script = Arc::new(Mutex::new(std::collections::VecDeque::from([AckRewrite::Hold(release_rx)])));
+            let (wrapped, _) = InterceptAck::new(capability, script);
+            let now = {
+                let monotonic = Arc::clone(&monotonic);
+                move || monotonic.now().into_std()
+            };
+            let lease = Arc::clone(&monotonic);
+            let seat = Seat::new(Box::new(wrapped), Vec::new(), now)
+                .with_lease_clock(move || lease.through_suspend());
+            let stand = seat.stand();
+            let pending = seat.send(stand.segment.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap();
+            assert!(!seat.has_head_lease(Q));
+
+            // Mark the sending stand fenced while the reply is in flight, then release the genuine verified reply.
+            stand.mark_fenced();
+            release_tx.send(()).unwrap();
+            let verified = pending.await.expect("genuine reply still verifies its own committed prefix");
+            assert_eq!(verified.end(), stand.segment.genesis.base);
+            assert!(lock(&stand.acknowledged_send).is_none(), "fenced stand must not record a head-lease send timestamp");
+            assert!(!seat.has_head_lease(Q));
         });
     }
 }

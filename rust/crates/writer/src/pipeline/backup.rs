@@ -62,9 +62,15 @@ impl Forks<'_> {
             && pin.after.is_some_and(|pinned| after.0 <= pinned)
         {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
-            // `pending_lower()` is already a widened-once `SafeLowerBound` — never subtract `max_ahead_us` again.
+            // `pending_lower_under()` is already a widened-once `SafeLowerBound` under the active
+            // policy floor — never subtract `max_ahead_us` again.
             let pending = self.database.db_log.seat()
-                .and_then(|seat| seat.witnessed.pending_lower())
+                .and_then(|seat| {
+                    seat.witnessed.pending_lower_under(
+                        seat.log.verifier.replication().clock_fault_tolerance(),
+                        seat.log.policy_floor(),
+                    )
+                })
                 .map(|lo| Timestamp(lo.as_micros()));
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
