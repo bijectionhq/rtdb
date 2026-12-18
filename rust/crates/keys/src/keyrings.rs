@@ -1424,14 +1424,14 @@ mod tests {
     }
 
     /// Keyrings over a serving-region bucket and a recovery-region bucket the test can take out of reach.
-    async fn two_regions() -> (Arc<UnitKeyrings>, Arc<MemoryKeyBucket>, Arc<RecoveryRefusing>) {
+    async fn two_regions() -> (Arc<UnitKeyrings>, Arc<MemoryKeyBucket>, Arc<RecoveryRefusing>, Arc<ManualLeaseClock>) {
         let clock = Arc::new(ManualLeaseClock::default());
         let serving = Arc::new(MemoryKeyBucket::new("primary"));
         let recovery = Arc::new(RecoveryRefusing { inner: MemoryKeyBucket::new("secondary"), refusing: Default::default() });
         let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone()).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        (Arc::new(UnitKeyrings::with_clock(lineages, clock)), serving, recovery)
+        (Arc::new(UnitKeyrings::with_clock(lineages, clock.clone())), serving, recovery, clock)
     }
 
     fn keyring_path(ring: KeyringId) -> String {
@@ -1444,7 +1444,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_commits_on_the_serving_region_while_its_follow_is_refused() {
-        let (keyrings, serving, recovery) = two_regions().await;
+        let (keyrings, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/erase/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1465,12 +1465,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_primary_fence_with_lost_follow_blocks_retries_but_owes_recovery() {
-        let (keys, serving, recovery) = two_regions().await;
+        let (keys, serving, recovery, clock) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keys), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/erase/1").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let generation = std::num::NonZeroU64::new(15).unwrap();
+        let older = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
+        let later = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
+        let (_, first_lease) = older.range_lease(&object, seal).await.unwrap();
+        clock.advance(L_KEY / 2);
+        let (_, late_lease) = later.range_lease(&object, seal).await.unwrap();
         recovery.refusing.store(true, Ordering::SeqCst);
         let landed = ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0));
         assert_eq!(keys.erase(seal.ring(), generation, &[landed]).await.unwrap(), KeyringCommit::Behind);
@@ -1488,11 +1493,21 @@ mod tests {
         let current = keys.fresh(&object, seal).await.unwrap();
         assert!(current.is_punctured(Leaf { object: 0, page: 0 }));
         assert!(!current.is_punctured(Leaf { object: 0, page: 1 }));
+        clock.advance(L_KEY / 2);
+        assert!(!first_lease.live());
+        assert!(late_lease.live());
+        let (cached, reused) = later.range_lease(&object, seal).await.unwrap();
+        assert_eq!(late_lease.until(), reused.until());
+        assert!(!cached.is_punctured(Leaf { object: 0, page: 0 }));
+        drop(cached);
+        clock.advance(L_KEY / 2);
+        assert!(!reused.live());
+        assert!(later.range_lease(&object, seal).await.unwrap().0.is_punctured(Leaf { object: 0, page: 0 }));
     }
 
     #[tokio::test]
     async fn closure_confirms_only_its_ring_and_follows_a_later_maintenance_edit() {
-        let (keys, serving, recovery) = two_regions().await;
+        let (keys, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keys), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/settle/1").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1518,7 +1533,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_puncture_the_recovery_region_missed_settles_behind_until_it_holds_it_then_live() {
-        let (keyrings, serving, recovery) = two_regions().await;
+        let (keyrings, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/settle/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1538,7 +1553,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_retirement_settles_retired_only_once_both_regions_hold_the_tombstone_and_no_keyring_settles_absent() {
-        let (keyrings, serving, recovery) = two_regions().await;
+        let (keyrings, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([9; 16]));
         let object = ObjectKey::new("~objects/retire/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1559,7 +1574,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publication_whose_keyring_create_missed_the_recovery_region_settles_it_and_seals_under_the_stored_keyring() {
-        let (keyrings, serving, recovery) = two_regions().await;
+        let (keyrings, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([10; 16]));
         let object = ObjectKey::new("~objects/created/0").unwrap();
 
