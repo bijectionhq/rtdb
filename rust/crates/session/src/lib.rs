@@ -5,7 +5,10 @@ pub mod admission;
 pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_admitted, check_attachment};
 
 pub mod analytical;
-pub use analytical::{IidRange, PartitionSliceSpec, SlicedResultCursor};
+pub use analytical::{
+    AnalyticalStatementSettings, IidRange, OpenedStatelessRead, PartitionSliceSpec,
+    SlicedResultCursor, StatelessAnalyticalPort, StatelessDatabaseGrant,
+};
 
 pub mod connection;
 pub mod host;

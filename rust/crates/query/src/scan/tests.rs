@@ -2793,3 +2793,234 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(root.used_bytes(), 0);
 }
+
+#[tokio::test]
+async fn scan_iid_range_confines_partition_read_disjointly_across_slices() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "slice_events");
+    let write_memory = MemoryBudget::new(1 << 20);
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), tx, write_memory).unwrap();
+    let expected: Vec<i64> = (1..=24).collect();
+    for &id in &expected {
+        write
+            .put(
+                table.clone(),
+                StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::I64(id * 10))]),
+                Interval::ALL,
+            )
+            .unwrap();
+    }
+    state.apply(&write.stage().unwrap()).unwrap();
+
+    let snapshot = state.value().snapshot();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let database = DatabaseSnapshot::from_read(
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
+        storage,
+        crate::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
+    let columns = vec![
+        Field {
+            id: ColumnId(0),
+            name: "_id".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: binding.columns["_id"].clone(),
+        },
+        Field {
+            id: ColumnId(1),
+            name: "v".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: binding.columns["v"].clone(),
+        },
+    ];
+    let scan = Scan {
+        table: binding,
+        columns,
+        valid_time: TemporalFilter::Default,
+        system_time: TemporalFilter::Default,
+        clamp_valid_time: false,
+        access: rtdb_plan::ScanAccess::default(),
+        predicates: Vec::new(),
+        nullness: Default::default(),
+    };
+    let cancel = CancellationToken::new();
+    let memory = MemoryBudget::new(1 << 24);
+
+    // Inverted IID range is rejected on QueryAdmission construction.
+    let bad = crate::ReadSettings {
+        scan_iid_range: Some((Iid([0x10; 16]), Iid([0x0f; 16]))),
+        ..crate::ReadSettings::at(Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted)
+    };
+    assert!(crate::QueryAdmission::new(
+        catalog.clone(),
+        crate::QueryHost::detached(),
+        crate::Observation::unobserved(),
+        bad,
+        Arc::clone(&memory),
+        QueryOptions::default(),
+        &cancel,
+        &cancel,
+    ).is_err());
+
+    // Partition [Iid::MIN, Iid::MAX] into 4 disjoint contiguous slices and verify exact disjoint union.
+    let slices: [(Iid, Iid); 4] = [
+        (Iid([0x00; 16]), Iid([0x3f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])),
+        (Iid([0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Iid([0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])),
+        (Iid([0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Iid([0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])),
+        (Iid([0xc0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Iid([0xff; 16])),
+    ];
+    let mut observed = Vec::new();
+    for range in slices {
+        let admission = crate::QueryAdmission::new(
+            catalog.clone(),
+            crate::QueryHost::detached(),
+            crate::Observation::unobserved(),
+            crate::ReadSettings::at(Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted),
+            Arc::clone(&memory),
+            QueryOptions::default(),
+            &cancel,
+            &cancel,
+        )
+        .unwrap()
+        .with_scan_iid_range(Some(range))
+        .unwrap();
+        let context = admission.open(Default::default()).unwrap();
+        assert_eq!(context.scan_iid_range, Some(range));
+        let execution = Execution {
+            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: OuterRows::empty(&memory).unwrap(),
+            context,
+            bindings: None,
+            analysis: None,
+        };
+        let mut cursor = ScanCursor::open(scan.clone(), execution, None).await.unwrap();
+        while let Some(page) = cursor.next_page().await.unwrap() {
+            for row in page.rows() {
+                let Value::I64(id) = row.values[0] else { panic!("expected integer _id") };
+                let Value::I64(v) = row.values[1] else { panic!("expected integer v") };
+                assert_eq!(v, id * 10);
+                observed.push(id);
+            }
+        }
+    }
+    observed.sort_unstable();
+    assert_eq!(observed, expected);
+}
+
+#[tokio::test]
+async fn default_valid_time_pins_default_valid_filter_without_overriding_explicit_valid_time() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "series");
+    let write_memory = MemoryBudget::new(1 << 20);
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), tx, write_memory).unwrap();
+    write
+        .put(
+            table.clone(),
+            StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8("early".into()))]),
+            Interval::from_micros(10, 20).unwrap(),
+        )
+        .unwrap();
+    write
+        .put(
+            table.clone(),
+            StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8("late".into()))]),
+            Interval::from_micros(20, 30).unwrap(),
+        )
+        .unwrap();
+    state.apply(&write.stage().unwrap()).unwrap();
+
+    let snapshot = state.value().snapshot();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let database = DatabaseSnapshot::from_read(
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
+        storage,
+        crate::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
+    let columns = vec![Field {
+        id: ColumnId(0),
+        name: "v".into(),
+        qualifier: None,
+        qualified_only: false,
+        unnamed: false,
+        data_type: binding.columns["v"].clone(),
+    }];
+    let cancel = CancellationToken::new();
+    let memory = MemoryBudget::new(1 << 24);
+
+    // Current time is 25 ("late"), but default_valid_time pins TemporalFilter::Default to 15 ("early").
+    let context = crate::QueryAdmission::new(
+        catalog,
+        crate::QueryHost::detached(),
+        crate::Observation::unobserved(),
+        crate::ReadSettings::at(Timestamp(25), "UTC", rtdb_value::labels::ReaderScope::Unrestricted),
+        Arc::clone(&memory),
+        QueryOptions::default(),
+        &cancel,
+        &cancel,
+    )
+    .unwrap()
+    .with_default_valid_time(Some(Timestamp(15)))
+    .unwrap()
+    .open(Default::default())
+    .unwrap();
+    let execution = Execution {
+        parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+        outer: OuterRows::empty(&memory).unwrap(),
+        context,
+        bindings: None,
+        analysis: None,
+    };
+
+    let default_scan = Scan {
+        table: binding.clone(),
+        columns: columns.clone(),
+        valid_time: TemporalFilter::Default,
+        system_time: TemporalFilter::Default,
+        clamp_valid_time: false,
+        access: rtdb_plan::ScanAccess::default(),
+        predicates: Vec::new(),
+        nullness: Default::default(),
+    };
+    let mut cursor = ScanCursor::open(default_scan, execution.clone(), None).await.unwrap();
+    let mut rows = Vec::new();
+    while let Some(page) = cursor.next_page().await.unwrap() {
+        rows.extend(page.rows().iter().map(|row| row.values.clone()));
+    }
+    assert_eq!(rows, vec![vec![Value::Utf8("early".into())]]);
+
+    // Explicit FOR ALL VALID_TIME still sees both slices.
+    let all_scan = Scan {
+        table: binding,
+        columns,
+        valid_time: TemporalFilter::All,
+        system_time: TemporalFilter::Default,
+        clamp_valid_time: false,
+        access: rtdb_plan::ScanAccess::default(),
+        predicates: Vec::new(),
+        nullness: Default::default(),
+    };
+    let mut cursor = ScanCursor::open(all_scan, execution, None).await.unwrap();
+    let mut all_rows = Vec::new();
+    while let Some(page) = cursor.next_page().await.unwrap() {
+        all_rows.extend(page.rows().iter().map(|row| row.values.clone()));
+    }
+    let mut all_values: Vec<String> = all_rows
+        .into_iter()
+        .map(|row| match row.into_iter().next() {
+            Some(Value::Utf8(value)) => value,
+            other => panic!("expected utf8 value, got {other:?}"),
+        })
+        .collect();
+    all_values.sort();
+    assert_eq!(all_values, vec!["early".to_owned(), "late".to_owned()]);
+}

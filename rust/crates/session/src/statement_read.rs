@@ -78,6 +78,15 @@ impl StatementAdmission {
         Ok(database.partitions().first().map(|partition| partition.read().head().erasure_fingerprint()))
     }
 
+    pub fn visible_cut(&self, name: &str) -> Result<Option<Cut>> {
+        let database = self.read.binding().catalog.database(name)?;
+        Ok(database.partitions().first().map(|partition| partition.cut().basis))
+    }
+
+    pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
+        self.read.reader_scope_fingerprint()
+    }
+
     pub fn require_erasure_digest(&self, name: &str, expected: [u8; 32]) -> Result<()> {
         rtdb_database::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
     }
@@ -93,11 +102,21 @@ impl StatementAdmission {
         self
     }
 
+    pub fn with_default_valid_time(mut self, valid_at: Option<Timestamp>) -> Result<Self> {
+        self.read = self.read.with_default_valid_time(valid_at)?;
+        Ok(self)
+    }
+
+    pub fn with_scan_iid_range(mut self, range: Option<crate::IidRange>) -> Result<Self> {
+        self.read = self.read.with_scan_iid_range(range.map(|r| (r.start, r.end)))?;
+        Ok(self)
+    }
+
     pub fn clock_result(self) -> Result<ResultCursor> {
         self.open_read()?.clock_result()
     }
 
-    pub(crate) fn open_read(self) -> Result<StatementRead> {
+    pub fn open_read(self) -> Result<StatementRead> {
         self.read.open(Default::default()).map(StatementRead::new)
     }
 }
@@ -279,7 +298,43 @@ impl Session {
     pub async fn capture_statement_read(
         &mut self, cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
-        let (basis, context) = self.read_context(cancellation).await?;
+        self.capture_statement_read_at(None, None, cancellation).await
+    }
+
+    /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
+    /// unrestricted readers alike while enforcing `ReaderScope` and live erasure masks) and an
+    /// optional default valid-time `AS OF` timestamp.
+    pub async fn capture_statement_read_at(
+        &mut self,
+        exact_cut: Option<Cut>,
+        valid_at: Option<Timestamp>,
+        cancellation: &CancellationToken,
+    ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
+        let Some(cut) = exact_cut else {
+            let (basis, context) = self.read_context_with_valid_at(valid_at, cancellation).await?;
+            return Ok((basis, StatementRead::new(context)));
+        };
+        if cut.database_id() != self.database_id()? {
+            return Err(Anomaly::from_code(
+                rtdb_database::errors::FOREIGN_BASIS,
+                "The requested exact cut belongs to another database",
+            ));
+        }
+        let basis = QueryBasis {
+            snapshot: rtdb_value::position::TimeBasis::default(),
+            capture: None,
+            resume_token: None,
+            await_floor: None,
+            snapshot_time: None,
+            current_time: self.state.clock_time().unwrap_or_else(|| self.state.service.query_instant()),
+            timezone: self.state.effective_timezone().to_owned(),
+        };
+        let selector = Some(rtdb_database::read_selector::ReadSelector::exact(cut));
+        let read = self
+            .query_admission_at(&basis, selector, cancellation)
+            .await?
+            .with_default_valid_time(valid_at)?;
+        let context = read.open(Default::default())?;
         Ok((basis, StatementRead::new(context)))
     }
 

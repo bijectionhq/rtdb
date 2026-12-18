@@ -429,6 +429,21 @@ impl Relation {
         Self::new(schema, RelationNode::Effect { input: self, dispatch, args, output })
     }
 
+    /// Whether this query plan commutes with disjoint physical IID range confinement of its single
+    /// stored base-table scan (`union_i plan(Scan_{R_i}(T)) == plan(Scan(T))`).
+    pub fn supports_iid_scan_confinement(&self) -> bool {
+        match &self.node {
+            RelationNode::Scan(scan) => scan.table.source() == crate::TableSource::Stored,
+            RelationNode::Filter { input, .. }
+            | RelationNode::Project { input, .. }
+            | RelationNode::Extend { input, .. }
+            | RelationNode::Rename { input, .. }
+            | RelationNode::Unnest { input, .. }
+            | RelationNode::Effect { input, .. } => input.supports_iid_scan_confinement(),
+            _ => false,
+        }
+    }
+
     pub fn children(&self) -> Vec<&Arc<Self>> {
         match &self.node {
             RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => vec![],

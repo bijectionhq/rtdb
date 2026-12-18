@@ -1095,12 +1095,127 @@ struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
     memory: Arc<MemoryBudget>,
-    reads: std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>,
+    reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
 }
 
 impl StatelessAnalyticalAdapter {
-    fn new(node: rtdb_store::register::NodeId, pool: String, memory: Arc<MemoryBudget>) -> Self {
-        Self { node, pool, memory, reads: std::sync::OnceLock::new() }
+    fn new(
+        node: rtdb_store::register::NodeId,
+        pool: String,
+        memory: Arc<MemoryBudget>,
+        reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
+    ) -> Self {
+        Self { node, pool, memory, reads }
+    }
+}
+
+/// Passive Object bridging `rtdb-session::StatelessAnalyticalPort` onto `StatelessAnalyticalOpener`
+/// and `PoolReads` for disaggregated `StatelessReader` Flight SQL nodes.
+struct PoolStatelessAnalyticalPort {
+    cell: rtdb_domain::names::CellName,
+    pool: rtdb_domain::names::PoolName,
+    opener: rtdb_cell::analytical_pool::StatelessAnalyticalOpener,
+    reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+}
+
+impl std::fmt::Debug for PoolStatelessAnalyticalPort {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PoolStatelessAnalyticalPort")
+            .field("cell", &self.cell)
+            .field("pool", &self.pool)
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
+    async fn admit_database(
+        &self,
+        database: &str,
+        principal: &rtdb_auth::Principal,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<rtdb_session::StatelessDatabaseGrant> {
+        if cancellation.is_cancelled() {
+            return Err(Anomaly::from_code(
+                rtdb_database::errors::OPERATION_CANCELLED,
+                "Operation was cancelled",
+            ));
+        }
+        let now = self.wall.now();
+        principal.revalidate(rtdb_value::timestamp::Timestamp(now.as_micros())).await?;
+        let reads = self.reads.get().ok_or_else(|| {
+            Anomaly::from_code(
+                crate::errors::ADAPTER_STARTING,
+                "The stateless analytical reader is starting",
+            )
+        })?;
+        let (db_id, access) = reads
+            .admit(database, principal.tenant_member(), principal.capability())
+            .await
+            .map_err(|_| rtdb_session::catalog_not_admitted())?;
+        let (reader_scope, release) = if let Some(capability) = principal.capability() {
+            if capability.cell() != &self.cell {
+                return Err(rtdb_session::catalog_not_admitted());
+            }
+            let birth_key = reads
+                .feed_key(db_id)
+                .await
+                .map_err(|_| rtdb_session::catalog_not_admitted())?;
+            let permit = capability
+                .authorize_database(
+                    self.pool.as_str(),
+                    db_id.0,
+                    &birth_key,
+                    access.explicit_ceilings(),
+                    rtdb_auth::RightSet::only(rtdb_auth::Right::Read),
+                    now,
+                )
+                .map_err(|_| rtdb_session::catalog_not_admitted())?;
+            let scope = permit.reader_scope().clone();
+            let release = permit.into_answer_release(capability, self.monotonic.now(), now)?;
+            (scope, release)
+        } else {
+            let scope = principal
+                .authorize_scoped(database, rtdb_auth::Right::Read)
+                .map_err(|_| rtdb_session::catalog_not_admitted())?;
+            let release = principal
+                .configured_read(database)
+                .map_err(|_| rtdb_session::catalog_not_admitted())?
+                .into_answer_release();
+            (scope, release)
+        };
+        Ok(rtdb_session::StatelessDatabaseGrant {
+            database_id: db_id,
+            reader_scope,
+            release,
+        })
+    }
+
+    async fn open_read(
+        &self,
+        database: &str,
+        principal: &rtdb_auth::Principal,
+        cut: Option<rtdb_value::coord::Cut>,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<rtdb_session::OpenedStatelessRead> {
+        let grant = self.admit_database(database, principal, cancellation).await?;
+        let (reader, read) = cancellation
+            .run_until_cancelled(self.opener.open_at_basis(
+                grant.database_id,
+                cut,
+                grant.reader_scope.clone(),
+            ))
+            .await
+            .ok_or_else(|| {
+                Anomaly::from_code(
+                    rtdb_database::errors::OPERATION_CANCELLED,
+                    "Operation was cancelled",
+                )
+            })??;
+        Ok(rtdb_session::OpenedStatelessRead { grant, reader, read })
     }
 }
 
@@ -1208,12 +1323,13 @@ async fn stateless_analytical_node(
     let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
     let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
     let effects = settings.effects;
+    let pool_reads = Arc::new(std::sync::OnceLock::new());
     let adapter = Arc::new(StatelessAnalyticalAdapter::new(
-        node_id.clone(), pool.as_str().to_owned(), Arc::clone(&analytical_memory),
+        node_id.clone(), pool.as_str().to_owned(), Arc::clone(&analytical_memory), Arc::clone(&pool_reads),
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
-    let ((server, server_driver), (heads, opener, analytical_opener, roots)) =
+    let ((server, server_driver), (heads, opener, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
@@ -1230,6 +1346,7 @@ async fn stateless_analytical_node(
                     Arc::clone(effects.monotonic()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
+                let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
                     PoolSeat { registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
@@ -1246,6 +1363,15 @@ async fn stateless_analytical_node(
                     Arc::clone(&analytical_memory),
                     usize::try_from(cache_bytes).unwrap_or(usize::MAX),
                 );
+                let stateless_analytical: Arc<dyn rtdb_session::StatelessAnalyticalPort> =
+                    Arc::new(PoolStatelessAnalyticalPort {
+                        cell: realm.clone(),
+                        pool: pool_name,
+                        opener: analytical_opener,
+                        reads: Arc::clone(&pool_reads),
+                        monotonic: Arc::clone(effects.monotonic()),
+                        wall: Arc::clone(effects.wall()),
+                    });
                 let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
                     pool_watch: Some(PoolWatch::new(
                         pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
@@ -1259,9 +1385,10 @@ async fn stateless_analytical_node(
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None,
                     }),
                     key_home: Some(key_home),
+                    stateless_analytical: Some(stateless_analytical),
                     ..Default::default()
                 };
-                Ok((placed, (heads, opener, analytical_opener, roots)))
+                Ok((placed, (heads, opener, roots)))
             },
         )).await?;
     let max_followed = settings.agent.admission.max_open.max(1);
@@ -1409,7 +1536,6 @@ async fn stateless_analytical_node(
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
     }
-    driver.hold(analytical_opener);
     let handle = HostHandle::new_stateless_analytical(commands, host_lifecycle, server, pool);
     Ok((handle, driver))
 }
@@ -1598,6 +1724,7 @@ mod tests {
         assert!(!reader_handle.has_writer_agent(), "stateless reader starts no writer tenure agent");
         let reader_server = reader_handle.server().expect("stateless reader server handle");
         assert_eq!(reader_server.node().serving_role(), ServingRole::StatelessAnalytical);
+        assert!(reader_server.node().stateless_analytical().is_some());
         let reader_transport = reader_server.flight_transport().expect("stateless reader Flight SQL transport");
         assert_eq!(
             reader_transport.analytical_mode,
@@ -1624,6 +1751,9 @@ mod tests {
         }).await.unwrap();
         let live_endpoints = resolved_analytical_endpoints(&[], Some(directory));
         assert!(!live_endpoints.is_empty());
+        let router = coord_server.analytical_router().expect("coordinator live AnalyticalEndpointRouter");
+        assert!(router.eligible_count() >= 1);
+        assert!(!router.assign_slice_uris(rtdb_value::coord::DatabaseId([1; 16]), 2).is_empty());
 
         reader_handle.shutdown();
         coord_handle.shutdown();

@@ -386,6 +386,77 @@ impl StatelessAnalyticalOpener {
         )
         .await
     }
+
+    /// Opens a cut-pinned [`StatelessAnalyticalReader`] and its admitted [`rtdb_database::held_read::HeldRead`]
+    /// directly from shared sealed storage under this opener's isolated analytical [`MemoryBudget`]
+    /// and `cache_bytes`, enforcing live family erasure masks and the caller's explicit IFC [`ReaderScope`].
+    ///
+    /// When `basis` is `Some(cut)`, waits up to `catch_up_timeout` for the replica to reach `cut`
+    /// and pins the reader to that exact cut; when `basis` is `None`, opens at the latest coalesced head.
+    pub async fn open_at_basis(
+        &self,
+        db_id: DatabaseId,
+        basis: Option<rtdb_value::coord::Cut>,
+        reader_scope: ReaderScope,
+    ) -> Result<(StatelessAnalyticalReader, rtdb_database::held_read::HeldRead)> {
+        if let Some(cut) = basis
+            && cut.database_id() != db_id.0
+        {
+            return Err(Anomaly::from_code(
+                rtdb_database::errors::FOREIGN_BASIS,
+                "The basis belongs to another database id",
+            ));
+        }
+        let hosted = self.open_hosted_readonly(db_id).await?;
+        let (head, admission, selector) = match basis {
+            Some(cut) => {
+                let until = hosted
+                    .handle()
+                    .monotonic()
+                    .now()
+                    .saturating_add(self.catch_up_timeout);
+                let head = hosted.handle().admitted_head(cut.position(), until).await?;
+                let admission = hosted
+                    .handle()
+                    .admit_replica_read(Some(cut.position()))
+                    .await?;
+                (head, admission, rtdb_database::read_selector::ReadSelector::exact(cut))
+            }
+            None => {
+                let head = (*hosted.handle().coalesced_head().await?).clone();
+                let admission = hosted.handle().admit_replica_read(None).await?;
+                (head, admission, rtdb_database::read_selector::ReadSelector::latest())
+            }
+        };
+        let masked = admission.mask(&head);
+        let isolated = hosted.files().isolated_for_analytics(self.cache_bytes);
+        let admitted = rtdb_database::read_capture::admit(&masked, &isolated, selector).await?;
+        admission.require_cut(admitted.cut().basis.position())?;
+        let reader = match basis {
+            Some(_) => {
+                let read_cut = admitted.cut();
+                let timed_cut = TimedCut {
+                    basis: read_cut.basis,
+                    system_time: read_cut.recorded_time.unwrap_or(masked.cut().system_time),
+                };
+                StatelessAnalyticalReader::open_at_cut(
+                    masked,
+                    isolated,
+                    timed_cut,
+                    Arc::clone(&self.analytical_memory),
+                    reader_scope,
+                )
+                .await?
+            }
+            None => StatelessAnalyticalReader::from_head_cut(
+                masked,
+                isolated,
+                Arc::clone(&self.analytical_memory),
+                reader_scope,
+            ),
+        };
+        Ok((reader, rtdb_database::held_read::HeldRead::from(admitted)))
+    }
 }
 
 fn rendezvous_hash(database_id: DatabaseId, node: NodeId) -> [u8; 32] {
@@ -599,5 +670,28 @@ mod tests {
         assert_eq!(reader.database_id(), db_id.0);
         assert_eq!(reader.cut(), cut);
         assert!(reader.head().contains_table(&TableRef::new("public", "analytics_t")));
+
+        let (basis_reader, basis_read) = opener
+            .open_at_basis(db_id, Some(committed.basis), ReaderScope::PublicOnly)
+            .await
+            .unwrap();
+        assert_eq!(basis_reader.cut().basis, committed.basis);
+        assert_eq!(basis_read.cut().basis, committed.basis);
+        assert_eq!(basis_reader.reader_scope(), &ReaderScope::PublicOnly);
+
+        let (latest_reader, latest_read) = opener
+            .open_at_basis(db_id, None, ReaderScope::Unrestricted)
+            .await
+            .unwrap();
+        assert_eq!(latest_reader.database_id(), db_id.0);
+        assert_eq!(latest_read.cut().basis, committed.basis);
+
+        let foreign_cut = rtdb_value::coord::Cut::new([0xff; 16], committed.basis.position());
+        let foreign_err = opener
+            .open_at_basis(db_id, Some(foreign_cut), ReaderScope::Unrestricted)
+            .await
+            .err()
+            .expect("foreign database id must be refused");
+        assert_eq!(foreign_err.code, rtdb_database::errors::FOREIGN_BASIS);
     }
 }

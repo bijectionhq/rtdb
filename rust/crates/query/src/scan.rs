@@ -111,8 +111,9 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     let source = context.catalog.database(database)?.source_for(&storage);
     let visibility = context.visibility().clone();
     visibility.clear_table(snapshot.label_column(&scan.table.name.table).is_some())?;
+    let confined = context.scan_iid_range;
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
-        pushdowns: None, canonical_entity_iids: false, visibility, confined: None })
+        pushdowns: None, canonical_entity_iids: false, visibility, confined })
 }
 
 /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
@@ -261,6 +262,8 @@ impl PartitionFilter for ScanFilter {
 #[async_trait]
 impl ScanBasis for Execution {
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.context.current_time }
+
+    fn default_valid_time(&self) -> Option<Timestamp> { self.context.default_valid_time }
 
     fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>> {
         Ok(self.context.catalog.database(database)?.system_limit(snapshot.system_time_cap()))

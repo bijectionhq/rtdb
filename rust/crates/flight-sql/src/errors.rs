@@ -18,3 +18,11 @@ pub const FLIGHT_SQL_TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.flight-sql/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const INVALID_CUT_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-cut-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_VALID_AT_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-valid-at-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

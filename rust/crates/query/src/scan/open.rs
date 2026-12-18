@@ -43,6 +43,21 @@ impl ScanProjection {
     }
 }
 
+fn intersect_confined(
+    share: Option<(Iid, Iid)>,
+    slice: Option<(Iid, Iid)>,
+) -> Option<Option<(Iid, Iid)>> {
+    match (share, slice) {
+        (None, None) => Some(None),
+        (Some(range), None) | (None, Some(range)) => Some(Some(range)),
+        (Some((a_lo, a_hi)), Some((b_lo, b_hi))) => {
+            let lo = a_lo.max(b_lo);
+            let hi = a_hi.min(b_hi);
+            (lo <= hi).then_some(Some((lo, hi)))
+        }
+    }
+}
+
 fn partition_read(
     mut scan: Scan, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>, bounds: TemporalBounds,
     access: &PrimaryAccess, pushdowns: Option<Arc<Pushdowns>>, canonical_entity_iids: bool,
@@ -70,6 +85,7 @@ impl ScanCursor {
         let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
         // A read across shards keeps each partition's scan to the rows its shard owns.
         let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;
+        let accelerate = accelerate && context.scan_iid_range.is_none();
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.access.points().is_none()
@@ -115,6 +131,7 @@ impl ScanCursor {
             if visibility.filters_table(governed(snapshot)) { continue; }
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
+            let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };
             let system_limit = database.partition_system_limit(partition, &scan.table.name.table);
             let bounds = bounds_at(&scan, system_limit, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {

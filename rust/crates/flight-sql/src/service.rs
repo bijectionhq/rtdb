@@ -21,7 +21,7 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
-use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -51,6 +51,7 @@ pub(crate) struct Inner {
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
     analytical_memory: Option<Arc<MemoryBudget>>,
+    analytical_router: Arc<dyn AnalyticalEndpointRouter>,
     pub status: watch::Sender<ServerStatus>,
 }
 
@@ -159,10 +160,13 @@ impl Service {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
-        let FlightPorts { forwarded_peer, chains } = ports;
+        let FlightPorts { forwarded_peer, chains, analytical_router } = ports;
+        let analytical_router = analytical_router.unwrap_or_else(|| {
+            Arc::new(StaticAnalyticalRouter::new(transport.analytical_endpoints.clone()))
+        });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), analytical_memory, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -186,10 +190,15 @@ impl Service {
         self.0.analytical_memory.clone().unwrap_or_else(|| self.memory().scope())
     }
     pub(crate) fn parallel_slice_count(&self) -> u32 {
-        self.0.transport.effective_parallel_slices()
+        let endpoints = u32::try_from(self.0.analytical_router.eligible_count()).unwrap_or(u32::MAX);
+        self.0.transport.parallel_slices.max(endpoints).max(1)
     }
-    pub(crate) fn analytical_endpoints(&self) -> &[String] {
-        &self.0.transport.analytical_endpoints
+    pub(crate) fn assign_slice_uris(
+        &self,
+        database_id: rtdb_value::coord::DatabaseId,
+        slice_count: u32,
+    ) -> Vec<String> {
+        self.0.analytical_router.assign_slice_uris(database_id, slice_count)
     }
     /// The largest request message the transport decodes.
     pub(crate) fn request_bytes(&self) -> usize {
@@ -315,15 +324,34 @@ impl Service {
                 None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()))
                     .await.ok_or_else(cancelled)??,
             };
-            let placement = {
+            let stateless_placement = if self.is_stateless_analytical()
+                && verified_attachment.is_none()
+                && self.0.node.catalog().database(placed_name()?).is_err()
+                && let Some(port) = self.0.node.stateless_analytical()
+            {
                 let name = placed_name()?;
-                let attachment = ServiceAdmission::new(self.0.node.clone())
-                    .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
+                let grant = port
+                    .admit_database(name, &caller.principal, &self.0.cancellation)
+                    .await
                     .map_err(status)?;
-                if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
-                    return Err(login::unauthenticated("Invalid forwarded peer proof"));
-                }
-                Some(SessionPlacement::catalog(attachment.name().into(), &attachment))
+                Some(SessionPlacement::stateless(name.into(), grant.database_id))
+            } else {
+                None
+            };
+            let placement = if let Some(stateless) = stateless_placement {
+                Some(stateless)
+            } else {
+                let placement = {
+                    let name = placed_name()?;
+                    let attachment = ServiceAdmission::new(self.0.node.clone())
+                        .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
+                        .map_err(status)?;
+                    if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
+                        return Err(login::unauthenticated("Invalid forwarded peer proof"));
+                    }
+                    Some(SessionPlacement::catalog(attachment.name().into(), &attachment))
+                };
+                placement
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(FlightClientSession::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
@@ -341,6 +369,15 @@ impl Service {
         };
         if let Some(attachment) = &attachment {
             attachment.serving().placed().authorize_provisioned(session.caller.principal.tenant_member()).map_err(status)?;
+        } else if !route.session_close && let Some(expected_id) = session.stateless_database_id() {
+            let port = self.0.node.stateless_analytical().ok_or_else(crate::state::placement_changed)?;
+            let grant = port
+                .admit_database(&database, &session.caller.principal, &self.0.cancellation)
+                .await
+                .map_err(status)?;
+            if grant.database_id != expected_id {
+                return Err(crate::state::placement_changed());
+            }
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -461,11 +498,32 @@ impl FlightService for Service {
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
+        let hints = FlightReadHints::from_metadata(request.metadata()).map_err(|error| call.error(error))?;
         let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
         let work = async {
             let (schema, endpoints) = match cmd {
-                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None)).await? }
-                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let params = prepared.params.lock().expect("parameters lock").clone(); let connection = self.scoped(&call, &prepared.scope).await?; let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None }; rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params)).await? }
+                Command::CommandStatementQuery(command) => {
+                    if call.session.is_stateless_placement() {
+                        if command.transaction_id.is_some() {
+                            self.require_writable()?;
+                        }
+                        rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &command.query, None, None, &hints)).await?
+                    } else {
+                        let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
+                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None, &hints)).await?
+                    }
+                }
+                Command::CommandPreparedStatementQuery(command) => {
+                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
+                    let params = prepared.params.lock().expect("parameters lock").clone();
+                    if call.session.is_stateless_placement() {
+                        rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
+                    } else {
+                        let connection = self.scoped(&call, &prepared.scope).await?;
+                        let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None };
+                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
+                    }
+                }
                 command => {
                     let schema = self.metadata_schema(&command)?;
                     let ticket: Bytes = command.into_any().encode_to_vec().into();
@@ -480,11 +538,30 @@ impl FlightService for Service {
     }
     async fn get_schema(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::SchemaResult>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
+        let hints = FlightReadHints::from_metadata(request.metadata()).map_err(|error| call.error(error))?;
         let command = command(&request.into_inner().cmd).map_err(|error| call.error(error))?;
         let work = async {
             let schema = match command {
-                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; self.describe(connection, &command.query).await?.0 }
-                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let connection = self.scoped(&call, &prepared.scope).await?; self.describe_prepared(connection, &prepared.sql).await? }
+                Command::CommandStatementQuery(command) => {
+                    if call.session.is_stateless_placement() {
+                        if command.transaction_id.is_some() {
+                            self.require_writable()?;
+                        }
+                        self.describe_stateless(&call, &command.query, &hints).await?.0
+                    } else {
+                        let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
+                        self.describe(connection, &command.query).await?.0
+                    }
+                }
+                Command::CommandPreparedStatementQuery(command) => {
+                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
+                    if call.session.is_stateless_placement() {
+                        self.describe_prepared_stateless(&call, &prepared.sql, &hints).await?
+                    } else {
+                        let connection = self.scoped(&call, &prepared.scope).await?;
+                        self.describe_prepared(connection, &prepared.sql).await?
+                    }
+                }
                 command => self.metadata_schema(&command)?,
             };
             Ok::<_, Status>(flight::SchemaResult { schema: wire::schema_message(&schema, self.memory())? })

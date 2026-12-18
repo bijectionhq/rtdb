@@ -22,7 +22,7 @@ use tonic::Status;
 use uuid::Uuid;
 
 use rtdb_wire::grpc::anomaly as status;
-use crate::state::{ConnectionResource, ResourceOwner, placement_changed};
+use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_changed};
 
 /// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key
 /// that fingerprints the credentials a session was authenticated with. Sessions are leased on one server and never
@@ -175,23 +175,53 @@ impl<K: Ord + Clone + Send + 'static, V: Send + 'static> FlightSessionSweeper<K,
     }
 }
 
-/// The catalog database a placed session is bound to, by name and the attachment it was placed on.
-pub(crate) struct SessionPlacement<D> {
-    name: String,
-    attachment: Weak<D>,
+/// The database a placed session is bound to: either an attached local catalog entry or an
+/// on-demand pool database opened on a disaggregated stateless analytical reader node.
+pub(crate) enum SessionPlacement<D> {
+    Catalog {
+        name: String,
+        attachment: Weak<D>,
+    },
+    Stateless {
+        name: String,
+        database_id: rtdb_value::coord::DatabaseId,
+    },
 }
 
 impl<D> SessionPlacement<D> {
     pub fn catalog(name: String, database: &Arc<D>) -> Self {
-        Self { name, attachment: Arc::downgrade(database) }
+        Self::Catalog { name, attachment: Arc::downgrade(database) }
+    }
+
+    pub fn stateless(name: String, database_id: rtdb_value::coord::DatabaseId) -> Self {
+        Self::Stateless { name, database_id }
     }
 
     pub fn name(&self) -> &str {
-        self.name.as_str()
+        match self {
+            Self::Catalog { name, .. } | Self::Stateless { name, .. } => name.as_str(),
+        }
     }
 
-    fn attachment(&self) -> &Weak<D> {
-        &self.attachment
+    fn attachment(&self) -> Option<&Weak<D>> {
+        match self {
+            Self::Catalog { attachment, .. } => Some(attachment),
+            Self::Stateless { .. } => None,
+        }
+    }
+
+    pub fn stateless_database_id(&self) -> Option<rtdb_value::coord::DatabaseId> {
+        match self {
+            Self::Stateless { database_id, .. } => Some(*database_id),
+            Self::Catalog { .. } => None,
+        }
+    }
+
+    fn owner_placement(&self) -> PlacementOwner<D> {
+        match self {
+            Self::Catalog { attachment, .. } => PlacementOwner::Catalog(attachment.clone()),
+            Self::Stateless { database_id, .. } => PlacementOwner::Stateless(*database_id),
+        }
     }
 }
 
@@ -256,30 +286,36 @@ impl FlightClientSession {
         self.placement.as_ref().map(SessionPlacement::name)
     }
 
+    pub fn is_stateless_placement(&self) -> bool {
+        self.stateless_database_id().is_some()
+    }
+
+    pub fn stateless_database_id(&self) -> Option<rtdb_value::coord::DatabaseId> {
+        self.placement.as_ref().and_then(SessionPlacement::stateless_database_id)
+    }
+
     pub fn holds_attachment(&self, database: &Database) -> bool {
         self.placement
             .as_ref()
-            .map(SessionPlacement::attachment)
+            .and_then(SessionPlacement::attachment)
             .is_some_and(|attachment| std::ptr::eq(attachment.as_ptr(), database))
     }
 
     pub fn owner(&self) -> ResourceOwner<Database> {
         ResourceOwner::new(
             self.caller.owner,
-            self.placement.as_ref().map(SessionPlacement::attachment).cloned(),
+            self.placement.as_ref().map_or(PlacementOwner::None, SessionPlacement::owner_placement),
         )
     }
 
     pub fn owns(&self, owner: &ResourceOwner<Database>) -> bool {
-        owner.matches(
-            self.caller.owner,
-            self.placement.as_ref().map(SessionPlacement::attachment),
-        )
+        let current = self.placement.as_ref().map_or(PlacementOwner::None, SessionPlacement::owner_placement);
+        owner.matches(self.caller.owner, &current)
     }
 
     fn require_database(&self, database: &str, node: &Node) -> Result<Option<Arc<Database>>, Status> {
         match &self.placement {
-            Some(SessionPlacement { name, .. }) => {
+            Some(SessionPlacement::Catalog { name, .. }) => {
                 if database != name {
                     return Err(Status::permission_denied(
                         "This Flight SQL session belongs to another deployment",
@@ -290,6 +326,14 @@ impl FlightClientSession {
                     return Err(placement_changed());
                 }
                 Ok(Some(current))
+            }
+            Some(SessionPlacement::Stateless { name, .. }) => {
+                if database != name {
+                    return Err(Status::permission_denied(
+                        "This Flight SQL session belongs to another deployment",
+                    ));
+                }
+                Ok(None)
             }
             None => Ok(None),
         }

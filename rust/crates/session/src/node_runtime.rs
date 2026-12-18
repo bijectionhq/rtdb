@@ -95,6 +95,8 @@ pub struct Node {
     /// resolves first; none outside a cell.
     key_births: Option<Arc<dyn crate::key_births::KeyBirths>>,
     serving_role: rtdb_database::serving::ServingRole,
+    /// On-demand pool database opener for disaggregated `StatelessAnalytical` reader nodes.
+    stateless_analytical: Option<Arc<dyn crate::analytical::StatelessAnalyticalPort>>,
 }
 
 pub struct NodeDriver {
@@ -150,6 +152,7 @@ impl Node {
             session_keyring,
             key_births: None,
             serving_role: rtdb_database::serving::ServingRole::ReadWrite,
+            stateless_analytical: None,
         };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
@@ -158,6 +161,20 @@ impl Node {
     pub fn with_serving_role(mut self, role: rtdb_database::serving::ServingRole) -> Self {
         self.serving_role = role;
         self
+    }
+
+    /// Installs the on-demand stateless analytical database opener port for `StatelessAnalytical` nodes.
+    pub fn with_stateless_analytical(
+        mut self,
+        port: Arc<dyn crate::analytical::StatelessAnalyticalPort>,
+    ) -> Self {
+        self.stateless_analytical = Some(port);
+        self
+    }
+
+    /// On-demand stateless analytical database opener port, when configured on this node.
+    pub fn stateless_analytical(&self) -> Option<&Arc<dyn crate::analytical::StatelessAnalyticalPort>> {
+        self.stateless_analytical.as_ref()
     }
 
     pub fn serving_role(&self) -> rtdb_database::serving::ServingRole {
@@ -227,7 +244,7 @@ impl Node {
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
-    pub(crate) fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
+    pub fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
     /// The statement timeout a session opens with, from the node's configuration.
     pub(crate) fn default_statement_timeout(&self) -> Option<std::time::Duration> { self.factory.options.statement_timeout }
     pub(crate) fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
@@ -293,17 +310,55 @@ impl Node {
         cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
-        read.require_erasure(reader.erase_mask_digest())?;
-        self.admit_cell_statement(
+        self.admit_analytical_statement_with(
             database,
-            reader.storage(),
+            reader,
             read,
-            Arc::clone(reader.memory()),
-            clock,
-            reader.reader_scope().clone(),
+            crate::AnalyticalStatementSettings {
+                current_time: clock.into(),
+                timezone: "UTC".into(),
+                snapshot_time: None,
+                default_valid_time: None,
+                scan_iid_range: None,
+            },
             cpu,
             cancellation,
         )
+    }
+
+    /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
+    /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`).
+    pub fn admit_analytical_statement_with(
+        &self,
+        database: &str,
+        reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
+        read: HeldRead,
+        settings: crate::AnalyticalStatementSettings,
+        cpu: Option<&ReadCpuAllowance>,
+        cancellation: &CancellationToken,
+    ) -> Result<StatementAdmission> {
+        read.require_erasure(reader.erase_mask_digest())?;
+        let mut read_settings = ReadSettings::at(
+            settings.current_time,
+            settings.timezone,
+            reader.reader_scope().clone(),
+        );
+        read_settings.system_time_cap = settings.snapshot_time;
+        read_settings.default_valid_time = settings.default_valid_time;
+        read_settings.scan_iid_range = settings.scan_iid_range.map(|range| (range.start, range.end));
+        let snapshot = crate::admitted_snapshot(read, reader.storage())?;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
+        QueryAdmission::new(
+            catalog,
+            self.query_host(),
+            self.wire_observation(cpu),
+            read_settings,
+            Arc::clone(reader.memory()),
+            self.factory.options.query.clone(),
+            cancellation,
+            self.run.query_owner(),
+        )
+        .map(StatementAdmission::over)
     }
 
     /// How a statement on `held` is observed: through the node's configured observer and tracer, against the
@@ -502,7 +557,33 @@ mod query_owner_tests {
 
         let analytical = node.with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical);
         assert!(analytical.is_stateless_analytical());
+        assert!(analytical.stateless_analytical().is_none());
         assert_eq!(analytical.require_writable().unwrap_err().code, crate::errors::READ_ONLY_TX);
+
+        #[derive(Debug)]
+        struct StubPort;
+        #[async_trait::async_trait]
+        impl crate::StatelessAnalyticalPort for StubPort {
+            async fn admit_database(
+                &self,
+                _: &str,
+                _: &Principal,
+                _: &CancellationToken,
+            ) -> Result<crate::StatelessDatabaseGrant> {
+                Err(crate::catalog_not_admitted())
+            }
+            async fn open_read(
+                &self,
+                _: &str,
+                _: &Principal,
+                _: Option<rtdb_value::coord::Cut>,
+                _: &CancellationToken,
+            ) -> Result<crate::OpenedStatelessRead> {
+                Err(crate::catalog_not_admitted())
+            }
+        }
+        let wired = analytical.with_stateless_analytical(Arc::new(StubPort));
+        assert!(wired.stateless_analytical().is_some());
 
         driver.close_without_run().await.unwrap();
     }

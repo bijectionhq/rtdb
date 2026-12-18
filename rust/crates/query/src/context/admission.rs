@@ -73,8 +73,16 @@ impl QueryAdmission {
         }
         let _ = catalog.database(&catalog.default_database)?;
         cap_system_time(&mut catalog, settings.system_time_cap)?;
-        let ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
-        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, scan_iid_range, snapshot_token, reader_scope, delivery_guard } = settings;
+        if let Some(valid_at) = default_valid_time {
+            rtdb_value::time::Interval::at(valid_at)?;
+        }
+        if let Some((start, end)) = scan_iid_range
+            && start > end
+        {
+            return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
+        }
+        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
         catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
             catalog, host, observation, settings, memory, options,
@@ -103,6 +111,31 @@ impl QueryAdmission {
     pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
         if parent.is_some() { self.observation.parent = parent; }
         self
+    }
+
+    pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
+        match &self.settings.reader_scope {
+            rtdb_value::labels::ReadVisibility::Query(scope) => scope.read_fingerprint(),
+            rtdb_value::labels::ReadVisibility::Decision(decision) => decision.read_scope().read_fingerprint(),
+        }
+    }
+
+    pub fn with_default_valid_time(mut self, valid_at: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
+        if let Some(ts) = valid_at {
+            rtdb_value::time::Interval::at(ts)?;
+        }
+        self.settings.default_valid_time = valid_at;
+        Ok(self)
+    }
+
+    pub fn with_scan_iid_range(mut self, range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<Self> {
+        if let Some((start, end)) = range
+            && start > end
+        {
+            return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
+        }
+        self.settings.scan_iid_range = range;
+        Ok(self)
     }
 
     pub fn open(mut self, settings: StatementSettings) -> Result<Arc<QueryContext>> {

@@ -12,6 +12,9 @@ use rtdb_value::{
 #[async_trait]
 pub trait ScanBasis: Sync {
     fn current_time(&self) -> Instant;
+    /// Optional statement-level default valid-time `AS OF` timestamp applied when a scan uses
+    /// `TemporalFilter::Default` (e.g., from Flight SQL `x-rtdb-valid-at`).
+    fn default_valid_time(&self) -> Option<Timestamp> { None }
     fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>>;
     async fn selector(&self, filter: &TemporalFilter) -> Result<Selector>;
 }
@@ -28,7 +31,10 @@ pub async fn bounds(
 pub async fn bounds_at(scan: &Scan, system_limit: Option<Timestamp>, work: &impl ScanBasis) -> Result<TemporalBounds> {
     let valid = work.selector(&scan.valid_time).await?;
     let clock = if valid == Selector::Default {
-        work.current_time().as_micros()?
+        match work.default_valid_time() {
+            Some(valid_at) => valid_at,
+            None => work.current_time().as_micros()?,
+        }
     } else {
         Timestamp::MIN
     };

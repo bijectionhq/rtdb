@@ -66,7 +66,7 @@ struct PreparedData {
     plan: parking_lot::Mutex<Option<CachedPlan>>,
 }
 enum PreparedResult {
-    Query { schema: Schema, parameter_projection: bool },
+    Query { schema: Schema, parameter_projection: bool, iid_scan_confinable: bool },
     Dml { returning: Option<Schema>, erases: bool },
 }
 
@@ -403,7 +403,11 @@ impl PreparedSql {
                 } else {
                     query.schema().clone()
                 };
-                let result = PreparedResult::Query { schema, parameter_projection: query.is_parameter_projection() };
+                let result = PreparedResult::Query {
+                    schema,
+                    parameter_projection: query.is_parameter_projection(),
+                    iid_scan_confinable: query.relation().supports_iid_scan_confinement(),
+                };
                 cached = kept.map(|plan| CachedPlan { options: options.clone(), plan });
                 result
             }
@@ -455,6 +459,9 @@ impl PreparedSql {
     pub fn notices(&self) -> &[SqlNotice] { &self.data.notices }
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
     pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector.snapshot_token.is_some() }
+    pub fn supports_iid_scan_confinement(&self) -> bool {
+        matches!(&self.data.result, PreparedResult::Query { iid_scan_confinable: true, .. })
+    }
     pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
     pub fn prepared_schema(&self) -> Option<&Schema> {
         match &self.data.result {

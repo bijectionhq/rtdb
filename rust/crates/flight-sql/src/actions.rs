@@ -16,6 +16,7 @@ impl Service {
         let work = Box::pin(async {
             match action.r#type.as_str() {
                 "BeginTransaction" => {
+                    self.require_writable()?;
                     let _: ActionBeginTransactionRequest = unpack(&action.body)?;
                     let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
                     let shared = shared.borrow().await?;
@@ -50,8 +51,15 @@ impl Service {
                 }
                 "CreatePreparedStatement" => {
                     let request: ActionCreatePreparedStatementRequest = unpack(&action.body)?;
-                    let connection = rtdb_budget::future::boxed(|| self.tx_or_session(&call, request.transaction_id.as_ref())).await?;
-                    let shape = rtdb_budget::future::boxed(|| self.prepare_shape(connection, &request.query)).await?;
+                    let shape = if call.session.is_stateless_placement() {
+                        if request.transaction_id.is_some() {
+                            self.require_writable()?;
+                        }
+                        rtdb_budget::future::boxed(|| self.prepare_stateless_shape(&call, &request.query, &crate::ticket::FlightReadHints::default())).await?
+                    } else {
+                        let connection = rtdb_budget::future::boxed(|| self.tx_or_session(&call, request.transaction_id.as_ref())).await?;
+                        rtdb_budget::future::boxed(|| self.prepare_shape(connection, &request.query)).await?
+                    };
                     let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
                     let charge = self.memory().reserve(wire::add(request.query.capacity(), wire::add(call.database.len(), 1024)?)?).map_err(status)?;
                     let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, charge));

@@ -105,6 +105,8 @@ pub(crate) struct TransactionQuery {
     pub sql: String,
     pub search_path: Vec<String>,
     pub params: Option<Bytes>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +114,8 @@ pub(crate) struct TicketBasis {
     pub current_time: Instant,
     pub timezone: String,
     pub snapshot_time: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_at: Option<Timestamp>,
     pub cut: Cut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partition: Option<PartitionSlice>,
@@ -362,6 +366,96 @@ pub(crate) fn invalid_ticket() -> Status {
     status(Anomaly::from_code(INVALID_TICKET_CODE, "invalid ticket"))
 }
 
+/// Parses an `x-rtdb-cut` header of the exact form `<32-lower-hex-database-id>:<u64-position>`.
+pub fn parse_cut_header(value: &str) -> rtdb_value::error::Result<LogCut> {
+    let invalid = || {
+        Anomaly::from_code(
+            crate::errors::INVALID_CUT_HEADER,
+            "x-rtdb-cut must have format <32-lower-hex-database-id>:<u64-position>",
+        )
+    };
+    let (db_hex, pos_str) = value.split_once(':').ok_or_else(invalid)?;
+    if db_hex.len() != 32 || pos_str.is_empty() || !pos_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let hex_nibble = |b: u8| -> rtdb_value::error::Result<u8> {
+        match b {
+            b'0'..=b'9' => Ok(b - b'0'),
+            b'a'..=b'f' => Ok(b - b'a' + 10),
+            _ => Err(invalid()),
+        }
+    };
+    let raw = db_hex.as_bytes();
+    let mut db_id = [0u8; 16];
+    for idx in 0..16 {
+        let hi = hex_nibble(raw[idx * 2])?;
+        let lo = hex_nibble(raw[idx * 2 + 1])?;
+        db_id[idx] = (hi << 4) | lo;
+    }
+    let position = pos_str.parse::<u64>().map_err(|_| invalid())?;
+    Ok(LogCut::new(db_id, position))
+}
+
+/// Parses an optional `x-rtdb-valid-at` header as a signed decimal `i64` epoch microsecond timestamp.
+pub fn parse_valid_at_header(value: &str) -> rtdb_value::error::Result<Timestamp> {
+    let invalid = || {
+        Anomaly::from_code(
+            crate::errors::INVALID_VALID_AT_HEADER,
+            "x-rtdb-valid-at must be a signed decimal i64 epoch microsecond timestamp",
+        )
+    };
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let micros = value.parse::<i64>().map_err(|_| invalid())?;
+    let ts = Timestamp(micros);
+    rtdb_value::time::Interval::at(ts).map_err(|_| invalid())?;
+    Ok(ts)
+}
+
+/// Request-scoped read hints extracted from Flight SQL metadata headers on `GetFlightInfo` / `GetSchema`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FlightReadHints {
+    pub exact_cut: Option<LogCut>,
+    pub valid_at: Option<Timestamp>,
+}
+
+impl FlightReadHints {
+    pub fn from_metadata(metadata: &tonic::metadata::MetadataMap) -> Result<Self, Status> {
+        let exact_cut = single_ascii_header(metadata, crate::CUT_HEADER, crate::errors::INVALID_CUT_HEADER)?
+            .map(parse_cut_header)
+            .transpose()
+            .map_err(status)?;
+        let valid_at = single_ascii_header(metadata, crate::VALID_AT_HEADER, crate::errors::INVALID_VALID_AT_HEADER)?
+            .map(parse_valid_at_header)
+            .transpose()
+            .map_err(status)?;
+        Ok(Self { exact_cut, valid_at })
+    }
+}
+
+fn single_ascii_header<'a>(
+    metadata: &'a tonic::metadata::MetadataMap,
+    name: &'static str,
+    code: Code,
+) -> Result<Option<&'a str>, Status> {
+    let mut values = metadata.get_all(name).iter();
+    let Some(first) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(status(Anomaly::from_code(
+            code,
+            format!("Duplicate {name} header is not permitted"),
+        )));
+    }
+    let text = first
+        .to_str()
+        .map_err(|_| status(Anomaly::from_code(code, format!("Non-ASCII {name} header value"))))?;
+    Ok(Some(text))
+}
+
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {
     rtdb_value::instant_text::Instant::from(time).to_iso_string().map_err(status)
 }
@@ -391,6 +485,7 @@ mod tests {
                 current_time: Instant::new(-1, 999_999_999).unwrap(),
                 timezone: "Europe/Paris".into(),
                 snapshot_time: Some(Timestamp(-1)),
+                valid_at: None,
                 cut,
                 partition: None,
                 reader_scope_digest: None,
@@ -495,6 +590,7 @@ mod tests {
                     current_time: Instant::new(100, 0).unwrap(),
                     timezone: "UTC".into(),
                     snapshot_time: None,
+                    valid_at: Some(Timestamp(1_700_000_000_000_000)),
                     cut: Cut::Exact(cut),
                     partition: Some(slice),
                     reader_scope_digest: Some(scope_digest),
@@ -506,6 +602,7 @@ mod tests {
                 panic!("expected PartitionRun ticket");
             };
             assert_eq!(decoded.basis.exact_cut(), Some(cut));
+            assert_eq!(decoded.basis.valid_at, Some(Timestamp(1_700_000_000_000_000)));
             assert_eq!(decoded.basis.partition, Some(slice));
             assert_eq!(decoded.basis.reader_scope_digest, Some(scope_digest));
         }
@@ -532,6 +629,7 @@ mod tests {
                 current_time: Instant::new(10, 0).unwrap(),
                 timezone: "UTC".into(),
                 snapshot_time: None,
+                valid_at: None,
                 cut: Cut::Exact(cut),
                 partition: Some(slice),
                 reader_scope_digest: Some([0x55; 32]),
@@ -582,5 +680,80 @@ mod tests {
         let mut no_exact_cut = run;
         no_exact_cut.basis.cut = Cut::Snapshot("tok".into());
         assert_eq!(Ticket::PartitionRun(no_exact_cut).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn cut_and_valid_at_headers_parse_strictly_and_reject_malformed_values() {
+        let cut = parse_cut_header("0123456789abcdef0123456789abcdef:42").unwrap();
+        assert_eq!(
+            cut,
+            LogCut::new(
+                [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef],
+                42,
+            )
+        );
+        assert_eq!(
+            parse_cut_header("00000000000000000000000000000000:0").unwrap(),
+            LogCut::new([0; 16], 0),
+        );
+        assert_eq!(
+            parse_cut_header("ffffffffffffffffffffffffffffffff:18446744073709551615").unwrap(),
+            LogCut::new([0xff; 16], u64::MAX),
+        );
+        for bad_cut in [
+            "",
+            "0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef:",
+            "0123456789ABCDEF0123456789abcdef:42",
+            "01234567-89ab-cdef-0123-456789abcdef:42",
+            "0123456789abcdef:42",
+            " 0123456789abcdef0123456789abcdef:42",
+            "0123456789abcdef0123456789abcdef:42 ",
+            "0123456789abcdef0123456789abcdef:-1",
+            "0123456789abcdef0123456789abcdef:+1",
+            "0123456789abcdef0123456789abcdef:42:0",
+            "0123456789abcdef0123456789abcdef:18446744073709551616",
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz:1",
+        ] {
+            assert_eq!(
+                parse_cut_header(bad_cut).unwrap_err().code,
+                crate::errors::INVALID_CUT_HEADER,
+                "expected invalid cut for {bad_cut:?}",
+            );
+        }
+
+        assert_eq!(parse_valid_at_header("0").unwrap(), Timestamp(0));
+        assert_eq!(parse_valid_at_header("1700000000000000").unwrap(), Timestamp(1_700_000_000_000_000));
+        assert_eq!(parse_valid_at_header("-1000000").unwrap(), Timestamp(-1_000_000));
+        assert_eq!(parse_valid_at_header(&i64::MIN.to_string()).unwrap(), Timestamp(i64::MIN));
+        for bad_valid in [
+            "",
+            "-",
+            "+100",
+            " 100",
+            "100 ",
+            "12.34",
+            "abc",
+            "9223372036854775807", // Timestamp::MAX has no next()
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert_eq!(
+                parse_valid_at_header(bad_valid).unwrap_err().code,
+                crate::errors::INVALID_VALID_AT_HEADER,
+                "expected invalid valid-at for {bad_valid:?}",
+            );
+        }
+
+        // Metadata extraction rejects duplicate headers cleanly.
+        let mut meta = tonic::metadata::MetadataMap::new();
+        meta.insert(crate::CUT_HEADER, "0123456789abcdef0123456789abcdef:7".parse().unwrap());
+        meta.insert(crate::VALID_AT_HEADER, "123456".parse().unwrap());
+        let hints = FlightReadHints::from_metadata(&meta).unwrap();
+        assert_eq!(hints.exact_cut, Some(LogCut::new([0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef], 7)));
+        assert_eq!(hints.valid_at, Some(Timestamp(123_456)));
+
+        meta.append(crate::CUT_HEADER, "0123456789abcdef0123456789abcdef:8".parse().unwrap());
+        assert_eq!(FlightReadHints::from_metadata(&meta).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }

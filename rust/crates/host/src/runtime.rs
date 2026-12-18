@@ -26,6 +26,76 @@ pub struct HostedOptions {
     pub key_births: Option<Arc<dyn rtdb_session::key_births::KeyBirths>>,
     /// Live stateless analytical reader pool directory (Monitor Object) synced from `PoolView` membership.
     pub analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
+    /// On-demand pool database opener for disaggregated `StatelessReader` nodes.
+    pub stateless_analytical: Option<Arc<dyn rtdb_session::StatelessAnalyticalPort>>,
+}
+
+/// Dynamic [`rtdb_flight_sql::AnalyticalEndpointRouter`] backed by a live
+/// [`rtdb_cell::analytical_pool::AnalyticalReaderDirectory`] plus optional static fallback URIs.
+#[derive(Clone)]
+pub(crate) struct LiveAnalyticalRouter {
+    directory: Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
+    static_endpoints: Vec<String>,
+}
+
+impl std::fmt::Debug for LiveAnalyticalRouter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LiveAnalyticalRouter")
+            .field("pool", self.directory.pool())
+            .field("static_endpoints", &self.static_endpoints)
+            .finish()
+    }
+}
+
+impl LiveAnalyticalRouter {
+    pub(crate) fn new(
+        directory: Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
+        static_endpoints: Vec<String>,
+    ) -> Self {
+        Self { directory, static_endpoints }
+    }
+}
+
+impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
+    fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
+        if slice_count == 0 {
+            return Vec::new();
+        }
+        let snapshot = self.directory.snapshot();
+        let mut uris: Vec<String> = snapshot
+            .select_endpoints(database_id, slice_count)
+            .into_iter()
+            .map(|endpoint| endpoint.uri)
+            .collect();
+        for uri in &self.static_endpoints {
+            if !uris.contains(uri) {
+                uris.push(uri.clone());
+            }
+        }
+        if uris.is_empty() {
+            return Vec::new();
+        }
+        (0..slice_count as usize)
+            .map(|idx| uris[idx % uris.len()].clone())
+            .collect()
+    }
+
+    fn eligible_count(&self) -> usize {
+        let snapshot = self.directory.snapshot();
+        let mut seen: Vec<&str> = Vec::new();
+        for endpoint in &snapshot.endpoints {
+            if endpoint.is_eligible() && !seen.contains(&endpoint.uri.as_str()) {
+                seen.push(endpoint.uri.as_str());
+            }
+        }
+        for uri in &self.static_endpoints {
+            if !seen.contains(&uri.as_str()) {
+                seen.push(uri.as_str());
+            }
+        }
+        seen.len()
+    }
 }
 
 #[derive(Clone)]
@@ -38,6 +108,7 @@ pub struct ServerHandle {
     flight: Option<rtdb_flight_sql::ServerHandle>,
     flight_transport: Option<rtdb_flight_sql::FlightTransport>,
     analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
+    analytical_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>>,
     cancellation: CancellationToken,
     disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
 }
@@ -57,6 +128,10 @@ impl ServerHandle {
     #[allow(dead_code)]
     pub(crate) fn analytical_directory(&self) -> Option<&Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>> {
         self.analytical_directory.as_ref()
+    }
+    #[allow(dead_code)]
+    pub(crate) fn analytical_router(&self) -> Option<&Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>> {
+        self.analytical_router.as_ref()
     }
     /// The pgwire service, absent when the process serves no pgwire.
     pub fn pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.pgwire.as_ref() }
@@ -176,6 +251,7 @@ impl ServerDriver {
             key_home,
             key_births,
             analytical_directory,
+            stateless_analytical,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(&effects, metrics.clone()) };
@@ -190,6 +266,10 @@ impl ServerDriver {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
                 return Err(error);
             }
+        };
+        let node = match stateless_analytical {
+            Some(port) => node.with_stateless_analytical(port),
+            None => node,
         };
         let cancellation = CancellationToken::new();
         let listeners = async {
@@ -222,6 +302,7 @@ impl ServerDriver {
         let mut grpc = None;
         let mut flight = None;
         let mut flight_transport = None;
+        let mut analytical_router = None;
         if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share one
@@ -272,11 +353,24 @@ impl ServerDriver {
                     &dynamic_endpoints,
                 )?;
                 flight_transport = Some(transport.clone());
+                let live_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>> =
+                    if transport.is_stateless_analytical() {
+                        None
+                    } else {
+                        analytical_directory.as_ref().map(|directory| {
+                            Arc::new(LiveAnalyticalRouter::new(
+                                Arc::clone(directory),
+                                config.analytical.analytical_endpoints.clone(),
+                            )) as Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>
+                        })
+                    };
+                analytical_router = live_router.clone();
                 let ports = rtdb_flight_sql::FlightPorts {
                     forwarded_peer: flight_peer,
                     // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
                     chains: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
                         .map(|roots| rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots)),
+                    analytical_router: live_router,
                 };
                 let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(transport, ports, sessions.clone(), auth.clone())?;
                 flight_driver.register_flight(&mut router);
@@ -284,9 +378,9 @@ impl ServerDriver {
             }
             grpc = Some((handle, driver, router));
         }
-        Ok::<_, Anomaly>((pgwire, grpc, flight, flight_transport))
+        Ok::<_, Anomaly>((pgwire, grpc, flight, flight_transport, analytical_router))
         }.await;
-        let (pgwire, grpc, flight, flight_transport) = match listeners {
+        let (pgwire, grpc, flight, flight_transport, analytical_router) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
                 let closed = driver.close_without_run().await;
@@ -298,6 +392,7 @@ impl ServerDriver {
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
             flight_transport,
             analytical_directory,
+            analytical_router,
             pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
             node, auth, metrics, cancellation, disk_cache,
         };
@@ -449,6 +544,28 @@ mod tests {
         assert!(transport.analytical_endpoints.contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
         assert!(transport.analytical_endpoints.contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
         assert!(!transport.analytical_endpoints.contains(&"grpc+tls://reader-2.internal:50051".to_owned()));
+
+        // Dynamic live router reflects directory updates after startup without restarting the server.
+        let router = handle.analytical_router().expect("live analytical endpoint router");
+        let db = rtdb_value::coord::DatabaseId([0x77; 16]);
+        assert_eq!(router.eligible_count(), 3);
+        let initial_uris = router.assign_slice_uris(db, 3);
+        assert!(initial_uris.contains(&"grpc+tls://reader-1.internal:50051".to_owned()));
+        assert!(initial_uris.contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
+        assert!(initial_uris.contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
+
+        let node_d = DomainNodeId::new(uuid::Uuid::from_bytes([4; 16])).unwrap();
+        let _ = directory.register(
+            AnalyticalReaderEndpoint::new(node_d, "grpc+tls://reader-4.internal:50051", "az-d", 0.05).unwrap(),
+        );
+        let _ = directory.set_draining(node_a, true);
+        let _ = directory.withdraw(node_c);
+        assert_eq!(router.eligible_count(), 2);
+        let updated_uris = router.assign_slice_uris(db, 4);
+        assert!(updated_uris.contains(&"grpc+tls://reader-4.internal:50051".to_owned()));
+        assert!(updated_uris.contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
+        assert!(!updated_uris.contains(&"grpc+tls://reader-1.internal:50051".to_owned()));
+        assert!(!updated_uris.contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
         driver.close_without_run().await.unwrap();
     }
 }

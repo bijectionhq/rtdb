@@ -21,6 +21,56 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ResultCursor, Schema, StatementRead};
 
+/// Statement-level read parameters for admitting a cut-pinned stateless analytical query.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnalyticalStatementSettings {
+    pub current_time: rtdb_value::instant_text::Instant,
+    pub timezone: String,
+    pub snapshot_time: Option<rtdb_value::timestamp::Timestamp>,
+    pub default_valid_time: Option<rtdb_value::timestamp::Timestamp>,
+    pub scan_iid_range: Option<IidRange>,
+}
+
+/// Admitted identity, IFC reader scope, and per-page answer release for a pool database opened
+/// on a disaggregated stateless analytical reader node.
+pub struct StatelessDatabaseGrant {
+    pub database_id: rtdb_value::coord::DatabaseId,
+    pub reader_scope: rtdb_value::labels::ReaderScope,
+    pub release: rtdb_auth::AnswerRelease,
+}
+
+/// Cut-pinned stateless analytical read opened on demand from shared sealed storage without
+/// acquiring a writer seat or pre-attaching a writer catalog.
+pub struct OpenedStatelessRead {
+    pub grant: StatelessDatabaseGrant,
+    pub reader: rtdb_database::read_capture::StatelessAnalyticalReader,
+    pub read: rtdb_database::held_read::HeldRead,
+}
+
+/// Narrow Passive Object port allowing a `StatelessAnalytical` node to authorize and open any
+/// pool database on demand directly from shared sealed object storage.
+#[async_trait::async_trait]
+pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
+    /// Authorizes `principal` to read `database` in this pool, returning its current birth
+    /// `DatabaseId`, effective IFC `ReaderScope`, and a fresh `AnswerRelease`.
+    async fn admit_database(
+        &self,
+        database: &str,
+        principal: &rtdb_auth::Principal,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<StatelessDatabaseGrant>;
+
+    /// Authorizes `principal` and opens a cut-pinned [`StatelessAnalyticalReader`] and [`HeldRead`]
+    /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`).
+    async fn open_read(
+        &self,
+        database: &str,
+        principal: &rtdb_auth::Principal,
+        cut: Option<rtdb_value::coord::Cut>,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<OpenedStatelessRead>;
+}
+
 /// Inclusive 128-bit IID range `[start, end]` assigned to one parallel analytical reader slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IidRange {
@@ -197,6 +247,60 @@ impl PartitionSliceSpec {
                 _ => (row_offset.saturating_add(row)) % count == target,
             };
             if selected {
+                let row_u32 = u32::try_from(row).map_err(|_| {
+                    Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Batch row index exceeds u32")
+                })?;
+                indices.push(row_u32);
+            }
+        }
+        if indices.len() == num_rows {
+            return Ok(batch.clone());
+        }
+        if indices.is_empty() {
+            return batch.select(&Selection::Range { offset: 0, length: 0 }, memory);
+        }
+        batch.select(&Selection::Indices(indices), memory)
+    }
+
+    /// Defensive filter for batches whose base-table scan was ALREADY confined to `self.iid_range`
+    /// in `rtdb-query` (`PartitionRead.confined`).
+    ///
+    /// When `self.iid_range` is set and `batch` exposes a 16-byte `_iid` column, verifies that
+    /// every row falls inside `iid_range`. When `_iid` is absent from the projected output schema,
+    /// returns `batch` intact without applying modulo-row dropping (which would discard already
+    /// partitioned rows).
+    pub fn filter_confined_batch(
+        &self,
+        batch: &FundedBatch,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<FundedBatch> {
+        self.validate()?;
+        let num_rows = batch.num_rows();
+        let Some(range) = self.iid_range else {
+            return Ok(batch.clone());
+        };
+        if num_rows == 0 {
+            return Ok(batch.clone());
+        }
+        let record = batch.as_record_batch();
+        let Some(array) = record.schema_ref().index_of("_iid").ok().and_then(|idx| {
+            (*record.schema_ref().field(idx).data_type() == DataType::FixedSizeBinary(16))
+                .then(|| record.column(idx).as_any().downcast_ref::<FixedSizeBinaryArray>())
+                .flatten()
+        }) else {
+            return Ok(batch.clone());
+        };
+        let mut indices = Vec::with_capacity(num_rows);
+        for row in 0..num_rows {
+            let keep = if array.is_null(row) {
+                true
+            } else {
+                let bytes: [u8; 16] = array.value(row).try_into().map_err(|_| {
+                    Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Invalid 16-byte _iid cell")
+                })?;
+                range.contains(Iid(bytes))
+            };
+            if keep {
                 let row_u32 = u32::try_from(row).map_err(|_| {
                     Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Batch row index exceeds u32")
                 })?;
@@ -401,6 +505,46 @@ mod tests {
         }
         proj_collected.sort_unstable();
         assert_eq!(proj_collected, values);
+    }
+
+    #[test]
+    fn partition_slice_filter_confined_batch_preserves_projected_rows_and_checks_iid_when_present() {
+        let memory = MemoryBudget::new(4 << 20);
+        let erase = [0x99u8; 32];
+        let slices = PartitionSliceSpec::disjoint_slices(4, erase).unwrap();
+
+        // Projected batch without `_iid` passes through intact (scan already confined to iid_range).
+        let vals: Vec<i64> = (10..15).collect();
+        let proj = RecordBatch::try_from_iter([(
+            "val",
+            Arc::new(Int64Array::from(vals.clone())) as ArrayRef,
+        )])
+        .unwrap();
+        let funded_proj = FundedBatch::admit_raw(proj, &memory).unwrap();
+        let kept = slices[1].filter_confined_batch(&funded_proj, &memory).unwrap();
+        assert_eq!(kept.num_rows(), vals.len());
+
+        // Batch carrying `_iid` still defensively filters any out-of-range row.
+        let mut iid_builder = FixedSizeBinaryBuilder::new(16);
+        iid_builder.append_value(slices[0].iid_range.unwrap().start.0).unwrap();
+        iid_builder.append_value(slices[1].iid_range.unwrap().start.0).unwrap();
+        let schema = Arc::new(ArrowSchema::new(vec![
+            Field::new("_iid", DataType::FixedSizeBinary(16), false),
+            Field::new("val", DataType::Int64, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(iid_builder.finish()) as ArrayRef,
+                Arc::new(Int64Array::from(vec![100i64, 200i64])) as ArrayRef,
+            ],
+        )
+        .unwrap();
+        let funded = FundedBatch::admit_raw(batch, &memory).unwrap();
+        let slice1 = slices[1].filter_confined_batch(&funded, &memory).unwrap();
+        assert_eq!(slice1.num_rows(), 1);
+        let col = slice1.as_record_batch().column(1).as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(col.value(0), 200);
     }
 
     #[test]

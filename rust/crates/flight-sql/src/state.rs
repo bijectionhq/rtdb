@@ -60,21 +60,28 @@ pub(crate) fn placement_changed() -> Status {
     Status::unavailable("This node no longer holds the Flight SQL session's deployment")
 }
 
+pub(crate) enum PlacementOwner<D> {
+    None,
+    Catalog(Weak<D>),
+    Stateless(rtdb_value::coord::DatabaseId),
+}
+
 pub(crate) struct ResourceOwner<D> {
     principal: CallerOwner,
-    placement: Option<Weak<D>>,
+    placement: PlacementOwner<D>,
 }
 
 impl<D> ResourceOwner<D> {
-    pub(crate) fn new(principal: CallerOwner, placement: Option<Weak<D>>) -> Self {
+    pub(crate) fn new(principal: CallerOwner, placement: PlacementOwner<D>) -> Self {
         Self { principal, placement }
     }
 
-    pub(crate) fn matches(&self, principal: CallerOwner, placement: Option<&Weak<D>>) -> bool {
+    pub(crate) fn matches(&self, principal: CallerOwner, placement: &PlacementOwner<D>) -> bool {
         self.principal == principal
             && match (&self.placement, placement) {
-                (Some(expected), Some(actual)) => expected.ptr_eq(actual),
-                (None, None) => true,
+                (PlacementOwner::Catalog(expected), PlacementOwner::Catalog(actual)) => expected.ptr_eq(actual),
+                (PlacementOwner::Stateless(expected), PlacementOwner::Stateless(actual)) => expected == actual,
+                (PlacementOwner::None, PlacementOwner::None) => true,
                 _ => false,
             }
     }

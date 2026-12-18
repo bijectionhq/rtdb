@@ -3,6 +3,51 @@ use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 
 pub const FORWARDED_PEER_HEADER: &str = "x-rtdb-flight-peer";
+/// Wire header pinning a Flight SQL `GetFlightInfo` query to an exact `<32-lower-hex-database-id>:<u64-position>` cut.
+pub const CUT_HEADER: &str = "x-rtdb-cut";
+/// Optional wire header setting the default valid-time `AS OF` timestamp (signed decimal `i64` epoch microseconds).
+pub const VALID_AT_HEADER: &str = "x-rtdb-valid-at";
+
+/// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.
+///
+/// Implementations are Passive Objects queried on every `GetFlightInfo` so newly registered,
+/// draining, or withdrawn readers take effect immediately without restarting the coordinator.
+pub trait AnalyticalEndpointRouter: std::fmt::Debug + Send + Sync {
+    /// Returns the endpoint URIs assigned to `slice_count` parallel tickets for `database_id`.
+    /// Returning an empty `Vec` selects single-node local redemption on the coordinator.
+    fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String>;
+
+    /// Number of currently eligible live analytical reader endpoints (`0` if none).
+    fn eligible_count(&self) -> usize;
+}
+
+/// Static round-robin [`AnalyticalEndpointRouter`] over a fixed list of configured endpoint URIs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StaticAnalyticalRouter {
+    endpoints: Vec<String>,
+}
+
+impl StaticAnalyticalRouter {
+    pub fn new(endpoints: Vec<String>) -> Self {
+        Self { endpoints }
+    }
+}
+
+impl AnalyticalEndpointRouter for StaticAnalyticalRouter {
+    fn assign_slice_uris(&self, _database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
+        if slice_count == 0 || self.endpoints.is_empty() {
+            return Vec::new();
+        }
+        (0..slice_count as usize)
+            .map(|idx| self.endpoints[idx % self.endpoints.len()].clone())
+            .collect()
+    }
+
+    fn eligible_count(&self) -> usize {
+        self.endpoints.len()
+    }
+}
+
 /// Verifies the original peer a gateway forwards a new Flight SQL session for.
 pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     /// The original peer address `proof` names for a session placed on `attachment`.
@@ -109,6 +154,9 @@ pub struct FlightPorts {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     /// Admits a capability chain opening a session; absent (no trust roots), a chain is refused.
     pub chains: Option<rtdb_auth::chain::ChainAdmission>,
+    /// Dynamic live analytical endpoint router queried on every `GetFlightInfo`.
+    /// Absent, static endpoints from `FlightTransport::analytical_endpoints` are used.
+    pub analytical_router: Option<Arc<dyn AnalyticalEndpointRouter>>,
 }
 
 impl std::fmt::Debug for FlightPorts {
@@ -116,6 +164,7 @@ impl std::fmt::Debug for FlightPorts {
         formatter.debug_struct("FlightPorts")
             .field("forwarded_peer", &self.forwarded_peer)
             .field("chains", &self.chains.is_some())
+            .field("analytical_router", &self.analytical_router)
             .finish()
     }
 }
@@ -162,5 +211,28 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(blank_uri.validate().unwrap_err().code, crate::errors::CONFIGURATION);
+    }
+
+    #[test]
+    fn static_analytical_router_assigns_uris_round_robin_and_handles_empty() {
+        let db = rtdb_value::coord::DatabaseId([0x42; 16]);
+        let empty = StaticAnalyticalRouter::default();
+        assert_eq!(empty.eligible_count(), 0);
+        assert!(empty.assign_slice_uris(db, 3).is_empty());
+
+        let router = StaticAnalyticalRouter::new(vec![
+            "grpc+tls://r1:50051".into(),
+            "grpc+tls://r2:50051".into(),
+        ]);
+        assert_eq!(router.eligible_count(), 2);
+        assert!(router.assign_slice_uris(db, 0).is_empty());
+        assert_eq!(
+            router.assign_slice_uris(db, 3),
+            vec![
+                "grpc+tls://r1:50051".to_owned(),
+                "grpc+tls://r2:50051".to_owned(),
+                "grpc+tls://r1:50051".to_owned(),
+            ],
+        );
     }
 }
