@@ -1957,7 +1957,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
     let mut work = OrderedRowWork { limit: (limit.get() as usize).min(SECTION_PAGE_WORK), examined: 0, strict: true };
     let (answer, _) = ordered_answer(source, &context, defined, query, &plan, &query.predicate.places,
         scope.for_table(source.visibility_column(&defined.def.table.table_ref()).is_some()),
-        &mut AnswerErasure::default(), budget, None, &mut work).await?;
+        &mut AnswerErasure::default(), budget, None, &mut work, None).await?;
     let (rows, next) = match answer {
         Answer::Rows { rows, resume: None } => (rows, None),
         Answer::SectionRows { rows, resume: SectionCursor { position: SectionPosition::Rows { suffix, place }, .. } } =>

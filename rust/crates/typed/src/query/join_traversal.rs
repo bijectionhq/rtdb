@@ -908,7 +908,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     return Err(invalid("Run reply mismatched intermediate table level"));
                 };
                 st.progress.run_reads += 1;
-                let RunReply { rows: found, next, hold: mut page_hold } = reply;
+                let RunReply { rows: found, mut next, hold: mut page_hold } = reply;
                 let page_len = found.len();
 
                 if st.run_skip > 0 && page_len <= st.run_skip {
@@ -977,7 +977,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                     st.run = page_anchor;
                                     st.run_skip = idx + 1;
                                     split_mid_page = true;
-                                } else if let Some(next_cur) = next {
+                                } else if let Some(next_cur) = next.take() {
                                     st.run = Some(next_cur);
                                     st.run_skip = 0;
                                     split_mid_page = true;

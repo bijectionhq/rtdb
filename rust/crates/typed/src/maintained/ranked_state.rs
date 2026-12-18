@@ -2246,6 +2246,7 @@ fn projection_with_extra(
     };
     let add_field = |proj: &Projection| match proj {
         Projection::All => Projection::All,
+        Projection::Expiry => Projection::Expiry,
         Projection::Columns(cols) => {
             let mut next = cols.clone();
             next.insert(extra.to_owned());
