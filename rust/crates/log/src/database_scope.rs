@@ -318,8 +318,9 @@ struct PublishedCoverageProof {
 /// checkpoint-referenced, barrier, and held extents.
 ///
 /// Constructible ONLY through [`DatabaseLog::authorize_pre_barrier_retirement`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct PreBarrierAuthorization {
+    observed: HeadObservation,
     database: Uuid,
     domain: DomainId,
     barrier: PurgedBarrier,
@@ -1200,7 +1201,7 @@ impl DatabaseLog {
     ///    the barrier segment, and all `held_segments` are inserted into `protected`.
     pub async fn authorize_pre_barrier_retirement(
         &self,
-        observed: &HeadObservation,
+        observed: HeadObservation,
         checkpoint: &Checkpoint,
         roots: &dyn logkeeper_contract::RootFetch,
         published_roots: &[(u64, [u8; 32])],
@@ -1289,6 +1290,7 @@ impl DatabaseLog {
             reachability,
             unchecked: walked_live.iter().map(|seg| (seg.id, seg.db().pool.clone())).collect(),
             ceiling: observed.head.version,
+            observed,
         }))
     }
 
@@ -1472,6 +1474,11 @@ impl DatabaseLog {
             );
         if !still_authorized {
             return Err(crate::no_writer());
+        }
+        // Annex writes can change the register tag and held references
+        // without changing the installed hot segment.
+        if fresh != auth.observed {
+            return Err(crate::log_error(Refusal::Busy));
         }
         Ok(())
     }
@@ -3000,6 +3007,7 @@ mod history_holding_tests {
             &current, &[walked_seg.clone()], &[], [birth_protected, restore_protected],
         ).unwrap();
         let mut auth = PreBarrierAuthorization {
+            observed: bounded_log.observe_head().await.unwrap(),
             database: db,
             domain: dom.clone(),
             barrier: PurgedBarrier { segment: SegmentId(900), base: Lsn(10), end: Lsn(15) },
@@ -3013,6 +3021,12 @@ mod history_holding_tests {
             unchecked: vec![(walked_seg.id, db_p.pool.clone()), (active_head_seg.id, db_log.db.pool.clone())],
             ceiling: current.version,
         };
+
+        let epoch = auth.observed.writer_epoch;
+        auth.observed.writer_epoch = epoch.wrapping_add(1);
+        assert!(bounded_log.check_retirement_head(&auth).await.is_err());
+        auth.observed.writer_epoch = epoch;
+        bounded_log.check_retirement_head(&auth).await.unwrap();
 
         let partial = bounded_log.retire_pre_barrier_keys(
             &mut auth, |_| std::future::ready(Ok(())), None, 1, 4,

@@ -1959,7 +1959,7 @@ impl FlushWriter<'_> {
                             .collect();
                         if let Some(auth) = log
                             .authorize_pre_barrier_retirement(
-                                &observed,
+                                observed,
                                 checkpoint,
                                 roots,
                                 &published_root_entries,
