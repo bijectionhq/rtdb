@@ -1,31 +1,44 @@
-//! Passive native multiway delta join, staged tuple-predicate filtering, and
-//! grouped aggregation over admitted full-image streams.
+//! Passive native multiway delta join, staged tuple-predicate filtering,
+//! computed dimensions/measures, composable nested intermediates, and grouped
+//! aggregation over admitted full-image streams.
 //!
 //! Each relationship `s` in `0..steps.len()` joins the composed tuple stream of
 //! earlier relations `0..=s` with relation `s + 1` via a bidirectional
-//! [`DeltaJoin`]. Both sides are indexed by join key, so:
+//! [`DeltaJoin`] keyed by componentwise [`JoinKey`] (`1..=MAX_JOIN_KEYS`).
+//! Both sides stay indexed by join key, so:
 //! * reverse lookups from any child relation propagate upward in `O(log n)`
 //!   without rescanning untouched relations;
 //! * new keys on either side match immediately against the opposite index
 //!   without reseeding;
 //! * `Left`, `Semi`, and `Anti` transitions fire only when a key's partner set
 //!   crosses empty/non-empty (`0 -> 1` or `1 -> 0`), keeping `2 -> 1` silent
-//!   for `Semi` and `Anti` joins.
+//!   for `Semi` and `Anti` joins;
+//! * simultaneous multi-side changes within one commit consolidate per side
+//!   and apply left before right so the bilinear cross term `ΔL ⋈ ΔR` fires
+//!   exactly once;
+//! * [`MaintainedTree`] composes nested `Query` (with optional `counted`
+//!   multiplicity expansion and constant `extend` fields) and `UnionAll`
+//!   intermediates bottom-up across bounded depth (`<= 4`) and branch caps
+//!   (`2..=8`) in one atomic commit step.
 //!
 //! Output groups are maintained in [`Groups`] and paged through RTDB's exact
 //! [`order_groups`] so incremental output matches fresh snapshot folding at
 //! every cut. Any error poisons the operator so half-applied state is never
 //! served.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use crate::{
-    model::Value,
+    model::{MAX_DECIMAL_PRECISION, Value},
     query::{
         Group,
-        equijoin::{JoinedRow, Mode},
+        equijoin::{JoinKey, JoinedRow, MAX_JOIN_KEYS, Mode},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, TupleColumn},
+        tuple_expr::{ScalarError, ScalarExpr, compare_values},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -35,6 +48,38 @@ use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, Side, consolidate
 
 static NULL: Value = Value::Null;
 
+/// Maximum nesting depth of maintained intermediate relations (`base_input` / `right_input`).
+pub const MAX_MAINTAINED_INTERMEDIATE_DEPTH: usize = 4;
+
+/// Maximum branches in one maintained `UnionAll` intermediate.
+pub const MAX_MAINTAINED_UNION_BRANCHES: usize = 8;
+
+/// Wrapper comparing [`Value`] under the relation IR's total order
+/// ([`compare_values`]: numerical cross-scale decimals, binary64 float order,
+/// null lowest) so `Min`/`Max` in [`Groups`] match `JoinReduction`.
+#[derive(Clone, Debug)]
+struct OrderedValue(Value);
+
+impl PartialEq for OrderedValue {
+    fn eq(&self, other: &Self) -> bool {
+        compare_values(&self.0, &other.0).is_eq()
+    }
+}
+
+impl Eq for OrderedValue {}
+
+impl PartialOrd for OrderedValue {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for OrderedValue {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_values(&self.0, &other.0)
+    }
+}
+
 /// Whether join keys use standard SQL null non-matching or null-safe equality.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JoinKeyMode {
@@ -42,18 +87,36 @@ pub enum JoinKeyMode {
     #[default]
     Standard,
     /// Null matches null across present rows (`IS NOT DISTINCT FROM`).
-    /// An unmatched relation slot from an earlier outer join still never matches.
+    /// When `JoinStepSpec::require_present` names an unmatched outer-joined
+    /// relation slot, that tuple still produces `None` and never matches.
     NullSafe,
 }
 
-/// One equality key pair connecting an earlier relation's field to the newly
-/// joined relation's field.
+/// One equality key pair connecting a left scalar expression over earlier
+/// relations (`0..=step_idx`) to the newly joined relation's field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinKeyPair {
-    /// Earlier relation index (`0` is base; `n` is introduced by step `n - 1`).
-    pub left_relation: usize,
-    pub left_field: String,
+    /// Expression evaluated over earlier relations (`0` is base; `n` is introduced by step `n - 1`).
+    pub left: ScalarExpr<TupleColumn>,
+    /// Field name read from the newly joined right relation (`step_idx + 1`).
     pub right_field: String,
+}
+
+impl JoinKeyPair {
+    /// Shorthand for a plain column equality pair `left_relation.left_field = right.right_field`.
+    pub fn column(
+        left_relation: usize,
+        left_field: impl Into<String>,
+        right_field: impl Into<String>,
+    ) -> Self {
+        Self {
+            left: ScalarExpr::Column(TupleColumn {
+                relation: left_relation,
+                field: left_field.into(),
+            }),
+            right_field: right_field.into(),
+        }
+    }
 }
 
 /// One relationship step in a maintained join tree.
@@ -62,34 +125,51 @@ pub struct JoinStepSpec {
     pub mode: Mode,
     pub keys: Vec<JoinKeyPair>,
     pub key_mode: JoinKeyMode,
+    /// Optional earlier relation ordinal that MUST be present (matched, not
+    /// outer-padded `None`) for this step to probe a key. Required when
+    /// flattening `a LEFT JOIN (b LEFT JOIN_exact c)` so an absent `b`
+    /// produces `None` instead of fabricating a null-safe match.
+    pub require_present: Option<usize>,
 }
 
 /// One grouped measure maintained over the joined tuple stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelationMeasure {
     Count,
-    CountField(TupleColumn),
-    Sum(TupleColumn),
-    Average(TupleColumn),
-    Min(TupleColumn),
-    Max(TupleColumn),
+    CountField(ScalarExpr<TupleColumn>),
+    /// Exact sum over Int64, Float64, or uniform-scale Decimal expressions.
+    Sum(ScalarExpr<TupleColumn>),
+    /// Exact floating-point sum (`Float64` or `Null`).
+    FloatSum(ScalarExpr<TupleColumn>),
+    /// Exact decimal sum at uniform `scale` (`Decimal` at `scale` or `Null`).
+    DecimalSum { expr: ScalarExpr<TupleColumn>, scale: u8 },
+    Average(ScalarExpr<TupleColumn>),
+    Min(ScalarExpr<TupleColumn>),
+    Max(ScalarExpr<TupleColumn>),
 }
 
 impl RelationMeasure {
     fn reduction(&self) -> Reduction {
         match self {
             Self::Count | Self::CountField(_) => Reduction::Count,
-            Self::Sum(_) => Reduction::Sum,
+            Self::Sum(_) | Self::FloatSum(_) => Reduction::Sum,
+            Self::DecimalSum { scale, .. } => Reduction::DecimalSum(*scale),
             Self::Average(_) => Reduction::Average,
             Self::Min(_) => Reduction::Min,
             Self::Max(_) => Reduction::Max,
         }
     }
 
-    fn column(&self) -> Option<&TupleColumn> {
+    fn expr(&self) -> Option<&ScalarExpr<TupleColumn>> {
         match self {
             Self::Count => None,
-            Self::CountField(col) | Self::Sum(col) | Self::Average(col) | Self::Min(col) | Self::Max(col) => Some(col),
+            Self::CountField(expr)
+            | Self::Sum(expr)
+            | Self::FloatSum(expr)
+            | Self::DecimalSum { expr, .. }
+            | Self::Average(expr)
+            | Self::Min(expr)
+            | Self::Max(expr) => Some(expr),
         }
     }
 }
@@ -102,8 +182,8 @@ pub struct RelationSpec {
     pub steps: Vec<JoinStepSpec>,
     /// Post-join predicate tested over composed tuples (staged per join step).
     pub matching: TuplePredicate<TupleColumn>,
-    /// Output group dimensions (`0..=64`).
-    pub group_by: Vec<TupleColumn>,
+    /// Output group dimensions (`0..=64`), plain column or computed [`ScalarExpr`].
+    pub group_by: Vec<ScalarExpr<TupleColumn>>,
     /// Output group measures (`1..=16`).
     pub measures: Vec<RelationMeasure>,
     /// Emit one zero/null group when `group_by` is empty and no tuple matches.
@@ -114,7 +194,7 @@ pub struct RelationSpec {
     pub max_bytes: u64,
 }
 
-/// Consolidated per-relation Z-set deltas for one cut or commit batch.
+/// Consolidated per-relation (or per-leaf-source) Z-set deltas for one cut or commit batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelationBatch {
     relations: BTreeMap<usize, BTreeMap<JoinedRow, i64>>,
@@ -170,6 +250,14 @@ impl RelationBatch {
     }
 }
 
+fn scalar_error_to_refusal(error: ScalarError) -> Refusal {
+    match error {
+        ScalarError::OutOfRange(_) => Refusal::Overflow,
+        ScalarError::TypeInexact(_) => Refusal::ScalarInexact,
+        ScalarError::Invalid(_) => Refusal::InvalidPlan,
+    }
+}
+
 /// Composed tuple across relations `0..=stage`. An unmatched partner of an
 /// outer join (or a non-emitting semi/anti join) is `None`, keeping unmatched
 /// partner absence distinct from a present row carrying an explicit `Value::Null`.
@@ -198,31 +286,37 @@ impl ComposedTuple {
             .unwrap_or(&NULL)
     }
 
-    fn left_key(&self, step: &JoinStepSpec) -> Option<Vec<Value>> {
-        let mut key = Vec::with_capacity(step.keys.len());
-        for pair in &step.keys {
-            // An absent outer-joined relation slot never fabricates a null-safe match.
-            let row = self.relations.get(pair.left_relation)?.as_ref()?;
-            let value = row.get(&pair.left_field).unwrap_or(&NULL);
-            if step.key_mode == JoinKeyMode::Standard && value.is_null() {
-                return None;
-            }
-            key.push(value.clone());
+    fn left_key(&self, step: &JoinStepSpec) -> Result<Option<JoinKey>, Refusal> {
+        if let Some(req) = step.require_present
+            && self.relations.get(req).and_then(Option::as_ref).is_none()
+        {
+            return Ok(None);
         }
-        Some(key)
+        let mut values = Vec::with_capacity(step.keys.len());
+        for pair in &step.keys {
+            let value = pair
+                .left
+                .eval(&|col: &TupleColumn| self.value(col))
+                .map_err(scalar_error_to_refusal)?;
+            if step.key_mode == JoinKeyMode::Standard && value.is_null() {
+                return Ok(None);
+            }
+            values.push(value);
+        }
+        JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
     }
 }
 
-fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Option<Vec<Value>> {
-    let mut key = Vec::with_capacity(step.keys.len());
+fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Result<Option<JoinKey>, Refusal> {
+    let mut values = Vec::with_capacity(step.keys.len());
     for pair in &step.keys {
         let value = row.get(&pair.right_field).unwrap_or(&NULL);
         if step.key_mode == JoinKeyMode::Standard && value.is_null() {
-            return None;
+            return Ok(None);
         }
-        key.push(value.clone());
+        values.push(value.clone());
     }
-    Some(key)
+    JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
 }
 
 fn value_vec_bytes(values: &[Value]) -> u64 {
@@ -280,31 +374,50 @@ fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<
     Ok(())
 }
 
-fn cell_to_value(cell: &Cell<Value>) -> Value {
+fn cell_to_value(cell: &Cell<OrderedValue>) -> Value {
     match cell {
         Cell::Null => Value::Null,
         Cell::Integer(n) => Value::Int64(*n),
         Cell::Float(f) => Value::Float64(*f),
-        Cell::Ordered(v) => v.clone(),
+        Cell::Decimal { scale, unscaled } => Value::Decimal { scale: *scale, unscaled: *unscaled },
+        Cell::Ordered(v) => v.0.clone(),
     }
 }
 
-fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<Value>, Refusal> {
+fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<OrderedValue>, Refusal> {
+    let read = |col: &TupleColumn| tuple.value(col);
     match measure {
         RelationMeasure::Count => Ok(Cell::Integer(1)),
-        RelationMeasure::CountField(col) => {
-            let value = tuple.value(col);
+        RelationMeasure::CountField(expr) => {
+            let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
             if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Integer(1)) }
         },
-        RelationMeasure::Sum(col) | RelationMeasure::Average(col) => match tuple.value(col) {
+        RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
-            Value::Int64(n) => Ok(Cell::Integer(*n)),
-            Value::Float64(f) => Ok(Cell::Float(*f)),
+            Value::Int64(n) => Ok(Cell::Integer(n)),
+            Value::Float64(f) => Ok(Cell::Float(f)),
+            Value::Decimal { scale, unscaled } => Ok(Cell::Decimal { scale, unscaled }),
             _ => Err(Refusal::InvalidMeasure),
         },
-        RelationMeasure::Min(col) | RelationMeasure::Max(col) => {
-            let value = tuple.value(col);
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(value.clone())) }
+        RelationMeasure::FloatSum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
+            Value::Null => Ok(Cell::Null),
+            Value::Float64(f) => Ok(Cell::Float(f)),
+            _ => Err(Refusal::InvalidMeasure),
+        },
+        RelationMeasure::DecimalSum { expr, scale } => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
+            Value::Null => Ok(Cell::Null),
+            Value::Decimal { scale: s, unscaled } if s <= *scale => Ok(Cell::Decimal { scale: s, unscaled }),
+            _ => Err(Refusal::InvalidMeasure),
+        },
+        RelationMeasure::Average(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
+            Value::Null => Ok(Cell::Null),
+            Value::Int64(n) => Ok(Cell::Integer(n)),
+            Value::Float64(f) => Ok(Cell::Float(f)),
+            _ => Err(Refusal::InvalidMeasure),
+        },
+        RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
+            let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(OrderedValue(value))) }
         },
     }
 }
@@ -319,16 +432,16 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
 pub enum PartnerScope {
     #[default]
     Complete,
-    ProbedKeys(BTreeSet<Vec<Value>>),
+    ProbedKeys(BTreeSet<JoinKey>),
 }
 
 /// Native multiway incremental join + filter + group-by-aggregate operator.
 pub struct MaintainedRelation {
     spec: RelationSpec,
     stages: Vec<TuplePredicate<TupleColumn>>,
-    joins: Vec<DeltaJoin<Vec<Value>, ComposedTuple>>,
+    joins: Vec<DeltaJoin<JoinKey, ComposedTuple>>,
     partner_scopes: Vec<PartnerScope>,
-    groups: Groups<Vec<Value>, Value>,
+    groups: Groups<Vec<Value>, OrderedValue>,
     poisoned: bool,
 }
 
@@ -338,22 +451,42 @@ impl MaintainedRelation {
             return Err(Refusal::InvalidPlan);
         }
         for (step_idx, step) in spec.steps.iter().enumerate() {
-            if step.keys.is_empty() {
+            if !(1..=MAX_JOIN_KEYS).contains(&step.keys.len()) {
                 return Err(Refusal::InvalidPlan);
             }
-            for pair in &step.keys {
-                if pair.left_relation > step_idx {
+            if let Some(req) = step.require_present {
+                if req > step_idx {
                     return Err(Refusal::InvalidPlan);
                 }
-                validate_emitted_relation(pair.left_relation, &spec.steps)?;
+                validate_emitted_relation(req, &spec.steps)?;
+            }
+            for pair in &step.keys {
+                pair.left.check().map_err(scalar_error_to_refusal)?;
+                for col in pair.left.columns() {
+                    if col.relation > step_idx {
+                        return Err(Refusal::InvalidPlan);
+                    }
+                    validate_emitted_relation(col.relation, &spec.steps)?;
+                }
             }
         }
-        for col in &spec.group_by {
-            validate_emitted_relation(col.relation, &spec.steps)?;
+        for expr in &spec.group_by {
+            expr.check().map_err(scalar_error_to_refusal)?;
+            for col in expr.columns() {
+                validate_emitted_relation(col.relation, &spec.steps)?;
+            }
         }
         for measure in &spec.measures {
-            if let Some(col) = measure.column() {
-                validate_emitted_relation(col.relation, &spec.steps)?;
+            if let RelationMeasure::DecimalSum { scale, .. } = measure
+                && *scale > MAX_DECIMAL_PRECISION
+            {
+                return Err(Refusal::InvalidPlan);
+            }
+            if let Some(expr) = measure.expr() {
+                expr.check().map_err(scalar_error_to_refusal)?;
+                for col in expr.columns() {
+                    validate_emitted_relation(col.relation, &spec.steps)?;
+                }
             }
         }
         let stages = stage_predicates(spec.matching.clone(), &spec.steps)?;
@@ -401,14 +534,16 @@ impl MaintainedRelation {
 
     /// Whether join `step` currently indexes `key` on `side`.
     pub fn has_join_key(&self, step: usize, side: Side, key: &[Value]) -> bool {
-        self.joins.get(step).and_then(|join| join.matches(side, &key.to_vec())).is_some()
+        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return false };
+        self.joins.get(step).and_then(|join| join.matches(side, &join_key)).is_some()
     }
 
     /// Number of distinct tuples/rows indexed under `key` on `side` of join `step`.
     pub fn partner_count(&self, step: usize, side: Side, key: &[Value]) -> usize {
+        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return 0 };
         self.joins
             .get(step)
-            .and_then(|join| join.matches(side, &key.to_vec()))
+            .and_then(|join| join.matches(side, &join_key))
             .map_or(0, BTreeMap::len)
     }
 
@@ -418,20 +553,20 @@ impl MaintainedRelation {
         let mut bytes = std::mem::size_of_val(self) as u64;
         for join in &self.joins {
             bytes = bytes.saturating_add(join.retained_bytes(
-                |key| value_vec_bytes(key),
+                |key| key.held_bytes() as u64,
                 composed_tuple_bytes,
             ));
         }
         for scope in &self.partner_scopes {
             if let PartnerScope::ProbedKeys(keys) = scope {
                 for key in keys {
-                    bytes = bytes.saturating_add(64).saturating_add(value_vec_bytes(key));
+                    bytes = bytes.saturating_add(64).saturating_add(key.held_bytes() as u64);
                 }
             }
         }
         bytes = bytes.saturating_add(self.groups.retained_bytes(
             |key| value_vec_bytes(key),
-            |value| value.held_bytes() as u64,
+            |value| value.0.held_bytes() as u64,
         ));
         bytes
     }
@@ -469,7 +604,9 @@ impl MaintainedRelation {
                 }
                 let tuple = ComposedTuple::base(row);
                 if stage0.is_trivial()
-                    || stage0.holds_checked(&|col: &TupleColumn| tuple.value(col)).map_err(|_| Refusal::Overflow)?
+                    || stage0
+                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
+                        .map_err(scalar_error_to_refusal)?
                 {
                     consolidate_entry(&mut current_delta, tuple, weight)?;
                 }
@@ -490,13 +627,11 @@ impl MaintainedRelation {
             let post_filter = &self.stages[s + 1];
             let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
 
-            let left_items: Vec<(Option<Vec<Value>>, ComposedTuple, i64)> = current_delta
-                .into_iter()
-                .map(|(tuple, weight)| {
-                    let key = tuple.left_key(step);
-                    (key, tuple, weight)
-                })
-                .collect();
+            let mut left_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(current_delta.len());
+            for (tuple, weight) in current_delta {
+                let key = tuple.left_key(step)?;
+                left_items.push((key, tuple, weight));
+            }
 
             // Under Tier-2 partial right indexing (`PartnerScope::ProbedKeys`), reject any
             // incoming left key outside the tracked set BEFORE mutating join or group state
@@ -509,16 +644,16 @@ impl MaintainedRelation {
                 }
             }
 
-            // Wrap each right row in a 1-slot ComposedTuple so DeltaJoin<Vec<Value>, ComposedTuple>
+            // Wrap each right row in a 1-slot ComposedTuple so DeltaJoin<JoinKey, ComposedTuple>
             // holds both sides symmetrically without extra type plumbing.
-            let right_items: Vec<(Option<Vec<Value>>, ComposedTuple, i64)> = right_rows
-                .into_iter()
-                .filter(|(_, weight)| *weight != 0)
-                .map(|(row, weight)| {
-                    let key = right_key(&row, step);
-                    (key, ComposedTuple::base(row), weight)
-                })
-                .collect();
+            let mut right_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(right_rows.len());
+            for (row, weight) in right_rows {
+                if weight == 0 {
+                    continue;
+                }
+                let key = right_key(&row, step)?;
+                right_items.push((key, ComposedTuple::base(row), weight));
+            }
 
             let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
             self.joins[s].apply_batch(left_items, right_items, |left, right, weight| {
@@ -528,7 +663,7 @@ impl MaintainedRelation {
                 if !post_filter.is_trivial()
                     && !post_filter
                         .holds_checked(&|col: &TupleColumn| next_tuple.value(col))
-                        .map_err(|_| Refusal::Overflow)?
+                        .map_err(scalar_error_to_refusal)?
                 {
                     return Ok(());
                 }
@@ -548,7 +683,15 @@ impl MaintainedRelation {
             if weight == 0 {
                 continue;
             }
-            let key: Vec<Value> = self.spec.group_by.iter().map(|col| tuple.value(col).clone()).collect();
+            let key: Vec<Value> = self
+                .spec
+                .group_by
+                .iter()
+                .map(|expr| {
+                    expr.eval(&|col: &TupleColumn| tuple.value(col))
+                        .map_err(scalar_error_to_refusal)
+                })
+                .collect::<Result<_, _>>()?;
             cells.clear();
             for measure in &self.spec.measures {
                 cells.push(measure_cell(&tuple, measure)?);
@@ -609,6 +752,514 @@ impl MaintainedRelation {
     }
 }
 
+/// One input slot (`0` base or `1..=N` join partner) of a [`RelationNodeSpec`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelationInputSpec {
+    /// Direct admitted table stream identified by `source_id` (`0..source_count`).
+    Leaf { source_id: usize },
+    /// Composed intermediate relation maintained incrementally from its own leaf sources.
+    Intermediate(IntermediateSpec),
+}
+
+/// An incrementally maintained intermediate relation feeding a parent join slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IntermediateSpec {
+    /// Grouped query whose live groups project into `JoinedRow`s for the parent.
+    Query {
+        node: Box<RelationNodeSpec>,
+        dimension_names: Vec<String>,
+        measure_names: Vec<String>,
+        /// When `true`, the `"copies"` `Int64` measure supplies Z-set multiplicity
+        /// (`>= 1`, removed from emitted row fields) and total expanded rows stay `<= max_rows`.
+        counted: bool,
+        /// Constant literal columns attached to every projected row (e.g. union tags).
+        extend: BTreeMap<String, Value>,
+        /// Maximum live (expanded, if `counted`) rows admitted in this intermediate.
+        max_rows: usize,
+    },
+    /// Bag union (`UNION ALL`) of `2..=MAX_MAINTAINED_UNION_BRANCHES` intermediates.
+    UnionAll {
+        branches: Vec<IntermediateSpec>,
+        /// Maximum combined live rows admitted across all branches.
+        max_rows: usize,
+    },
+}
+
+/// One grouped relation node together with its `steps.len() + 1` input sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelationNodeSpec {
+    pub spec: RelationSpec,
+    pub inputs: Vec<RelationInputSpec>,
+}
+
+enum RelationInputNode {
+    Leaf { source_id: usize },
+    Intermediate(IntermediateNode),
+}
+
+enum IntermediateNode {
+    Query {
+        node: Box<RelationNode>,
+        dimension_names: Vec<String>,
+        measure_names: Vec<String>,
+        counted: bool,
+        extend: BTreeMap<String, Value>,
+        max_rows: usize,
+        live_rows: usize,
+    },
+    UnionAll {
+        branches: Vec<IntermediateNode>,
+        max_rows: usize,
+        live_rows: usize,
+    },
+}
+
+struct RelationNode {
+    relation: MaintainedRelation,
+    inputs: Vec<RelationInputNode>,
+}
+
+fn project_intermediate_group(
+    group: Group,
+    dimension_names: &[String],
+    measure_names: &[String],
+    counted: bool,
+    extend: &BTreeMap<String, Value>,
+) -> Result<(JoinedRow, i64), Refusal> {
+    if group.key.len() != dimension_names.len() || group.measures.len() != measure_names.len() {
+        return Err(Refusal::InvalidPlan);
+    }
+    let mut row = JoinedRow::new();
+    for (name, val) in dimension_names.iter().zip(group.key) {
+        row.insert(name.clone(), val);
+    }
+    let mut copies: Option<i64> = None;
+    for (name, val) in measure_names.iter().zip(group.measures) {
+        if counted && name == "copies" {
+            let Value::Int64(n) = val else {
+                return Err(Refusal::InvalidMultiplicity);
+            };
+            if n < 1 {
+                return Err(Refusal::InvalidMultiplicity);
+            }
+            copies = Some(n);
+        } else {
+            row.insert(name.clone(), val);
+        }
+    }
+    for (name, val) in extend {
+        row.insert(name.clone(), val.clone());
+    }
+    let mult = if counted {
+        copies.ok_or(Refusal::InvalidPlan)?
+    } else {
+        1
+    };
+    Ok((row, mult))
+}
+
+impl IntermediateNode {
+    fn build(
+        spec: IntermediateSpec,
+        depth: usize,
+        seen_sources: &mut BTreeSet<usize>,
+    ) -> Result<(Self, BTreeMap<JoinedRow, i64>), Refusal> {
+        if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH {
+            return Err(Refusal::InvalidPlan);
+        }
+        match spec {
+            IntermediateSpec::Query {
+                node: node_spec,
+                dimension_names,
+                measure_names,
+                counted,
+                extend,
+                max_rows,
+            } => {
+                if max_rows == 0
+                    || dimension_names.len() != node_spec.spec.group_by.len()
+                    || measure_names.len() != node_spec.spec.measures.len()
+                {
+                    return Err(Refusal::InvalidPlan);
+                }
+                if counted && node_spec.spec.group_by.is_empty() && node_spec.spec.empty_global {
+                    return Err(Refusal::InvalidPlan);
+                }
+                let mut names = BTreeSet::new();
+                for name in dimension_names.iter().chain(&measure_names).chain(extend.keys()) {
+                    if name.is_empty() || !names.insert(name.as_str()) {
+                        return Err(Refusal::InvalidPlan);
+                    }
+                }
+                if counted && !measure_names.iter().any(|n| n == "copies") {
+                    return Err(Refusal::InvalidPlan);
+                }
+                let built = RelationNode::build(*node_spec, depth, seen_sources)?;
+                // Propagate any initial live groups (e.g. an empty global aggregate)
+                // into the enclosing parent so empty-table seeds match fresh snapshots.
+                let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut live_rows: usize = 0;
+                for group in built.relation.snapshot_groups()? {
+                    let (row, mult) = project_intermediate_group(
+                        group,
+                        &dimension_names,
+                        &measure_names,
+                        counted,
+                        &extend,
+                    )?;
+                    let added = usize::try_from(mult).map_err(|_| Refusal::Overflow)?;
+                    live_rows = live_rows.checked_add(added).ok_or(Refusal::RowBound)?;
+                    if live_rows > max_rows {
+                        return Err(Refusal::RowBound);
+                    }
+                    consolidate_entry(&mut initial_rows, row, mult)?;
+                }
+                Ok((
+                    Self::Query {
+                        node: Box::new(built),
+                        dimension_names,
+                        measure_names,
+                        counted,
+                        extend,
+                        max_rows,
+                        live_rows,
+                    },
+                    initial_rows,
+                ))
+            },
+            IntermediateSpec::UnionAll { branches, max_rows } => {
+                if max_rows == 0 || !(2..=MAX_MAINTAINED_UNION_BRANCHES).contains(&branches.len()) {
+                    return Err(Refusal::InvalidPlan);
+                }
+                let mut built_branches = Vec::with_capacity(branches.len());
+                let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut live_rows: usize = 0;
+                for branch in branches {
+                    let (node, init) = Self::build(branch, depth + 1, seen_sources)?;
+                    for (row, weight) in init {
+                        let added = usize::try_from(weight).map_err(|_| Refusal::Overflow)?;
+                        live_rows = live_rows.checked_add(added).ok_or(Refusal::RowBound)?;
+                        if live_rows > max_rows {
+                            return Err(Refusal::RowBound);
+                        }
+                        consolidate_entry(&mut initial_rows, row, weight)?;
+                    }
+                    built_branches.push(node);
+                }
+                Ok((Self::UnionAll { branches: built_branches, max_rows, live_rows }, initial_rows))
+            },
+        }
+    }
+
+    fn set_source_partner_scope(&mut self, source_id: usize, scope: &PartnerScope) -> Result<bool, Refusal> {
+        match self {
+            Self::Query { node, .. } => node.set_source_partner_scope(source_id, scope),
+            Self::UnionAll { branches, .. } => {
+                for branch in branches {
+                    if branch.set_source_partner_scope(source_id, scope)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            },
+        }
+    }
+
+    fn retained_bytes(&self) -> u64 {
+        match self {
+            Self::Query { node, .. } => {
+                (std::mem::size_of_val(self) as u64).saturating_add(node.retained_bytes())
+            },
+            Self::UnionAll { branches, .. } => branches.iter().fold(
+                std::mem::size_of_val(self) as u64,
+                |acc, branch| acc.saturating_add(branch.retained_bytes()),
+            ),
+        }
+    }
+
+    fn apply(&mut self, batch: &mut RelationBatch) -> Result<BTreeMap<JoinedRow, i64>, Refusal> {
+        match self {
+            Self::Query {
+                node,
+                dimension_names,
+                measure_names,
+                counted,
+                extend,
+                max_rows,
+                live_rows,
+            } => {
+                let group_deltas = node.apply(batch)?;
+                let mut row_deltas: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut row_count_delta: i128 = 0;
+                for (group, weight) in group_deltas {
+                    if weight == 0 {
+                        continue;
+                    }
+                    let (row, mult) = project_intermediate_group(
+                        group,
+                        dimension_names,
+                        measure_names,
+                        *counted,
+                        extend,
+                    )?;
+                    let effective = weight.checked_mul(mult).ok_or(Refusal::Overflow)?;
+                    row_count_delta = row_count_delta
+                        .checked_add(i128::from(effective))
+                        .ok_or(Refusal::Overflow)?;
+                    consolidate_entry(&mut row_deltas, row, effective)?;
+                }
+                let next = i128::try_from(*live_rows)
+                    .map_err(|_| Refusal::Overflow)?
+                    .checked_add(row_count_delta)
+                    .ok_or(Refusal::Overflow)?;
+                if next < 0 {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                let max = i128::try_from(*max_rows).map_err(|_| Refusal::Overflow)?;
+                if next > max {
+                    return Err(Refusal::RowBound);
+                }
+                *live_rows = usize::try_from(next).map_err(|_| Refusal::RowBound)?;
+                Ok(row_deltas)
+            },
+            Self::UnionAll { branches, max_rows, live_rows } => {
+                let mut combined: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut row_count_delta: i128 = 0;
+                for branch in branches {
+                    for (row, weight) in branch.apply(batch)? {
+                        if weight == 0 {
+                            continue;
+                        }
+                        row_count_delta = row_count_delta
+                            .checked_add(i128::from(weight))
+                            .ok_or(Refusal::Overflow)?;
+                        consolidate_entry(&mut combined, row, weight)?;
+                    }
+                }
+                let next = i128::try_from(*live_rows)
+                    .map_err(|_| Refusal::Overflow)?
+                    .checked_add(row_count_delta)
+                    .ok_or(Refusal::Overflow)?;
+                if next < 0 {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                let max = i128::try_from(*max_rows).map_err(|_| Refusal::Overflow)?;
+                if next > max {
+                    return Err(Refusal::RowBound);
+                }
+                *live_rows = usize::try_from(next).map_err(|_| Refusal::RowBound)?;
+                Ok(combined)
+            },
+        }
+    }
+}
+
+impl RelationNode {
+    fn build(
+        spec: RelationNodeSpec,
+        depth: usize,
+        seen_sources: &mut BTreeSet<usize>,
+    ) -> Result<Self, Refusal> {
+        if spec.inputs.len() != spec.spec.steps.len() + 1 {
+            return Err(Refusal::InvalidPlan);
+        }
+        let mut relation = MaintainedRelation::new(spec.spec)?;
+        let mut inputs = Vec::with_capacity(spec.inputs.len());
+        let mut initial_batch = RelationBatch::new();
+        for (ordinal, input) in spec.inputs.into_iter().enumerate() {
+            match input {
+                RelationInputSpec::Leaf { source_id } => {
+                    if !seen_sources.insert(source_id) {
+                        return Err(Refusal::InvalidPlan);
+                    }
+                    inputs.push(RelationInputNode::Leaf { source_id });
+                },
+                RelationInputSpec::Intermediate(inter) => {
+                    let (node, init_rows) = IntermediateNode::build(inter, depth + 1, seen_sources)?;
+                    for (row, weight) in init_rows {
+                        initial_batch.change(ordinal, row, weight)?;
+                    }
+                    inputs.push(RelationInputNode::Intermediate(node));
+                },
+            }
+        }
+        if !initial_batch.is_empty() {
+            let _ = relation.apply_batch(initial_batch)?;
+        }
+        Ok(Self { relation, inputs })
+    }
+
+    fn set_source_partner_scope(&mut self, source_id: usize, scope: &PartnerScope) -> Result<bool, Refusal> {
+        for (ordinal, input) in self.inputs.iter_mut().enumerate() {
+            match input {
+                RelationInputNode::Leaf { source_id: id } if *id == source_id => {
+                    let step = ordinal.checked_sub(1).ok_or(Refusal::InvalidPlan)?;
+                    self.relation.set_partner_scope(step, scope.clone())?;
+                    return Ok(true);
+                },
+                RelationInputNode::Leaf { .. } => {},
+                RelationInputNode::Intermediate(inter) => {
+                    if inter.set_source_partner_scope(source_id, scope)? {
+                        return Ok(true);
+                    }
+                },
+            }
+        }
+        Ok(false)
+    }
+
+    fn retained_bytes(&self) -> u64 {
+        let mut bytes = self.relation.retained_bytes();
+        for input in &self.inputs {
+            if let RelationInputNode::Intermediate(inter) = input {
+                bytes = bytes.saturating_add(inter.retained_bytes());
+            }
+        }
+        bytes
+    }
+
+    fn apply(&mut self, batch: &mut RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+        let mut local = RelationBatch::new();
+        for (ordinal, input) in self.inputs.iter_mut().enumerate() {
+            match input {
+                RelationInputNode::Leaf { source_id } => {
+                    if let Some(rows) = batch.relations.remove(source_id) {
+                        for (row, weight) in rows {
+                            local.change(ordinal, row, weight)?;
+                        }
+                    }
+                },
+                RelationInputNode::Intermediate(inter) => {
+                    for (row, weight) in inter.apply(batch)? {
+                        local.change(ordinal, row, weight)?;
+                    }
+                },
+            }
+        }
+        if local.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.relation.apply_batch(local)
+    }
+}
+
+/// Composable tree of incrementally maintained relational operators supporting
+/// flat `0..=7` join queries as well as nested `base_input`, `right_input`,
+/// `UnionAll`, and `counted` intermediates up to [`MAX_MAINTAINED_INTERMEDIATE_DEPTH`].
+pub struct MaintainedTree {
+    root: RelationNode,
+    source_count: usize,
+    max_bytes: u64,
+    poisoned: bool,
+}
+
+impl MaintainedTree {
+    /// Construct and validate a [`MaintainedTree`] whose leaf inputs form the
+    /// contiguous source range `0..source_count`.
+    pub fn new(root_spec: RelationNodeSpec, max_bytes: u64) -> Result<Self, Refusal> {
+        let mut seen_sources = BTreeSet::new();
+        let root = RelationNode::build(root_spec, 0, &mut seen_sources)?;
+        let source_count = seen_sources.len();
+        if source_count == 0
+            || seen_sources.iter().enumerate().any(|(expected, &actual)| expected != actual)
+        {
+            return Err(Refusal::InvalidPlan);
+        }
+        let tree = Self { root, source_count, max_bytes, poisoned: false };
+        if tree.retained_bytes() > max_bytes {
+            return Err(Refusal::MemoryBound);
+        }
+        Ok(tree)
+    }
+
+    /// Wrap a single flat [`RelationSpec`] (depth 0, leaf inputs `0..=steps.len()`).
+    pub fn from_flat(spec: RelationSpec) -> Result<Self, Refusal> {
+        let max_bytes = spec.max_bytes;
+        let inputs = (0..=spec.steps.len())
+            .map(|source_id| RelationInputSpec::Leaf { source_id })
+            .collect();
+        Self::new(RelationNodeSpec { spec, inputs }, max_bytes)
+    }
+
+    /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for the
+    /// leaf partner identified by `source_id`.
+    pub fn set_source_partner_scope(
+        &mut self,
+        source_id: usize,
+        scope: PartnerScope,
+    ) -> Result<(), Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        if !self.root.set_source_partner_scope(source_id, &scope)? {
+            return Err(Refusal::InvalidPlan);
+        }
+        Ok(())
+    }
+
+    pub fn source_count(&self) -> usize {
+        self.source_count
+    }
+
+    pub fn group_count(&self) -> usize {
+        self.root.relation.group_count()
+    }
+
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    pub fn retained_bytes(&self) -> u64 {
+        (std::mem::size_of_val(self) as u64).saturating_add(self.root.retained_bytes())
+    }
+
+    /// Apply one consolidated leaf-source batch (`0..source_count`) bottom-up
+    /// through all nested intermediates and return exact signed root group deltas.
+    pub fn apply_batch(&mut self, mut batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        if batch.relations.keys().any(|&src| src >= self.source_count) {
+            self.poisoned = true;
+            return Err(Refusal::InvalidPlan);
+        }
+        match self.root.apply(&mut batch) {
+            Ok(deltas) => {
+                if self.retained_bytes() > self.max_bytes {
+                    self.poisoned = true;
+                    return Err(Refusal::MemoryBound);
+                }
+                Ok(deltas)
+            },
+            Err(refusal) => {
+                self.poisoned = true;
+                Err(refusal)
+            },
+        }
+    }
+
+    /// Current live root groups in key order, matching fresh snapshot folding.
+    pub fn snapshot_groups(&self) -> Result<Vec<Group>, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        self.root.relation.snapshot_groups()
+    }
+
+    /// Order and page the current maintained root groups via [`order_groups`].
+    pub fn page(
+        &self,
+        order: &[GroupOrder],
+        after: Option<&[Value]>,
+        size: usize,
+    ) -> Result<GroupPage, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        self.root.relation.page(order, after, size)
+    }
+}
+
 /// Conservative heap size helper for a single relation row in callers' budgets.
 pub fn relation_row_bytes(row: &JoinedRow) -> u64 {
     joined_row_bytes(row)
@@ -622,6 +1273,7 @@ mod tests {
         model::F64,
         query::{
             group_page::GroupTerm,
+            tuple_expr::{CaseBranch, ScalarOp},
             tuple_predicate::Operand,
         },
         workspace::OPERATOR_STATE_BYTES,
@@ -637,6 +1289,10 @@ mod tests {
 
     fn col(relation: usize, field: &str) -> TupleColumn {
         TupleColumn { relation, field: field.to_owned() }
+    }
+
+    fn col_expr(relation: usize, field: &str) -> ScalarExpr<TupleColumn> {
+        ScalarExpr::Column(col(relation, field))
     }
 
     /// Independent nested-loop snapshot oracle over a 2-join chain
@@ -728,30 +1384,24 @@ mod tests {
                 steps: vec![
                     JoinStepSpec {
                         mode: c_mode,
-                        keys: vec![JoinKeyPair {
-                            left_relation: 0,
-                            left_field: "customer".into(),
-                            right_field: "number".into(),
-                        }],
+                        keys: vec![JoinKeyPair::column(0, "customer", "number")],
                         key_mode: JoinKeyMode::Standard,
+                        require_present: None,
                     },
                     JoinStepSpec {
                         mode: r_mode,
-                        keys: vec![JoinKeyPair {
-                            left_relation: 1,
-                            left_field: "region".into(),
-                            right_field: "code".into(),
-                        }],
+                        keys: vec![JoinKeyPair::column(1, "region", "code")],
                         key_mode: JoinKeyMode::Standard,
+                        require_present: None,
                     },
                 ],
                 matching: matching.clone(),
-                group_by: vec![col(2, "territory")],
+                group_by: vec![col_expr(2, "territory")],
                 measures: vec![
                     RelationMeasure::Count,
-                    RelationMeasure::Sum(col(0, "cents")),
-                    RelationMeasure::Min(col(0, "cents")),
-                    RelationMeasure::Max(col(0, "cents")),
+                    RelationMeasure::Sum(col_expr(0, "cents")),
+                    RelationMeasure::Min(col_expr(0, "cents")),
+                    RelationMeasure::Max(col_expr(0, "cents")),
                 ],
                 empty_global: false,
                 group_limit: 1024,
@@ -765,13 +1415,13 @@ mod tests {
                 row(&[("id", text("o2")), ("customer", text("c1")), ("cents", Value::Int64(50))]),
                 row(&[("id", text("o3")), ("customer", text("c2")), ("cents", Value::Int64(20))]),
                 row(&[("id", text("o4")), ("customer", Value::Null), ("cents", Value::Int64(30))]),
-                row(&[("id", text("o5")), ("customer", text("c1")), ("cents", Value::Int64(5))]), // filtered out (< 10)
+                row(&[("id", text("o5")), ("customer", text("c1")), ("cents", Value::Int64(5))]),
             ];
             let mut customers = vec![
                 row(&[("id", text("k1")), ("number", text("c1")), ("region", text("r1"))]),
-                row(&[("id", text("k2")), ("number", text("c1")), ("region", text("r1"))]), // duplicate right partner
+                row(&[("id", text("k2")), ("number", text("c1")), ("region", text("r1"))]),
                 row(&[("id", text("k3")), ("number", text("c2")), ("region", text("r2"))]),
-                row(&[("id", text("k4")), ("number", text("c9")), ("region", text("r1"))]), // pre-existing partner for future new key!
+                row(&[("id", text("k4")), ("number", text("c9")), ("region", text("r1"))]),
             ];
             let mut regions = vec![
                 row(&[("id", text("g1")), ("code", text("r1")), ("territory", text("eu"))]),
@@ -788,11 +1438,7 @@ mod tests {
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
             );
 
-            // Cut 2: multi-op batch:
-            // - retract one duplicate extremum (o1, cents=50) while o2 (cents=50) remains;
-            // - retract duplicate right partner k2 (2 -> 1 for c1);
-            // - insert new order o6 with brand-new key c9 (matches pre-existing k4 via reverse index, zero reseed!);
-            // - rename region r2's territory from "us" to "amer" (reverse lookup 2 joins away!).
+            // Cut 2: simultaneous 3-table batch exercising ΔL ⋈ ΔR once across all three sides.
             let mut b2 = RelationBatch::new();
             b2.delete(0, [orders.remove(0)]).unwrap();
             let o6 = row(&[("id", text("o6")), ("customer", text("c9")), ("cents", Value::Int64(100))]);
@@ -812,7 +1458,7 @@ mod tests {
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
             );
 
-            // Cut 3: partner count drops 1 -> 0 for c2 (retract k3), then 0 -> 1 on Cut 4!
+            // Cut 3: partner count drops 1 -> 0 for c2, then 0 -> 1 on Cut 4.
             let mut b3 = RelationBatch::new();
             let k3 = customers.remove(1);
             b3.delete(1, [k3.clone()]).unwrap();
@@ -839,15 +1485,12 @@ mod tests {
             let spec = RelationSpec {
                 steps: vec![JoinStepSpec {
                     mode,
-                    keys: vec![JoinKeyPair {
-                        left_relation: 0,
-                        left_field: "number".into(),
-                        right_field: "number".into(),
-                    }],
+                    keys: vec![JoinKeyPair::column(0, "number", "number")],
                     key_mode: JoinKeyMode::Standard,
+                    require_present: None,
                 }],
                 matching: TuplePredicate::All(vec![]),
-                group_by: vec![col(0, "status")],
+                group_by: vec![col_expr(0, "status")],
                 measures: vec![RelationMeasure::Count],
                 empty_global: false,
                 group_limit: 16,
@@ -860,12 +1503,10 @@ mod tests {
             seed.change(1, row(&[("id", text("a2")), ("number", text("A-1"))]), 1).unwrap();
             rel.apply_batch(seed).unwrap();
 
-            // Dropping 2 -> 1 partners emits ZERO group delta!
             let mut drop_one = RelationBatch::new();
             drop_one.delete(1, [row(&[("id", text("a1")), ("number", text("A-1"))])]).unwrap();
             assert!(rel.apply_batch(drop_one).unwrap().is_empty());
 
-            // Dropping 1 -> 0 partners flips membership and emits non-empty delta!
             let mut drop_last = RelationBatch::new();
             drop_last.delete(1, [row(&[("id", text("a2")), ("number", text("A-1"))])]).unwrap();
             assert!(!rel.apply_batch(drop_last).unwrap().is_empty());
@@ -873,46 +1514,286 @@ mod tests {
     }
 
     #[test]
-    fn composite_null_safe_keys_match_present_nulls_but_never_absent_outer_partners() {
-        // A LEFT JOIN B (standard) LEFT JOIN_exact C (null-safe on (b.k1, b.k2) = (c.k1, c.k2))
-        let spec = RelationSpec {
+    fn composite_null_safe_keys_honor_require_present_and_prevent_key_collisions() {
+        // Test 1: Flattened `a LEFT JOIN (b LEFT JOIN_exact c)` sets `require_present: Some(1)`
+        // so absent `b` does NOT match `c(null, null)`, while present `b(1, null)` matches `c(1, null)`.
+        let spec_guarded = RelationSpec {
             steps: vec![
                 JoinStepSpec {
                     mode: Mode::Left,
-                    keys: vec![JoinKeyPair { left_relation: 0, left_field: "b_id".into(), right_field: "id".into() }],
+                    keys: vec![JoinKeyPair::column(0, "b_id", "id")],
                     key_mode: JoinKeyMode::Standard,
+                    require_present: None,
                 },
                 JoinStepSpec {
                     mode: Mode::Left,
                     keys: vec![
-                        JoinKeyPair { left_relation: 1, left_field: "k1".into(), right_field: "k1".into() },
-                        JoinKeyPair { left_relation: 1, left_field: "k2".into(), right_field: "k2".into() },
+                        JoinKeyPair::column(1, "k1", "k1"),
+                        JoinKeyPair::column(1, "k2", "k2"),
                     ],
                     key_mode: JoinKeyMode::NullSafe,
+                    require_present: Some(1),
                 },
             ],
             matching: TuplePredicate::All(vec![]),
-            group_by: vec![col(0, "id"), col(2, "tag")],
+            group_by: vec![col_expr(0, "id"), col_expr(2, "tag")],
             measures: vec![RelationMeasure::Count],
+            empty_global: false,
+            group_limit: 16,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut rel = MaintainedRelation::new(spec_guarded.clone()).unwrap();
+        let mut seed = RelationBatch::new();
+        seed.change(0, row(&[("id", text("a1")), ("b_id", text("b1"))]), 1).unwrap();
+        seed.change(0, row(&[("id", text("a2")), ("b_id", text("missing"))]), 1).unwrap();
+        seed.change(0, row(&[("id", text("a3")), ("b_id", text("b3"))]), 1).unwrap();
+        seed.change(1, row(&[("id", text("b1")), ("k1", Value::Int64(1)), ("k2", Value::Null)]), 1).unwrap();
+        // Composite key boundary non-collision: ("ab", "c") != ("a", "bc").
+        seed.change(1, row(&[("id", text("b3")), ("k1", text("ab")), ("k2", text("c"))]), 1).unwrap();
+        seed.change(2, row(&[("k1", Value::Int64(1)), ("k2", Value::Null), ("tag", text("matched_null"))]), 1).unwrap();
+        seed.change(2, row(&[("k1", Value::Null), ("k2", Value::Null), ("tag", text("both_null"))]), 1).unwrap();
+        seed.change(2, row(&[("k1", text("a")), ("k2", text("bc")), ("tag", text("wrong_split"))]), 1).unwrap();
+        rel.apply_batch(seed.clone()).unwrap();
+
+        assert_eq!(rel.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("a1"), text("matched_null")], measures: vec![Value::Int64(1)] },
+            Group { key: vec![text("a2"), Value::Null], measures: vec![Value::Int64(1)] },
+            Group { key: vec![text("a3"), Value::Null], measures: vec![Value::Int64(1)] },
+        ]);
+
+        // Test 2: Unguarded `(a LEFT JOIN b) LEFT JOIN_exact c` (`require_present: None`)
+        // evaluates absent `b`'s columns as Null and matches `c(null, null)` identically to `Tuples::keys_by`.
+        let mut spec_unguarded = spec_guarded;
+        spec_unguarded.steps[1].require_present = None;
+        let mut rel_unguarded = MaintainedRelation::new(spec_unguarded).unwrap();
+        rel_unguarded.apply_batch(seed).unwrap();
+        assert_eq!(rel_unguarded.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("a1"), text("matched_null")], measures: vec![Value::Int64(1)] },
+            Group { key: vec![text("a2"), text("both_null")], measures: vec![Value::Int64(1)] },
+            Group { key: vec![text("a3"), Value::Null], measures: vec![Value::Int64(1)] },
+        ]);
+    }
+
+    #[test]
+    fn computed_dimensions_measures_and_three_valued_expr_predicates_match_snapshot() {
+        // Verifies F13-Q6: `not(null_bool)` evaluates to Null (falsy), while `not(null > 1)` evaluates to true!
+        let not_flag = ScalarExpr::Apply {
+            op: ScalarOp::Not,
+            args: vec![col_expr(0, "flag")],
+        };
+        let not_gt = ScalarExpr::Apply {
+            op: ScalarOp::Not,
+            args: vec![ScalarExpr::Apply {
+                op: ScalarOp::Gt,
+                args: vec![col_expr(0, "score"), ScalarExpr::Literal(Value::Int64(10))],
+            }],
+        };
+        let bucket_dim = ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: ScalarExpr::Apply {
+                    op: ScalarOp::Ge,
+                    args: vec![col_expr(0, "qty"), ScalarExpr::Literal(Value::Int64(5))],
+                },
+                value: ScalarExpr::Literal(text("bulk")),
+            }],
+            otherwise: Box::new(ScalarExpr::Literal(text("small"))),
+        };
+        let line_total = ScalarExpr::Apply {
+            op: ScalarOp::Multiply,
+            args: vec![col_expr(0, "price"), col_expr(0, "qty")],
+        };
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![
+                TuplePredicate::Expr(not_flag),
+                TuplePredicate::Expr(not_gt),
+            ]),
+            group_by: vec![bucket_dim],
+            measures: vec![
+                RelationMeasure::Count,
+                RelationMeasure::Sum(line_total),
+                RelationMeasure::DecimalSum { expr: col_expr(0, "fee"), scale: 2 },
+                RelationMeasure::Min(col_expr(0, "fee")),
+            ],
             empty_global: false,
             group_limit: 16,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
         let mut seed = RelationBatch::new();
-        // a1 matches b1 (whose k2 is explicit null -> MUST match c_null)
-        // a2 has NO matching b -> absent b MUST NOT match c_null even under NullSafe!
-        seed.change(0, row(&[("id", text("a1")), ("b_id", text("b1"))]), 1).unwrap();
-        seed.change(0, row(&[("id", text("a2")), ("b_id", text("missing"))]), 1).unwrap();
-        seed.change(1, row(&[("id", text("b1")), ("k1", Value::Int64(1)), ("k2", Value::Null)]), 1).unwrap();
-        seed.change(2, row(&[("k1", Value::Int64(1)), ("k2", Value::Null), ("tag", text("matched_null"))]), 1).unwrap();
-        seed.change(2, row(&[("k1", Value::Null), ("k2", Value::Null), ("tag", text("both_null"))]), 1).unwrap();
+        // Kept: flag=false -> not(false)=true; score=Null -> not(Null > 10)=true!
+        let r1 = row(&[
+            ("id", text("1")), ("flag", Value::Bool(false)), ("score", Value::Null),
+            ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
+            ("fee", Value::Decimal { scale: 2, unscaled: 125 }),
+        ]);
+        // Rejected by F13-Q6 3-valued logic: flag=Null -> not(Null)=Null (falsy)!
+        let r2 = row(&[
+            ("id", text("2")), ("flag", Value::Null), ("score", Value::Int64(1)),
+            ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
+            ("fee", Value::Decimal { scale: 2, unscaled: 999 }),
+        ]);
+        // Kept: flag=false, score=5 -> not(5 > 10)=true; bulk bucket.
+        let r3 = row(&[
+            ("id", text("3")), ("flag", Value::Bool(false)), ("score", Value::Int64(5)),
+            ("price", Value::Int64(4)), ("qty", Value::Int64(5)),
+            ("fee", Value::Decimal { scale: 2, unscaled: 50 }),
+        ]);
+        seed.change(0, r1.clone(), 1).unwrap();
+        seed.change(0, r2, 1).unwrap();
+        seed.change(0, r3.clone(), 1).unwrap();
         rel.apply_batch(seed).unwrap();
+        assert_eq!(rel.snapshot_groups().unwrap(), vec![Group {
+            key: vec![text("bulk")],
+            measures: vec![
+                Value::Int64(2),
+                Value::Int64(80),
+                Value::Decimal { scale: 2, unscaled: 175 },
+                Value::Decimal { scale: 2, unscaled: 50 },
+            ],
+        }]);
 
-        let groups = rel.snapshot_groups().unwrap();
-        assert_eq!(groups, vec![
-            Group { key: vec![text("a1"), text("matched_null")], measures: vec![Value::Int64(1)] },
-            Group { key: vec![text("a2"), Value::Null], measures: vec![Value::Int64(1)] },
+        // Retract r3 -> min(fee) MUST recompute to 125, sum(line_total) -> 60, decimal sum -> 125.
+        let mut del = RelationBatch::new();
+        del.delete(0, [r3]).unwrap();
+        rel.apply_batch(del).unwrap();
+        assert_eq!(rel.snapshot_groups().unwrap(), vec![Group {
+            key: vec![text("bulk")],
+            measures: vec![
+                Value::Int64(1),
+                Value::Int64(60),
+                Value::Decimal { scale: 2, unscaled: 125 },
+                Value::Decimal { scale: 2, unscaled: 125 },
+            ],
+        }]);
+    }
+
+    #[test]
+    fn nested_intermediates_union_all_and_counted_multiplicity_propagate_deltas_to_root() {
+        // Nested plan:
+        //   base_input = UnionAll [
+        //       Query(orders_a GROUP BY acct, count() AS copies, counted=true, extend={src:"a"}),
+        //       Query(orders_b GROUP BY acct, count() AS copies, counted=true, extend={src:"b"}),
+        //   ]
+        //   JOIN right_input = Query(payments GROUP BY acct, sum(cents) AS paid)
+        //     ON base.acct = right.acct (Left join)
+        //   ROOT: GROUP BY src, count(), sum(paid)
+        let leaf_node = |source_id: usize, spec: RelationSpec| RelationNodeSpec {
+            spec,
+            inputs: vec![RelationInputSpec::Leaf { source_id }],
+        };
+        let branch_a = IntermediateSpec::Query {
+            node: Box::new(leaf_node(0, RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "acct")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 32,
+                max_bytes: OPERATOR_STATE_BYTES,
+            })),
+            dimension_names: vec!["acct".into()],
+            measure_names: vec!["copies".into()],
+            counted: true,
+            extend: BTreeMap::from([("src".into(), text("a"))]),
+            max_rows: 100,
+        };
+        let branch_b = IntermediateSpec::Query {
+            node: Box::new(leaf_node(1, RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "acct")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 32,
+                max_bytes: OPERATOR_STATE_BYTES,
+            })),
+            dimension_names: vec!["acct".into()],
+            measure_names: vec!["copies".into()],
+            counted: true,
+            extend: BTreeMap::from([("src".into(), text("b"))]),
+            max_rows: 100,
+        };
+        let base_union = IntermediateSpec::UnionAll {
+            branches: vec![branch_a, branch_b],
+            max_rows: 200,
+        };
+        let right_payments = IntermediateSpec::Query {
+            node: Box::new(leaf_node(2, RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "acct")],
+                measures: vec![RelationMeasure::Sum(col_expr(0, "cents"))],
+                empty_global: false,
+                group_limit: 32,
+                max_bytes: OPERATOR_STATE_BYTES,
+            })),
+            dimension_names: vec!["acct".into()],
+            measure_names: vec!["paid".into()],
+            counted: false,
+            extend: BTreeMap::new(),
+            max_rows: 100,
+        };
+        let root_spec = RelationNodeSpec {
+            spec: RelationSpec {
+                steps: vec![JoinStepSpec {
+                    mode: Mode::Left,
+                    keys: vec![JoinKeyPair::column(0, "acct", "acct")],
+                    key_mode: JoinKeyMode::Standard,
+                    require_present: None,
+                }],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "src")],
+                measures: vec![
+                    RelationMeasure::Count,
+                    RelationMeasure::Sum(col_expr(1, "paid")),
+                ],
+                empty_global: false,
+                group_limit: 32,
+                max_bytes: OPERATOR_STATE_BYTES,
+            },
+            inputs: vec![
+                RelationInputSpec::Intermediate(base_union),
+                RelationInputSpec::Intermediate(right_payments),
+            ],
+        };
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES).unwrap();
+
+        // Seed: 2 duplicate orders_a for "c1" (copies=2), 1 orders_b for "c1", 2 payments for "c1" (30+20=50).
+        let mut seed = RelationBatch::new();
+        let a1 = row(&[("id", text("a1")), ("acct", text("c1"))]);
+        let a2 = row(&[("id", text("a2")), ("acct", text("c1"))]);
+        let b1 = row(&[("id", text("b1")), ("acct", text("c1"))]);
+        let p1 = row(&[("id", text("p1")), ("acct", text("c1")), ("cents", Value::Int64(30))]);
+        let p2 = row(&[("id", text("p2")), ("acct", text("c1")), ("cents", Value::Int64(20))]);
+        seed.change(0, a1.clone(), 1).unwrap();
+        seed.change(0, a2.clone(), 1).unwrap();
+        seed.change(1, b1, 1).unwrap();
+        seed.change(2, p1.clone(), 1).unwrap();
+        seed.change(2, p2.clone(), 1).unwrap();
+        tree.apply_batch(seed).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("a")], measures: vec![Value::Int64(2), Value::Int64(100)] },
+            Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(50)] },
+        ]);
+
+        // Simultaneous update: delete 1 of 2 duplicate orders_a (copies 2->1) AND add payment +10 (paid 50->60)!
+        let mut step = RelationBatch::new();
+        step.delete(0, [a1]).unwrap();
+        let p3 = row(&[("id", text("p3")), ("acct", text("c1")), ("cents", Value::Int64(10))]);
+        step.change(2, p3, 1).unwrap();
+        tree.apply_batch(step).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("a")], measures: vec![Value::Int64(1), Value::Int64(60)] },
+            Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(60)] },
+        ]);
+
+        // Delete last orders_a row -> "a" group disappears completely while "b" stays live!
+        let mut del_last = RelationBatch::new();
+        del_last.delete(0, [a2]).unwrap();
+        tree.apply_batch(del_last).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(60)] },
         ]);
     }
 
@@ -921,8 +1802,8 @@ mod tests {
         let spec = RelationSpec {
             steps: vec![],
             matching: TuplePredicate::All(vec![]),
-            group_by: vec![col(0, "k")],
-            measures: vec![RelationMeasure::Sum(col(0, "v"))],
+            group_by: vec![col_expr(0, "k")],
+            measures: vec![RelationMeasure::Sum(col_expr(0, "v"))],
             empty_global: false,
             group_limit: 1,
             max_bytes: OPERATOR_STATE_BYTES,
@@ -935,11 +1816,10 @@ mod tests {
         assert!(rel.is_poisoned());
         assert_eq!(rel.snapshot_groups(), Err(Refusal::Poisoned));
 
-        // Tight memory bound refuses MemoryBound and poisons.
         let tight = RelationSpec {
             steps: vec![],
             matching: TuplePredicate::All(vec![]),
-            group_by: vec![col(0, "k")],
+            group_by: vec![col_expr(0, "k")],
             measures: vec![RelationMeasure::Count],
             empty_global: false,
             group_limit: 16,
@@ -957,22 +1837,19 @@ mod tests {
         let spec = RelationSpec {
             steps: vec![JoinStepSpec {
                 mode: Mode::Left,
-                keys: vec![JoinKeyPair {
-                    left_relation: 0,
-                    left_field: "customer".into(),
-                    right_field: "number".into(),
-                }],
+                keys: vec![JoinKeyPair::column(0, "customer", "number")],
                 key_mode: JoinKeyMode::Standard,
+                require_present: None,
             }],
             matching: TuplePredicate::All(vec![]),
-            group_by: vec![col(1, "region")],
+            group_by: vec![col_expr(1, "region")],
             measures: vec![RelationMeasure::Count],
             empty_global: false,
             group_limit: 16,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
-        let known = BTreeSet::from([vec![text("c1")]]);
+        let known = BTreeSet::from([JoinKey::new(vec![text("c1")]).unwrap()]);
         rel.set_partner_scope(0, PartnerScope::ProbedKeys(known)).unwrap();
 
         let mut seed = RelationBatch::new();
@@ -980,8 +1857,6 @@ mod tests {
         seed.change(1, row(&[("number", text("c1")), ("region", text("eu"))]), 1).unwrap();
         rel.apply_batch(seed).unwrap();
 
-        // A new left key "c2" outside the Tier-2 probed set MUST refuse KeyOutOfScope
-        // and poison before emitting a phantom unmatched null-region row.
         let mut untracked = RelationBatch::new();
         untracked.change(0, row(&[("id", text("o2")), ("customer", text("c2"))]), 1).unwrap();
         assert_eq!(rel.apply_batch(untracked), Err(Refusal::KeyOutOfScope));
@@ -990,17 +1865,17 @@ mod tests {
     }
 
     #[test]
-    fn empty_global_group_is_present_before_first_batch() {
+    fn empty_global_group_is_present_before_first_batch_and_propagates_through_nested_intermediate() {
         let spec = RelationSpec {
             steps: vec![],
             matching: TuplePredicate::All(vec![]),
             group_by: vec![],
-            measures: vec![RelationMeasure::Count, RelationMeasure::Sum(col(0, "amount"))],
+            measures: vec![RelationMeasure::Count, RelationMeasure::Sum(col_expr(0, "amount"))],
             empty_global: true,
             group_limit: 16,
             max_bytes: OPERATOR_STATE_BYTES,
         };
-        let mut rel = MaintainedRelation::new(spec).unwrap();
+        let mut rel = MaintainedRelation::new(spec.clone()).unwrap();
         let expected_empty = vec![Group {
             key: vec![],
             measures: vec![Value::Int64(0), Value::Null],
@@ -1022,5 +1897,37 @@ mod tests {
         remove.delete(0, [row(&[("id", text("o1")), ("amount", Value::Int64(42))])]).unwrap();
         rel.apply_batch(remove).unwrap();
         assert_eq!(rel.snapshot_groups().unwrap(), expected_empty);
+
+        // Nested global intermediate feeding a root query sees { cnt: 0 } even on empty seed!
+        let nested = MaintainedTree::new(
+            RelationNodeSpec {
+                spec: RelationSpec {
+                    steps: vec![],
+                    matching: TuplePredicate::All(vec![]),
+                    group_by: vec![col_expr(0, "cnt")],
+                    measures: vec![RelationMeasure::Count],
+                    empty_global: false,
+                    group_limit: 16,
+                    max_bytes: OPERATOR_STATE_BYTES,
+                },
+                inputs: vec![RelationInputSpec::Intermediate(IntermediateSpec::Query {
+                    node: Box::new(RelationNodeSpec {
+                        spec,
+                        inputs: vec![RelationInputSpec::Leaf { source_id: 0 }],
+                    }),
+                    dimension_names: vec![],
+                    measure_names: vec!["cnt".into(), "total".into()],
+                    counted: false,
+                    extend: BTreeMap::new(),
+                    max_rows: 16,
+                })],
+            },
+            OPERATOR_STATE_BYTES,
+        )
+        .unwrap();
+        assert_eq!(
+            nested.snapshot_groups().unwrap(),
+            vec![Group { key: vec![Value::Int64(0)], measures: vec![Value::Int64(1)] }]
+        );
     }
 }

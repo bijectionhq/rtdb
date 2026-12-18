@@ -17,8 +17,9 @@ pub use fused_top_k::{
     JoinedPartnerChange, MaintainedExactFusedTopK, MaintainedRankedJoinGuard, PartnerGuardStep,
 };
 pub use relational::{
-    JoinKeyMode, JoinKeyPair, JoinStepSpec, MaintainedRelation, PartnerScope, RelationBatch,
-    RelationMeasure, RelationSpec,
+    IntermediateSpec, JoinKeyMode, JoinKeyPair, JoinStepSpec, MAX_MAINTAINED_INTERMEDIATE_DEPTH,
+    MAX_MAINTAINED_UNION_BRANCHES, MaintainedRelation, MaintainedTree, PartnerScope, RelationBatch,
+    RelationInputSpec, RelationMeasure, RelationNodeSpec, RelationSpec,
 };
 pub use text_top_k::{
     ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,
@@ -35,15 +36,17 @@ pub use vector_top_k::{
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
-use crate::model::F64;
+use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     InvalidMultiplicity,
     Overflow,
+    ScalarInexact,
     InvalidMeasure,
     Fanout,
     GroupBound,
+    RowBound,
     MemoryBound,
     KeyOutOfScope,
     InvalidPlan,
@@ -281,6 +284,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
 pub enum Reduction {
     Count,
     Sum,
+    DecimalSum(u8),
     Average,
     Min,
     Max,
@@ -291,13 +295,113 @@ pub enum Cell<V> {
     Null,
     Integer(i64),
     Float(F64),
+    Decimal { scale: u8, unscaled: i128 },
     Ordered(V),
+}
+
+/// Exact signed 256-bit two's-complement integer for exact decimal sums with
+/// arbitrary inserts, retractions, and within-batch cancellations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Signed256 {
+    lo: u128,
+    hi: i128,
+}
+
+impl Signed256 {
+    const ZERO: Self = Self { lo: 0, hi: 0 };
+
+    fn checked_add(self, rhs: Self) -> Option<Self> {
+        let (lo, carry) = self.lo.overflowing_add(rhs.lo);
+        let hi = self.hi.checked_add(rhs.hi)?.checked_add(i128::from(carry))?;
+        Some(Self { lo, hi })
+    }
+
+    fn mul_i128_i64(a: i128, b: i64) -> Self {
+        if a == 0 || b == 0 {
+            return Self::ZERO;
+        }
+        let negative = (a < 0) ^ (b < 0);
+        let mag_a = a.unsigned_abs();
+        let mag_b = u128::from(b.unsigned_abs());
+        let a_lo = mag_a & u128::from(u64::MAX);
+        let a_hi = mag_a >> 64;
+        let p0 = a_lo * mag_b;
+        let p1 = a_hi * mag_b;
+        let (lo, carry) = p0.overflowing_add(p1 << 64);
+        let hi = ((p1 >> 64) + u128::from(carry)) as i128;
+        if negative {
+            let (nlo, ncarry) = (!lo).overflowing_add(1);
+            let nhi = (!hi).wrapping_add(i128::from(ncarry));
+            Self { lo: nlo, hi: nhi }
+        } else {
+            Self { lo, hi }
+        }
+    }
+
+    fn to_i128(self) -> Option<i128> {
+        let val = self.lo as i128;
+        let expected_hi = if val < 0 { -1 } else { 0 };
+        (self.hi == expected_hi).then_some(val)
+    }
+}
+
+/// Exact incremental decimal sum at one uniform scale with signed retractions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DecimalAccumulator {
+    scale: u8,
+    contributors: i64,
+    total: Signed256,
+}
+
+impl DecimalAccumulator {
+    fn new(scale: u8) -> Self {
+        Self { scale, contributors: 0, total: Signed256::ZERO }
+    }
+
+    fn change(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
+        if scale > self.scale || self.scale > MAX_DECIMAL_PRECISION {
+            return Err(Refusal::InvalidMeasure);
+        }
+        let scaled = if scale == self.scale {
+            unscaled
+        } else {
+            let factor = 10_i128
+                .checked_pow(u32::from(self.scale - scale))
+                .ok_or(Refusal::Overflow)?;
+            unscaled.checked_mul(factor).ok_or(Refusal::Overflow)?
+        };
+        advance(&mut self.contributors, delta)?;
+        let term = Signed256::mul_i128_i64(scaled, delta);
+        self.total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+        Ok(())
+    }
+
+    fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
+        if self.contributors == 0 {
+            return Ok(Cell::Null);
+        }
+        let unscaled = self.total.to_i128().ok_or(Refusal::Overflow)?;
+        if Value::decimal(unscaled, u32::from(self.scale)).is_none() {
+            return Err(Refusal::Overflow);
+        }
+        Ok(Cell::Decimal { scale: self.scale, unscaled })
+    }
+}
+
+enum NumericSum {
+    Empty,
+    Linear(LinearSum),
+    Decimal(DecimalAccumulator),
 }
 
 enum Accumulator<V> {
     Count(i64),
-    /// The read subsystem's exact linear measure; its contributors are the multiplicity.
-    Numeric(LinearSum),
+    /// Exact numeric sum: Int64/Float64 via `LinearSum`, or uniform-scale Decimal.
+    Numeric(NumericSum),
+    /// Fixed-scale decimal sum (`Reduction::DecimalSum`).
+    Decimal(DecimalAccumulator),
+    /// Average over Int64/Float64 via `LinearSum`.
+    Average(LinearSum),
     Extreme(BTreeMap<V, i64>),
 }
 
@@ -305,7 +409,9 @@ impl<V: Ord + Clone> Accumulator<V> {
     fn new(reduction: Reduction) -> Self {
         match reduction {
             Reduction::Count => Self::Count(0),
-            Reduction::Sum | Reduction::Average => Self::Numeric(LinearSum::default()),
+            Reduction::Sum => Self::Numeric(NumericSum::Empty),
+            Reduction::DecimalSum(scale) => Self::Decimal(DecimalAccumulator::new(scale)),
+            Reduction::Average => Self::Average(LinearSum::default()),
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
     }
@@ -316,13 +422,55 @@ impl<V: Ord + Clone> Accumulator<V> {
             (Self::Count(count), _) => advance(count, delta),
             // Signed intermediate sums stay exact; only a negative multiplicity refuses.
             (Self::Numeric(sum), Cell::Integer(n)) => {
+                let linear = match sum {
+                    NumericSum::Empty => {
+                        *sum = NumericSum::Linear(LinearSum::default());
+                        let NumericSum::Linear(linear) = sum else { unreachable!() };
+                        linear
+                    },
+                    NumericSum::Linear(linear) => linear,
+                    NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
+                };
+                linear.add_integer(n, delta);
+                if linear.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+            },
+            (Self::Numeric(sum), Cell::Float(n)) => {
+                let linear = match sum {
+                    NumericSum::Empty => {
+                        *sum = NumericSum::Linear(LinearSum::default());
+                        let NumericSum::Linear(linear) = sum else { unreachable!() };
+                        linear
+                    },
+                    NumericSum::Linear(linear) => linear,
+                    NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
+                };
+                linear.add_float(n.0, delta);
+                if linear.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+            },
+            (Self::Numeric(sum), Cell::Decimal { scale, unscaled }) => {
+                let dec = match sum {
+                    NumericSum::Empty => {
+                        if scale > MAX_DECIMAL_PRECISION {
+                            return Err(Refusal::InvalidMeasure);
+                        }
+                        *sum = NumericSum::Decimal(DecimalAccumulator::new(scale));
+                        let NumericSum::Decimal(dec) = sum else { unreachable!() };
+                        dec
+                    },
+                    NumericSum::Decimal(dec) => dec,
+                    NumericSum::Linear(_) => return Err(Refusal::InvalidMeasure),
+                };
+                dec.change(scale, unscaled, delta)
+            },
+            (Self::Decimal(dec), Cell::Decimal { scale, unscaled }) => dec.change(scale, unscaled, delta),
+            (Self::Average(sum), Cell::Integer(n)) => {
                 sum.add_integer(n, delta);
                 if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
-            }
-            (Self::Numeric(sum), Cell::Float(n)) => {
+            },
+            (Self::Average(sum), Cell::Float(n)) => {
                 sum.add_float(n.0, delta);
                 if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
-            }
+            },
             (Self::Extreme(values), Cell::Ordered(value)) => adjust(values, value, delta),
             _ => Err(Refusal::InvalidMeasure),
         }
@@ -338,26 +486,27 @@ impl<V: Ord + Clone> Accumulator<V> {
                     values.last_key_value()
                 };
                 Ok(bound.map_or(Cell::Null, |(v, _)| Cell::Ordered(v.clone())))
-            }
+            },
             // The read subsystem's narrowing point, with the maintained
             // presentation: seed, replay and a fresh read agree in any order.
-            Self::Numeric(sum) => {
-                let total = if matches!(reduction, Reduction::Average) {
-                    match sum.average() {
-                        None => return Ok(Cell::Null),
-                        Some(average) => average,
-                    }
-                } else {
-                    match sum.total() {
-                        Total::Empty => return Ok(Cell::Null),
-                        // A maintained answer cannot present overflow as an all-null group.
-                        Total::Integer(total) => return i64::try_from(total).map(Cell::Integer).map_err(|_| Refusal::Overflow),
-                        Total::Float(total) => total,
-                    }
-                };
-                if !total.is_finite() { return Err(Refusal::Overflow); }
-                Ok(Cell::Float(F64(total)))
-            }
+            Self::Numeric(NumericSum::Empty) => Ok(Cell::Null),
+            Self::Numeric(NumericSum::Linear(sum)) => match sum.total() {
+                Total::Empty => Ok(Cell::Null),
+                // A maintained answer cannot present overflow as an all-null group.
+                Total::Integer(total) => i64::try_from(total).map(Cell::Integer).map_err(|_| Refusal::Overflow),
+                Total::Float(total) => {
+                    if !total.is_finite() { return Err(Refusal::Overflow); }
+                    Ok(Cell::Float(F64(total)))
+                },
+            },
+            Self::Numeric(NumericSum::Decimal(dec)) | Self::Decimal(dec) => dec.answer(),
+            Self::Average(sum) => match sum.average() {
+                None => Ok(Cell::Null),
+                Some(average) => {
+                    if !average.is_finite() { return Err(Refusal::Overflow); }
+                    Ok(Cell::Float(F64(average)))
+                },
+            },
         }
     }
 }
@@ -382,7 +531,9 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     }
 
     pub fn with_limit(reductions: Vec<Reduction>, limit: usize) -> Result<Self, Refusal> {
-        if limit == 0 {
+        if limit == 0
+            || reductions.iter().any(|r| matches!(r, Reduction::DecimalSum(scale) if *scale > MAX_DECIMAL_PRECISION))
+        {
             return Err(Refusal::InvalidPlan);
         }
         Ok(Self { reductions, groups: BTreeMap::new(), touched: Default::default(), limit: Some(limit) })
@@ -474,8 +625,10 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             for state in &group.measures {
                 bytes = bytes.saturating_add(std::mem::size_of_val(state) as u64);
                 match state {
-                    Accumulator::Count(_) => {}
-                    Accumulator::Numeric(sum) => bytes = bytes.saturating_add(sum.retained_bytes() as u64),
+                    Accumulator::Count(_) | Accumulator::Decimal(_) | Accumulator::Numeric(NumericSum::Empty | NumericSum::Decimal(_)) => {}
+                    Accumulator::Numeric(NumericSum::Linear(sum)) | Accumulator::Average(sum) => {
+                        bytes = bytes.saturating_add(sum.retained_bytes() as u64);
+                    }
                     Accumulator::Extreme(values) => for v in values.keys() {
                         bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));
                     },
@@ -655,5 +808,63 @@ mod tests {
         // Adding a third live group refuses atomically before emitting.
         groups.change(4, &[Cell::Integer(1)], 1).unwrap();
         assert_eq!(groups.finish(None, |_, _, _| panic!("over-bound must not emit")), Err(Refusal::GroupBound));
+    }
+
+    #[test]
+    fn decimal_sums_handle_exact_retractions_within_batch_cancellations_and_38_digit_overflow() {
+        let max_dec = 10_i128.pow(38) - 1;
+        let mut groups = Groups::<u8, ()>::with_limit(vec![Reduction::DecimalSum(2)], 8).unwrap();
+        groups.change(1, &[Cell::Decimal { scale: 2, unscaled: max_dec }], 1).unwrap();
+        groups.change(1, &[Cell::Decimal { scale: 2, unscaled: 100 }], 1).unwrap();
+        groups.change(1, &[Cell::Decimal { scale: 2, unscaled: -100 }], 1).unwrap();
+        let mut published = Vec::new();
+        groups.finish(None, |_, cells, w| published.push((cells.to_vec(), w))).unwrap();
+        assert_eq!(published, vec![(vec![Cell::Decimal { scale: 2, unscaled: max_dec }], 1)]);
+
+        // Retracting -100 pushes total past 38 digits -> atomic Overflow refusal.
+        groups.change(1, &[Cell::Decimal { scale: 2, unscaled: -100 }], -1).unwrap();
+        assert_eq!(groups.finish(None, |_, _, _| panic!("overflow must not emit")), Err(Refusal::Overflow));
+
+        // Retracting max_dec in a subsequent step restores exact valid sum 100 (no sticky overflow).
+        groups.change(1, &[Cell::Decimal { scale: 2, unscaled: max_dec }], -1).unwrap();
+        let mut recovered = Vec::new();
+        groups.finish(None, |_, cells, w| recovered.push((cells.to_vec(), w))).unwrap();
+        assert_eq!(recovered, vec![
+            (vec![Cell::Decimal { scale: 2, unscaled: max_dec }], -1),
+            (vec![Cell::Decimal { scale: 2, unscaled: 100 }], 1),
+        ]);
+
+        // Retracting all decimal contributors returns Cell::Null.
+        let mut g2 = Groups::<u8, ()>::with_limit(vec![Reduction::Sum], 8).unwrap();
+        g2.change(1, &[Cell::Decimal { scale: 2, unscaled: 250 }], 2).unwrap();
+        g2.change(1, &[Cell::Null], 1).unwrap();
+        g2.finish(None, |_, cells, _| assert_eq!(cells, &[Cell::Decimal { scale: 2, unscaled: 500 }])).unwrap();
+        g2.change(1, &[Cell::Decimal { scale: 2, unscaled: 250 }], -2).unwrap();
+        let mut out = Vec::new();
+        g2.finish(None, |_, cells, w| out.push((cells.to_vec(), w))).unwrap();
+        assert_eq!(out, vec![(vec![Cell::Decimal { scale: 2, unscaled: 500 }], -1), (vec![Cell::Null], 1)]);
+    }
+
+    #[test]
+    fn float_sums_retract_extreme_magnitudes_nan_and_infinities_cleanly() {
+        let mut groups = Groups::<u8, ()>::with_limit(vec![Reduction::Sum], 8).unwrap();
+        groups.change(1, &[Cell::Float(F64(1e308))], 1).unwrap();
+        groups.change(1, &[Cell::Float(F64(1.0))], 1).unwrap();
+        groups.finish(None, |_, _, _| {}).unwrap();
+        groups.change(1, &[Cell::Float(F64(1e308))], -1).unwrap();
+        let mut after_extreme = None;
+        groups.finish(None, |_, cells, w| if w > 0 { after_extreme = Some(cells.to_vec()); }).unwrap();
+        assert_eq!(after_extreme, Some(vec![Cell::Float(F64(1.0))]));
+
+        // Inserting NaN or infinity refuses Overflow at publication, and retracting restores exact 1.0.
+        for special in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            groups.change(1, &[Cell::Float(F64(special))], 1).unwrap();
+            assert_eq!(groups.finish(None, |_, _, _| panic!("non-finite must refuse")), Err(Refusal::Overflow));
+            groups.change(1, &[Cell::Float(F64(special))], -1).unwrap();
+            let mut restored = Vec::new();
+            groups.finish(None, |_, cells, w| restored.push((cells.to_vec(), w))).unwrap();
+            assert!(restored.is_empty());
+            assert_eq!(groups.live_groups().next().unwrap().1, &[Cell::Float(F64(1.0))]);
+        }
     }
 }

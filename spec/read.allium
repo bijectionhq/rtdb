@@ -1742,10 +1742,12 @@ entity ReadWithEpoch {
 -- A passive maintained read consumes consolidated signed images from one admitted baseline.
 -- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.
 -- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
--- Standard join keys never match null or absent components; null-safe keys match present nulls and never fabricate matches for absent outer-joined partners.
+-- Standard join keys never match null or absent components; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.
 -- Only first and last matches switch outer padding and semi or anti membership.
--- Multiway maintained relations compose up to seven join steps over bidirectional indexes, staging post-join tuple predicates once their referenced relations are composed.
--- Groups retract their prior answer and publish the final answer once per changed key, enforcing group and byte ceilings before publishing.
+-- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple and computed scalar predicates once their referenced relations are composed.
+-- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact uniform-scale decimal sums with arbitrary signed retractions, and relation-order extrema.
+-- Composable MaintainedTree plans propagate leaf Z-set deltas bottom-up across bounded nested Query (including counted multiplicity expansion and constant extend fields) and UnionAll intermediates in one atomic step.
+-- Groups retract their prior answer and publish the final answer once per changed key, enforcing group, intermediate row and byte ceilings before publishing.
 -- Maintained group snapshots and ordered pages use the same group ordering and tie-breaking as fresh snapshot reductions.
 -- Null inputs retain the group but do not enter a numeric measure.
 -- Integer overflow at publication, invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.
