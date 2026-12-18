@@ -583,6 +583,12 @@ class ReadShellTests(ShellCase):
         )
 
     def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
+        sealed = (
+            ").await?;\n        database.hold_birth_erases(&root)?;\n"
+            "        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });\n"
+            "        database.install_committed(state);\n"
+            "        database.erasure_work().refresh_ledgers_now().await?;"
+        )
         for law, original, replacement in (
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
@@ -590,8 +596,9 @@ class ReadShellTests(ShellCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             ").await?;\n        database.hold_birth_erases(&root)?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
-             "database.install_committed(state);"),
+             sealed, sealed.replace("image.last_masking", "Lsn(0)")),
+            ("opening a sealed reader refreshes erase and custody ledgers afresh",
+             sealed, sealed.replace("refresh_ledgers_now()", "refresh_ledgers()")),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
