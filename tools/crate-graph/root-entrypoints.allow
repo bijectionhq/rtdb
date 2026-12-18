@@ -267,6 +267,7 @@ rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn keepers	Builds on
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn limits	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn network	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn new	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn with_clock_bounds	Builds one cell's shared memory media with explicit keeper clock bounds (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn follower_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).

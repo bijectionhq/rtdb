@@ -114,6 +114,7 @@ impl KeeperCell {
             CELL_KEEPERS,
             CELL_KEEPERS,
             quiet_ms,
+            logkeeper_contract::ClockBounds::DEFAULT,
             rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
             |keeper| {
                 let mut seed = [0; 32];
@@ -315,7 +316,13 @@ struct Silenceable {
 impl Silenceable {
     fn silences(&self, keeper: KeeperId, request: &SegRequest) -> bool {
         let Some(segment) = request.segment() else { return false };
-        if self.silenced.lock().get(&segment) == Some(&self.inner.key()) { return true; }
+        // Silence writer-liveness traffic on the failed-over segment without blocking future
+        // read/genesis replay if the same node later regains writership and walks its predecessor.
+        if matches!(request, SegRequest::Append { .. } | SegRequest::Beacon { .. } | SegRequest::Stamp { .. })
+            && self.silenced.lock().get(&segment) == Some(&self.inner.key())
+        {
+            return true;
+        }
         let partitions = self.partitions.lock();
         let Some(partition) = partitions.get(&segment) else { return false };
         match request {

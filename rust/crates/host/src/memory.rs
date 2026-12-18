@@ -66,8 +66,13 @@ pub struct MemoryMedia {
 impl MemoryMedia {
     /// Fresh media on `effects`, every keeper started at `Skew::NONE`.
     pub fn new(effects: Effects) -> Result<Self> {
+        Self::with_clock_bounds(effects, logkeeper_contract::ClockBounds::DEFAULT)
+    }
+
+    /// Fresh media on `effects` with explicit X-7 [`logkeeper_contract::ClockBounds`] on the in-process keepers.
+    pub fn with_clock_bounds(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
         let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
-        let (keepers, ports) = rtdb_log::memory::in_process(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), &effects)?;
+        let (keepers, ports) = rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?;
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = LocalAuthority::serving(

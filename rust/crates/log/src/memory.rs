@@ -105,6 +105,7 @@ struct SharedKeepers {
     root: PathBuf,
     cell: CellId,
     quiet_ms: u64,
+    clock_bounds: logkeeper_contract::ClockBounds,
     members: Vec<Member>,
     signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
@@ -132,7 +133,8 @@ impl SharedKeepers {
             self.signers[&member.keeper].clone(),
             Arc::clone(&self.verifier),
         );
-        let settings = StoreSettings::new(identity, self.quiet_ms);
+        let mut settings = StoreSettings::new(identity, self.quiet_ms);
+        settings.clock_bounds = self.clock_bounds;
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
         KeeperStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
             Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
@@ -334,7 +336,26 @@ pub fn in_process(
     quiet_ms: u64,
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
-    open_keepers(cell, keeper_count, zone_count, quiet_ms, Arc::clone(effects.wall()), |_| {
+    in_process_with_clock_bounds(
+        cell,
+        keeper_count,
+        zone_count,
+        quiet_ms,
+        logkeeper_contract::ClockBounds::DEFAULT,
+        effects,
+    )
+}
+
+/// [`in_process`] with explicit X-7 [`logkeeper_contract::ClockBounds`] on every in-process keeper.
+pub fn in_process_with_clock_bounds(
+    cell: CellId,
+    keeper_count: usize,
+    zone_count: usize,
+    quiet_ms: u64,
+    clock_bounds: logkeeper_contract::ClockBounds,
+    effects: &Effects,
+) -> Result<(KeeperSet, KeeperPorts)> {
+    open_keepers(cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), |_| {
         let mut seed = [0; 32];
         effects.entropy().fill_bytes(&mut seed)?;
         let signer = Signer::from_seed(&seed);
@@ -348,6 +369,7 @@ fn open_keepers(
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
+    clock_bounds: logkeeper_contract::ClockBounds,
     wall: Arc<dyn WallClock>,
     mut signer_for: impl FnMut(KeeperId) -> Result<Signer>,
 ) -> Result<(KeeperSet, KeeperPorts)> {
@@ -381,6 +403,7 @@ fn open_keepers(
         root,
         cell,
         quiet_ms,
+        clock_bounds,
         members,
         signers,
         writer_authority,
