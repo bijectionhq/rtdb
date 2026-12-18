@@ -1,0 +1,107 @@
+//! Passive estimates for the writer's existing submission and flush loop.
+//! The catalog admission remains the only authority for allocating unpublished bytes.
+
+use std::time::Duration;
+use rtdb_effects::Tick;
+
+#[derive(Default)]
+pub(super) struct Flow {
+    retained_per_write: u64,
+    incoming_per_second: u64,
+    publication: Duration,
+    phase: Option<Phase>,
+}
+
+struct Phase {
+    started: Tick,
+    cut_started: Tick,
+    bytes: u64,
+}
+
+fn sample(previous: u64, observed: u64) -> u64 {
+    // React immediately to a larger working set, decay gradually after the workload changes.
+    observed.max(previous - previous.saturating_sub(observed).div_ceil(4))
+}
+
+fn rate(bytes: u64, elapsed: Duration) -> u64 {
+    let value = u128::from(bytes) * 1_000_000_000 / elapsed.as_nanos().max(1);
+    u64::try_from(value).unwrap_or(u64::MAX)
+}
+
+impl Flow {
+    pub(super) fn observe_group(&mut self, growth: u64, count: usize) {
+        if count > 0 && growth > 0 {
+            self.retained_per_write = sample(self.retained_per_write, growth.div_ceil(count as u64));
+        }
+    }
+
+    pub(super) fn observe_turn(&mut self, growth: u64, elapsed: Duration) {
+        if !elapsed.is_zero() {
+            self.incoming_per_second = sample(self.incoming_per_second, rate(growth, elapsed));
+        }
+    }
+
+    pub(super) fn begin(&mut self, now: Tick, bytes: u64) {
+        self.phase = Some(Phase { started: now, cut_started: now, bytes });
+    }
+
+    pub(super) fn advance(&mut self, now: Tick, bytes: u64, phase: &'static str, finished: bool, success: bool) {
+        let Some(old) = self.phase.take() else { return };
+        let duration = now.saturating_duration_since(old.started);
+        let reclaimed = old.bytes.saturating_sub(bytes);
+        let total = now.saturating_duration_since(old.cut_started);
+        if !finished {
+            self.phase = Some(Phase { started: now, cut_started: old.cut_started, bytes });
+        } else if success {
+            self.publication = total.max(self.publication.mul_f64(0.75));
+        }
+        tracing::debug!(target: "rtdb::writer::flow", phase, success, finished,
+            phase_us = duration.as_micros() as u64, cut_us = total.as_micros() as u64,
+            unpublished_bytes = bytes, reclaimed_bytes = reclaimed, incoming_bytes_s = self.incoming_per_second,
+            retained_bytes_per_write = self.retained_per_write);
+    }
+
+    // Leave space for the predicted arrivals over a publication cycle. Bound the adjustment
+    // so one stalled store cannot force arbitrarily small runs and amplify compaction debt.
+    pub(super) fn threshold(&self, normal: u64) -> u64 {
+        let arrivals = u128::from(self.incoming_per_second).saturating_mul(self.publication.as_nanos()) / 1_000_000_000;
+        let predicted = u64::try_from(arrivals).unwrap_or(u64::MAX);
+        normal.saturating_mul(2).saturating_sub(predicted).clamp(normal.div_ceil(2), normal)
+    }
+
+    // Keep working room for reads, staged growth and already accepted refreshes.
+    pub(super) fn room(&self, budget: u64, used: u64) -> u64 {
+        let margin = (budget / 8).max(self.retained_per_write.min(budget / 4));
+        budget.saturating_sub(margin).saturating_sub(used)
+    }
+
+    pub(super) fn window(&self, budget: u64, used: u64, slots: usize) -> usize {
+        let room = self.room(budget, used);
+        if room == 0 { return 0; }
+        if self.retained_per_write == 0 { return slots.min(32); }
+        let count = room / self.retained_per_write;
+        slots.min(usize::try_from(count).unwrap_or(usize::MAX))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_control_bounds_forecast_and_reopens_after_reclamation() {
+        let mut flow = Flow::default();
+        assert_eq!(flow.threshold(500), 500);
+        assert_eq!(flow.window(1000, 0, 1024), 32);
+        flow.observe_group(200, 4);
+        assert_eq!(flow.window(1000, 575, 64), 6);
+        assert_eq!(flow.window(1000, 875, 64), 0);
+        flow.publication = Duration::from_secs(2);
+        flow.observe_turn(300, Duration::from_secs(1));
+        assert_eq!(flow.threshold(500), 400);
+        flow.observe_turn(u64::MAX, Duration::from_nanos(1));
+        assert_eq!(flow.threshold(500), 250);
+        assert_eq!(flow.window(1000, 75, 64), 16);
+        assert_eq!(flow.window(1000, u64::MAX, 64), 0);
+    }
+}

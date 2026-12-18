@@ -561,6 +561,7 @@ pub struct WriterHandle {
     /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
     snapshot: watch::Receiver<Option<Arc<PublishedSnapshot>>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
 }
@@ -873,6 +874,7 @@ impl WriterHandle {
         let (observations, status) = watch::channel(WriterStatus::of(&database));
         let (snapshots, snapshot) = watch::channel(None);
         let memory = Arc::clone(&database.options.memory);
+        let prefetch_memory = Arc::clone(&database.write_state.prefetch_memory);
         let observations = Observations { status: observations, fresh: Arc::clone(&fresh), snapshot: snapshots };
         observations.publish(&database);
         let writer = Writer {
@@ -901,6 +903,7 @@ impl WriterHandle {
             status,
             snapshot,
             memory,
+            prefetch_memory,
             applied,
             restorable_floor,
         }
@@ -972,6 +975,8 @@ impl WriterHandle {
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Initial };
         let started = self.monotonic.now();
+        let slot = self.input.reserve().await.map_err(|_| pipeline_closed())?;
+        let preparing = self.monotonic.now();
         if work.batchable() {
             match self.prefetch(&work).await {
                 Ok(reads) => work.prefetched = reads,
@@ -980,15 +985,11 @@ impl WriterHandle {
         }
         let offered = self.monotonic.now();
         work.offered = Some(offered);
-        self.input
-            .send(Submission::Write(work))
-            .await
-            .map_err(|_| pipeline_closed())?;
-        let admitted = self.monotonic.now();
+        slot.send(Submission::Write(work));
         let reply = result.await.map_err(|_| pipeline_closed())?;
         tracing::debug!(target: "rtdb::writer::commit",
-            prefetch_us = offered.saturating_duration_since(started).as_micros() as u64,
-            channel_us = admitted.saturating_duration_since(offered).as_micros() as u64,
+            prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
+            channel_us = preparing.saturating_duration_since(started).as_micros() as u64,
             offer_to_reply_us = self.monotonic.now().saturating_duration_since(offered).as_micros() as u64);
         reply
     }
@@ -1050,7 +1051,7 @@ impl WriterHandle {
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
     async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.memory)
+        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.prefetch_memory)
             .await.map(Some)
     }
 
@@ -1664,6 +1665,7 @@ impl Writer {
         let mut fence_enrollment = FenceEnrollmentPoll::new(database.monotonic().now());
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut cuts = CutLifecycle::default();
+        let mut retry_cut: Option<Tick> = None;
         let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
         let mut recovery_schedule = RecoveryShipSchedule::default();
         // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
@@ -1682,6 +1684,18 @@ impl Writer {
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
             let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
+            let budget = &database.write_state.unpublished;
+            let used = budget.unpublished();
+            let limit = budget.limits().unpublished_bytes;
+            let pressure = database.flush_cut.flow.window(limit, used, 1) == 0;
+            let idle_cut = if !cuts.is_active() && database.seat.phase.serving().is_some()
+                && database.options.flush_max_age != std::time::Duration::ZERO
+            {
+                let now = monotonic.now();
+                database.flush_cut.idle_delay(database.state().transactions.head(), Timestamp(database.options.wall.now().as_micros()))
+                    .and_then(|delay| now.checked_add(delay))
+                    .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
+            } else { None };
             let submission = {
                 let CutLifecycle { upload, waiting } = &mut cuts;
                 if let Some(control) = pending.take() {
@@ -1703,7 +1717,13 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
-                    submission = input.recv(), if !upload.as_ref().is_some_and(CutTask::blocks_intake) => match submission {
+                    () = async { monotonic.sleep_until(idle_cut.expect("armed flush deadline")).await }, if idle_cut.is_some() => {
+                        *upload = start_cut(&mut database).await;
+                        retry_cut = Some(monotonic.now().saturating_add(std::time::Duration::from_secs(1)));
+                        status.publish(&database);
+                        continue;
+                    }
+                    submission = input.recv(), if !upload.as_ref().is_some_and(|task| pressure || task.blocks_intake()) => match submission {
                         Some(submission) => submission,
                         None => return,
                     },
@@ -1716,10 +1736,12 @@ impl Writer {
                         *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
-                            let mut reconsider = false;
+                            let mut reconsider = database.state().cut.is_none()
+                                && database.state().transactions.head().live().live_batch_bytes() >=
+                                    database.flush_cut.flow.threshold((limit / 2).max(1));
                             for turn in waiting.release() {
                                 if pending.is_none() { pending = controls.try_recv().ok(); }
-                                if turn.allows_writes() && pending.is_none() && barrier.is_none()
+                                if turn.allows_writes() && !pressure && pending.is_none() && barrier.is_none()
                                     && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
                                 {
                                     match input.try_recv() {
@@ -1999,7 +2021,12 @@ impl CutTask {
 async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
     let epoch = database.authority().ok()?;
     match Box::pin(database.flush_writer().begin_cut(epoch, super::flush::Trigger::Policy)).await {
-        Ok(cut) => cut.map(|cut| CutTask::Files { epoch, task: AbortOnDropHandle::new(tokio::spawn(cut.upload())) }),
+        Ok(cut) => cut.map(|cut| {
+            let now = database.monotonic().now();
+            let used = database.write_state.unpublished.unpublished();
+            database.flush_cut.flow.begin(now, used);
+            CutTask::Files { epoch, task: AbortOnDropHandle::new(tokio::spawn(cut.upload())) }
+        }),
         Err(error) => {
             tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
             Box::pin(database.writes().recover_after_failure()).await;
@@ -2056,7 +2083,17 @@ async fn finish_cut(
     let clock = database.monotonic();
     let started = clock.now();
     waiting.hold_publication_pages(database);
+    let phase = match &ready {
+        Ok((_, CutReady::Files(_))) => "files",
+        Ok((_, CutReady::Tables(_))) => "tables",
+        Ok((_, CutReady::Image(..))) => "image",
+        Ok((_, CutReady::Checkpoint(..))) => "checkpoint",
+        Ok((_, CutReady::Segments(_))) => "segments",
+        Err(_) => "failed",
+    };
     let finished = Box::pin(advance_cut(database, ready)).await;
+    let used = database.write_state.unpublished.unpublished();
+    database.flush_cut.flow.advance(clock.now(), used, phase, !matches!(finished, Ok(Some(_))), finished.is_ok());
     if let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",
@@ -2348,15 +2385,34 @@ impl Planned {
 }
 
 pub(super) struct WriteState {
+    /// Speculation cannot occupy the entire node budget while publication needs working space.
+    prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
 }
 
+#[cfg(test)]
+#[test]
+fn flow_control_leaves_node_capacity_outside_speculative_reads() {
+    let memory = rtdb_budget::memory::MemoryBudget::new(1024);
+    let unpublished = UnpublishedBudget::new(rtdb_catalog::Limits {
+        unpublished_bytes: 4096, l0_files_per_table: 64,
+    }).unwrap();
+    let state = WriteState::new(unpublished, &memory);
+    let held = state.prefetch_memory.reserve(512).unwrap();
+    assert!(state.prefetch_memory.reserve(1).is_err());
+    let progress = memory.reserve(512).unwrap();
+    assert_eq!(memory.used_bytes(), 1024);
+    drop((progress, held));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
 impl WriteState {
-    pub(super) fn new(unpublished: Arc<UnpublishedBudget>) -> Self {
+    pub(super) fn new(unpublished: Arc<UnpublishedBudget>, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Self {
         Self {
+            prefetch_memory: memory.scope_with_limit(memory.limit_bytes() / 2),
             unpublished,
             #[cfg(test)]
             waiting_held: Arc::default(),

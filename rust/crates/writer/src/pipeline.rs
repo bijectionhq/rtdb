@@ -26,6 +26,7 @@ use rtdb_tx::replay::Committed;
 
 mod admission;
 pub mod fences;
+mod flow;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
@@ -379,6 +380,7 @@ impl WriterCore {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
+        let write_state = writer::WriteState::new(unpublished, &options.memory);
         let seat = seat::WriterState::unseated();
         let limits = match &options.reservation_policy {
             crate::ReservationPolicy::Fixed(limits) => limits.map(|limits| limits.turn_limits()),
@@ -395,7 +397,7 @@ impl WriterCore {
             seat,
             token_keys,
             tokens,
-            write_state: writer::WriteState::new(unpublished),
+            write_state,
             catalogs,
             flush_cut,
             residual_sweep: None,

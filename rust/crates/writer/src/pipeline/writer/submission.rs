@@ -380,8 +380,12 @@ pub(super) async fn burst(
     let clock = database.monotonic();
     let started = clock.now();
     let mut time = BurstTime::default();
+    let before = database.write_state.unpublished.unpublished();
     drive(database, status, input, barrier, controls, pending, revocations, first, turn, pipeline_depth, &mut time).await;
-    time.report(&database.options.database, clock.now().saturating_duration_since(started), pipeline_depth);
+    let elapsed = clock.now().saturating_duration_since(started);
+    let after = database.write_state.unpublished.unpublished();
+    database.flush_cut.flow.observe_turn(after.saturating_sub(before), elapsed);
+    time.report(&database.options.database, elapsed, pipeline_depth);
 }
 
 async fn drive(
@@ -537,7 +541,7 @@ async fn drive(
         let limit = if stage.allows_intake() && pending.is_none() && barrier.is_none() && side.held.is_empty()
             && !turn.yield_due(database)
         {
-            intake.limit(admitted)
+            decision_window(database, intake.limit(admitted))
         } else { 0 };
         let waiting = clock.now();
         let landed = tokio::select! {
@@ -845,9 +849,15 @@ async fn abandon(
     withdraw_unclaimed(joined, unclaimed);
 }
 
+fn decision_window(database: &WriterCore, slots: usize) -> usize {
+    let budget = &database.write_state.unpublished;
+    database.flush_cut.flow.window(budget.limits().unpublished_bytes, budget.unpublished(), slots)
+}
+
 /// Extend the contiguous staged prefix from ready arrivals without waiting for a timer.
 /// Every pass spends resident credit even if every request replays. A queued barrier,
 /// due deadline or control closes the group before another pass can start.
+/// With no cut to release space the first request can always attempt exact admission.
 async fn stage_ready(
     database: &mut WriterCore,
     staged: &mut VecDeque<Staged>,
@@ -860,7 +870,7 @@ async fn stage_ready(
     side: &mut SideRefresh,
 ) -> usize {
     let mut queued = vec![first];
-    fill(input, barrier, &mut queued, limit, side);
+    fill(input, barrier, &mut queued, decision_window(database, limit).max(1), side);
     let mut admitted = queued.len();
     stage_batch(database, staged, joined, queued, side).await;
     let seal = loop {
@@ -871,7 +881,9 @@ async fn stage_ready(
         if !controls.is_empty() { break "control"; }
         if database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) { break "expiry"; }
         let mut arrivals = Vec::new();
-        fill(input, barrier, &mut arrivals, limit - admitted, side);
+        let window = decision_window(database, limit - admitted);
+        if window == 0 { break "unpublished_pressure"; }
+        fill(input, barrier, &mut arrivals, window, side);
         if arrivals.is_empty() { break "barrier"; }
         admitted += arrivals.len();
         stage_batch(database, staged, joined, arrivals, side).await;
@@ -921,6 +933,8 @@ pub(super) async fn stage_batch(
     let clock = database.monotonic();
     let deciding = clock.now();
     let drained_batch_size = queued.len();
+    let before = database.write_state.unpublished.unpublished();
+    let staged_before = staged.len();
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
     let mut deferred = Deferred::default();
@@ -949,6 +963,12 @@ pub(super) async fn stage_batch(
     if !distinct.is_empty() {
         stage_distinct_batch(database, staged, joined, distinct, &mut deferred).await;
     }
+    let after = database.write_state.unpublished.unpublished();
+    let added = staged.len().saturating_sub(staged_before);
+    database.flush_cut.flow.observe_group(after.saturating_sub(before), added);
+    tracing::debug!(target: "rtdb::writer::flow", database = %database.options.database,
+        before_bytes = before, after_bytes = after, staged_writes = added,
+        reserved_bytes = after.saturating_sub(before), live_bytes = database.state().transactions.head().live().live_batch_bytes());
     side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
         decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
@@ -1039,7 +1059,7 @@ impl SideRefresh {
             return;
         };
         let buffers = Arc::clone(&database.buffers);
-        let memory = Arc::clone(&database.options.memory);
+        let memory = Arc::clone(&database.write_state.prefetch_memory);
         let wall = Arc::clone(&database.options.wall);
         let features = database.write_view().write_features();
         let seat = database.db_log.seat().cloned();

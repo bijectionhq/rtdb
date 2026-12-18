@@ -27,6 +27,24 @@ These are separate questions even when their answers refer to the same transacti
 A claim can be durable before its outcome reaches the writer, and a control frame can advance the log without a new row decision.
 The writer derives progress from the queues and folded prefix instead of maintaining parallel counters.
 
+## Admission during publication
+
+The writer actor owns the submission queue and the single logged cut.
+A caller reserves a queue slot before it prepares speculative reads.
+The initial prefetch and its refresh share a child budget limited to half the parent so speculation alone cannot exhaust publication memory.
+The catalog checks actual reservations, including growth during decision and transfer to staged state.
+
+The passive flow estimate starts with at most 32 decisions per pass and learns retained bytes per newly staged write.
+It keeps one eighth of the unpublished budget clear for transient costs, increasing that allowance up to one quarter for large writes.
+A working cut can pause fresh intake while admitted writes settle and controls remain selectable.
+Without a working cut the first request can still reach exact admission, so a stale estimate cannot deadlock the writer.
+The byte trigger allows space for arrivals over the measured publication duration, bounded between one quarter and one half of the budget.
+Positive maximum ages also arm the idle writer.
+Two table uploads can overlap under the same frozen prefix.
+The writer preserves table order and starts the next due prefix after publication waiters have had their turns.
+The flow trace reports group growth, phase duration, net byte changes and estimated ingestion.
+These observations do not enter the replicated log.
+
 ## Policy flush preparation
 
 After the first upload the writer resolves erasures and asks the current catalog which tables require a newer erase witness.

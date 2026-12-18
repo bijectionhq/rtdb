@@ -2491,6 +2491,69 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
 }
 
 #[tokio::test]
+async fn flow_control_drains_a_frozen_prefix_then_the_queued_suffix_in_order() {
+    let limit = 512 << 10;
+    let cell = Cell::with_limits(Limits { unpublished_bytes: limit, l0_files_per_table: 64 });
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    let text = "x".repeat(8192);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        pipeline.transact(put(1, 1, &text)).await.unwrap();
+        assert!(pipeline.inspect(|db| db.state().cut.is_some()).await);
+        let mut replies = Vec::new();
+        let requests = (2..=48u8).map(|key| {
+            let (send, receive) = tokio::sync::oneshot::channel();
+            replies.push(receive);
+            (put(key, i64::from(key), &text), writer::Origin::Local(send))
+        }).collect::<Vec<_>>();
+        pipeline.enqueue_ready_writes(requests).await;
+        while pipeline.status().unflushed_bytes < limit * 3 / 4 {
+            tokio::task::yield_now().await;
+        }
+        assert!(pipeline.status().unflushed_bytes <= limit);
+        assert!(matches!(replies.last_mut().unwrap().try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)));
+        gate.add_permits(48);
+        let mut position = 0;
+        for reply in replies {
+            let receipt = reply.await.unwrap().unwrap();
+            assert!(receipt.basis.position() > position);
+            position = receipt.basis.position();
+            assert!(pipeline.status().unflushed_bytes <= limit);
+        }
+        while pipeline.status().unflushed_bytes >= limit / 2 {
+            tokio::task::yield_now().await;
+        }
+        assert!(gate.available_permits() <= 46);
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 48);
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn flow_control_flushes_an_idle_suffix_without_another_submission() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.flush_max_age = Duration::from_millis(50);
+    writer.flush_cut = flush::FlushCut::new(
+        &writer.options.limits, writer.options.flush_max_age, Arc::clone(&writer.options.memory),
+    );
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "idle")).await.unwrap();
+    assert!(pipeline.inspect(|db| db.state().cut.is_none()).await);
+    assert!(pipeline.status().unflushed_bytes > 0);
+    cell.time.fetch_add(100_000, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pipeline.status().unflushed_bytes != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
+#[tokio::test]
 async fn admission_counts_the_rows_a_stalled_upload_holds() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 256 << 10, l0_files_per_table: 64 });
     cell.create(DATABASE).await;

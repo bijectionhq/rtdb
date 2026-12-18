@@ -69,6 +69,7 @@ pub(super) enum RootCut {
 /// It holds no log state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
     policy: FlushPolicy,
+    pub(super) flow: super::flow::Flow,
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
@@ -107,6 +108,7 @@ pub struct Parked {
 impl FlushCut {
     pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
         Self {
+            flow: super::flow::Flow::default(),
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
             #[cfg(test)]
             upload_gate: None,
@@ -126,7 +128,14 @@ impl FlushCut {
         }
         let oldest = live.batch_times().values().next()
             .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
-        trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest)
+        let policy = FlushPolicy { bytes: self.flow.threshold(self.policy.bytes), ..self.policy };
+        trigger == Trigger::Park || policy.due(live.live_batch_bytes(), oldest)
+    }
+
+    pub(super) fn idle_delay(&self, head: &HeadState, now: Timestamp) -> Option<Duration> {
+        let oldest = head.live().batch_times().values().next()?;
+        let age = Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0));
+        Some(self.policy.max_age.saturating_sub(age))
     }
 
 }
