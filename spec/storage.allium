@@ -99,6 +99,7 @@
 -- A newly allocated but unattached session may outlive a crash and needs provider garbage collection.
 -- No payload may be sent without successful attachment, so an Unarmed slot holds no delayed payload liability.
 -- A successful UnitSpace transfer issues a single-use receipt bound to its token, key, size and digest.
+-- An open writer rejects an absent slot even with a valid receipt for a sibling attempt.
 -- A late receipt may resolve only the matching attachment in its attempt and cannot return success after observing closure.
 -- Only a successful Writing.finish CAS with no remaining uploads lets that staging call return its root for adoption.
 -- A retry may discover an immutable image independently and still requires reservation admission, verified cut and create-only head adoption.
@@ -111,6 +112,9 @@
 -- On cancellation error an independently verified completion of this exact operation may still discharge it.
 -- Only explicit GCS session revocation (499) fences cancellation, while 404, 410, 412 and generic successes require independent completion evidence.
 -- Memory removes the exact allocation under lock and filesystem abort serializes against transfer under its stage lock.
+-- Every filesystem cancellation synchronizes the stage directory, including retries after an interrupted unlink.
+-- Retiming a pool-local staging or edge invitation preserves the original attempt id independently of queue generation.
+-- The staging and edge due payload must name the exact attempt encoded in the marker before dispatch.
 -- Exact resolution of the final closed obligation atomically records Finished.
 -- A closed attempt with remaining obligations still blocks deletion, key retirement and erasure through has_writers.
 -- collect_fork_staging re-reads closure after errors, releases the edge only under Discarded and returns NotYet while physical debt remains.

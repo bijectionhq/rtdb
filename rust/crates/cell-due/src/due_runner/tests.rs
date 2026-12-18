@@ -871,3 +871,39 @@ fn timer_failures_report_under_the_recorded_kind_and_phase() {
         );
     }
 }
+
+#[tokio::test]
+async fn staging_wait_retimes_only_its_child_and_rejects_a_swapped_attempt() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let timers = registers.timers();
+    let marker = |child, attempt| {
+        let db = Db(Uuid::from_u128(child));
+        let mut item = DueMarker::of_db(pool.clone(), 0, DueKind::ForkStaging, db);
+        item.id = format!("{db}.{}", Uuid::from_u128(attempt).simple());
+        item
+    };
+    let a = marker(81, 91);
+    let b = marker(82, 92);
+    let swapped = marker(83, 93);
+    for (item, payload) in [(&a, 91), (&b, 92), (&swapped, 91)] {
+        let token = Uuid::from_u128(payload).simple().to_string();
+        timers.arm_named(item, "n", Some(&token)).await.unwrap();
+    }
+    *exec.outcome.lock() = FireOutcome::NotYet;
+    let pending = fired_once(&registers, &runner, &a).await;
+    assert!(pending.at > a.at);
+    assert_eq!(pending.id, a.id);
+    let pending = fired_once(&registers, &runner, &pending).await;
+    *exec.outcome.lock() = FireOutcome::Done;
+    for item in [&b, &swapped] {
+        let work = timers.due(&pool, &item.prefix(), 0, 8).await.unwrap().into_iter()
+            .find(|work| work.marker == *item).unwrap();
+        runner.fire_work(&work, false).await.unwrap();
+    }
+    assert_eq!(*exec.purposes.lock(), vec![a.db().unwrap(), a.db().unwrap(), b.db().unwrap()]);
+    assert!(timers.markers_of(&pool, b.subject()).await.unwrap().is_empty());
+    assert_eq!(timers.markers_of(&pool, a.subject()).await.unwrap(), vec![pending]);
+    assert_eq!(timers.markers_of(&pool, swapped.subject()).await.unwrap().len(), 1);
+}

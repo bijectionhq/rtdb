@@ -859,3 +859,27 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     writer_rival.abort().await.unwrap();
     assert!(matches!(staging_f.drain(attempt_rival, &units_f).await, Err(_)));
 }
+
+#[tokio::test]
+async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
+    let blob = MemoryBlobStore::new("ns-fork-siblings");
+    let (opened, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (space, spaces) = opened.open_units(|space, _, _| Ok::<_, Error>(space)).unwrap();
+    let registers = RegisterStore::new(spaces.registers);
+    let staging = ForkStaging::new(&registers, "test-domain", Db(Uuid::from_u128(41))).unwrap();
+    let a = staging.start(staging.prepare(Uuid::from_u128(42), 50).await.unwrap()).await.unwrap();
+    let b = staging.start(staging.prepare(Uuid::from_u128(43), 50).await.unwrap()).await.unwrap();
+    let bytes = Bytes::from_static(b"same");
+    let upload = ForkUpload {
+        id: ForkUploadId(Uuid::from_u128(44)), key: ObjectKey::new("catalog/sibling").unwrap(),
+        length: 4, digest: sha256(&bytes), fence: ForkUploadFence::Unarmed,
+    };
+    a.admit(&upload).await.unwrap();
+    let token = space.allocate_fork(&upload.key, upload.id, 4).await.unwrap();
+    let attached = a.attach(&upload, token.clone()).await.unwrap();
+    let receipt = space.transfer_fork(&upload.key, upload.id, &token, StagePayload::Bytes(bytes),
+        upload.digest, 4).await.unwrap();
+    assert!(b.resolved(&attached, receipt).await.is_err());
+    assert!(a.finish().await.is_err());
+    b.finish().await.unwrap();
+}

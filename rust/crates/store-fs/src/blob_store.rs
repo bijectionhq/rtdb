@@ -223,14 +223,14 @@ fn link_create_only(root: &Path, staged: &Path, dest: &Path, apple_sync: AppleSy
 fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<bool> {
     let stage_dir = root.join(STAGE_DIR);
     let stage_path = stage_dir.join(stage_id.simple().to_string());
-    match fs::remove_file(&stage_path) {
-        Ok(()) => {
-            sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error))?;
-            Ok(true)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(Error::io(&stage_path, error)),
-    }
+    let removed = match fs::remove_file(&stage_path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(Error::io(&stage_path, error)),
+    };
+    // A previous attempt may have unlinked the marker and failed its directory sync.
+    sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error))?;
+    Ok(removed)
 }
 
 fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uuid> {
@@ -919,6 +919,19 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
 
     use super::*;
+
+    #[test]
+    fn cancellation_retry_needs_the_stage_directory_even_after_unlink() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let dir = root.path().join(STAGE_DIR);
+        fs::create_dir(&dir).unwrap();
+        fs::write(stage_path(root.path(), id), b"").unwrap();
+        assert!(abort_stage(root.path(), id, AppleSync::Fsync).unwrap());
+        assert!(!abort_stage(root.path(), id, AppleSync::Fsync).unwrap());
+        fs::remove_dir(&dir).unwrap();
+        assert!(abort_stage(root.path(), id, AppleSync::Fsync).is_err());
+    }
 
     #[tokio::test]
     async fn filesystem_blob_store_passes_contract_suite() {

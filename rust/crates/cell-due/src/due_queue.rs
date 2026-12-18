@@ -161,7 +161,7 @@ impl DueKind {
 
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
-        matches!(self, Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
+        matches!(self, Self::ForkStaging | Self::ForkEdge | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
     }
 }
@@ -658,7 +658,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
+        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }

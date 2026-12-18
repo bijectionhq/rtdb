@@ -154,6 +154,18 @@ theorem retry_after_closure_cannot_publish (phase next : Phase) (owed : List Han
   rw [(reserve_requires_fence phase next owed won).2]
   split <;> rfl
 
+def acceptTransfer (phase : Phase) (owed : List Handle) (receipt : Handle) : Bool :=
+  match phase with
+  | .writing _ => decide (receipt ∈ owed)
+  | .draining | .closed | .finished => false
+
+theorem sibling_cannot_consume_receipt (deadline : Nat) (owed : List Handle) (receipt : Handle)
+    (absent : receipt ∉ owed) :
+    acceptTransfer (.writing deadline) owed receipt = false ∧
+    acceptTransfer (.writing deadline) (receipt :: owed) receipt = true ∧
+    acceptTransfer .closed (receipt :: owed) receipt = false := by
+  simp [acceptTransfer, absent]
+
 inductive Claim
   | attaching
   | expired

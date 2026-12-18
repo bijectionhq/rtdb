@@ -270,13 +270,17 @@ impl DueRunner {
                     .ok_or_else(|| malformed("fork edge attempt"))?;
                 let expires_at = parts.next().and_then(|value| value.parse::<i64>().ok())
                     .ok_or_else(|| malformed("fork edge expiry"))?;
-                if parts.next().is_some() {
+                if parts.next().is_some() || marker.id != format!("{}.{}", db()?, attempt.simple()) {
                     return Err(malformed("fork edge payload"));
                 }
                 DuePurpose::ForkEdge { parent, attempt: Some(attempt), at_micros: expires_at }
             }
             DueKind::ForkStaging => {
                 let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;
+                let id = Uuid::try_parse(&attempt).map_err(|_| malformed("staging attempt"))?;
+                if marker.id != format!("{}.{}", db()?, id.simple()) {
+                    return Err(malformed("staging attempt"));
+                }
                 DuePurpose::ForkStaging { attempt, at_micros }
             }
             DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(claimed).await?.saturating_mul(1_000) },

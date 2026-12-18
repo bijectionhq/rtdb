@@ -278,8 +278,14 @@ impl ForkStaging {
     async fn resolve(&self, attempt: Uuid, upload: &ForkUpload) -> Result<()> {
         self.update(attempt, |phase| {
             let uploads = match phase {
-                ForkStagingPhase::Writing { uploads, .. }
-                | ForkStagingPhase::Draining { uploads }
+                ForkStagingPhase::Writing { uploads, .. } => {
+                    // Only this writer can resolve a live attachment. An absent slot
+                    // cannot consume a receipt supplied by a different attempt.
+                    if uploads.get(&upload.id) != Some(upload) { return Err(staging_pending()); }
+                    uploads.remove(&upload.id);
+                    return Ok(true);
+                }
+                ForkStagingPhase::Draining { uploads }
                 | ForkStagingPhase::LogicallyClosed { physical_obligations: uploads, .. } => uploads,
                 ForkStagingPhase::Finished => return Ok(false),
                 ForkStagingPhase::Preparing { .. } => return Err(staging_pending()),
