@@ -140,6 +140,12 @@ impl KeyService for LocalKeyService {
     }
 }
 
+/// A listable register bucket for tests that also need a head census.
+#[cfg(feature = "test-support")]
+pub fn register_bucket(name: &str) -> Arc<dyn Bucket> {
+    Arc::new(MemoryKeyBucket::new(name))
+}
+
 /// Keyrings in an in-memory key home under an in-memory KMS.
 pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyrings>> {
     let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (

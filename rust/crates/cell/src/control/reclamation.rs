@@ -364,7 +364,7 @@ mod tests {
     use parking_lot::Mutex;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-        ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+        ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
         error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
     };
     use rtdb_cell_membership::membership::{
@@ -378,7 +378,6 @@ mod tests {
     use rtdb_identity::{
         NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
     };
-    use rtdb_store::register::Tag;
 
     use super::*;
 
@@ -523,7 +522,7 @@ mod tests {
         block_watermark: Arc<AtomicBool>,
         cell: Cell,
         wall: Arc<dyn WallClock>,
-        authority: LocalAuthority,
+        authority: Arc<LocalAuthority>,
         control_id: NodeIdentity,
         network: Arc<dyn rtdb_net::Network>,
         dispatcher: Arc<ScriptedForkTimeDispatcher>,
@@ -531,7 +530,7 @@ mod tests {
 
     impl TestControlHarness {
         async fn new(sources: BTreeMap<Pool, PoolTimeSource>) -> Self {
-            let blob = Arc::new(MemoryBlobStore::new());
+            let blob = MemoryBlobStore::new("control-reclamation");
             let writes = Arc::new(AtomicUsize::new(0));
             let block_watermark = Arc::new(AtomicBool::new(false));
             let (decorated, _) = blob
@@ -549,7 +548,7 @@ mod tests {
                 UrnSubjectCodec::rtdb(),
             )
             .unwrap();
-            let control_node = rtdb_identity::NodeId::new(Uuid::from_u128(1)).unwrap();
+            let control_node = rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(
                 control_node,
                 PoolAddress::new(cell.as_str(), rtdb_identity::CONTROL_POOL).unwrap(),
@@ -623,7 +622,7 @@ mod tests {
             .unwrap();
             let (plane, _appender) = ControlPlane::with_dispatcher(
                 self.registers.clone(),
-                rtdb_log::scoped_head::HeadCensus::new(Arc::new(logkeeper::MemoryRegisters::new())),
+                rtdb_log::scoped_head::HeadCensus::new(rtdb_keys::memory::register_bucket("heads")),
                 self.cell.clone(),
                 dialer,
                 member_agent.instance(),
