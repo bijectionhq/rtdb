@@ -507,6 +507,11 @@ impl ColdImage {
                 if parent.db.db.0 != fork.parent.as_u128() || *cap != parent.through || cap.0 != fork.at {
                     return Err(malformed("a fork names another parent or physical cap"));
                 }
+                if let Some(embedded) = fork.checkpoint_image(parent)?
+                    && embedded.decode()?.owed() != fork.owed.as_slice()
+                {
+                    return Err(malformed("a filtered birth changed its parent checkpoint obligations"));
+                }
                 let logkeeper_contract::Cut { through, last_masking, .. } = fork_child(parent, *cap);
                 (through, last_masking)
             }
@@ -1399,7 +1404,7 @@ pub async fn put_birth_root(
         ColdRoot::Fork(fork) => Some(registered_fork_version(store, cold, fork).await?),
         ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
         ColdRoot::Imported(imported) => {
-            if !settled { require_birth_source(store, child, &root).await?; }
+            if !settled { require_birth_source(store, child, &root, &cold.basis).await?; }
             imported.lost.map(|_| imported.birth_version())
         }
         ColdRoot::Root(_) => return Err(Anomaly::from_code(
@@ -1414,7 +1419,7 @@ pub async fn put_birth_root(
         // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
         // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
         // reference, so the child is not born. Its manifest settles whether an earlier attempt already was, whose reference this is too.
-        if !settled && let Err(refused) = require_birth_source(store, child, &root).await {
+        if !settled && let Err(refused) = require_birth_source(store, child, &root, &cold.basis).await {
             if refused.code == crate::errors::BASIS_RETIRED {
                 rtdb_lineage::lineage::refuse_birth(store, owner, child).await?;
             }
@@ -1473,11 +1478,11 @@ fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32]
 /// Requires that something other than `child`'s own reference still keeps the catalog `child` borrows: the parent's root
 /// register or an open fork edge, or for a successor of a database that never flushed, that database's own birth.
 /// None of these holds a root again once it let the root go, so a refusal here is final for this catalog.
-async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot) -> Result<()> {
+async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, basis: &RootBasis) -> Result<()> {
     if borrowed_catalog(child, root).is_none() { return Ok(()); }
     match root {
         ColdRoot::Fork(fork) => match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork).await,
+            ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork, basis).await,
             _ => retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await.map(|_| ()),
         },
         ColdRoot::Imported(imported) => registered_imported_loss(store, imported).await,
@@ -1517,7 +1522,7 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
 async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
     if let ForkCut::DeclaredLoss { lost, .. } = fork.cut {
         if fork.parent != lost {
-            registered_inherited_loss(store, lost, fork).await?;
+            registered_inherited_loss(store, lost, fork, &cold.basis).await?;
             return inherited_loss_version(store, lost).await;
         }
         if fork.shared.is_some() {
@@ -1542,8 +1547,11 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
 }
 
 /// Requires `fork` to be the birth of a successor of `lost`, which still reads the catalog it was itself born on.
-async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoot) -> Result<()> {
+async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoot, basis: &RootBasis) -> Result<()> {
     let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
+    if basis != &birth.image().basis {
+        return Err(retained::unregistered());
+    }
     let mut inherited = birth.fork().clone();
     inherited.cut = inherited.loss_cut(lost);
     inherited.birth_time = fork.birth_time;
@@ -2027,6 +2035,40 @@ pub(crate) mod tests {
         }
 
         #[tokio::test]
+        async fn a_filtered_birth_keeps_exact_parent_evidence_after_collection() {
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let [db, child] = [1, 2].map(Uuid::from_u128);
+            let (store, _, writer) = seven_records(db).await;
+            let root = root_at(7, 3);
+            let cp = certified(writer.as_ref(), &root);
+            publication::put_root(&store, db, 1, &root, cp.clone()).await.unwrap();
+            CollectionRecords::new(&store).write_root_register(db, 1, [(7, [3; 32])], None).await.unwrap();
+            let parent = object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&cp.reference())).await.unwrap();
+            let mut fork = ForkRoot {
+                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 0,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120),
+                filtered: Some(FilteredFork {
+                    owner: child, digest: [6; 32], position: 7, time: Timestamp(113),
+                    filter_digest: [5; 32], sealed_filter: Bytes::from_static(b"ciphertext"), parent_root: parent.root.clone(),
+                }),
+                shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            };
+            let basis = RootBasis::Fork { parent: Box::new(cp.clone()), cap: Lsn(7) };
+            let birth = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
+            put_birth_root(&store, child, &birth, None).await.unwrap();
+            let key = root_key(db, Lsn(7), 1, &parent.object().encode().unwrap()).unwrap();
+            store.delete(&key).await.unwrap();
+            let opened = birth_object(&store, child).await.unwrap().unwrap();
+            let ColdRoot::Fork(reopened) = opened.decode().unwrap() else { panic!("a fork") };
+            assert_eq!(reopened.checkpoint_image(&cp).unwrap(), Some(parent));
+            let mut twin = root;
+            twin.root_publish.writer_history_floor = 1;
+            fork.filtered.as_mut().unwrap().parent_root = ColdRoot::Root(twin).encode().unwrap();
+            assert!(ColdImage::of(&ColdRoot::Fork(fork), basis).is_err());
+        }
+
+        #[tokio::test]
         async fn fork_selection_survives_a_later_certification_of_the_same_catalog() {
             use crate::durable_roots::retained::RegisteredRetainedRoot;
             use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -2226,6 +2268,17 @@ pub(crate) mod tests {
             let (succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed, None).await.unwrap();
             let ColdRoot::Fork(succ_fork) = succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower()));
+
+            let mut twin = root.clone();
+            twin.root_publish.writer_history_floor = 1;
+            let other = certified(writer.as_ref(), &twin);
+            publication::put_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
+            let substituted = ColdImage::of(&ColdRoot::Fork(succ_fork),
+                RootBasis::Fork { parent: Box::new(other), cap: Lsn(7) }).unwrap();
+            assert_eq!(
+                put_birth_root(store.as_ref(), Uuid::from_u128(16), &substituted, Some(witnessed)).await.unwrap_err().code,
+                crate::errors::BASIS_RETIRED,
+            );
 
             let lowered_fork = ColdImage::of(&ColdRoot::Fork(ForkRoot {
                 cut: base_fork.loss_cut(lost_fork), witnessed_floor: Some(Timestamp(5)), ..base_fork.clone()

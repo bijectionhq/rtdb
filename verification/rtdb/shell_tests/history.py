@@ -947,7 +947,7 @@ class HistoryShellTests(ShellCase):
             ("registering a new fork birth checks its source before writing references",
              "Some(registered_fork_version(store, cold, fork).await?)", "Some(Version(fork.at))"),
             ("unflushed loss checks the registered prior birth before pinning another edge",
-             "            registered_inherited_loss(store, lost, fork).await?;\n", ""),
+             "            registered_inherited_loss(store, lost, fork, &cold.basis).await?;\n", ""),
             ("K11 reads the root registry before the pins and includes registered birth catalogs",
              "for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published)",
              "for root in published"),

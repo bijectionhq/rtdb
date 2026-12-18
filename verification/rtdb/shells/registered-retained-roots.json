@@ -70,7 +70,7 @@
       ],
       "require": {
         "registering a new fork birth checks its source before writing references": "let settled = birth_object\\(store, child\\).*?\\.object\\(\\) == cold\\.object\\(\\)\\);[\\s\\S]*?ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;[\\s\\S]*?registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;[\\s\\S]*?basis\\.into_coverage\\(\\)\\.decode\\(\\)\\?\\.owed\\(\\) != fork\\.owed\\.as_slice\\(\\)",
-        "unflushed loss checks the registered prior birth before pinning another edge": "registered_inherited_loss\\(store, lost, fork\\)\\.await\\?;[\\s\\S]*?let birth = retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?if &inherited != fork"
+        "unflushed loss checks the registered prior birth before pinning another edge": "registered_inherited_loss\\(store, lost, fork, &cold\\.basis\\)\\.await\\?;[\\s\\S]*?let birth = retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?if basis != &birth\\.image\\(\\)\\.basis[\\s\\S]*?if &inherited != fork"
       }
     },
     {
