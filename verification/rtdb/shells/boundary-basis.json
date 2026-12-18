@@ -14,7 +14,7 @@
       ],
       "require": {
         "the claim cuts its boundary before fence enrollment opens": "self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;\\s*if claimed \\{\\s*self\\.database\\.flush_writer\\(\\)\\.complete_empty_boundary\\(writer_epoch\\)\\.await;\\s*\\}\\s*self\\.database\\.start_fence_open\\(\\);",
-        "a roll in place opens its fresh segment with the boundary cut": "Ok\\(Some\\(end\\)\\) => \\{[\\s\\S]*?self\\.database\\.writes\\(\\)\\.recover_writer\\(\\)\\.await\\?;\\s*self\\.database\\.flush_writer\\(\\)\\.cut_owed_boundary\\(\\)\\.await\\?;\\s*Ok\\(Roll::InPlace\\(end\\)\\)",
+        "a roll in place opens its fresh segment with the boundary cut": "Ok\\(Some\\(end\\)\\) => \\{[\\s\\S]*?self\\.database\\.writes\\(\\)\\.recover_writer\\(\\)\\.await\\?;\\s*self\\.database\\.flush_writer\\(\\)\\.cut_owed_boundary\\(\\)\\.await[\\s\\S]*?self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*return Err\\(error\\);\\s*\\}\\s*Ok\\(Roll::InPlace\\(end\\)\\)",
         "only an age-due roll waits for an unpublished cut": "pub\\(super\\) fn roll_waits\\(cut_pending: bool, forced: bool\\) -> bool \\{\\s*cut_pending && !forced\\s*\\}"
       }
     },

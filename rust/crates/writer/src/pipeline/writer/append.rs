@@ -252,6 +252,26 @@ impl Authority {
         use rtdb_value::schema::Schema;
 
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
+        if let Some(seat) = self.db_log.seat() {
+            let segment = seat.segment();
+            if matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })
+                && self.next == segment.genesis.base
+                && self.next != Lsn(1)
+            {
+                let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
+                let opens_with_boundary = first.entry.fork.is_some()
+                    || matches!(
+                        first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?,
+                        Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, .. })
+                            if end.0 == segment.genesis.predecessor_end().0
+                    );
+                if !opens_with_boundary {
+                    return Err(AttemptError::BeforeAppend(order_error(
+                        "A segment that continues a sealed one must open with its boundary cut",
+                    )));
+                }
+            }
+        }
         let group_size = writes.len();
         let singleton = group_size == 1;
         let log = Arc::new(self.db_log.clone());

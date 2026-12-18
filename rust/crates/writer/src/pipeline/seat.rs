@@ -1232,12 +1232,20 @@ impl SeatLifecycle<'_> {
         };
         match rolled {
             Ok(Some(end)) => {
-                let head = seat.installed_head().ok_or_else(rtdb_log::no_writer)?;
-                self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
-                // An interrupted append may have left this epoch recovering. Settle the durable prefix
-                // after the roll before reporting a serving writer that can cover the old segment.
-                self.database.writes().recover_writer().await?;
-                self.database.flush_writer().cut_owed_boundary().await?;
+                let opened = async {
+                    let head = seat.installed_head().ok_or_else(rtdb_log::no_writer)?;
+                    self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
+                    // An interrupted append may have left this epoch recovering. Settle the durable prefix
+                    // after the roll before reporting a serving writer that can cover the old segment.
+                    self.database.writes().recover_writer().await?;
+                    self.database.flush_writer().cut_owed_boundary().await
+                }.await;
+                if let Err(error) = opened {
+                    // The fresh continuing segment is already installed on the seat; withdraw so no
+                    // later append can open it without its boundary cut (`rtdb/multi-replay`).
+                    self.database.writes().withdraw_writer();
+                    return Err(error);
+                }
                 Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
