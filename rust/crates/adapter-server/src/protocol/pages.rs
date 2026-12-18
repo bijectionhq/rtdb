@@ -1075,7 +1075,10 @@ mod tests {
         assert!(suffix.through_event.is_none());
 
         let mut swapped = page.clone();
-        swapped.groups[0].events[0].before = vec![1];
+        // The full stream can precede this projection in the table's index space.
+        let Some(Event::Put(projected_put)) = first.event.as_ref() else { panic!("projected put") };
+        assert_ne!(first.before, [*projected_put]);
+        swapped.groups[0].events[0].before = vec![*projected_put];
         let misrouted = typed_wire::changes::from_wire(&swapped, &tables, projection).unwrap();
         assert!(misrouted[0].events[0].check_transition(&chosen, rtdb_value::coord::Cut::new(database.0, 1)).is_err());
         swapped.groups[0].events[0].before.clear();
