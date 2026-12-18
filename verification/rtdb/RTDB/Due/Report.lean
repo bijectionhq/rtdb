@@ -374,6 +374,23 @@ theorem page_progress (remaining : Nat) (dirty changed : Bool) (later : 0 < rema
   · intro h
     simp [scanPage, h]
 
+/-- Fire batches interleaved before a successful page. A batch that
+removes an already listed key dirties the pass even at the same revision.
+The page count assumes a finite provider continuation chain under X-2. -/
+def afterBatches (remaining batches : Nat) (dirty changed : Bool) : Nat × Bool :=
+  scanPage remaining (dirty || decide (0 < batches)) changed
+
+theorem dispatch_preserves_scan (remaining batches : Nat) (dirty changed : Bool)
+    (later : 0 < remaining) :
+    (afterBatches remaining batches dirty changed).1 < remaining ∧
+    (0 < batches ∨ dirty = true ∨ changed = true →
+      (afterBatches remaining batches dirty changed).2 = true) := by
+  refine ⟨(page_progress remaining (dirty || decide (0 < batches)) changed later).1, ?_⟩
+  rintro (fired | old | new)
+  · simp [afterBatches, scanPage, fired]
+  · simp [afterBatches, scanPage, old]
+  · simp [afterBatches, scanPage, new]
+
 theorem two_batches_cover_a_ready_page (ready : Nat) (page : ready ≤ 128) :
     ready - 64 - 64 = 0 := by omega
 

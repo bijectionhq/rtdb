@@ -1121,13 +1121,13 @@ impl DueRegisters<'_> {
         Ok(Some(due))
     }
 
-    pub(crate) async fn refresh_summary(&self, pool: &Pool, shard: &DueBucket, removed: Option<Millis>) -> Result<()> {
+    async fn refresh_summary(&self, pool: &Pool, shard: &DueBucket, removed: Millis) -> Result<()> {
         check_component(pool.as_str())?;
         let key = summary_key(pool)?;
         loop {
             let Some(mut observed) = self.summaries(pool).await? else { break; };
             let Some(summary) = observed.value.get_mut(shard) else { break; };
-            if removed.is_some() && removed != summary.next_due { break; }
+            if Some(removed) != summary.next_due { break; }
             let next_due = self.first_ready_at(pool, shard).await?;
             if summary.next_due == next_due { break; }
             summary.next_due = next_due;
@@ -1334,7 +1334,7 @@ impl DueRegisters<'_> {
                     MoveInvitations::RetireFromSource => {
                         guard.check().await?;
                         if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
-                            self.refresh_summary(from, &shard, Some(marker.at.max(0))).await?;
+                            self.refresh_summary(from, &shard, marker.at.max(0)).await?;
                         }
                     }
                 }
@@ -1439,7 +1439,7 @@ impl DueRegisters<'_> {
             && let Cleared::Removed(shard) = self.clear_generation(marker, entry.generation, clearing).await?
             && (disposing || shard.parent().is_some())
         {
-            self.refresh_summary(&marker.pool, &shard, Some(marker.at.max(0))).await?;
+            self.refresh_summary(&marker.pool, &shard, marker.at.max(0)).await?;
         }
         Ok(())
     }
@@ -1590,6 +1590,34 @@ mod tests {
         assert!(last.through.is_none() && last.rescan);
         let again = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
         assert_eq!(again.work[0].marker, earlier);
+    }
+
+    #[tokio::test]
+    async fn removing_a_listed_minimum_mid_scan_needs_the_post_batch_pass_even_at_the_same_revision() {
+        let registers = DueStore::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(8));
+        let bucket = first.prefix();
+        timers.arm(&first, "n").await.unwrap();
+        for marker in (9..).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Collect, db(id)))
+            .filter(|marker| marker.prefix() == bucket).take(REPAIR_PAGE)
+        {
+            timers.arm(&marker, "n").await.unwrap();
+        }
+        let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
+        assert_eq!(page.work[0].marker, first);
+        let cursor = page.through.unwrap();
+        let revision = cursor.revision;
+        timers.settle(&page.work[0], 20).await.unwrap();
+        let tail = timers.repair_page(&pool, &bucket, Some(cursor), QueueScan::Acquire).await.unwrap();
+        assert!(tail.through.is_none() && !tail.rescan);
+        let stale = timers.summary(&pool, &bucket).await.unwrap().unwrap();
+        assert_eq!((stale.revision, stale.next_due), (revision, Some(20)));
+        let fresh = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
+        assert!(fresh.through.is_none());
+        assert_eq!(fresh.work.len(), REPAIR_PAGE);
+        assert_eq!(timers.summary(&pool, &bucket).await.unwrap().unwrap().next_due, Some(30));
     }
 
     #[tokio::test]

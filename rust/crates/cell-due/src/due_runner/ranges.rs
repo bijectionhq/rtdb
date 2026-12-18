@@ -114,15 +114,14 @@ impl DueRunner {
                         }
                         if let Err(error) = self.fire_work(&work, split).await {
                             tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
-                            rescan |= cursor.is_some();
-                            repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                            repair_at.get_or_insert_with(|| self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
                         }
                     }
-                    if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
-                        tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
-                        rescan |= cursor.is_some();
-                        repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
-                    }
+                    // Removal can leave the summary early, including when a stale
+                    // generation was simply deleted without a revision change.
+                    // Finish any in-flight scan, then recompute from page one.
+                    rescan |= cursor.is_some();
+                    repair_at.get_or_insert_with(|| self.monotonic.now().into_tokio());
                     merge = true;
                     if !ranks_first {
                         break;

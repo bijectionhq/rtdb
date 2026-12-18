@@ -521,7 +521,11 @@ A new tenure starts from the first page.
 The deadline map still grows with the queue, the summary is read whole and contention can retry conditional writes.
 Bucket rebuild conditionally deletes each retired time-index entry at its exact observed storage version and reports the successful retirement as an unsupported extension.
 Bucket repair and armed deadline scans skip any remaining retired keys without claiming them or changing their subject registers.
-The bucket summary tracks the earliest admitted invitation, and malformed keys still stop the scan.
+After dispatch the runner schedules the same incremental repair, preserving any earlier scheduled page and any live continuation.
+Removing a listed minimum can leave the summary early without changing its revision.
+A batch during a scan therefore requests another pass even on an unchanged revision.
+Only a complete revision-guarded listing can move the minimum later, and malformed keys still stop the scan.
+Explicit move and cleanup operations can still require an ordered listing.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
