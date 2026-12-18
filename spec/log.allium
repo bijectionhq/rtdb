@@ -679,6 +679,9 @@ rule RecordDeclaredLoss {
     -- The cut, inherited floor and outstanding family erases come from that selection even if a later publisher certifies the same catalog.
     -- An absent selected object refuses the open, and an owned root without its checkpoint cannot lower the durable point.
     -- The durable point is the newest checkpoint over the roots the database owns by record: its root register's published roots and each root a live fork edge admitted, never one it only pins provisionally (fold-persisted durable_roots::durable_point, newest_owned_checkpoint). At one position a published root precedes a copy only an edge keeps.
+    -- A writer or reader may replay a certified pending base only with its ordered suffix.
+    -- The walk verifies its checkpoint evidence and, at a wake, resolves the full installed reference across publishers.
+    -- A writer withholds an unpublished base from succession and rearms the erase work over its replacement.
     -- A certified root object the register holds pending, or not at all, is never the point: an erase may have overtaken it before its RootPublish, and its files may hold what the erase hides (13 F13-13). The successor's birth refuses it too (RegisteredRetainedRoot::require_published).
     -- This is a deliberate cost: where a writer died after storing a root and before registering it, and no sealed segment lets the loss recover a boundary, the loss rests on an older published root and discards acknowledged records the unpublished object holds, since nothing left shows whether an erase overtook it.
     -- A hot segment that continues a parked root names that root's checkpoint in its genesis. A park and a wake that both stopped before their register write leave it pending, and the loss registers it from that evidence (register_woken_root).

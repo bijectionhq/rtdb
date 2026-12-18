@@ -4083,6 +4083,30 @@ async fn a_root_whose_publication_never_landed_is_no_durable_point_and_no_loss_i
     lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), None).await.expect("the published root is inherited");
 }
 
+#[tokio::test]
+async fn a_listed_replay_base_needs_its_own_valid_checkpoint_even_with_a_matching_object_name() {
+    use rtdb_fold_persisted::durable_roots::{newest_object, root_object};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("a root");
+    let store = cell.store.as_ref();
+    let mut image = newest_object(store, DATABASE).await.unwrap().unwrap();
+    let current = segment(&handle).await;
+    let original = image.basis.checkpoint().unwrap().clone();
+    let predecessor = Predecessor::Checkpoint(Box::new(original));
+    assert_eq!(crate::recovery::names(&predecessor, &image), Some(true));
+    let RootBasis::Checkpoint(cp) = &mut image.basis else { panic!("a checkpoint") };
+    cp.chain[0] ^= 1;
+    assert_eq!(crate::recovery::names(&predecessor, &image), Some(false));
+    let bytes = image.object().encode().unwrap();
+    root_object(DATABASE, image.through, u64::MAX, &bytes).unwrap().write(store, bytes).await.unwrap();
+    assert_eq!(crate::recovery::walk_for_read(&handle, store, &current).await.unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
+}
+
 /// F5-4: an erase overtakes a root between its object and its `RootPublish`, and the writer dies. The failover opens from
 /// that object, the newest listed. Its claim's own boundary root is held back, as a crash there would leave it: the
 /// opened root stays pending beside the last published one, and no loss or fork takes it. The boundary root that

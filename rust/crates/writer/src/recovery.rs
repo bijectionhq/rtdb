@@ -2,7 +2,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, SegmentRef,
+    DurablePoint, Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, SegmentRef,
     Versioned, Writer, root_digest,
 };
 use rtdb_log::{
@@ -13,7 +13,7 @@ use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, newest_object_through, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, newest_object_through, object_at, publication::PublishedCheckpoint};
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
@@ -72,7 +72,7 @@ pub async fn walk(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) ->
     walk_through(log, store, current, None).await
 }
 
-/// Opens the newest published root and the fenced segments above it for a read-only reader,
+/// Opens the newest certified replay base and the fenced segments above it for a read-only reader,
 /// without running the below-root key-retirement sweep or mutating collection records.
 pub async fn walk_for_read(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
     walk_through_mode(log, store, current, None, WalkMode::ReadOnly).await
@@ -83,19 +83,36 @@ pub async fn walk_recorded(log: &DatabaseLog, store: &UnitStore, current: &Segme
     walk_through_mode(log, store, current, Some(current.genesis.predecessor_end()), WalkMode::ReadOnly).await
 }
 
-/// Opens the newest published root at or below a checked settled suffix for a read-only reader.
+/// Opens the newest certified replay base at or below a checked settled suffix for a read-only reader.
 pub async fn walk_through_for_read(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     walk_through_mode(log, store, current, through, WalkMode::ReadOnly).await
 }
 
-/// Opens the newest published root at or below a checked settled suffix for writer recovery,
+/// Opens the newest certified replay base at or below a checked settled suffix for writer recovery,
 /// collecting undropped covered predecessors into `tail` or durable outstanding retirement records.
 pub async fn walk_through(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     walk_through_mode(log, store, current, through, WalkMode::WriterRecovery).await
+}
+
+/// An interrupted upload can supply a replay base. Only the register or a verified wake supplies
+/// publication authority (see `withhold_unpublished_root`). A filtered birth retains its own parent
+/// evidence even after the parent's files have left storage.
+pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<()> {
+    let invalid = || Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay base lacks valid checkpoint evidence");
+    match &image.basis {
+        RootBasis::Checkpoint(cp) | RootBasis::Lost { durable: DurablePoint::Checkpoint(cp), .. } => {
+            if !cp.db.same_database(&log.db) { return Err(invalid()); }
+            cp.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
+        }
+        RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. } => {
+            parent.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
+        }
+        RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => Ok(()),
+    }
 }
 
 async fn walk_through_mode(
@@ -110,7 +127,28 @@ async fn walk_through_mode(
         let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
         match (&segment.genesis.predecessor, covering) {
             (predecessor, Some(image)) => {
-                if names(predecessor, image).is_some_and(|named| !named) {
+                let exact;
+                let image = if let Predecessor::Checkpoint(cp) = predecessor
+                    && cp.through == image.through
+                {
+                    if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
+                        || cp.verify_evidence(verifier).is_err() || cp.last_masking != segment.genesis.masking_base
+                    {
+                        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
+                    }
+                    if names(predecessor, image) == Some(true) {
+                        image
+                    } else {
+                        exact = object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await?;
+                        &exact
+                    }
+                } else {
+                    image
+                };
+                check_replay_base(log, image)?;
+                if names(predecessor, image) == Some(false)
+                    || matches!(predecessor, Predecessor::Segment { end, chain, .. } if *end == image.through && *chain != image.chain())
+                {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 if mode == WalkMode::WriterRecovery {
@@ -316,8 +354,12 @@ impl Withdrawn {
 /// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position.
 pub(crate) fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
-        Predecessor::Root { digest, through, .. } if *through == image.through => Some(root_digest(&image.root) == *digest),
-        Predecessor::Checkpoint(checkpoint) if checkpoint.through == image.through => Some(checkpoint.names(&image.root)),
+        Predecessor::Root { digest, through, chain, basis } if *through == image.through => {
+            Some(root_digest(&image.root) == *digest && *chain == image.chain() && basis == &image.basis)
+        }
+        Predecessor::Checkpoint(checkpoint) if checkpoint.through == image.through => {
+            Some(checkpoint.names(&image.root) && image.basis.checkpoint().is_some_and(|cp| cp.reference() == checkpoint.reference()))
+        }
         _ => None,
     }
 }
