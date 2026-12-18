@@ -275,27 +275,119 @@ impl JoinedPartnerSpec {
             && self.max_total_partner_rows > 0
     }
 
-    /// Minimal projection fetched during `PartnerRows` seeding: `Projection::All` for
-    /// `Inner`/`Left` (which return full right partner rows), or minimal key/order/filter
-    /// columns for `Semi`/`Anti` (which store only zero-payload markers).
-    pub fn partner_seed_projection(&self) -> Projection {
+    fn columns(&self) -> RankedColumns {
         match self.mode {
-            JoinedMode::Inner | JoinedMode::Left => Projection::All,
+            JoinedMode::Inner | JoinedMode::Left => RankedColumns::new(&Projection::All),
             JoinedMode::Semi | JoinedMode::Anti => {
-                let mut cols = BTreeSet::new();
-                if let Some(filter) = self.predicate.row_filter() {
-                    collect_filter_fields(filter, &mut cols);
-                }
-                if let Some(field) = self.right_key_column.declared_field() {
-                    cols.insert(field.to_owned());
-                }
-                for key in &self.right_order {
-                    if let Column::Field(name) = &key.column {
-                        cols.insert(name.clone());
+                // The index retains keys and keysets, but the row payload is a marker.
+                let mut columns = RankedColumns::new(&Projection::Columns(BTreeSet::new()));
+                columns.include_filter(&self.predicate);
+                if let Projection::Columns(fetch) = &mut columns.fetch {
+                    if let Some(field) = self.right_key_column.declared_field() {
+                        fetch.insert(field.to_owned());
+                    }
+                    for key in &self.right_order {
+                        if let Column::Field(name) = &key.column {
+                            fetch.insert(name.clone());
+                        }
                     }
                 }
-                Projection::Columns(cols)
+                columns
             }
+        }
+    }
+}
+
+/// Physical row payload at each phase. Row identity, origin, score, and
+/// ordered partner keys are separate from these columns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedColumns {
+    pub fetch: Projection,
+    pub retained: Projection,
+    /// Completed answer. A guard-only left intermediate also needs its join key.
+    pub output: Projection,
+}
+
+impl RankedColumns {
+    fn new(output: &Projection) -> Self {
+        Self { fetch: output.clone(), retained: output.clone(), output: output.clone() }
+    }
+
+    fn include_filter(&mut self, predicate: &Predicate) {
+        if let Projection::Columns(fetch) = &mut self.fetch
+            && let Some(filter) = predicate.row_filter()
+        {
+            collect_filter_fields(filter, fetch);
+        }
+    }
+
+    fn retain(&mut self, field: &str) {
+        for projection in [&mut self.fetch, &mut self.retained] {
+            if let Projection::Columns(names) = projection {
+                names.insert(field.to_owned());
+            }
+        }
+    }
+}
+
+/// One physical change interest. A self-join shares a feed but keeps distinct
+/// indexed reads and payloads for the two roles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedSourceRequirements {
+    pub coverage: Predicate,
+    pub ranked: Option<RankedColumns>,
+    pub partner: Option<RankedColumns>,
+}
+
+impl RankedSourceRequirements {
+    /// Both sides of a change must support every role on this table.
+    pub fn change_projection(&self) -> Projection {
+        let mut names = BTreeSet::new();
+        for columns in self.ranked.iter().chain(&self.partner) {
+            match &columns.fetch {
+                Projection::All => return Projection::All,
+                Projection::Columns(fields) => names.extend(fields.iter().cloned()),
+                Projection::Expiry => return Projection::Expiry,
+            }
+        }
+        Projection::Columns(names)
+    }
+}
+
+fn include_source<'a>(
+    sources: &'a mut BTreeMap<TableName, RankedSourceRequirements>,
+    predicate: &Predicate,
+    filter: Option<&Filter>,
+) -> Result<&'a mut RankedSourceRequirements, RefillReason> {
+    use std::collections::btree_map::Entry;
+    match sources.entry(predicate.table.clone()) {
+        Entry::Vacant(slot) => Ok(slot.insert(RankedSourceRequirements {
+            coverage: Predicate {
+                table: predicate.table.clone(),
+                places: predicate.places.clone(),
+                families: predicate.families.clone(),
+                valid: predicate.valid,
+                filter: filter.cloned(),
+            },
+            ranked: None,
+            partner: None,
+        })),
+        Entry::Occupied(slot) => {
+            let source = slot.into_mut();
+            let coverage = &mut source.coverage;
+            // Do not turn two differently scoped filters into a cross product.
+            if coverage.places != predicate.places || coverage.families != predicate.families
+                || coverage.valid != predicate.valid
+            {
+                return Err(RefillReason::InvalidSeed);
+            }
+            if coverage.filter.as_ref() != filter {
+                coverage.filter = match (coverage.filter.take(), filter) {
+                    (Some(existing), Some(other)) => Some(Filter::Or(vec![existing, other.clone()])),
+                    _ => None,
+                };
+            }
+            Ok(source)
         }
     }
 }
@@ -517,173 +609,67 @@ impl RankedStateSpec {
         }
     }
 
-    pub fn output_projection(&self) -> &Projection {
-        &self.ranked_projection().output
+    /// One plan for indexed seed/refill and ordered change delivery. Only the
+    /// scoring query filters text hits. Corpus changes cover the entire scope.
+    pub fn requirements(&self) -> Result<BTreeMap<TableName, RankedSourceRequirements>, RefillReason> {
+        self.validate()?;
+        let mut sources = BTreeMap::new();
+        self.collect_requirements(&mut sources)?;
+        Ok(sources)
     }
 
-    pub fn output_projection_for_table(&self, table: &TableName) -> &Projection {
-        self.ranked_projection().output_for_table(table)
-    }
-
-    /// Minimal projection fetched from Store during seeding/refill for `leg_index`
-    /// (`output(T) ∪ filter(leg) ∪ scoring(leg) ∪ ceilings(T) ∪ join_key(T)`).
-    pub fn fetch_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
-        self.fetch_projection_with_extra(leg_index, None)
-    }
-
-    /// Alias of [`Self::fetch_projection_for_leg`] retained for compatibility.
-    pub fn effective_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
-        self.fetch_projection_for_leg(leg_index)
-    }
-
-    /// Minimal projection retained in RAM after scoring and filtering for `leg_index`
-    /// (`output(T) ∪ ceilings(T) ∪ join_key(T)`). Drops scoring columns (vectors, text
-    /// bodies, geometries) and filter columns unless also needed by output, cross-leg
-    /// ceilings, or join keys.
-    pub fn retained_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
-        self.retained_projection_with_extra(leg_index, None)
-    }
-
-    /// Minimal retained projection for one table `T` across all legs targeting `T`.
-    pub fn retained_projection_for_table(&self, table: &TableName) -> Projection {
-        self.retained_projection_for_table_with_extra(table, None)
-    }
-
-    fn fetch_projection_with_extra(
+    fn collect_requirements(
         &self,
-        leg_index: usize,
-        extra_field: Option<&str>,
-    ) -> Option<Projection> {
+        sources: &mut BTreeMap<TableName, RankedSourceRequirements>,
+    ) -> Result<(), RefillReason> {
+        let mut add = |predicate: &Predicate, field: &str, filter: Option<&Filter>, ceiling: Option<F64>| {
+            let source = include_source(sources, predicate, filter)?;
+            let columns = source.ranked.get_or_insert_with(|| {
+                RankedColumns::new(self.ranked_projection().output_for_table(&predicate.table))
+            });
+            columns.include_filter(predicate);
+            if let Projection::Columns(fetch) = &mut columns.fetch {
+                fetch.insert(field.to_owned());
+            }
+            if ceiling.is_some() {
+                columns.retain(field);
+            }
+            Ok::<_, RefillReason>(())
+        };
         match self {
-            Self::Spatial { leg, projection, .. } if leg_index == 0 => {
-                Some(build_effective_projection(
-                    projection.output_for_table(&leg.predicate.table),
-                    std::iter::once(&leg.predicate),
-                    [leg.column.as_str()].into_iter().chain(extra_field),
-                ))
+            Self::Spatial { leg, .. } => {
+                add(&leg.predicate, &leg.column, leg.predicate.row_filter(), None)?;
             }
-            Self::Vector { leg, projection, .. } if leg_index == 0 => {
-                Some(build_effective_projection(
-                    projection.output_for_table(&leg.predicate.table),
-                    std::iter::once(&leg.predicate),
-                    [leg.column.as_str()].into_iter().chain(extra_field),
-                ))
+            Self::Vector { leg, .. } => {
+                add(&leg.predicate, &leg.column, leg.predicate.row_filter(), None)?;
             }
-            Self::Text { leg, projection, .. } if leg_index == 0 => {
-                Some(build_effective_projection(
-                    projection.output_for_table(&leg.predicate.table),
-                    std::iter::once(&leg.predicate),
-                    [leg.column.as_str()].into_iter().chain(extra_field),
-                ))
+            Self::Text { leg, .. } => {
+                add(&leg.predicate, &leg.column, None, None)?;
             }
-            Self::Fused { legs, projection, .. } => {
-                let target_table = &legs.get(leg_index)?.predicate().table;
-                let same_table_legs: Vec<&FusedLegSpec> = legs
-                    .iter()
-                    .filter(|leg| &leg.predicate().table == target_table)
-                    .collect();
-                let predicates = same_table_legs.iter().map(|leg| leg.predicate());
-                let columns = same_table_legs
-                    .iter()
-                    .map(|leg| match &leg.kind {
-                        FusedLegSpecKind::Vector(v) => v.column.as_str(),
-                        FusedLegSpecKind::Text(t) => t.column.as_str(),
-                    })
-                    .chain(extra_field);
-                Some(build_effective_projection(
-                    projection.output_for_table(target_table),
-                    predicates,
-                    columns,
-                ))
-            }
-            Self::Joined { left, partner } => {
-                left.fetch_projection_with_extra(leg_index, partner.left_key_column.declared_field())
-            }
-            _ => None,
-        }
-    }
-
-    fn retained_projection_with_extra(
-        &self,
-        leg_index: usize,
-        extra_field: Option<&str>,
-    ) -> Option<Projection> {
-        match self {
-            Self::Spatial { leg, projection, .. } if leg_index == 0 => Some(
-                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
-            ),
-            Self::Vector { leg, projection, .. } if leg_index == 0 => Some(
-                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
-            ),
-            Self::Text { leg, projection, .. } if leg_index == 0 => Some(
-                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
-            ),
-            Self::Fused { legs, .. } => {
-                let target_table = &legs.get(leg_index)?.predicate().table;
-                Some(self.retained_projection_for_table_with_extra(target_table, extra_field))
-            }
-            Self::Joined { left, partner } => {
-                left.retained_projection_with_extra(leg_index, partner.left_key_column.declared_field())
-            }
-            _ => None,
-        }
-    }
-
-    fn retained_projection_for_table_with_extra(
-        &self,
-        table: &TableName,
-        extra_field: Option<&str>,
-    ) -> Projection {
-        match self {
-            Self::Spatial { projection, .. }
-            | Self::Vector { projection, .. }
-            | Self::Text { projection, .. } => {
-                build_retained_projection(projection.output_for_table(table), extra_field)
-            }
-            Self::Fused { legs, projection, .. } => {
-                let ceiling_cols = legs.iter().filter_map(|leg| match &leg.kind {
-                    FusedLegSpecKind::Vector(v)
-                        if &v.predicate.table == table && v.within.is_some() =>
-                    {
-                        Some(v.column.as_str())
-                    }
-                    _ => None,
-                });
-                build_retained_projection(
-                    projection.output_for_table(table),
-                    ceiling_cols.chain(extra_field),
-                )
-            }
-            Self::Joined { left, partner } => left.retained_projection_for_table_with_extra(
-                table,
-                partner.left_key_column.declared_field(),
-            ),
-        }
-    }
-
-    /// Every `(table, places)` selected by this ranked spec (including the joined partner table).
-    /// Useful for constructing feed subscriptions (`sys.catalog` should be added by the caller).
-    pub fn watched_predicates(&self) -> Vec<&Predicate> {
-        let mut out = Vec::new();
-        self.collect_predicates(&mut out);
-        out
-    }
-
-    fn collect_predicates<'a>(&'a self, out: &mut Vec<&'a Predicate>) {
-        match self {
-            Self::Spatial { leg, .. } => out.push(&leg.predicate),
-            Self::Vector { leg, .. } => out.push(&leg.predicate),
-            Self::Text { leg, .. } => out.push(&leg.predicate),
             Self::Fused { legs, .. } => {
                 for leg in legs {
-                    out.push(leg.predicate());
+                    match &leg.kind {
+                        FusedLegSpecKind::Vector(v) => {
+                            add(&v.predicate, &v.column, v.predicate.row_filter(), v.within)?;
+                        }
+                        FusedLegSpecKind::Text(t) => {
+                            add(&t.predicate, &t.column, None, None)?;
+                        }
+                    }
                 }
             }
             Self::Joined { left, partner } => {
-                left.collect_predicates(out);
-                out.push(&partner.predicate);
+                left.collect_requirements(sources)?;
+                if let Some(key) = partner.left_key_column.declared_field() {
+                    for columns in sources.values_mut().filter_map(|s| s.ranked.as_mut()) {
+                        columns.retain(key);
+                    }
+                }
+                include_source(sources, &partner.predicate, partner.predicate.row_filter())?.partner =
+                    Some(partner.columns());
             }
         }
+        Ok(())
     }
 }
 
@@ -780,6 +766,7 @@ enum SeedLegState {
     },
     PartnerRows {
         partner: JoinedPartnerSpec,
+        fetch_projection: Projection,
         after: Option<Keyset>,
         pages_fetched: usize,
         cached_keys: BTreeSet<Value>,
@@ -934,7 +921,7 @@ impl SeedLegState {
                     section_after: None,
                 },
             ),
-            Self::PartnerRows { partner, after, cached_keys, by_row, .. } => {
+            Self::PartnerRows { partner, fetch_projection, after, cached_keys, by_row, .. } => {
                 let predicate = build_partner_seed_predicate(partner, cached_keys)
                     .expect("PartnerRows cached keys validated during describe");
                 let remaining = partner
@@ -948,7 +935,7 @@ impl SeedLegState {
                     Query {
                         predicate,
                         shape: Shape::Rows {
-                            project: partner.partner_seed_projection(),
+                            project: fetch_projection.clone(),
                             order: partner.right_order.clone(),
                             limit,
                             after: after.clone(),
@@ -974,9 +961,9 @@ pub struct RankedSeedSession {
 
 impl RankedSeedSession {
     pub fn new(spec: RankedStateSpec, max_bytes: u64) -> Result<Self, RefillReason> {
-        spec.validate()?;
+        let requirements = spec.requirements()?;
         let mut legs = Vec::new();
-        build_seed_legs(&spec, None, &mut legs)?;
+        build_seed_legs(&spec, &requirements, &mut legs)?;
         Ok(Self { spec, max_bytes, retained_bytes: 0, shared_rows: BTreeMap::new(), legs })
     }
 
@@ -1145,7 +1132,8 @@ impl RankedSeedSession {
                 sum_bytes(&[text_bytes(leg)?, projection_bytes(fetch_projection)?])?,
             SeedLegState::PartnerDescribe { partner, .. } =>
                 sum_bytes(&[partner.predicate.table.name.len() as u64, partner.predicate.table.schema.len() as u64])?,
-            SeedLegState::PartnerRows { partner, .. } => times(partner_bytes(partner)?, 2)?,
+            SeedLegState::PartnerRows { partner, fetch_projection, .. } =>
+                sum_bytes(&[times(partner_bytes(partner)?, 2)?, projection_bytes(fetch_projection)?])?,
         };
         match self.legs.iter().find(|leg| !leg.is_done()) {
             Some(SeedLegState::PartnerRows { cached_keys, after, .. }) => {
@@ -2601,9 +2589,9 @@ fn ingest_describe_inner(
     {
         return Err(RefillReason::IndexVersionChanged);
     }
-    if partner.supports_partner_repair()
+    if let Some(SeedLegState::PartnerRows { fetch_projection, .. }) = after_describe.first()
         && (check_order(&partner.right_order, &described.def).is_err()
-            || partner.partner_seed_projection().check(&described.def).is_err())
+            || fetch_projection.check(&described.def).is_err())
     {
         return Err(RefillReason::IndexVersionChanged);
     }
@@ -2667,6 +2655,7 @@ fn ingest_partner_rows_inner(
         partner_retained_bytes,
         partner_complete,
         done,
+        ..
     } = leg
     else {
         return Err(RefillReason::InvalidSeed);
@@ -3227,46 +3216,6 @@ fn validate_text_leg(leg: &TextLegSpec) -> Result<(), RefillReason> {
     Ok(())
 }
 
-fn build_effective_projection<'a>(
-    output: &Projection,
-    predicates: impl IntoIterator<Item = &'a Predicate>,
-    extra_columns: impl IntoIterator<Item = &'a str>,
-) -> Projection {
-    match output {
-        Projection::All => Projection::All,
-        Projection::Expiry => Projection::Expiry,
-        Projection::Columns(cols) => {
-            let mut needed = cols.clone();
-            for predicate in predicates {
-                if let Some(filter) = predicate.row_filter() {
-                    collect_filter_fields(filter, &mut needed);
-                }
-            }
-            for col in extra_columns {
-                needed.insert(col.to_owned());
-            }
-            Projection::Columns(needed)
-        }
-    }
-}
-
-fn build_retained_projection<'a>(
-    output: &Projection,
-    extra_columns: impl IntoIterator<Item = &'a str>,
-) -> Projection {
-    match output {
-        Projection::All => Projection::All,
-        Projection::Expiry => Projection::Expiry,
-        Projection::Columns(cols) => {
-            let mut needed = cols.clone();
-            for col in extra_columns {
-                needed.insert(col.to_owned());
-            }
-            Projection::Columns(needed)
-        }
-    }
-}
-
 fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32, RefillReason> {
     let need = limit
         .checked_add(lookahead)
@@ -3277,19 +3226,21 @@ fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32
 
 fn build_seed_legs(
     spec: &RankedStateSpec,
-    extra_field: Option<&str>,
+    requirements: &BTreeMap<TableName, RankedSourceRequirements>,
     out: &mut Vec<SeedLegState>,
 ) -> Result<(), RefillReason> {
+    let ranked = |predicate: &Predicate| {
+        requirements.get(&predicate.table)
+            .and_then(|source| source.ranked.as_ref())
+            .ok_or(RefillReason::InvalidSeed)
+    };
     match spec {
         RankedStateSpec::Spatial { leg, limit, lookahead, .. } => {
             let scorer = SpatialRowScorer::new(&leg.area, &leg.column)
                 .map_err(|_| RefillReason::InvalidSeed)?;
-            let fetch_projection = spec
-                .fetch_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
-            let retained_projection = spec
-                .retained_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
+            let columns = ranked(&leg.predicate)?;
+            let fetch_projection = columns.fetch.clone();
+            let retained_projection = columns.retained.clone();
             let page_limit = page_limit_for(*limit, *lookahead, MAX_ANSWER_ROWS as usize)?;
             out.push(SeedLegState::Spatial {
                 leg: leg.clone(),
@@ -3311,12 +3262,9 @@ fn build_seed_legs(
             Ok(())
         }
         RankedStateSpec::Vector { leg, limit, lookahead, .. } => {
-            let fetch_projection = spec
-                .fetch_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
-            let retained_projection = spec
-                .retained_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
+            let columns = ranked(&leg.predicate)?;
+            let fetch_projection = columns.fetch.clone();
+            let retained_projection = columns.retained.clone();
             let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
             out.push(SeedLegState::Vector {
                 query_f32: leg.query_vector.iter().map(|c| c.0).collect(),
@@ -3343,12 +3291,9 @@ fn build_seed_legs(
             let query = TextQuery::analyzed(leg.analyzer.0, &leg.query_text)
                 .map_err(|_| RefillReason::InvalidSeed)?;
             let terms = TextTermSpec::from_query(&query).ok_or(RefillReason::InvalidSeed)?;
-            let fetch_projection = spec
-                .fetch_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
-            let retained_projection = spec
-                .retained_projection_with_extra(0, extra_field)
-                .ok_or(RefillReason::InvalidSeed)?;
+            let columns = ranked(&leg.predicate)?;
+            let fetch_projection = columns.fetch.clone();
+            let retained_projection = columns.retained.clone();
             let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
             out.push(SeedLegState::Text {
                 leg: leg.clone(),
@@ -3375,13 +3320,10 @@ fn build_seed_legs(
         }
         RankedStateSpec::Fused { legs, lookahead, .. } => {
             let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
-            for (idx, leg) in legs.iter().enumerate() {
-                let fetch_projection = spec
-                    .fetch_projection_with_extra(idx, extra_field)
-                    .ok_or(RefillReason::InvalidSeed)?;
-                let retained_projection = spec
-                    .retained_projection_with_extra(idx, extra_field)
-                    .ok_or(RefillReason::InvalidSeed)?;
+            for leg in legs {
+                let columns = ranked(leg.predicate())?;
+                let fetch_projection = columns.fetch.clone();
+                let retained_projection = columns.retained.clone();
                 match &leg.kind {
                     FusedLegSpecKind::Vector(v) => out.push(SeedLegState::Vector {
                         query_f32: v.query_vector.iter().map(|c| c.0).collect(),
@@ -3434,15 +3376,19 @@ fn build_seed_legs(
             Ok(())
         }
         RankedStateSpec::Joined { left, partner } => {
-            build_seed_legs(left, partner.left_key_column.declared_field(), out)?;
+            build_seed_legs(left, requirements, out)?;
             out.push(SeedLegState::PartnerDescribe {
                 partner: partner.clone(),
                 version: None,
                 done: false,
             });
             if partner.supports_partner_repair() {
+                let columns = requirements.get(&partner.predicate.table)
+                    .and_then(|source| source.partner.as_ref())
+                    .ok_or(RefillReason::InvalidSeed)?;
                 out.push(SeedLegState::PartnerRows {
                     partner: partner.clone(),
+                    fetch_projection: columns.fetch.clone(),
                     after: None,
                     pages_fetched: 0,
                     cached_keys: BTreeSet::new(),
@@ -4915,6 +4861,70 @@ mod tests {
     }
 
     #[test]
+    fn one_change_interest_preserves_both_filtered_roles_of_a_self_join() {
+        let left_filter = Filter::IsNull(Column::Field("archived".into()));
+        let right_filter = Filter::IsNull(Column::Field("closed".into()));
+        let mut spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: VectorLegSpec {
+                    predicate: pred("docs", &["east"], Some(left_filter.clone())),
+                    index: "by_vec".into(),
+                    column: "vec".into(),
+                    query_vector: vec![F32(1.0), F32(0.0)],
+                    within: Some(F64(0.5)),
+                    tracks_counters: true,
+                },
+                limit: 1,
+                lookahead: 2,
+                projection: RankedProjection::columns_with_origin(["title".into()].into(), false),
+            }),
+            partner: JoinedPartnerSpec {
+                predicate: pred("docs", &["east"], Some(right_filter.clone())),
+                left_key_column: JoinKeyColumn::Field("owner".into()),
+                right_key_column: JoinKeyColumn::Field("key".into()),
+                right_index: Some("by_key".into()),
+                mode: JoinedMode::Semi,
+                right_order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }],
+                pair_limit: 2,
+                max_partner_fanout_per_key: 4,
+                max_total_partner_rows: 8,
+            },
+        };
+        let fields = |names: &[&str]| Projection::Columns(names.iter().map(|n| n.to_string()).collect());
+        for mode in [JoinedMode::Semi, JoinedMode::Anti, JoinedMode::Inner, JoinedMode::Left] {
+            let RankedStateSpec::Joined { partner, .. } = &mut spec else { unreachable!() };
+            partner.mode = mode;
+            let sources = spec.requirements().unwrap();
+            assert_eq!(sources.len(), 1);
+            let source = &sources[&table("docs")];
+            assert_eq!(source.coverage, pred("docs", &["east"], Some(Filter::Or(vec![
+                left_filter.clone(), right_filter.clone(),
+            ]))));
+            let left = source.ranked.as_ref().unwrap();
+            assert_eq!(left.fetch, fields(&["title", "archived", "vec", "owner"]));
+            assert_eq!(left.retained, fields(&["title", "owner"]));
+            assert_eq!(left.output, fields(&["title"]));
+            let right = source.partner.as_ref().unwrap();
+            match mode {
+                JoinedMode::Semi | JoinedMode::Anti => {
+                    assert_eq!(right.fetch, fields(&["closed", "key", "seq"]));
+                    assert_eq!(right.retained, fields(&[]));
+                    assert_eq!(right.output, fields(&[]));
+                    assert_eq!(source.change_projection(), fields(&[
+                        "title", "archived", "vec", "owner", "closed", "key", "seq",
+                    ]));
+                }
+                JoinedMode::Inner | JoinedMode::Left => {
+                    assert_eq!(right.fetch, Projection::All);
+                    assert_eq!(right.retained, Projection::All);
+                    assert_eq!(right.output, Projection::All);
+                    assert_eq!(source.change_projection(), Projection::All);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn minimal_projection_excludes_wide_blobs_and_unifies_shared_fused_table() {
         let p = pred(
             "docs",
@@ -4954,10 +4964,30 @@ mod tests {
             require_all: false,
             projection: RankedProjection::columns(BTreeSet::from(["title".to_owned()])),
         };
-        let p0 = spec.effective_projection_for_leg(0).unwrap();
-        let p1 = spec.effective_projection_for_leg(1).unwrap();
-        // Both legs on `app.docs` get the identical minimal union (no `blob` column, no Projection::All).
-        assert_eq!(p0, p1);
+        let sources = spec.requirements().unwrap();
+        assert_eq!(sources.len(), 1);
+        let source = &sources[&table("docs")];
+        assert_eq!(source.coverage, pred("docs", &["p1"], None));
+        let columns = source.ranked.as_ref().unwrap();
+        let p0 = source.change_projection();
+        assert_eq!(p0, columns.fetch);
+        assert_eq!(columns.retained, Projection::Columns(["title".into(), "emb".into()].into()));
+        assert_eq!(columns.output, Projection::Columns(["title".into()].into()));
+        {
+            let session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+            let [SeedLegState::Vector { fetch_projection: a, retained_projection: ra, .. },
+                SeedLegState::Text { fetch_projection: b, retained_projection: rb, .. }] =
+                session.legs.as_slice() else { panic!("expected both components") };
+            assert_eq!(a, &p0);
+            assert_eq!(b, a);
+            assert_eq!(ra, &columns.retained);
+            assert_eq!(rb, ra);
+        }
+        let mut split = spec.clone();
+        let RankedStateSpec::Fused { legs, .. } = &mut split else { unreachable!() };
+        let FusedLegSpecKind::Text(t) = &mut legs[1].kind else { unreachable!() };
+        t.predicate.places.insert(b"outside".to_vec());
+        assert_eq!(split.requirements(), Err(RefillReason::InvalidSeed));
         assert_eq!(
             p0,
             Projection::Columns(BTreeSet::from([
@@ -5697,8 +5727,11 @@ mod tests {
             ),
         };
         // Fetch projection includes output + filter + scoring; retained projection keeps ONLY output!
+        let sources = spec_no_origin.requirements().unwrap();
+        let source = &sources[&table("docs")];
+        assert_eq!(source.coverage, p);
         assert_eq!(
-            spec_no_origin.fetch_projection_for_leg(0).unwrap(),
+            source.change_projection(),
             Projection::Columns(BTreeSet::from([
                 "title".to_owned(),
                 "tag".to_owned(),
@@ -5706,7 +5739,7 @@ mod tests {
             ])),
         );
         assert_eq!(
-            spec_no_origin.retained_projection_for_leg(0).unwrap(),
+            source.ranked.as_ref().unwrap().retained,
             Projection::Columns(BTreeSet::from(["title".to_owned()])),
         );
 
@@ -5827,21 +5860,22 @@ mod tests {
             require_all: false,
             projection: RankedProjection::per_table(per_table, false),
         };
+        let sources = multi_spec.requirements().unwrap();
         // Table A requests ONLY table A's columns; Table B requests ONLY table B's columns!
         assert_eq!(
-            multi_spec.fetch_projection_for_leg(0).unwrap(),
+            sources[&table("articles")].change_projection(),
             Projection::Columns(BTreeSet::from(["headline".to_owned(), "emb_a".to_owned()])),
         );
         assert_eq!(
-            multi_spec.fetch_projection_for_leg(1).unwrap(),
+            sources[&table("notes")].change_projection(),
             Projection::Columns(BTreeSet::from(["label".to_owned(), "body_b".to_owned()])),
         );
         assert_eq!(
-            multi_spec.retained_projection_for_leg(0).unwrap(),
+            sources[&table("articles")].ranked.as_ref().unwrap().retained,
             Projection::Columns(BTreeSet::from(["headline".to_owned()])),
         );
         assert_eq!(
-            multi_spec.retained_projection_for_leg(1).unwrap(),
+            sources[&table("notes")].ranked.as_ref().unwrap().retained,
             Projection::Columns(BTreeSet::from(["label".to_owned()])),
         );
 
@@ -5977,8 +6011,12 @@ mod tests {
             partner,
         };
         // Retained left projection keeps ONLY output `title` + join key `head_id` (drops `emb`!).
+        let sources = spec.requirements().unwrap();
+        let left = sources[&table("chunks")].ranked.as_ref().unwrap();
+        assert_eq!(left.output, Projection::Columns(["title".into()].into()));
+        assert_eq!(sources[&table("heads")].change_projection(), Projection::All);
         assert_eq!(
-            spec.retained_projection_for_leg(0).unwrap(),
+            left.retained,
             Projection::Columns(BTreeSet::from(["title".to_owned(), "head_id".to_owned()])),
         );
 
@@ -6053,6 +6091,11 @@ mod tests {
             meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
         }, Some(vec_served)).unwrap();
         prefix.ingest_describe(1, &described).unwrap();
+        let RankedSeedStep::Read { query, .. } = prefix.next_step() else { panic!("partner probe") };
+        let seller = &sources[&table("heads")];
+        assert_eq!(seller.coverage, pred("heads", &["p1"], None));
+        assert!(query.predicate.filter.is_some());
+        assert!(matches!(query.shape, Shape::Rows { project: Projection::All, .. }));
         prefix.ingest_partner_rows(2, vec![
             (p_row2.clone(), origin(2)), (p_row1.clone(), origin(3)),
         ], None, |_| true).unwrap();

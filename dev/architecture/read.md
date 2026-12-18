@@ -1138,8 +1138,20 @@ Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or
 
 ### Maintained exact ranked state and bounded joined partner repair
 
-`rtdb_typed::maintained::ranked_state::MaintainedRankedState` separates fetch, retained, and output projections per table across exact spatial, vector, text, fused, and joined ranked watches.
-Fetch projections include only output, filter, scoring, cross-leg vector ceiling, and join-key columns; retained storage drops scoring and filter columns immediately after scoring and filtering, shares one `Arc<RankedEntry<Row>>` per `(table, id, place)` across same-table fused legs with pointer-deduplicated byte accounting (`MaintainedExactFusedTopK::retained_bytes_dedup_checked`), and strips ceiling and join-key columns at snapshot while omitting commit origin from answer fingerprints when `_pos` is unpicked.
+[`RankedStateSpec::requirements`](../../rust/crates/typed/src/maintained/ranked_state.rs) derives one change interest per physical table and separate ranked and partner payloads for indexed reads.
+The caller must admit the required scope before opening the feed or reading a page.
+Repeated roles must agree on places, families and valid time.
+Their filters combine by disjunction, and a text leg requires the whole admitted corpus before hit filtering.
+Spatial and vector interests retain their row predicates.
+A partner interest includes matching keys beyond those probed by the seed.
+Seed and refill use the same ranked fetch columns, including every scoring and filter input of repeated legs on that table.
+An indexed partner probe adds the resident key restriction and uses the partner fetch columns.
+Change images cover the union of both roles, so a full right row can widen a self-join feed without widening another source.
+Inner and left joins need full partner rows, while semi and anti joins fetch filter, join and order fields and store markers with index keys.
+After scoring, ranked payloads retain output, fused vector ceilings and hidden left keys.
+Same-table legs share one `Arc<RankedEntry<Row>>` per `(table, id, place)` with pointer-deduplicated byte accounting.
+Complete snapshots strip private fields, while a guard-only left intermediate keeps the key for the caller's right probe.
+The ranked projection separately records whether origin participates in the answer fingerprint.
 `MaintainedRankedJoinState` maintains a bounded partner index keyed by `(join_key, right_keyset)` and `(id, place)` for complete untruncated left rankings across `Inner`, `Left`, `Semi`, and `Anti` modes (`Semi`/`Anti` store zero-payload markers), distinguishing proven quiet mutations, in-place local partner repair, bounded refill on uncached left join keys (`RefillReason::PartnerKeyUncached`), mandatory rebaseline (`PartnerMutation`, `MissingPriorImage`, `MemoryBound`, `IndexVersionChanged`), and honest guard-only fallback when partner fanout or pagination bounds are exceeded.
 
 ### Disaggregated stateless analytical readers
