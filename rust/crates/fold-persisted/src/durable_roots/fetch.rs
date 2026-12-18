@@ -193,7 +193,7 @@ async fn stored(store: &UnitStore, db: &DbRef, digest: &Digest32) -> Result<Opti
     keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
     for key in keys {
         let image = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::decode(&bytes)?.image()?,
+            Ok(bytes) => RootObject::stored(id, &key, &bytes)?,
             // Collected since the listing.
             Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),

@@ -164,7 +164,7 @@ impl ChildBasis {
     }
 
     async fn registered(&self, store: &UnitStore) -> Result<RegisteredRetainedRoot> {
-        RegisteredRetainedRoot::require(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await
+        RegisteredRetainedRoot::require(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await?.at_checkpoint(&self.parent)
     }
 
     pub(super) fn cut(&self) -> ForkCut {
@@ -716,7 +716,7 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
             let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.root)).await?;
-            if root_digest(&image.root) != durable.root {
+            if root_digest(&image.root) != durable.root || image.chain() != durable.chain || image.last_masking != durable.last_masking {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
@@ -772,6 +772,7 @@ impl Forks<'_> {
     async fn fork_over(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
     ) -> Result<(PinnedRoot, Option<(Version, Timestamp)>, Vec<AppliedClosure>)> {
+        let registered = registered.at_checkpoint(image.basis.checkpoint().ok_or_else(unrooted)?)?;
         let root = registered.bind(image)?;
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
@@ -794,8 +795,8 @@ impl Forks<'_> {
             {
                 return Err(Anomaly::gone("The fork parent has been disposed"));
             }
-            let (cap, exact, window) = self.fork_cut(registered, from, ceiling).await?;
             let (parent, owed) = self.root_checkpoint(registered).await?;
+            let (cap, exact, window) = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
             Ok(PinnedFork { parent, owed, cap, exact, window })
         }.await;
         if result.is_err() {

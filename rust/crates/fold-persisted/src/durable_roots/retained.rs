@@ -19,6 +19,15 @@ pub struct RegisteredRetainedRoot {
     database: Uuid,
     through: Lsn,
     digest: [u8; 32],
+    // A selected fork has stronger evidence than the catalog register alone.
+    reference: Option<Reference>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Reference {
+    root: [u8; 32],
+    chain: [u8; 32],
+    last_masking: Lsn,
 }
 
 impl RegisteredRetainedRoot {
@@ -28,7 +37,7 @@ impl RegisteredRetainedRoot {
         if register.is_some_and(|register| register.walked().any(|root| *root == target))
             || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
         {
-            return Ok(Self { database, through, digest });
+            return Ok(Self { database, through, digest, reference: None });
         }
         Err(unregistered())
     }
@@ -42,7 +51,7 @@ impl RegisteredRetainedRoot {
         if register.is_some_and(|register| register.root_published().any(|root| root == target))
             || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
         {
-            return Ok(Self { database, through, digest });
+            return Ok(Self { database, through, digest, reference: None });
         }
         Err(unregistered())
     }
@@ -71,7 +80,7 @@ impl RegisteredRetainedRoot {
     pub async fn newest_published(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
         let register = CollectionRecords::new(store).read_root_register(database).await?;
         Ok(register.and_then(|register| register.root_published().max())
-            .map(|(through, digest)| Self { database, through: Lsn(through), digest }))
+            .map(|(through, digest)| Self { database, through: Lsn(through), digest, reference: None }))
     }
 
     pub fn database(self) -> Uuid { self.database }
@@ -79,13 +88,33 @@ impl RegisteredRetainedRoot {
     /// The catalog publication's physical position and digest.
     pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
+    /// Resolve a fork by the root bytes it inherited even if a later publisher certified the same catalog.
+    pub fn at_checkpoint(self, checkpoint: &Checkpoint) -> Result<Self> {
+        if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
+            return Err(unregistered());
+        }
+        let reference = Reference { root: checkpoint.root, chain: checkpoint.chain, last_masking: checkpoint.last_masking };
+        if self.reference.is_some_and(|selected| selected != reference) {
+            return Err(unregistered());
+        }
+        Ok(Self { reference: Some(reference), ..self })
+    }
+
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let image = object_at(store, self.database, self.through, RootNamed::Catalog(self.digest)).await?;
+        let named = self.reference.map_or(RootNamed::Catalog(self.digest), |r| RootNamed::Object(r.root));
+        let image = object_at(store, self.database, self.through, named).await?;
         let root = self.bind(&image)?;
         Ok((image, root))
     }
 
     pub fn bind(self, image: &ColdImage) -> Result<RootRef> {
+        image.require_owner(self.database)?;
+        if let Some(reference) = self.reference
+            && !image.basis.checkpoint().is_some_and(|cp| cp.root == reference.root
+                && cp.chain == reference.chain && cp.last_masking == reference.last_masking)
+        {
+            return Err(unregistered());
+        }
         if let ColdRoot::Root(root) = image.decode()?
             && (root.root_publish.through, root.root_publish.root) == self.identity()
             && root.through == self.through
@@ -97,13 +126,7 @@ impl RegisteredRetainedRoot {
 
     /// Opens the logical frontier of the registered image named by a birth checkpoint.
     pub(super) async fn open_checkpoint_basis(self, store: &UnitStore, checkpoint: &Checkpoint) -> Result<OpenedBasis<ColdImage>> {
-        if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
-            return Err(unregistered());
-        }
-        let (image, root) = self.image(store).await?;
-        if !checkpoint.names(&image.root) {
-            return Err(unregistered());
-        }
+        let (image, root) = self.at_checkpoint(checkpoint)?.image(store).await?;
         let publish = root.root_publish;
         let head = Cut::new(self.database.into_bytes(), publish.frontier.0);
         let history = History::new(head, Version(publish.writer_history_floor), None);
@@ -172,11 +195,13 @@ impl RegisteredForkBirth {
         if self.fork.parent == self.database {
             return Err(unregistered());
         }
+        let RootBasis::Fork { parent, .. } = &self.image.basis else { return Err(unregistered()); };
         Ok(Some(RegisteredRetainedRoot {
             database: self.fork.parent,
             through: Lsn(self.fork.at),
             digest: self.fork.root,
-        }))
+            reference: None,
+        }.at_checkpoint(parent)?))
     }
 }
 
@@ -208,7 +233,7 @@ mod tests {
 
     #[test]
     fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
-        let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32] };
+        let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32], reference: None };
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),

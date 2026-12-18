@@ -422,7 +422,30 @@ impl RootObject {
 
     /// The root this object holds, decoded, with its basis.
     pub fn image(&self) -> Result<ColdImage> {
-        ColdImage::of(&ColdRoot::decode(&self.root)?, self.basis.clone())
+        let image = ColdImage::of(&ColdRoot::decode(&self.root)?, self.basis.clone())?;
+        if image.root != self.root {
+            return Err(malformed("a stored root is not its canonical encoding"));
+        }
+        Ok(image)
+    }
+
+    /// Check the outer object (including the basis) before exposing its inner reference.
+    pub fn stored(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<ColdImage> {
+        let image = Self::decode(bytes)?.image()?;
+        let root = image.decode()?;
+        if Some(root.object_position()) != root_key_position(db, key) {
+            return Err(malformed("a root object is named for another database or position"));
+        }
+        if matches!(root, ColdRoot::Root(_)) {
+            let digest = rtdb_value::ordered_hex::hex_bytes(&root_digest(bytes));
+            if key.as_str().rsplit('/').next() != Some(digest.as_str()) {
+                return Err(malformed("a root object's name disagrees with its contents"));
+            }
+            image.require_owner(db)?;
+        } else if key != birth_object_path(db)?.key() {
+            return Err(malformed("a birth image is stored under a publication key"));
+        }
+        Ok(image)
     }
 }
 
@@ -468,20 +491,43 @@ impl ColdImage {
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
     pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
         let (through, last_masking) = match (root, &basis) {
-            (ColdRoot::Root(root), _) => (root.through, root.last_masking),
+            (ColdRoot::Root(root), _) => (root.through, basis.checkpoint().map_or(root.last_masking, |cp| cp.last_masking)),
             (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty) => (Lsn(0), Lsn(0)),
-            (ColdRoot::Fork(_), RootBasis::Fork { parent, cap }) => {
+            (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
+                if parent.db.db.0 != fork.parent.as_u128() || *cap != parent.through || cap.0 != fork.at {
+                    return Err(malformed("a fork names another parent or physical cap"));
+                }
                 let logkeeper_contract::Cut { through, last_masking, .. } = fork_child(parent, *cap);
                 (through, last_masking)
             }
             _ => return Err(malformed("a birth root is not on its birth basis")),
         };
-        if let (ColdRoot::Root(root), RootBasis::Checkpoint(checkpoint)) = (root, &basis)
-            && checkpoint.through != root.through
-        {
-            return Err(malformed("a root's checkpoint is not at its through"));
+        let image = Self { root: root.encode()?, basis, through, last_masking };
+        image.check_reference(root)?;
+        Ok(image)
+    }
+
+    fn require_owner(&self, db: Uuid) -> Result<()> {
+        if self.basis.checkpoint().is_some_and(|cp| cp.db.db.0 != db.as_u128()) {
+            return Err(malformed("a checkpoint belongs to another database"));
         }
-        Ok(Self { root: root.encode()?, basis, through, last_masking })
+        Ok(())
+    }
+
+    fn check_reference(&self, root: &ColdRoot) -> Result<()> {
+        if let ColdRoot::Root(own) = root {
+            if own.through != self.through || self.last_masking < own.last_masking || self.last_masking > self.through {
+                return Err(malformed("the head disagrees with its root's cut or masking position"));
+            }
+            if let Some(cp) = self.basis.checkpoint()
+                && (!cp.names(&self.root) || cp.through != self.through || cp.last_masking != self.last_masking
+                    || (cp.last_masking != own.last_masking
+                        && matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. })))
+            {
+                return Err(malformed("the checkpoint disagrees with its root bytes, cut or masking position"));
+            }
+        }
+        Ok(())
     }
 
     /// The image a `Cold` head records.
@@ -493,14 +539,7 @@ impl ColdImage {
     /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
         let root = ColdRoot::decode(&self.root)?;
-        if let ColdRoot::Root(own) = &root {
-            if own.through != self.through {
-                return Err(malformed("the head's through is not its root's"));
-            }
-            if self.last_masking < own.last_masking {
-                return Err(malformed("the head's last masking is below its root's"));
-            }
-        }
+        self.check_reference(&root)?;
         Ok(root)
     }
 
@@ -1107,9 +1146,9 @@ async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(
             continue;
         };
         let root = image.root.clone();
-        if let Some(checkpoint) = carried_checkpoint(image, Lsn(through))? {
-            return Ok(Some((checkpoint, root)));
-        }
+        let checkpoint = carried_checkpoint(image, Lsn(through))?
+            .ok_or_else(|| malformed("an owned root has no checkpoint"))?;
+        return Ok(Some((checkpoint, root)));
     }
     Ok(None)
 }
@@ -1167,13 +1206,10 @@ async fn select_image(store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: 
             break;
         }
         let image = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::decode(&bytes)?.image()?,
+            Ok(bytes) => RootObject::stored(db, &key, &bytes)?,
             Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
             Err(error) => return Err(error.into()),
         };
-        if Some(image.decode()?.object_position()) != root_key_position(db, &key) {
-            return Err(malformed("a root object is named for another position"));
-        }
         if let Some(named) = named && !named.names(&image)? {
             continue;
         }
@@ -1195,7 +1231,7 @@ pub async fn object_keys_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result
 
 pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
     match store.read_object(birth_object_path(db)?.key(), ObjectRead::Whole).await {
-        Ok(bytes) => RootObject::decode(&bytes)?.image().map(Some),
+        Ok(bytes) => RootObject::stored(db, birth_object_path(db)?.key(), &bytes).map(Some),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -1253,7 +1289,7 @@ pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<
         Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(Some(0)),
         Err(error) => return Err(error.into()),
     };
-    Ok(Some(match RootObject::decode(&bytes)?.image()?.decode()? {
+    Ok(Some(match RootObject::stored(db, &oldest, &bytes)?.decode()? {
         ColdRoot::Root(root) => root.root_publish.through.0,
         ColdRoot::Fork(fork) => fork.at,
         ColdRoot::Empty { .. } | ColdRoot::Imported(_) => 0,
@@ -1266,7 +1302,7 @@ pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, 
         .map(|object| object.key).filter(|key| root_key_position(db, key).is_some()).collect();
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = RootObject::decode(&store.read_object(&key, ObjectRead::Whole).await?)?.image()?;
+        let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;
         objects.push((key, image));
     }
     objects.sort_by(|(a, left), (b, right)| publication_prefix(a).cmp(publication_prefix(b))
@@ -1477,18 +1513,19 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
         }
     }
 
+    let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
     let registered = retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+    let basis = registered.open_checkpoint_basis(store, parent).await?;
+    let frontier = basis.cut().version();
+    if basis.into_coverage().decode()?.owed() != fork.owed.as_slice() {
+        return Err(malformed("a fork changed the obligations of its parent checkpoint"));
+    }
     if let Some(image) = &fork.filtered && !matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
         return Ok(Version(image.position));
     }
     match fork.cut {
-        ForkCut::Head | ForkCut::DeclaredLoss { .. } => {
-            let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
-            let basis = registered.open_checkpoint_basis(store, parent).await?;
-            Ok(basis.cut().version())
-        }
+        ForkCut::Head | ForkCut::DeclaredLoss { .. } => Ok(frontier),
         ForkCut::Exact { position, .. } => Ok(Version(position)),
-
     }
 }
 
@@ -1905,7 +1942,8 @@ mod tests {
             ).await.unwrap();
             let mut wrong = checkpoint.clone();
             wrong.root = [4; 32];
-            assert_eq!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+            assert!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err()
+                .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
             let fork = ForkRoot {
                 parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
@@ -1961,6 +1999,43 @@ mod tests {
         fn certified(writer: &dyn LogWriter, root: &RootRef) -> Checkpoint {
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
             writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap()
+        }
+
+        #[tokio::test]
+        async fn fork_selection_survives_a_later_certification_of_the_same_catalog() {
+            use crate::durable_roots::retained::RegisteredRetainedRoot;
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _, writer) = seven_records(db).await;
+            let root = root_at(7, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(&store).write_root_register(db, 1, [(7, [3; 32])], None).await.unwrap();
+            let registered = RegisteredRetainedRoot::require(&store, db, Lsn(7), [3; 32]).await.unwrap();
+            let selected = registered.at_checkpoint(&checkpoint).unwrap();
+            let mut twin = root.clone();
+            twin.root_publish.writer_history_floor = 2;
+            publication::put_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
+            assert_eq!(registered.image(&store).await.unwrap().1, twin);
+            let (image, restored) = selected.image(&store).await.unwrap();
+            assert_eq!(restored, root);
+            let bytes = image.object().encode().unwrap();
+            let key = root_key(db, Lsn(7), 1, &bytes).unwrap();
+            let other = Uuid::from_u128(2);
+            let copied = root_key(other, Lsn(7), 1, &bytes).unwrap();
+            assert!(RootObject::stored(other, &copied, &bytes).is_err());
+            let mut altered = checkpoint.clone();
+            altered.chain[0] ^= 1;
+            assert!(registered.at_checkpoint(&altered).unwrap().image(&store).await.is_err());
+            let mut object = image.object();
+            object.basis = RootBasis::Checkpoint(Box::new(altered));
+            assert!(RootObject::stored(db, &key, &object.encode().unwrap()).is_err());
+            let changed_mask = Checkpoint { last_masking: Lsn(1), ..checkpoint.clone() };
+            assert!(ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(changed_mask))).is_err());
+            assert!(ColdImage::of(&ColdRoot::Root(twin), RootBasis::Checkpoint(Box::new(checkpoint))).is_err());
+            store.delete(&key).await.unwrap();
+            assert!(selected.image(&store).await.is_err());
         }
 
         /// What `durable_point` answers for a database with a checkpoint: its position and catalog.

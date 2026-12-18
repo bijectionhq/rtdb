@@ -112,6 +112,7 @@ pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image:
 }
 
 async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage) -> Result<()> {
+    image.require_owner(db)?;
     let bytes = image.object().encode()?;
     let root = root_object(db, image.through, epoch, &bytes)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)

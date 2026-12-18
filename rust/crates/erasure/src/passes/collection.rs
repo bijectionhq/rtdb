@@ -1339,7 +1339,7 @@ impl Reclamation<'_> {
                 Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
                 Err(error) => return Err(error.into()),
             };
-            if let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::decode(&bytes)?.image()?.decode()?
+            if let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::stored(db, key, &bytes)?.decode()?
                 && landed.contains(&(root.root_publish.through.0, root.root_publish.root))
             {
                 certifications.push(key.clone());
@@ -2012,7 +2012,7 @@ impl Reclamation<'_> {
             Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(match rtdb_fold_persisted::durable_roots::RootObject::decode(&bytes)?.image()?.decode()? {
+        Ok(match rtdb_fold_persisted::durable_roots::RootObject::stored(db, key, &bytes)?.decode()? {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
             | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => true,

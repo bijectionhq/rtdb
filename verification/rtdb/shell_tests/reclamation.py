@@ -837,7 +837,7 @@ class ReclamationShellTests(ShellCase):
         placed_law = "root object loading aborts on missing or corrupt roots"
         self.check_rejected_replacements(
             "reverse-birth", placed_law,
-            "let image = RootObject::decode(&store.read_object(&key, ObjectRead::Whole).await?)?.image()?;",
+            "let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;",
             ("let Ok(bytes) = store.read_object(&key, ObjectRead::Whole).await else { continue }; let Ok(image) = RootObject::decode(&bytes).and_then(|o| o.image()) else { continue };",),
         )
         ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and pinned roots"

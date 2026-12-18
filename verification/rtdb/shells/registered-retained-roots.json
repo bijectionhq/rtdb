@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest \\}\\)",
+        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest, reference: None \\}\\)",
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
         "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       },
@@ -34,7 +34,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?let root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, None\\)\\.await\\?;[\\s\\S]*?registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\), child, self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.fork_cut\\(registered, from, ceiling\\)\\.await\\?;",
+        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?let root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, None\\)\\.await\\?;[\\s\\S]*?registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\), child, self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?, from, ceiling\\)\\.await\\?;",
         "flushed fork points register a publication that covers the observed frontier": "async fn local_retained_root_covering\\([\\s\\S]*?self\\.local_retained_root\\(None\\)\\.await\\?;\\s*if publish\\.covers_version\\(frontier\\)[\\s\\S]*?let at = flush\\.publish_current_root\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|\\(record, publish\\)\\| \\*record == at && publish\\.covers_version\\(frontier\\)\\)[\\s\\S]*?self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?;"
       }
     },
@@ -61,7 +61,7 @@
       ],
       "require": {
         "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)",
-        "an unprojected birth replays the exact parent catalog from its own retained reference": "pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)[\\s\\S]*?let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{[\\s\\S]*?return open_fork\\(database, parent, cap, exact, valid_time, fork\\.birth_time, catalogs\\)\\.await\\.map\\(\\|\\(head, _\\)\\| head\\);"
+        "an unprojected birth replays the exact parent catalog from its own retained reference": "pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)[\\s\\S]*?let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{[\\s\\S]*?open_fork\\(database, parent, cap, exact, valid_time, fork\\.birth_time, catalogs\\)\\.await\\?\\.0"
       }
     },
     {
@@ -69,8 +69,8 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "registering a new fork birth checks its source before writing references": "ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, child, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?if birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)[\\s\\S]*?\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)\\.ok_or_else\\(retained::unregistered\\);[\\s\\S]*?retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;",
-        "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_lineage::lineage::open_edge"
+        "registering a new fork birth checks its source before writing references": "let settled = birth_object\\(store, child\\).*?\\.object\\(\\) == cold\\.object\\(\\)\\);[\\s\\S]*?ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;[\\s\\S]*?registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;[\\s\\S]*?basis\\.into_coverage\\(\\)\\.decode\\(\\)\\?\\.owed\\(\\) != fork\\.owed\\.as_slice\\(\\)",
+        "unflushed loss checks the registered prior birth before pinning another edge": "registered_inherited_loss\\(store, lost, fork\\)\\.await\\?;[\\s\\S]*?let birth = retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?if &inherited != fork"
       }
     },
     {

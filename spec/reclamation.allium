@@ -470,6 +470,7 @@ entity DisposalSettled {
 
 -- The collection custodian controls object retirement.
 -- A reference consults the referrer and any listing catalog at their current roots.
+-- Collection checks the database, position and digest of the complete stored publication before releasing a claim or retiring a root object.
 -- Every retained root and birth edge protects manifest objects, original file descriptors and their lineage-scoped successors.
 -- The live collector refuses missing or mismatched manifests before a negative reachability decision.
 -- An upload claim or a pending root still blocks collection through the ordinary publication protocol.
