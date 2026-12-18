@@ -475,12 +475,12 @@ class ReclamationShellTests(ShellCase):
 
     def test_erasure_rejects_stale_or_misdirected_page_edits(self):
         leaf = "Some(patch) => (patch.patch.clone(), patch.page),"
-        compare = "keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter())"
+        compare = "if !keyring.successors(leaf).eq(over.iter()) {"
         for law, original, replacements in (
             ("the patch writes only the resolved leaf and reuses an existing edit to that leaf",
              leaf, ("Some(_) => (site.original.clone(), page),",)),
-            ("the keyring compares the prior set without the idempotent successor",
-             compare, ("true", "keyring.successors(leaf).eq(over.iter())")),
+            ("the slot lock cannot refresh the generation and installed successors precede conflict refusal",
+             compare, ("if false {", "if keyring.successors(leaf).eq(over.iter()) {")),
             ("the expected leaf links are fresh and exclude links visible in the selected view",
              "if over.iter().any(|successor| follows.contains(&successor.scope)) {", ("if false {",)),
             ("the collector and audit resolve a fresh view", "read: KeyringRead::Fresh,", ("read: KeyringRead::Leased,",)),
@@ -631,13 +631,30 @@ class ReclamationShellTests(ShellCase):
             ("KeyringRegions::Live | KeyringRegions::Retired => {}",
              ("KeyringRegions::Live | KeyringRegions::Retired => return Ok(true),",)),
             ("KeyringRegions::Absent => return Err(", ("KeyringRegions::Absent => return Ok(true), _ if false => return Err(",)),
-            ("if evidence.recovery_settled() {\n            return Ok(true);\n        }\n        for ring in &evidence.keyrings {",
-             ("if evidence.recovery_settled() {\n            return Ok(true);\n        }\n        for ring in evidence.keyrings.iter().take(1) {",)),
+            ("for ring in &evidence.keyrings {", ("for ring in evidence.keyrings.iter().take(1) {",)),
+            ("!evidence.close_swaps(self.storage.units(), u64::MAX).await?", ("false",)),
+            ("after_key_lease(self.time.witness_scope().await?)", ("after(now, L_KEY)",)),
         ):
             self.check_rejected_replacements(
-                "page-successors", "an erase settles in every region only once every recorded keyring settles live or retired",
+                "page-successors", "recovery fences all attempts before the regional walk and samples the reader deadline afterwards",
                 original, replacements,
             )
+
+    def test_a_lost_compare_cannot_restore_an_old_erase_generation(self):
+        law = "each new base checks the fixed generation and submits only a guarded swap"
+        for original, replacement in (
+            ("generation.get() <= stored.closed_through()", "generation.get() < stored.closed_through()"),
+            ("Mutation::Swap(generation) => Change::ReplaceThrough", "Mutation::Swap(generation) => Change::Replace"),
+            ("generation: generation.get(),", "generation: stored.closed_through() + 1,"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (replacement,))
+
+    def test_lapsed_erase_claims_need_the_fence_before_negative_reach(self):
+        law = "orphan collection witnesses before inventory and fences before fresh family reach"
+        self.check_rejected_replacements("page-successors", law,
+                                         "if evidence.close_swaps(self.storage.units(), lower).await? {", ("if true {",))
+        self.check_rejected_replacements("page-successors", law,
+                                         "swap_claim_closed(claim, &closed)", ("true",))
 
     def test_a_keyring_retired_only_in_the_serving_region_fails_the_collection_pass(self):
         for original, replacements in (
