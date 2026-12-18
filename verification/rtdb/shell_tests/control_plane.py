@@ -2364,6 +2364,10 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_pending_decisions_precede_policy_changes(self):
         for law, original, mutant in (
+            ("stalled help preserves uncertainty", "self.help_clock(cell)", "self.help_clock(other)"),
+            ("probe navigation wraps after the exclusive stable name", "pools.range((Excluded(&cursor), Unbounded))", "pools.range((Included(&cursor), Unbounded))"),
+            ("the fifth name reserves past four budgeted dispatches", "&live_pools[probe_count - 1]", "&live_pools[0]"),
+            ("blocked policy skips probing and uses only prior floors", "let birth_advance = match birth_policy {\n            None => BirthFloorAdvanceEvidence::DrainOnly,", "let birth_advance = match birth_policy { None => unreachable!(),"),
             ("a decision projects before clearing its exact generation", "self.project_clock(cell, &current.value).await?;", ""),
             ("ordinary receipt projection binds target and cell bounds", "target_policy.join(persisted).join(snapshot.value.bounds)", "target_policy"),
             ("principal projection checks the current policy and rank", "if !leader.ranked(authority).await? {", "if false {"),

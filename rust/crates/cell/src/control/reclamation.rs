@@ -357,7 +357,7 @@ impl ControlPlane {
 mod tests {
     use std::collections::BTreeMap;
     use std::ops::Range;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use bytes::Bytes;
     use logkeeper_contract::ClockBounds;
@@ -394,6 +394,7 @@ mod tests {
     struct CountingStore {
         inner: Arc<dyn BlobStore>,
         writes: Arc<AtomicUsize>,
+        block_watermark: Arc<AtomicBool>,
     }
 
     #[async_trait]
@@ -405,6 +406,9 @@ mod tests {
         }
         async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
             self.writes.fetch_add(1, Ordering::SeqCst);
+            if self.block_watermark.load(Ordering::SeqCst) && key.as_str().contains("/receipt-watermark/") {
+                return std::future::pending().await;
+            }
             self.inner.replace(key, tag, bytes).await
         }
         async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> {
@@ -516,6 +520,7 @@ mod tests {
     struct TestControlHarness {
         registers: rtdb_blob::RegisterSpace,
         writes: Arc<AtomicUsize>,
+        block_watermark: Arc<AtomicBool>,
         cell: Cell,
         wall: Arc<dyn WallClock>,
         authority: LocalAuthority,
@@ -528,9 +533,12 @@ mod tests {
         async fn new(sources: BTreeMap<Pool, PoolTimeSource>) -> Self {
             let blob = Arc::new(MemoryBlobStore::new());
             let writes = Arc::new(AtomicUsize::new(0));
+            let block_watermark = Arc::new(AtomicBool::new(false));
             let (decorated, _) = blob
                 .open_decorated(&StorageRoot::root(), |inner| {
-                    Arc::new(CountingStore { inner, writes: Arc::clone(&writes) })
+                    Arc::new(CountingStore {
+                        inner, writes: Arc::clone(&writes), block_watermark: block_watermark.clone(),
+                    })
                 })
                 .unwrap();
             let cell = Cell::new("cell-reclaim");
@@ -562,6 +570,7 @@ mod tests {
             Self {
                 registers: decorated.registers,
                 writes,
+                block_watermark,
                 cell,
                 wall,
                 authority,
@@ -908,6 +917,75 @@ mod tests {
             2_000,
             "no time quorum must never advance durable watermark",
         );
+        agent.withdraw().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_projection_keeps_the_old_watermark_drainable_and_the_new_decision_pending() {
+        let pool = Pool::new("waiting");
+        let lo = (millis(RETRY_FOR) + 65_000) * 1_000;
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let witness = ForkTimeWitness::from_validated(lo, lo + 1_000, bounds, bounds).unwrap();
+        let harness = TestControlHarness::new(BTreeMap::from([(pool.clone(), PoolTimeSource::Fixed(witness))])).await;
+        let (plane, agent) = harness.start_control(std::slice::from_ref(&pool), ClockBounds::DEFAULT).await;
+        let records = harness.records();
+        let key = |issued| ReceiptKey { issued_at_millis: issued, principal: "p".into(), key: format!("k{issued}") };
+        for issued in [1_000, 3_000] {
+            let row = settled_receipt(issued, Db(Uuid::from_u128(42)), &pool);
+            records.begin_receipt(&pool, &key(issued), &row).await.unwrap().unwrap();
+        }
+        crate::lifecycle::seed_receipt_watermark(&records, &pool, 2_000).await.unwrap();
+        harness.block_watermark.store(true, Ordering::SeqCst);
+        assert!(plane.reclaim_cell_step().await.unwrap());
+        assert_eq!(harness.dispatcher.take_probed(), vec![pool.clone()]);
+        assert!(plane.reclaim_cell_step().await.unwrap());
+        assert!(harness.dispatcher.take_probed().is_empty());
+        let marks = records.receipt_watermarks();
+        let mark = records.receipt_watermark_key(&pool).unwrap();
+        assert_eq!(marks.read(&mark).await.unwrap().unwrap().value, 2_000);
+        let old = records.receipt_key(&pool, &key(1_000)).unwrap();
+        let later = records.receipt_key(&pool, &key(3_000)).unwrap();
+        assert!(records.receipts().read(&old).await.unwrap().is_none());
+        assert!(records.receipts().read(&later).await.unwrap().is_some());
+
+        harness.block_watermark.store(false, Ordering::SeqCst);
+        harness.dispatcher.set_source(pool, PoolTimeSource::Unreachable);
+        plane.reclaim_cell_step().await.unwrap();
+        assert_eq!(marks.read(&mark).await.unwrap().unwrap().value, 5_000);
+        assert!(records.receipts().read(&later).await.unwrap().is_none());
+        agent.withdraw().await;
+    }
+
+    #[tokio::test]
+    async fn cancelled_useful_dispatch_revisits_after_cursor_removal_and_membership_change() {
+        let pools = ["a", "b", "c", "d", "e"].map(Pool::new);
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let harness = TestControlHarness::new(BTreeMap::from([
+            (pools[4].clone(), PoolTimeSource::Interrupted(entered.clone())),
+        ])).await;
+        let records = harness.records();
+        let (plane, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+        let authority = records.active_authority_incarnation(&harness.cell).await.unwrap();
+        let batch = records.next_reclaim_pools_batch(&harness.cell, Some(authority), 8).await.unwrap();
+        let reserved = records.reserve_probe_window(&harness.cell, &batch, &pools[3]).await.unwrap().unwrap();
+        assert!(harness.dispatcher.take_probed().is_empty());
+        tokio::select! {
+            result = plane.reclaim_cell_step() => panic!("unexpected completed turn {result:?}"),
+            _ = entered.notified() => {}
+        }
+        assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
+        assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_none());
+        assert!(!records.advance_pool_backlog_cursor(&harness.cell, Some(&reserved), &batch.next_cursor).await.unwrap());
+        agent.withdraw().await;
+
+        let changed = ["a", "b", "d", "e", "f"].map(Pool::new);
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let witness = ForkTimeWitness::from_validated(100, 101, bounds, bounds).unwrap();
+        harness.dispatcher.set_source(pools[4].clone(), PoolTimeSource::Fixed(witness));
+        let (next, agent) = harness.start_control(&changed, ClockBounds::DEFAULT).await;
+        next.reclaim_cell_step().await.unwrap();
+        assert_eq!(harness.dispatcher.take_probed(), changed[2..4].to_vec());
+        assert_eq!(records.receipt_birth_floor(&harness.cell).await.unwrap().unwrap().as_micros(), 100);
         agent.withdraw().await;
     }
 

@@ -167,10 +167,9 @@ pub struct PoolBacklogCursor {
     /// True if an earlier batch in the current multi-batch pool cycle reported remaining work.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cycle_more: bool,
-    /// Exclusive stable pool name of the last failed/uncovered live pool probed for `ForkTime`.
-    /// Persisted separately from expiry permission so a cell with more live pools than the
-    /// per-step probe cap rotates cleanly across repeated Control restarts while performing zero
-    /// writes once a healthy covering source keeps answering.
+    /// Exclusive name reserved before a four-probe window with a fifth source,
+    /// or the predecessor pinned by a completed turn. The name may depart.
+    /// This records neither dispatch nor expiry permission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe_after_pool: Option<String>,
 }

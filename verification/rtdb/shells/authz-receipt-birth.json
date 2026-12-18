@@ -33,6 +33,7 @@
     {
       "paths": ["rust/crates/cell-records/src/records/receipt_clock.rs"],
       "require": {
+        "stalled help preserves uncertainty": "(?s)const CLOCK_HELP_BUDGET: std::time::Duration = std::time::Duration::from_secs\\(5\\);.*?async fn ready_clock.*?tokio::time::timeout\\(CLOCK_HELP_BUDGET, self\\.help_clock\\(cell\\)\\)\\.await\\.map_err.*?rtdb_store::errors::OUTCOME_UNKNOWN",
         "a decision projects before clearing its exact generation": "let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+for _ in 0\\.\\.DEFAULT_CAS_BUDGET \\{\\s+let current = rows\\.read_identified\\(\\&key\\)\\.await\\?\\.ok_or_else\\(busy\\)\\?;\\s+if current\\.value\\.pending\\.is_none\\(\\) \\{\\s+return Ok\\(current\\);\\s+\\}\\s+self\\.project_clock\\(cell, \\&current\\.value\\)\\.await\\?;\\s+let ready = ReceiptClock \\{ bounds: current\\.value\\.bounds, pending: None \\};\\s+let mut clear = rows\\.prepare_replace\\(\\&key, \\&current, \\&ready\\)\\?;\\s+if let SendOutcome::Applied\\(tag\\) = rows\\.send\\(\\&mut clear\\)\\.await\\? \\{\\s+return Ok\\(Identified \\{ value: ready, tag, write: clear\\.write_id\\(\\) \\}\\);\\s+\\}\\s+\\}\\s+Err\\(busy\\(\\)\\)\\s+\\}[\\s\\S]*?pub\\(super\\) async fn decide_clock\\(\\s+\\&self, cell: \\&Cell, snapshot: \\&Identified<ReceiptClock>, publication: Publication,\\s+\\) \\-> Result<\\(\\)> \\{\\s+let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+let next = ReceiptClock \\{ bounds: snapshot\\.value\\.bounds, pending: Some\\(publication\\) \\};\\s+let mut proposal = rows\\.prepare_replace\\(\\&key, snapshot, \\&next\\)\\?;\\s+if !matches!\\(rows\\.send\\(\\&mut proposal\\)\\.await\\?, SendOutcome::Applied\\(_\\)\\) \\{\\s+return Err\\(busy\\(\\)\\);\\s+\\}\\s+self\\.ready_clock\\(cell\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)"
       }
     },
@@ -49,8 +50,16 @@
       }
     },
     {
+      "paths": ["rust/crates/cell-membership/src/membership.rs"],
+      "require": {
+        "probe navigation wraps after the exclusive stable name": "(?s)fn receipt_probe_window.*?pools\\.range\\(\\(Excluded\\(&cursor\\), Unbounded\\)\\).*?chain\\(pools\\.range\\(\\(Unbounded, Included\\(&cursor\\)\\)\\).*?pool\\.as_str\\(\\) != rtdb_identity::CONTROL_POOL.*?take\\(limit\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/cell/src/control/reclamation.rs"],
       "require": {
+        "the fifth name reserves past four budgeted dispatches": "(?s)FORK_TIME_PROBE_TIMEOUT: Duration = Duration::from_secs\\(2\\);.*?MAX_FORK_TIME_PROBES_PER_STEP: usize = 4;.*?MAX_RECLAIM_POOLS_PER_STEP: usize = 8;.*?next_reclaim_pools_batch\\(cell, Some\\(authority\\), MAX_RECLAIM_POOLS_PER_STEP\\).*?receipt_probe_window\\(\\s+base_cursor\\.probe_after_pool\\.as_deref\\(\\), MAX_FORK_TIME_PROBES_PER_STEP \\+ 1,.*?let probe_count = live_pools\\.len\\(\\)\\.min\\(MAX_FORK_TIME_PROBES_PER_STEP\\);\\s+if live_pools\\.len\\(\\) > probe_count.*?reserve_probe_window\\(cell, &batch, &live_pools\\[probe_count - 1\\]\\).*?else \\{ return Ok\\(true\\); \\};.*?live_pools\\.iter\\(\\)\\.take\\(probe_count\\)\\.enumerate\\(\\).*?Instant::now\\(\\) \\+ FORK_TIME_PROBE_TIMEOUT",
+        "blocked policy skips probing and uses only prior floors": "(?s)Err\\(error\\) => \\{\\s+tracing::debug!\\(code = %error.code, \"Draining behind durable receipt floors\"\\);\\s+\\(None, None, batch\\.pools\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(\\|pool\\| \\(pool, None\\)\\).*?if let Some\\(required_probe_policy\\) = required_probe_policy.*?let birth_advance = match birth_policy \\{\\s+None => BirthFloorAdvanceEvidence::DrainOnly,.*?let pool_advance = match target_policy \\{\\s+None => WatermarkAdvanceEvidence::DrainOnly,",
         "authority brackets the roster sample": "(?s)records\\.active_authority_incarnation\\(cell\\).*?Membership::resolve_control.*?ControlRank::Reclamation.*?member\\.instance\\(\\) == self.instance.*?records\\.active_authority_incarnation\\(cell\\)\\.await\\? == authority",
         "navigation reserves before dispatch and finishes on its successor": "(?s)records\\.reserve_probe_window.*?observed_backlog = Some\\(reserved\\);.*?self\\.dispatcher\\.read.*?advance_pool_backlog_cursor\\(cell, observed_backlog\\.as_ref\\(\\), &next_cursor\\)",
         "the probe requests the joined policy and rejects a narrow answer": "let request = LifecycleRead::ForkTime \\{ minimum: required_probe_policy \\};\\s+if let Some\\(Ok\\(answer\\)\\) = probe_budget\\.run\\(self\\.dispatcher\\.read\\(pool, request, probe_budget\\)\\)\\.await\\s+\\&\\& let Ok\\(witness\\) = answer\\.fork_time_witness\\(\\)\\s+\\{\\s+if witness\\.covers\\(required_probe_policy\\.into_inner\\(\\)\\) \\{\\s+covering_witness = Some\\(witness\\);\\s+covered_step = Some\\(step\\);\\s+break;\\s+\\}\\s+partial_witnesses\\.push\\(witness\\);\\s+\\}\\s+\\}"

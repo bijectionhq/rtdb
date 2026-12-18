@@ -113,6 +113,9 @@
 -- Helpers may replay monotone projections and clear only the exact pending generation, including when a successor repeats its payload.
 -- An already covered Control deployment may reopen without helping a pending projection.
 -- If helping or policy acquisition fails, DrainOnly still claims bounded cleanup under rank and authority behind projected values only.
+-- One ready-clock help call, including the pending projection and conditional clear, has a five-second wait budget.
+-- A timeout leaves the outcome unknown and grants no new time permission.
+-- A later turn can help the durable decision even with no fresh witness.
 -- A deployment requiring a wider policy must still finish the pending projection before admission.
 -- No stale contender retries on a new version without recomputing coverage and reopening rank.
 -- Control sends the join of the cell and selected pool requirements on ForkTime.
@@ -141,7 +144,11 @@
 -- Each turn attempts one principal page and at most eight pool pages of 128 entries and 64 deletions each.
 -- After interruptions, progress requires recurrent target selection and completed turns including a covering dispatch and successful projection for that target.
 -- Repeated cancellation of just the helpful windows or permanent authority or I/O failure defeats liveness.
--- A covering answer pins its predecessor so the next step tries the same source first.
+-- A covering answer pins its predecessor so the next step tries the same source first under unchanged membership.
+-- A departed cursor still partitions the new names into strictly greater and wrapped names.
+-- With churn the stable distance bound does not apply.
+-- Recurrent overlap of the selected target with a completed prefix containing a source answering the join yields recurrent covering hits, possibly earlier in that prefix.
+-- Successful rank, conditional decision and projection for a useful advancing bound remain separate requirements.
 -- If the finite pool set stabilizes, a source continuously covers every requested join, and successive leader turns complete their conditional writes, repeated uncovered windows strictly reduce the circular distance to that source.
 -- Earlier covering hits already serve that batch and cannot move beyond that source.
 -- Each turn lists at most 128 candidate rows per selected pool and for principal births, deleting at most 64 per page.

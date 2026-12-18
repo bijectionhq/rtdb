@@ -1060,3 +1060,170 @@ theorem recurrent_batch {initial d visits : Nat} (trace : Waiting initial d visi
   omega
 
 end RTDB.Cell.ReceiptRace.Clock
+
+namespace RTDB.Cell.ReceiptRace.Clock
+
+/-- Sorted data names rank above zero, excluding Control.
+The boundary is exclusive even when the previous pool has departed. -/
+def probeNames (names : List Nat) (afterName : Nat) : List Nat :=
+  ((names.filter (fun n => decide (afterName < n))) ++
+    names.filter (fun n => decide (n ≤ afterName))).take 5
+
+def beforeDispatch (current seen : Navigation) (names : List Nat) : Option Navigation :=
+  match probeNames names seen.afterName with
+  | _ :: _ :: _ :: fourth :: _ :: _ => reserve current seen fourth
+  | _ => some seen
+
+theorem fifth_reserves (s : Navigation) (names : List Nat) (a b c d e : Nat)
+    (selected : probeNames names s.afterName = [a,b,c,d,e]) :
+    ∃ r, beforeDispatch s s names = some r ∧ r.target = s.target ∧
+      r.afterName = d ∧ beforeDispatch r s names = none := by
+  simpa [beforeDispatch, selected] using interrupted_window s d
+
+/-- Only the prefix whose responses survived the wait is available.
+Miss includes timeout, refusal and non-covering answers. A first covering
+answer ends the loop even if the remaining names would also answer. -/
+def firstCover (window : List Nat) (returned : Nat) (reply : Nat → Option Answer)
+    (required : Bounds) : Option Nat :=
+  (window.take (min returned 4)).find? fun name =>
+    match reply name with
+    | none => false
+    | some a => covers a.policy required
+
+theorem probe_cap (names : List Nat) (returned : Nat) (reply : Nat → Option Answer)
+    (required : Bounds) :
+    firstCover (names.take 5) returned reply required = firstCover names returned reply required ∧
+      ((names.take 5).take (min returned 4)).length * 2 ≤ 8 := by
+  have cap : min (min returned 4) 5 = min returned 4 := by omega
+  have reverseCap : min 5 (min returned 4) = min returned 4 := by omega
+  simp [firstCover, List.take_take, cap, reverseCap] <;> omega
+
+theorem reached_prefix (prior rest : List Nat) (source count : Nat)
+    (within : prior.length < count) :
+    source ∈ (prior ++ source :: rest).take count := by
+  induction prior generalizing count with
+  | nil => cases count with
+    | zero => simp at within
+    | succ => simp
+  | cons x xs ih =>
+    cases count with
+    | zero => omega
+    | succ n =>
+      have shorter : xs.length < n := by simp at within <;> omega
+      simp [ih n shorter]
+
+theorem covered_prefix (prior rest : List Nat) (source returned : Nat)
+    (reply : Nat → Option Answer) (required : Bounds) (a : Answer)
+    (reached : prior.length < min returned 4)
+    (answer : reply source = some a) (coversJoin : covers a.policy required = true) :
+    ∃ hit b, firstCover (prior ++ source :: rest) returned reply required = some hit ∧
+      reply hit = some b ∧ covers b.policy required = true := by
+  unfold firstCover
+  cases found : ((prior ++ source :: rest).take (min returned 4)).find? (fun name =>
+      match reply name with
+      | none => false
+      | some b => covers b.policy required) with
+  | none =>
+    have missed := List.find?_eq_none.mp found source (reached_prefix prior rest source _ reached)
+    simp [answer, coversJoin] at missed
+  | some hit =>
+    have valid := List.find?_some found
+    cases got : reply hit with
+    | none => simp [got] at valid
+    | some b => exact ⟨hit, b, rfl, got, by simpa [got] using valid⟩
+
+/-- Feed the distance argument with an actual completed failed window.
+The next distance drops exactly four on stable circular order. -/
+theorem completed_miss (prior rest : List Nat) (source : Nat)
+    (reply : Nat → Option Answer) (required : Bounds) (a : Answer)
+    (answer : reply source = some a) (coversJoin : covers a.policy required = true)
+    (miss : firstCover (prior ++ source :: rest) 4 reply required = none)
+    (initial visits : Nat) (history : Waiting initial prior.length visits) :
+    Waiting initial (prior.drop 4).length (visits + 1) ∧ visits + 1 < windows initial := by
+  have far : 4 ≤ prior.length := by
+    apply Nat.le_of_not_gt
+    intro close
+    obtain ⟨_, _, hit, _⟩ := covered_prefix prior rest source 4 reply required a
+      (by omega) answer coversJoin
+    rw [miss] at hit
+    contradiction
+  have more : Waiting initial (prior.length - 4) (visits + 1) := .miss history far true
+  exact ⟨by simpa using more, recurrent_batch more⟩
+
+structure ProbeTurn where
+  seen : Navigation
+  names : List Nat
+  targets : List Nat
+  returned : Nat
+  reply : Nat → Option Answer
+  required : Bounds
+
+def picked (t : ProbeTurn) := firstCover (probeNames t.names t.seen.afterName) t.returned t.reply t.required
+
+/-- A recurrent overlap of target selection and useful service is enough
+even with churn. Earlier hits can serve that same target. -/
+theorem changing_membership (turn : Nat → ProbeTurn) (target : Nat)
+    (overlap : ∀ start, ∃ i ≥ start, ∃ prior rest source a,
+      target ∈ (turn i).targets.take 8 ∧
+      probeNames (turn i).names (turn i).seen.afterName = prior ++ source :: rest ∧
+      prior.length < min (turn i).returned 4 ∧
+      (turn i).reply source = some a ∧ covers a.policy (turn i).required = true) :
+    ∀ start, ∃ i ≥ start, ∃ hit b, target ∈ (turn i).targets.take 8 ∧
+      picked (turn i) = some hit ∧ (turn i).reply hit = some b ∧
+      covers b.policy (turn i).required = true := by
+  intro start
+  obtain ⟨i, later, prior, rest, source, a, selected, order, close, answer, valid⟩ := overlap start
+  obtain ⟨hit, b, found, got, ok⟩ := covered_prefix prior rest source _ _ _ a close answer valid
+  exact ⟨i, later, hit, b, selected, by rw [picked, order]; exact found, got, ok⟩
+
+theorem productive_birth (g : Gate) (o : Observation) (a : Answer)
+    (ready : g.pending = none) (rank : eligible o = true)
+    (covered : covers a.policy g.required = true) (newer : ∀ n, g.durable = some n → n < a.loUs) :
+    ∃ approved, deliver g g.version o a a.loUs = some approved ∧
+      (project approved).durable = some a.loUs := by
+  refine ⟨{ g with version := g.version + 1, pending := some a.loUs }, ?_, ?_⟩
+  · simp [deliver, propose, ready, rank, covered]
+  · cases prior : g.durable with
+    | none => simp [project, prior]
+    | some n =>
+      have lt := newer n prior
+      simp [project, prior] <;> omega
+
+theorem stalled_help (g : Gate) (n later : Int) (a : Answer) (o : Observation)
+    (blocked : g.pending = some n) (prior : Int) (old : g.durable = some prior)
+    (between : prior < later) (approved : later ≤ n) :
+    drain g (some prior) ∧ ¬drain g (some later) ∧
+      deliver g g.version o a a.loUs = none ∧ drain (project g) (some later) := by
+  have kept := blocked_projection g n a o blocked prior old
+  refine ⟨kept.2.1, ?_, kept.1, ?_⟩
+  · simp [drain, old, elapsed, Int.not_le.mpr between]
+  · simp [drain, project, blocked, old, elapsed] <;> omega
+
+/-- All five reservations land. Complete the unhelpful window and cancel
+each useful dispatch before the fifth source can return. Repeat from 5. -/
+def interruptedCycle (afterName : Nat) : Option Nat := do
+  let names := [1,2,3,4,5]
+  let s : Navigation := ⟨0, 7, afterName⟩
+  let r ← beforeDispatch s s names
+  let window := probeNames names afterName
+  let bounds : Bounds := ⟨1,1,1⟩
+  let reply := fun n => if n = 5 then some (Answer.mk bounds bounds 100) else none
+  let returned := (window.takeWhile (fun n => decide (n ≠ 5))).length
+  if (firstCover window returned reply bounds).isSome then none else some r.afterName
+
+def failedRounds : Nat → Option Nat
+  | 0 => some 5
+  | n + 1 => do
+    let a ← failedRounds n
+    let b ← interruptedCycle a
+    let c ← interruptedCycle b
+    let d ← interruptedCycle c
+    let e ← interruptedCycle d
+    interruptedCycle e
+
+theorem recurring_reservations_miss (n : Nat) : failedRounds n = some 5 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [failedRounds, ih] <;> decide
+
+end RTDB.Cell.ReceiptRace.Clock

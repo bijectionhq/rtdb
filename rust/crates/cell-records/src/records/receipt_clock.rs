@@ -37,6 +37,8 @@ pub(super) struct ReceiptClock {
     pending: Option<Publication>,
 }
 
+const CLOCK_HELP_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn busy() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt clock decision changed or remains unsettled")
 }
@@ -73,6 +75,14 @@ impl ControlRecords {
     /// Help an interrupted publication before accepting another decision. Never clear a
     /// successor's pending slot, even if its value is byte-for-byte identical.
     pub(super) async fn ready_clock(&self, cell: &Cell) -> Result<Identified<ReceiptClock>> {
+        // A pending projection can stall without returning an error. Release
+        // the turn for DrainOnly without assuming the last send was rejected.
+        tokio::time::timeout(CLOCK_HELP_BUDGET, self.help_clock(cell)).await.map_err(|_| {
+            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Receipt clock help did not settle in time")
+        })?
+    }
+
+    async fn help_clock(&self, cell: &Cell) -> Result<Identified<ReceiptClock>> {
         let (rows, key) = self.receipt_clock(cell)?;
         for _ in 0..DEFAULT_CAS_BUDGET {
             let current = rows.read_identified(&key).await?.ok_or_else(busy)?;

@@ -473,6 +473,11 @@ A lost unrecorded empty allocation needs independent provider cleanup.
 
 Control reclamation uses the rank sample in cell/src/control/reclamation.rs and the exact clock and navigation writes in cell-records/src/records/{receipt_clock,receipt_reclamation}.rs.
 RTDB.Cell.ReceiptRace.Clock.ordered_sample, delayed_helper, blocked_projection, crash_history and interrupted_window cover conditional publication, replay and reservation under X-2.
+Clock.fifth_reserves and probe_cap bind Membership::receipt_probe_window to four timed probes and a fifth lookahead.
+Clock.covered_prefix, completed_miss and changing_membership distinguish completed replies from reservations.
+Clock.recurring_reservations_miss repeats the five-window cancellation history.
+Clock.productive_birth projects an advancing answer on the observed ready generation under rank, while stalled_help preserves prior eligibility under a pending publication.
+Unknown helper delivery may have changed the projected row, so cleanup re-reads that row.
 The shell binding is authz-receipt-birth.json.
 
 RTDB.Read.Fresh.WireClock.unique_route and timed_reply_is_offline separate adapter-api evidence/clock_bounds.rs cut authentication from measured log/src/time.rs rounds.
