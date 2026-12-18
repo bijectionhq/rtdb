@@ -20,7 +20,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order},
+    filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
     model::{F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
     query::{
@@ -3224,38 +3224,6 @@ fn validate_text_leg(leg: &TextLegSpec) -> Result<(), RefillReason> {
         return Err(RefillReason::InvalidSeed);
     }
     Ok(())
-}
-
-fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
-    match filter {
-        Filter::Compare { column, .. }
-        | Filter::In { column, .. }
-        | Filter::Prefix { column, .. }
-        | Filter::IsNull(column)
-        | Filter::Contains { column, .. } => {
-            if let Column::Field(name) = column {
-                out.insert(name.clone());
-            }
-        }
-        Filter::Keyset { order, .. } => {
-            for key in order {
-                if let Column::Field(name) = &key.column {
-                    out.insert(name.clone());
-                }
-            }
-        }
-        Filter::And(terms) | Filter::Or(terms) => {
-            for term in terms {
-                collect_filter_fields(term, out);
-            }
-        }
-        Filter::Not(inner) => collect_filter_fields(inner, out),
-        Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
-            if let Some(residual) = residual {
-                collect_filter_fields(residual, out);
-            }
-        }
-    }
 }
 
 fn build_effective_projection<'a>(

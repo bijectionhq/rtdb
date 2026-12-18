@@ -160,6 +160,38 @@ pub enum Filter {
     PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
 }
 
+pub(crate) fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
+    match filter {
+        Filter::Compare { column, .. }
+        | Filter::In { column, .. }
+        | Filter::Prefix { column, .. }
+        | Filter::IsNull(column)
+        | Filter::Contains { column, .. } => {
+            if let Column::Field(name) = column {
+                out.insert(name.clone());
+            }
+        }
+        Filter::Keyset { order, .. } => {
+            for key in order {
+                if let Column::Field(name) = &key.column {
+                    out.insert(name.clone());
+                }
+            }
+        }
+        Filter::And(terms) | Filter::Or(terms) => {
+            for term in terms {
+                collect_filter_fields(term, out);
+            }
+        }
+        Filter::Not(inner) => collect_filter_fields(inner, out),
+        Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
+            if let Some(residual) = residual {
+                collect_filter_fields(residual, out);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PlaceSetSelector {
     Indexed { family: Vec<u8>, membership: IndexedMembership },
