@@ -887,7 +887,7 @@ impl Reclamation<'_> {
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
-        if !lost && self.certify_history_collection(log, head, collected.pending).await? {
+        if !lost && self.certify_history_collection(log, head, collected.pending + pending_keys).await? {
             collected.pending += 1;
         }
         if !matches!(head.value, Head::End { .. }) {

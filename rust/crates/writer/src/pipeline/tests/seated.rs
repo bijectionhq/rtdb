@@ -586,22 +586,33 @@ async fn a_crash_before_the_parkers_drop_leaves_the_segment_for_wake() {
 
 #[tokio::test]
 async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence() {
+    use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
+
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let sealed = parked_with_two_rows(&cell, &handle, cold).await;
     let checkpoint = sealed.value.checkpoint().unwrap();
-    let segment = handle.parked_undropped(checkpoint).await.unwrap().unwrap();
+    let Some(SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live }) =
+        handle.probe_parked_retirement(checkpoint).await.unwrap()
+    else {
+        panic!("parked segment with live key must report Undropped {{ key: Live }}");
+    };
     let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal;
     let committed = Checkpoint::committed(&segment, checkpoint.through, checkpoint.chain, checkpoint.root, checkpoint.last_masking, seal);
-    assert_eq!(handle.parked_undropped(&committed).await.unwrap(), Some(segment.clone()));
+    assert_eq!(
+        handle.probe_parked_retirement(&committed).await.unwrap(),
+        Some(SegmentRetirementProbe::Undropped { segment: segment.clone(), key: SegmentKeyState::Live }),
+    );
     let mut invalid = committed;
     invalid.chain[0] ^= 1;
-    assert_eq!(handle.parked_undropped(&invalid).await.unwrap_err(), Refusal::InvalidBasis);
+    assert_eq!(handle.probe_parked_retirement(&invalid).await.unwrap_err(), Refusal::InvalidBasis);
 }
 
 #[tokio::test]
 async fn a_parked_probe_propagates_failed_sealed_reads() {
+    use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
+
     let cell = Cell::new();
     let log = Mem::new();
     let (mut handle, cold) = born(&cell, &log).await;
@@ -611,11 +622,59 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     handle.segments = faults.clone();
     for refusal in [Refusal::Fenced, Refusal::Unreachable] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
-        assert_eq!(handle.parked_undropped(checkpoint).await.unwrap_err(), refusal);
+        assert_eq!(handle.probe_parked_retirement(checkpoint).await.unwrap_err(), refusal);
     }
-    // Missing genesis while K_S is still live must NOT guess Ok(None) ("already dropped").
+    // Missing genesis while K_S is still live must NOT report Tombstoned; it stays Unresolved with Live key.
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
-    assert_eq!(handle.parked_undropped(checkpoint).await.unwrap_err(), Refusal::Unreachable);
+    assert_eq!(
+        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        Some(SegmentRetirementProbe::Unresolved {
+            key: SegmentKeyState::Live,
+            keeper: Some(Refusal::NotFound),
+        }),
+    );
+    // Once K_S is positively tombstoned, the probe reports Tombstoned.
+    handle.segment_keys.delete(&checkpoint.genesis().db, checkpoint.genesis().id()).await.unwrap();
+    assert_eq!(
+        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        Some(SegmentRetirementProbe::Tombstoned { opened: None }),
+    );
+}
+
+#[tokio::test]
+async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_without_blocking_wake() {
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let sealed = parked_with_two_rows(&cell, &handle, cold).await;
+    let parked_id = sealed.value.checkpoint().unwrap().genesis().id();
+    let mut flaky = handle.clone();
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    flaky.segments = Arc::clone(&faults);
+
+    let mut woken = wake(&cell, &flaky, sealed).await;
+    assert!(log.holds_key(parked_id));
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let pending = records.outstanding_segment_drops(DATABASE).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].0, Uuid::from_u128(parked_id.0));
+    assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
+    assert!(!records.has_segment_drop_sender(DATABASE, pending[0].0).await.unwrap());
+
+    // While keepers still cannot describe the parked segment and its key is live, parking refuses PARK_TAIL_RETAINED.
+    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    let error = woken.seat_lifecycle().park_cold().await.unwrap_err();
+    assert_eq!(error.code, crate::errors::PARK_TAIL_RETAINED);
+    assert!(log.holds_key(parked_id));
+
+    // Once keepers recover, the writer's drop pass reopens the parked segment, runs prepare + drop, and settles it.
+    let parked = woken.seat_lifecycle().park_cold().await.unwrap();
+    woken.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(parked_id));
+    assert!(records.outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]

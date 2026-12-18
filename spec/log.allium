@@ -275,7 +275,7 @@ entity LogTier {
 -- An unfinished shipment or covered drop leaves that segment owed while other eligible segments can proceed.
 -- The seat releases a settled prefix together so each remaining segment retains its successor evidence.
 -- Successor-readable history (Phase 7 lane 09): a missing keeper slot (`NotFound`) on any segment or a punctured active segment (`newer == 0`) never guesses `Trimmed`; only a fenced predecessor whose key `K_S` is tombstoned (`Punctured`) advances to its successor's base, and callers still require a verified covering published root.
--- A parked segment is treated as dropped (`parked_undropped = None`) and a below-root predecessor is excluded from the drop-sweep tail only once `K_S` is positively tombstoned (`SegmentKeyError::Punctured`); missing genesis with a live key or keeper outage fails closed.
+-- A parked segment (`probe_parked_retirement`) and a below-root predecessor (`probe_predecessor_retirement` / `walk_through`) share one four-way key state (`SegmentKeyState`: `Live`, `Missing`, `Inaccessible`, `Tombstoned`) and one unified `SegmentRetirementProbe` (`Tombstoned`, `Undropped`, `Unresolved`); only `SegmentKeyState::Tombstoned` proves retirement, keeper silence or puncture triggers a key-home recheck for concurrent tombstones, and any non-tombstoned missing, inaccessible, undescribed or out-of-order covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
 -- Recovery predecessor walks map a missing or punctured required predecessor above the newest root to `rtdb/genesis-missing`, never `rtdb/unknown-database`.
 
 ---- Rules

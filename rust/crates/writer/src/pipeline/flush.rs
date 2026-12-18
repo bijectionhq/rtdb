@@ -1521,6 +1521,70 @@ impl FlushWriter<'_> {
             return resumed;
         }
         seat.writer.forget(&settled);
+        use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
+        let stand = seat.stand();
+        // A woken writer whose parked predecessor drop was deferred during open can finish it
+        // under the Cold head's own checkpoint even before publishing a new root in this segment.
+        let mut parked_blocked = false;
+        let parked_result: std::result::Result<(), DropCoveredError> = {
+            let database = &*self.database;
+            let records = CollectionRecords::new(database.store.as_ref());
+            let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
+            let roots: &dyn logkeeper_contract::RootFetch = database.options.parent_roots.as_ref();
+            let mut result = Ok(());
+            if let logkeeper_contract::Predecessor::Checkpoint(parked_checkpoint) =
+                &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor
+            {
+                let parked_header = parked_checkpoint.genesis();
+                let parked_id = parked_header.id();
+                let parked_uuid = uuid::Uuid::from_u128(parked_id.0);
+                if parked_checkpoint.through <= database.drop_limit()
+                    && let Some((_, record)) = records.outstanding_segment_drops(database.options.database).await?
+                        .into_iter()
+                        .find(|(segment, _)| *segment == parked_uuid)
+                {
+                    let described = log.segments.genesis(parked_id, &parked_header.members).await;
+                    let outcome = match described {
+                        Ok(described)
+                            if described.id == parked_id
+                                && described.db().same_database(&log.db)
+                                && described.genesis.base.0 == record.extent.base =>
+                        {
+                            super::cut_evidence::drop_journalled_segment(
+                                database.store.as_ref(), log, &described, parked_checkpoint.through,
+                                parked_checkpoint, roots,
+                                || async {
+                                    database.write_view()
+                                        .puncture_segment_records(log, &described, parked_checkpoint.through, parked_checkpoint)
+                                        .await
+                                },
+                            ).await
+                        }
+                        _ => records.reconcile_segment_drop_if_tombstoned(log, parked_id, record.extent).await
+                            .map_err(DropCoveredError::Evidence),
+                    };
+                    match outcome {
+                        Ok(DropDisposition::Dropped) => {}
+                        Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
+                            parked_blocked = true;
+                        }
+                        Err(error) => result = Err(error),
+                    }
+                }
+            }
+            result
+        };
+        match parked_result {
+            Ok(()) => {}
+            Err(DropCoveredError::Evidence(error)) => return Err(error),
+            Err(DropCoveredError::Log(rtdb_log::SegmentLogError::Unavailable)) => {
+                return Err(rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Unavailable));
+            }
+            Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
+        }
+        if parked_blocked {
+            return resumed;
+        }
         let Some(coverage) = coverage else { return resumed; };
         let coverage = coverage.checkpoint();
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
@@ -1528,29 +1592,90 @@ impl FlushWriter<'_> {
         let protected_bases: BTreeSet<_> = records.read_root_register(self.database.options.database).await?
             .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
             .map(|(through, _)| Lsn(through)).collect();
-        let stand = seat.stand();
         // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
         let through = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
             .take(stand.tail.len())
             .map(|segment| segment.genesis.predecessor_end())
             .filter(|end| protected_bases.contains(end))
             .last();
-        let Some(through) = through else { return resumed; };
+        let drop_limit = coverage.through.min(self.database.drop_limit());
+        let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
+        let extra_outstanding: Vec<_> = records.outstanding_segment_drops(self.database.options.database).await?
+            .into_iter()
+            .filter(|(segment, record)| {
+                !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
+                    && Lsn(record.extent.end) <= drop_limit
+            })
+            .collect();
+        if through.is_none() && extra_outstanding.is_empty() {
+            return resumed;
+        }
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        use rtdb_log::segment_log::DropCoveredError;
 
-        let database = &*self.database;
-        let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let head = &head;
-        let checkpoint = coverage;
-        let result = database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
-            super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
-                let writes = database.write_view();
-                writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
-                writes.puncture_segment_records(log, &segment, end, checkpoint).await
-            }).await
-        }).await;
+        let result: std::result::Result<(), DropCoveredError> = {
+            let database = &*self.database;
+            let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
+            let head = log.head().await.map_err(rtdb_log::log_error)?;
+            let head = &head;
+            let checkpoint = coverage;
+            let mut blocked_tail = false;
+            let mut sweep_result = Ok(());
+            // Sweep any durable outstanding drops recorded outside `stand.tail` oldest-first
+            // before advancing drops on `stand.tail`, preserving oldest-first monotone retirement.
+            for (segment_uuid, record) in extra_outstanding {
+                let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
+                let end = Lsn(record.extent.end);
+                let header = checkpoint.genesis();
+                let described = if header.id() == id {
+                    log.segments.genesis(id, &header.members).await.map(Some)
+                } else {
+                    log.segment_at_base(id, Lsn(record.extent.base)).await
+                };
+                let outcome = match described {
+                    Ok(Some(described))
+                        if described.id == id
+                            && described.db().same_database(&log.db)
+                            && described.genesis.base.0 == record.extent.base =>
+                    {
+                        super::cut_evidence::drop_journalled_segment(
+                            database.store.as_ref(), log, &described, end, checkpoint, roots,
+                            || async {
+                                let writes = database.write_view();
+                                writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
+                                writes.puncture_segment_records(log, &described, end, checkpoint).await
+                            },
+                        ).await
+                    }
+                    _ => records.reconcile_segment_drop_if_tombstoned(log, id, record.extent).await
+                        .map_err(DropCoveredError::Evidence),
+                };
+                match outcome {
+                    Ok(DropDisposition::Dropped) => {}
+                    Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
+                        blocked_tail = true;
+                        break;
+                    }
+                    Err(error) => {
+                        sweep_result = Err(error);
+                        break;
+                    }
+                }
+            }
+            match sweep_result {
+                Err(error) => Err(error),
+                Ok(()) if blocked_tail => Ok(()),
+                Ok(()) => match through {
+                    Some(through) => database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
+                        super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
+                            let writes = database.write_view();
+                            writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
+                            writes.puncture_segment_records(log, &segment, end, checkpoint).await
+                        }).await
+                    }).await,
+                    None => Ok(()),
+                },
+            }
+        };
         match result {
             Ok(()) => {}
             Err(DropCoveredError::Evidence(error)) => return Err(error),

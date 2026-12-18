@@ -430,10 +430,12 @@ where
     let extent = SegmentExtent::fenced(&segment.genesis, end);
     match records.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
         Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
-        Some(SegmentRetirementState::Pending) => {
+        Some(SegmentRetirementState::Pending)
+            if records.has_segment_drop_sender(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)? =>
+        {
             return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
         }
-        Some(SegmentRetirementState::Withdrawn) | None => {}
+        Some(SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn) | None => {}
     }
     let admission = logkeeper_contract::admit_drop(
         log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,

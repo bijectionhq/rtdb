@@ -739,6 +739,14 @@ impl SegmentRetirement {
     }
 }
 
+/// Compatible extents share the exact `(base, end)` span; an authenticated genesis (`begins_log == true`)
+/// may refine an earlier unauthenticated outstanding record (`begins_log == false`), never vice versa.
+fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
+    stored.base == expected.base
+        && stored.end == expected.end
+        && (!stored.begins_log || expected.begins_log)
+}
+
 /// The first position without a gap-free covering set of settled, expired segment keys.
 /// A pending or withdrawn overlapping extent can still hold its own copy of the range.
 pub fn segment_collection_frontier(
@@ -1093,6 +1101,42 @@ impl<'a> CollectionRecords<'a> {
         self.begin_segment_drop(database, segment, extent).await.map(|(retirement, _)| retirement)
     }
 
+    /// Durably records actionable outstanding retirement work for a covered segment whose key is
+    /// not positively tombstoned (without registering a drop sender, so the writer's next drop pass
+    /// runs `admit_drop` and `prepare()` before sending the deletion).
+    ///
+    /// Preserves an existing `Pending`, `Withdrawn`, or `Settled` row for the exact `(base, end)`
+    /// span, monotonically upgrading `begins_log: false -> true` when an authenticated genesis
+    /// proves it, and never downgrading `begins_log` or resetting a settled deadline.
+    pub async fn record_outstanding_segment_drop(
+        &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
+    ) -> Result<SegmentRetirement> {
+        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+        let pending = SegmentRetirement::pending(extent)?;
+        let pending_bytes = pending.encode()?;
+        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        loop {
+            backoff.wait().await;
+            if matches!(self.store.create(&key, pending_bytes.clone()).await?, CreateOutcome::Created(_)) {
+                return Ok(pending);
+            }
+            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
+            let mut current = SegmentRetirement::decode(&bytes)?;
+            if current.extent.base != extent.base || current.extent.end != extent.end {
+                return Err(malformed_retirement());
+            }
+            if !current.extent.begins_log && extent.begins_log {
+                current.extent.begins_log = true;
+                let updated_bytes = current.encode()?;
+                if matches!(self.store.replace(&key, &tag, updated_bytes.clone()).await?, ReplaceOutcome::Replaced(_)) {
+                    return self.segment_retirement_state(database, segment, &updated_bytes).await;
+                }
+                continue;
+            }
+            return self.segment_retirement_state(database, segment, &bytes).await;
+        }
+    }
+
     /// Opens the extent after fresh admission and answers whether it was missing or withdrawn in the journal.
     async fn begin_segment_drop(
         &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
@@ -1107,15 +1151,21 @@ impl<'a> CollectionRecords<'a> {
                 return Ok((pending, true));
             }
             let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
-            let current = SegmentRetirement::decode(&bytes)?;
-            if current.extent != extent {
+            let mut current = SegmentRetirement::decode(&bytes)?;
+            if !extent_matches(current.extent, extent) {
                 return Err(malformed_retirement());
             }
-            if current.state != SegmentRetirementState::Withdrawn {
+            let needs_upgrade = !current.extent.begins_log && extent.begins_log;
+            let was_withdrawn = current.state == SegmentRetirementState::Withdrawn;
+            if !needs_upgrade && !was_withdrawn {
                 return Ok((current, false));
             }
-            if matches!(self.store.replace(&key, &tag, pending_bytes.clone()).await?, ReplaceOutcome::Replaced(_)) {
-                return Ok((pending, true));
+            current.extent = extent;
+            if was_withdrawn {
+                current.state = SegmentRetirementState::Pending;
+            }
+            if matches!(self.store.replace(&key, &tag, current.encode()?).await?, ReplaceOutcome::Replaced(_)) {
+                return Ok((current, was_withdrawn));
             }
         }
     }
@@ -1193,10 +1243,28 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let Some((bytes, _)) = self.store.get_tagged(&key).await? else { return Ok(None) };
         let record = self.segment_retirement_state(database, segment, &bytes).await?;
-        if record.extent != extent {
+        if !extent_matches(record.extent, extent) {
             return Err(malformed_retirement());
         }
         Ok(Some(record.state))
+    }
+
+    /// Whether a live drop send has already been registered for this segment (after `prepare()` ran).
+    /// Returns `false` when no sender was registered yet (durable outstanding work or crash before
+    /// send) or when the sole sender withdrew on a definite `Needed` refusal.
+    pub async fn has_segment_drop_sender(&self, database: Uuid, segment: Uuid) -> Result<bool> {
+        let key = CollectionKey::SegmentDropSenders { database, segment }.encode()?;
+        let Some((bytes, _)) = self.store.get_tagged(&key).await? else { return Ok(false) };
+        Ok(!matches!(SegmentDropSenders::decode(&bytes)?, SegmentDropSenders::Refused))
+    }
+
+    /// Loads unsettled (`Pending` or `Withdrawn`) segment retirement records ordered oldest-first by extent.
+    pub async fn outstanding_segment_drops(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
+        let mut records: Vec<_> = self.segment_retirements(database).await?.into_iter()
+            .filter(|(_, record)| matches!(record.state, SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn))
+            .collect();
+        records.sort_unstable_by_key(|(segment, record)| (record.extent.base, record.extent.end, *segment));
+        Ok(records)
     }
 
     async fn segment_retirement_state(&self, database: Uuid, segment: Uuid, bytes: &[u8]) -> Result<SegmentRetirement> {
@@ -1296,40 +1364,61 @@ impl<'a> CollectionRecords<'a> {
         &self, log: &DatabaseLog, coverage: Option<DropCoverage<'_>>, forget: impl FnOnce(&[SegmentId]) + Send,
     ) -> Result<usize> {
         let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
-        let mut dropped = Vec::new();
-        let mut pending = 0;
+        let mut entries = Vec::new();
         let mut failure = None;
         for object in self.store.list(Some(&prefix)).await? {
-            let outcome = async {
+            let loaded = async {
                 let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, log.database())? else {
                     return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
                 };
                 let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
                 let retirement = self.segment_retirement_state(log.database(), segment, &bytes).await?;
-                let id = SegmentId(segment.as_u128());
-                let disposition = match retirement.state {
-                    SegmentRetirementState::Withdrawn => DropDisposition::StillNeeded,
-                    SegmentRetirementState::Settled(_) => DropDisposition::Dropped,
-                    SegmentRetirementState::Pending => self.resume_segment_drop(log, id, retirement.extent, coverage)
-                        .await.map_err(|error| match error {
-                            DropCoveredError::Evidence(error) => error,
-                            DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
-                        })?,
-                };
-                Ok((id, disposition))
+                Ok((segment, retirement))
             }.await;
-            match outcome {
-                Ok((segment, DropDisposition::Dropped)) => dropped.push(segment),
-                Ok((_, DropDisposition::Pending)) => pending += 1,
-                Ok((_, DropDisposition::StillNeeded)) => {}
+            match loaded {
+                Ok(entry) => entries.push(entry),
                 Err(error) => { failure.get_or_insert(error); }
+            }
+        }
+        // Process oldest-first by extent so live drop retries never tombstone a newer segment ahead
+        // of an older unsettled one (monotone-drop order).
+        entries.sort_unstable_by_key(|(segment, record)| (record.extent.base, record.extent.end, *segment));
+        let mut dropped = Vec::new();
+        let mut pending = 0;
+        let mut blocked_live_retry = false;
+        for (segment, retirement) in entries {
+            let id = SegmentId(segment.as_u128());
+            let effective_coverage = (!blocked_live_retry).then_some(coverage).flatten();
+            let disposition = match retirement.state {
+                SegmentRetirementState::Withdrawn => Ok(DropDisposition::StillNeeded),
+                SegmentRetirementState::Settled(_) => Ok(DropDisposition::Dropped),
+                SegmentRetirementState::Pending => self.resume_segment_drop(log, id, retirement.extent, effective_coverage)
+                    .await.map_err(|error| match error {
+                        DropCoveredError::Evidence(error) => error,
+                        DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
+                    }),
+            };
+            match disposition {
+                Ok(DropDisposition::Dropped) => dropped.push(id),
+                Ok(DropDisposition::Pending) => {
+                    pending += 1;
+                    blocked_live_retry = true;
+                }
+                Ok(DropDisposition::StillNeeded) => {
+                    blocked_live_retry = true;
+                }
+                Err(error) => {
+                    blocked_live_retry = true;
+                    failure.get_or_insert(error);
+                }
             }
         }
         forget(&dropped);
         failure.map_or(Ok(pending), Err)
     }
 
-    /// Retries the full drop only with the re-opened exact extent and a checked covering checkpoint.
+    /// Retries the full drop only with the re-opened exact extent, a checked covering checkpoint,
+    /// and a previously registered drop sender (so unprepared outstanding rows never skip `prepare()`).
     pub async fn resume_segment_drop(
         &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent, coverage: Option<DropCoverage<'_>>,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
@@ -1337,6 +1426,7 @@ impl<'a> CollectionRecords<'a> {
             && extent.end <= coverage.through.0
             && coverage.db.same_database(&log.db)
             && coverage.verify(log.verifier.as_ref(), roots).is_ok()
+            && self.has_segment_drop_sender(log.database(), Uuid::from_u128(segment.0)).await.map_err(DropCoveredError::Evidence)?
         {
             // After wake the head no longer reaches the parked segment through segment links.
             let header = coverage.genesis();
@@ -1348,12 +1438,19 @@ impl<'a> CollectionRecords<'a> {
             if let Ok(Some(described)) = described
                 && described.id == segment
                 && described.db().same_database(&log.db)
-                && SegmentExtent::fenced(&described.genesis, Lsn(extent.end)) == extent
+                && extent_matches(extent, SegmentExtent::fenced(&described.genesis, Lsn(extent.end)))
             {
                 return self.send_segment_drop(log, &described, extent, coverage, SegmentDropRequest::Retry).await;
             }
         }
         self.reconcile_segment_drop(log, segment, extent).await.map_err(DropCoveredError::Evidence)
+    }
+
+    /// Follows an already-present key tombstone to both key-home regions and settles the journal row.
+    pub async fn reconcile_segment_drop_if_tombstoned(
+        &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent,
+    ) -> Result<DropDisposition> {
+        self.reconcile_segment_drop(log, segment, extent).await
     }
 
     async fn reconcile_segment_drop(&self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent) -> Result<DropDisposition> {
@@ -2068,6 +2165,47 @@ mod tests {
             SegmentDropSend::Shared));
         records.withdraw_segment_drop(attempt).await.unwrap();
         assert_eq!(reopened.segment_drop(db, segment, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
+    }
+
+    #[tokio::test]
+    async fn outstanding_segment_drop_preserves_order_refines_begins_log_and_tracks_sender() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(9);
+        let older = Uuid::from_u128(0xff);
+        let newer = Uuid::from_u128(0x01);
+        let unknown_origin = SegmentExtent { base: 1, end: 5, begins_log: false };
+        let authenticated = SegmentExtent { base: 1, end: 5, begins_log: true };
+
+        let recorded = records.record_outstanding_segment_drop(db, older, unknown_origin).await.unwrap();
+        assert_eq!(recorded.state, SegmentRetirementState::Pending);
+        assert!(!recorded.extent.begins_log);
+        assert!(!records.has_segment_drop_sender(db, older).await.unwrap());
+        assert_eq!(records.segment_drop(db, older, authenticated).await.unwrap(), Some(SegmentRetirementState::Pending));
+
+        // Recording a newer segment with a smaller UUID still lists oldest-first by extent base.
+        records.record_outstanding_segment_drop(db, newer, SegmentExtent { base: 6, end: 10, begins_log: false }).await.unwrap();
+        let ordered: Vec<_> = records.outstanding_segment_drops(db).await.unwrap().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ordered, vec![older, newer]);
+
+        // Authenticated genesis refines `begins_log: false -> true`; downgrading back to false is refused.
+        let refined = records.record_segment_drop(db, older, authenticated).await.unwrap();
+        assert!(refined.extent.begins_log);
+        assert!(records.segment_drop(db, older, unknown_origin).await.is_err());
+        assert!(records.record_outstanding_segment_drop(db, older, SegmentExtent { base: 1, end: 6, begins_log: false }).await.is_err());
+
+        // Recording outstanding work on an already-settled row never resets its deadline or downgrades begins_log.
+        let deadline = WitnessedDeadline::from_micros(50);
+        records.settle_segment_drop(db, older, deadline).await.unwrap();
+        let kept = records.record_outstanding_segment_drop(db, older, unknown_origin).await.unwrap();
+        assert_eq!(kept.state, SegmentRetirementState::Settled(deadline));
+        assert!(kept.extent.begins_log);
+        assert_eq!(
+            records.outstanding_segment_drops(db).await.unwrap().into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            vec![newer],
+        );
     }
 
     #[tokio::test]

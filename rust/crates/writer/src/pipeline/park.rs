@@ -255,15 +255,21 @@ impl SeatLifecycle<'_> {
     /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
     /// `Needed` or `Pending` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        match self.database.db_log.seat() {
-            Some(seat) if !seat.stand().tail.is_empty() => {}
-            Some(_) => return Ok(()),
+        let has_tail = match self.database.db_log.seat() {
+            Some(seat) => !seat.stand().tail.is_empty(),
             None => return Err(no_writer()),
+        };
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let has_outstanding = !records.outstanding_segment_drops(self.database.options.database).await?.is_empty();
+        if !has_tail && !has_outstanding {
+            return Ok(());
         }
         // Segment retirement requires its predecessor cut to be protected by the root register.
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
-        if self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let still_outstanding = !records.outstanding_segment_drops(self.database.options.database).await?.is_empty();
+        if still_outstanding || self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
             return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                 "A rolled segment is still retained; park again once it drops"));
         }

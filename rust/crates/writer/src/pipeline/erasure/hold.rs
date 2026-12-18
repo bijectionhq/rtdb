@@ -7,7 +7,7 @@ use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, object_at, retained::RegisteredRetainedRoot}};
-use crate::recovery::walk;
+use crate::recovery::walk_for_read;
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
     seat::Seat,
@@ -506,7 +506,7 @@ impl FamilyCapture {
             ),
             Head::Hot { .. } => {
                 let segment = head.segment().ok_or_else(hold_fence::fenced)?;
-                let (image, tail) = walk(&log, self.store.as_ref(), &segment).await?;
+                let (image, tail) = walk_for_read(&log, self.store.as_ref(), &segment).await?;
                 let monotonic = Arc::clone(&self.monotonic);
                 let reader = SegmentLog::new(member)
                     .with_record_protection(Arc::new(

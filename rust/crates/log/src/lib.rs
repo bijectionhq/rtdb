@@ -26,7 +26,7 @@ pub mod time;
 
 pub use database_scope::{
     DatabaseLog, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease, PoolLog,
-    QuorumFenced, fenced_end, fork_child,
+    QuorumFenced, SegmentKeyState, SegmentRetirementProbe, fenced_end, fork_child,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};

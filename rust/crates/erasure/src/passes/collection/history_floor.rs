@@ -32,9 +32,17 @@ impl ByReachability {
             return Ok(true);
         }
         if let Some(checkpoint) = head.value.checkpoint() {
-            return Ok(log.parked_undropped(checkpoint).await.map_err(rtdb_log::log_error)?.is_some());
+            match log.probe_parked_retirement(checkpoint).await.map_err(rtdb_log::log_error)? {
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
+                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
+                    return Err(rtdb_log::log_error(
+                        rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
+                    ));
+                }
+            }
         }
-        Ok(false)
+        Ok(!CollectionRecords::new(store).outstanding_segment_drops(db).await?.is_empty())
     }
 }
 

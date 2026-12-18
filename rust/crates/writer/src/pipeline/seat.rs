@@ -3,7 +3,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
-use crate::recovery::{Withdrawn, Won, walk, walk_recorded};
+use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -691,7 +691,7 @@ impl SeatLifecycle<'_> {
                 let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
                 let (root, tail) = match read_head {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
-                    ReadHead::Latest => walk(&log, store, &segment).await?,
+                    ReadHead::Latest => walk_for_read(&log, store, &segment).await?,
                 };
                 let monotonic = Arc::clone(&database.options.monotonic);
                 let seat = SeatedLog {
@@ -778,7 +778,7 @@ impl SeatLifecycle<'_> {
         let (segment, _) = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
             .into_segment_or_loss()?
             .ok_or_else(incomplete)?;
-        let (image, tail) = crate::recovery::walk_through(&log, store, &segment, Some(through)).await?;
+        let (image, tail) = walk_through_for_read(&log, store, &segment, Some(through)).await?;
         let database = &mut *self.database;
         let root = image.decode()?;
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
@@ -910,7 +910,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        let mut parked_checked: Option<Option<logkeeper_contract::SegmentRef>> = None;
+        let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let mut cold_put_done = false;
         let (cold_birth_version, cold_cut_time, through, ledgers_preloaded, has_ancestors) = if clean_cold {
             let db_id = self.database.options.database;
@@ -956,7 +956,7 @@ impl SeatLifecycle<'_> {
             };
             let parked_fut = async {
                 match &parked_checkpoint {
-                    Some(checkpoint) => log.parked_undropped(checkpoint).await.map_err(log_anomaly),
+                    Some(checkpoint) => log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly),
                     None => Ok(None),
                 }
             };
@@ -1075,10 +1075,28 @@ impl SeatLifecycle<'_> {
         if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
             let parked = match parked_checked {
                 Some(parked) => parked,
-                None => log.parked_undropped(checkpoint).await.map_err(log_anomaly)?,
+                None => log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)?,
             };
-            if let Some(parked) = parked {
-                self.database.write_view().drop_parked_history(&log, &parked, checkpoint).await?;
+            match parked {
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
+                    self.database.write_view().drop_parked_history(&log, &segment, checkpoint).await?;
+                }
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, .. }) => {
+                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                }
+                Some(rtdb_log::SegmentRetirementProbe::Unresolved { .. }) => {
+                    let header = checkpoint.genesis();
+                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
+                        base: header.base.0,
+                        end: checkpoint.through.0,
+                        begins_log: false,
+                    };
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
+                }
             }
         }
         self.database.start_writer(writer_epoch, first, birth_at).await?;

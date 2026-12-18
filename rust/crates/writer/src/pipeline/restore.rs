@@ -549,10 +549,30 @@ impl Forks<'_> {
     }
 
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
-        if let Some(checkpoint) = base.value.checkpoint()
-            && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
-        {
-            self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
+        if let Some(checkpoint) = base.value.checkpoint() {
+            match log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? {
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
+                    self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
+                }
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key }) => {
+                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                    return Err(log_anomaly(key.refusal().unwrap_or(Refusal::Unreachable)));
+                }
+                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
+                    let header = checkpoint.genesis();
+                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
+                        base: header.base.0,
+                        end: checkpoint.through.0,
+                        begins_log: false,
+                    };
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
+                    return Err(log_anomaly(rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref())));
+                }
+            }
         }
         Ok(())
     }

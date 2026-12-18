@@ -24,6 +24,72 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 mod terminal_segments;
 pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
 
+/// Authenticated state of one segment's wrapping key `K_S` in the key home.
+///
+/// Only [`SegmentKeyState::Tombstoned`] is positive retirement evidence.
+/// [`SegmentKeyState::Live`], [`SegmentKeyState::Missing`] and [`SegmentKeyState::Inaccessible`]
+/// prove nothing retired.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentKeyState {
+    /// Key material is still present and readable in the key home (`K_S` is live).
+    Live,
+    /// No key object was found (`SegmentKeyError::NotFound`); absence is never a tombstone.
+    Missing,
+    /// The key home or key envelope could not be verified (outage, busy, denied, corrupt, invalid).
+    Inaccessible(Refusal),
+    /// A positive key-home tombstone (`SegmentKeyError::Punctured`) was observed for this segment.
+    Tombstoned,
+}
+
+impl SegmentKeyState {
+    /// Whether this observation is positive retirement evidence (`K_S` is tombstoned).
+    pub const fn is_tombstoned(&self) -> bool {
+        matches!(self, Self::Tombstoned)
+    }
+
+    /// The refusal carried by an [`SegmentKeyState::Inaccessible`] observation, if any.
+    pub fn refusal(&self) -> Option<Refusal> {
+        match self {
+            Self::Inaccessible(refusal) => Some(refusal.clone()),
+            Self::Live | Self::Missing | Self::Tombstoned => None,
+        }
+    }
+}
+
+/// Unified retirement probe outcome shared by writer failover (`walk_through`) and parked-segment
+/// retirement (`probe_parked_retirement`).
+///
+/// Only [`SegmentRetirementProbe::Tombstoned`] is positive retirement evidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentRetirementProbe {
+    /// Positive retirement evidence: `K_S` is tombstoned in the key home.
+    /// `opened` is `Some` when keepers still described the segment's genesis so a caller inspecting
+    /// older predecessors (defending against out-of-order drops) can continue walking.
+    Tombstoned { opened: Option<SegmentRef> },
+    /// Keepers described the segment and `K_S` is not positively tombstoned.
+    /// The caller holds `segment` to execute or defer the covered drop.
+    Undropped { segment: SegmentRef, key: SegmentKeyState },
+    /// `K_S` is not positively tombstoned (even after rechecking for a concurrent tombstone), and
+    /// keepers did not return the segment's genesis.
+    /// The caller must record durable, actionable outstanding work or fail closed.
+    Unresolved { key: SegmentKeyState, keeper: Option<Refusal> },
+}
+
+impl SegmentRetirementProbe {
+    /// Converts an unresolved probe into a typed refusal, preserving key-home `Inaccessible`
+    /// refusals and retryable keeper refusals without mapping a missing/punctured genesis with a
+    /// live/missing key to `Refusal::NotFound` (`UNKNOWN_DATABASE`).
+    pub fn unresolved_refusal(key: &SegmentKeyState, keeper: Option<&Refusal>) -> Refusal {
+        if let Some(refusal) = key.refusal() {
+            return refusal;
+        }
+        match keeper {
+            Some(refusal @ (Refusal::Unreachable | Refusal::Busy)) => refusal.clone(),
+            _ => Refusal::Unreachable,
+        }
+    }
+}
+
 /// What the chain below a checked head says of the segment holding one position. No answer is proof that a segment is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldSegment {
@@ -1071,48 +1137,134 @@ impl DatabaseLog {
         }
     }
 
-    /// Whether `segment`'s wrapping key `K_S` is positively tombstoned (`Punctured`) in the key home.
-    /// Returns `Ok(true)` only on `SegmentKeyError::Punctured`; `Ok(false)` when `K_S` is still live or
-    /// absent; and maps storage/key-home failures fail-closed.
-    pub async fn segment_key_punctured(&self, segment: SegmentId) -> ReadResult<bool> {
+    /// Inspects `segment`'s wrapping key `K_S` in the key home under `db`'s pool (supporting live
+    /// moves across pools, R88).
+    ///
+    /// Separates live, missing (`NotFound`), inaccessible (outage, busy, denied, corrupt, invalid)
+    /// and positively tombstoned (`Punctured`) keys. Only [`SegmentKeyState::Tombstoned`] is
+    /// positive retirement evidence.
+    pub async fn segment_key_state(&self, db: &DbRef, segment: SegmentId) -> SegmentKeyState {
         use logkeeper_contract::SegmentKeyError;
-        match self.segment_keys.get(&self.db, segment).await {
-            Ok(_) | Err(SegmentKeyError::NotFound) => Ok(false),
-            Err(SegmentKeyError::Punctured) => Ok(true),
-            Err(SegmentKeyError::Busy(_)) => Err(Refusal::Busy),
-            Err(SegmentKeyError::Denied { operation, object }) => Err(Refusal::StorageDenied { operation, object }),
-            Err(SegmentKeyError::Corrupt(_)) => Err(Refusal::Corrupted),
-            Err(SegmentKeyError::Invalid(_)) => Err(Refusal::InvalidSegmentKey),
-            Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => Err(Refusal::Unreachable),
+
+        if !db.same_database(&self.db) {
+            return SegmentKeyState::Inaccessible(Refusal::InvalidBasis);
+        }
+        match self.segment_keys.get(db, segment).await {
+            Ok(_) => SegmentKeyState::Live,
+            Err(SegmentKeyError::NotFound) => SegmentKeyState::Missing,
+            Err(SegmentKeyError::Punctured) => SegmentKeyState::Tombstoned,
+            Err(SegmentKeyError::Busy(_)) => SegmentKeyState::Inaccessible(Refusal::Busy),
+            Err(SegmentKeyError::Denied { operation, object }) => {
+                SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
+            }
+            Err(SegmentKeyError::Corrupt(_)) => SegmentKeyState::Inaccessible(Refusal::Corrupted),
+            Err(SegmentKeyError::Invalid(_)) => SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey),
+            Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => {
+                SegmentKeyState::Inaccessible(Refusal::Unreachable)
+            }
         }
     }
 
-    /// A failed read or missing keeper genesis cannot establish that the parked segment dropped its key:
-    /// returns `Ok(None)` only once `K_S` is positively tombstoned (`SegmentKeyError::Punctured`).
-    pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
+    /// Probes whether `above`'s `Predecessor::Segment` is positively retired (`K_S` tombstoned),
+    /// still undropped with an openable genesis, or unresolved (not tombstoned and undescribed).
+    ///
+    /// Returns `Ok(None)` when `above.genesis.predecessor` is not a `Predecessor::Segment`.
+    /// Handles concurrent tombstone races by rechecking `segment_key_state` whenever keepers return
+    /// `Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)`.
+    pub async fn probe_predecessor_retirement(
+        &self, above: &SegmentRef,
+    ) -> ReadResult<Option<SegmentRetirementProbe>> {
+        let logkeeper_contract::Predecessor::Segment { id, .. } = &above.genesis.predecessor else {
+            return Ok(None);
+        };
+        let mut key = self.segment_key_state(&self.db, *id).await;
+        if key.is_tombstoned() {
+            // Positive retirement evidence for `*id`. Best-effort check whether keepers still hold
+            // `*id`'s genesis so callers can continue walking older predecessors in case an
+            // out-of-order drop left an older key live; keeper failures here never block recovery.
+            let opened = match self.segments.predecessor(above).await {
+                Ok(Some(older)) => Some(older),
+                Ok(None) | Err(_) => None,
+            };
+            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
+        }
+        match self.segments.predecessor(above).await {
+            Ok(Some(older)) => {
+                // Live Move (R88): a predecessor wrapped under an earlier pool returns `Corrupted`
+                // when probed under `self.db.pool`; re-probe under the predecessor's own `DbRef`.
+                if matches!(key, SegmentKeyState::Inaccessible(Refusal::Corrupted))
+                    && older.db().pool != self.db.pool
+                {
+                    key = self.segment_key_state(older.db(), older.id).await;
+                    if key.is_tombstoned() {
+                        return Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }));
+                    }
+                }
+                Ok(Some(SegmentRetirementProbe::Undropped { segment: older, key }))
+            }
+            Ok(None) => {
+                let rechecked = self.segment_key_state(&self.db, *id).await;
+                if rechecked.is_tombstoned() {
+                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
+                } else {
+                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: None }))
+                }
+            }
+            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)) => {
+                let rechecked = self.segment_key_state(&self.db, *id).await;
+                if rechecked.is_tombstoned() {
+                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
+                } else {
+                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Probes whether the parked segment named by `checkpoint` is positively retired (`K_S`
+    /// tombstoned), still undropped with an openable genesis, or unresolved.
+    ///
+    /// Returns `Ok(None)` when `checkpoint` belongs to another database.
+    /// Unified with [`Self::probe_predecessor_retirement`] over [`SegmentKeyState`] and
+    /// [`SegmentRetirementProbe`]: only a positive `K_S` tombstone proves retirement.
+    pub async fn probe_parked_retirement(
+        &self, checkpoint: &Checkpoint,
+    ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
         if !genesis.db.same_database(&self.db) {
             return Ok(None);
         }
+        let key = self.segment_key_state(&genesis.db, genesis.id()).await;
+        if key.is_tombstoned() {
+            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }));
+        }
         let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {
             Ok(segment) => segment,
-            Err(Refusal::NotFound | Refusal::Punctured) => {
-                return if self.segment_key_punctured(genesis.id()).await? {
-                    Ok(None)
+            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)) => {
+                let rechecked = self.segment_key_state(&genesis.db, genesis.id()).await;
+                return if rechecked.is_tombstoned() {
+                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
                 } else {
-                    Err(Refusal::Unreachable)
+                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))
                 };
             }
             Err(error) => return Err(error),
         };
         let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
+        if !matches!(key, SegmentKeyState::Live) {
+            return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
+        }
         match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
-            Ok(_) => Ok(Some(segment)),
+            Ok(_) | Err(Refusal::Trimmed { .. }) => {
+                Ok(Some(SegmentRetirementProbe::Undropped { segment, key }))
+            }
             Err(Refusal::Punctured) => {
-                if self.segment_key_punctured(segment.id).await? {
-                    Ok(None)
+                let rechecked = self.segment_key_state(&genesis.db, segment.id).await;
+                if rechecked.is_tombstoned() {
+                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(segment) }))
                 } else {
-                    Ok(Some(segment))
+                    Ok(Some(SegmentRetirementProbe::Undropped { segment, key: rechecked }))
                 }
             }
             Err(error) => Err(error),
