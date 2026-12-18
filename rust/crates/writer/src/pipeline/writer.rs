@@ -1733,7 +1733,7 @@ impl Writer {
                         continue;
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").ready().await }, if upload.is_some() => {
-                        *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting)).await;
+                        *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting, Continuation::IfDue)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
                             let mut reconsider = database.state().cut.is_none()
@@ -1945,8 +1945,16 @@ impl Writer {
     }
 }
 
-/// At most one phase of one cut runs beside the actor. Dropping it on
-/// withdrawal cancels preparation without granting a worker append authority.
+/// Only an ordinary actor turn without waiting publications may begin
+/// the next upload while the previous published root retires segments.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Continuation {
+    IfDue,
+    Drain,
+}
+
+/// The actor owns all workers through cancellation, including a successor
+/// upload running alongside its predecessor's segment scan.
 enum CutTask {
     Files { epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>> },
     Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>>, intake: CutIntake },
@@ -1962,7 +1970,7 @@ enum CutReady {
     Tables(Box<PreparedTables>),
     Image(Box<PreparedRoot>, usize, bool),
     Checkpoint(Box<PreparedCut>, usize, bool),
-    Segments(Box<SegmentEvidence>),
+    Segments(Box<SegmentEvidence>, Option<AbortOnDropHandle<Result<UploadedCut>>>),
 }
 
 impl CutTask {
@@ -1986,6 +1994,7 @@ impl CutTask {
 
     async fn checkpoint(
         database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize, dropped: bool,
+        continuation: Continuation,
     ) -> Result<Option<Self>> {
         if attempt >= DROP_ATTEMPTS && !matches!(&work, CutWork::Segments(_)) {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
@@ -2008,9 +2017,17 @@ impl CutTask {
                     Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt, dropped))
                 })
             }
-            CutWork::Segments(scan) => tokio::spawn(async move {
-                Ok(CutReady::Segments(Box::new(scan.prepare().await?)))
-            }),
+            CutWork::Segments(scan) => {
+                let successor = if continuation == Continuation::IfDue && database.state().cut.is_none()
+                    && database.flush_cut.bytes_due(database.state().transactions.head())
+                {
+                    database.flush_writer().begin_cut(epoch, super::flush::Trigger::Policy).await?
+                        .map(|upload| AbortOnDropHandle::new(tokio::spawn(upload.upload())))
+                } else { None };
+                tokio::spawn(async move {
+                    Ok(CutReady::Segments(Box::new(scan.prepare().await?), successor))
+                })
+            }
         };
         Ok(Some(Self::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake }))
     }
@@ -2036,7 +2053,7 @@ async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
 
 async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mut Option<CutTask>, waiting: &mut Waiting) {
     while let Some(mut phase) = upload.take() {
-        *upload = Box::pin(finish_cut(database, status, phase.ready().await, waiting)).await;
+        *upload = Box::pin(finish_cut(database, status, phase.ready().await, waiting, Continuation::Drain)).await;
         if upload.is_none() {
             for turn in waiting.release() {
                 Box::pin(turn.commit(database, status)).await;
@@ -2045,7 +2062,7 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
     }
 }
 
-async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>) -> Result<Option<CutTask>> {
+async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<Option<CutTask>> {
     let (epoch, phase) = ready?;
     if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
     let (work, attempt, dropped) = match phase {
@@ -2063,12 +2080,12 @@ async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, 
             let Some(retry) = database.flush_writer().commit_cut(epoch, *prepared, dropped).await? else { return Ok(None) };
             (retry, attempt + 1, dropped)
         }
-        CutReady::Segments(evidence) => {
+        CutReady::Segments(evidence, successor) => {
             database.flush_writer().drop_prepared_segments(epoch, *evidence).await?;
-            return Ok(None);
+            return Ok(successor.map(|task| CutTask::Files { epoch, task }));
         }
     };
-    CutTask::checkpoint(database, epoch, work, attempt, dropped).await
+    CutTask::checkpoint(database, epoch, work, attempt, dropped, continuation).await
 }
 
 /// Keep derived publications queued through file, image and retention work and any retries.
@@ -2078,6 +2095,7 @@ async fn finish_cut(
     status: &Observations,
     ready: Result<(AppendAuthority, CutReady)>,
     waiting: &mut Waiting,
+    continuation: Continuation,
 ) -> Option<CutTask> {
     let clock = database.monotonic();
     let started = clock.now();
@@ -2087,12 +2105,19 @@ async fn finish_cut(
         Ok((_, CutReady::Tables(_))) => "tables",
         Ok((_, CutReady::Image(..))) => "image",
         Ok((_, CutReady::Checkpoint(..))) => "checkpoint",
-        Ok((_, CutReady::Segments(_))) => "segments",
+        Ok((_, CutReady::Segments(..))) => "segments",
         Err(_) => "failed",
     };
-    let finished = Box::pin(advance_cut(database, ready)).await;
+    let schedule = if waiting.entries.is_empty() { continuation } else { Continuation::Drain };
+    let finished = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    database.flush_cut.flow.advance(clock.now(), used, phase, !matches!(finished, Ok(Some(_))), finished.is_ok());
+    let handoff = matches!(finished, Ok(Some(CutTask::Files { .. })));
+    let now = clock.now();
+    database.flush_cut.flow.advance(now, used, phase, handoff || !matches!(finished, Ok(Some(_))), finished.is_ok());
+    if handoff {
+        database.flush_cut.flow.begin(now, used);
+        tracing::debug!(target: "rtdb::writer::flow", overlapping_uploads = 1u64);
+    }
     if let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",

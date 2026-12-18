@@ -699,6 +699,9 @@ rule FlushOnBytesOrAge {
     -- Observed ingestion and publication duration may advance the byte trigger from half to one quarter of the unpublished limit.
     -- After a cut, an already full suffix starts its own cut after the finite waiting publication schedule.
     -- Two table files may be prepared concurrently under the shared memory budget.
+    -- After root registration, an already full successor may start its file upload alongside the previous segment scan when no publication waits.
+    -- Explicit drains disable this overlap and segment settlement precedes successor table publication.
+    -- Withdrawal cancels both workers and recovery resumes the logged successor.
     -- Publication order keeps the batch-time table first and the other tables in catalog key order.
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
     -- Prepared leaf statistics retain the same funded membership through serialization.

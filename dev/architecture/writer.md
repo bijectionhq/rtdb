@@ -43,6 +43,10 @@ The fraction of the level-zero file limit occupied by the most backlogged live t
 This favors larger files as compaction falls behind while keeping the age deadline and half-budget trigger intact.
 Positive maximum ages also arm the idle writer.
 Two table uploads can overlap under the same frozen prefix.
+Once a root is registered, a byte-due successor can freeze and upload its files while the previous root supplies evidence for segment retirement.
+An explicit drain or waiting derived publication excludes this scheduling choice.
+The writer settles the segment evidence before acting on the successor files.
+Both tasks are cancellation-owned by the actor, and only the successor can be an unpublished cut.
 The writer preserves table order and starts the next due prefix after publication waiters have had their turns.
 The flow trace reports group growth, phase duration, net byte changes and estimated ingestion.
 These observations do not enter the replicated log.

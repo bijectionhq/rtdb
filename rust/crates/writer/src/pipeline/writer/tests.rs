@@ -1538,6 +1538,50 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
 }
 
 #[tokio::test]
+async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_withdrawal() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+    let cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: 512 << 10, l0_files_per_table: 64 });
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let mut phase = start_cut(&mut writer).await.unwrap();
+    let first = writer.state().cut.as_ref().unwrap().through();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
+    let payload = "x".repeat(8192);
+    let first_bytes = writer.head().live().live_batch_bytes();
+    let mut last = 1u8;
+    while writer.head().live().live_batch_bytes() - first_bytes < 256 << 10 {
+        last += 1;
+        writer.apply_transaction(&put(last, i64::from(last), &payload)).await.unwrap();
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while writer.state().newest_root().is_none_or(|root| root.root_publish.frontier.0 < first) {
+            phase = advance_cut(&mut writer, phase.ready().await, Continuation::IfDue).await.unwrap().unwrap();
+        }
+        let pending = writer.state().cut.as_ref().unwrap();
+        assert!(pending.through() > first);
+        let boundary = pending.at;
+        let frozen = pending.hi.unwrap();
+        gate.add_permits(1);
+        while gate.available_permits() != 0 { tokio::task::yield_now().await; }
+        drop(phase);
+        drop(writer);
+        let mut successor = cell.writer(DATABASE, 2).await;
+        let recovered = successor.state().cut.as_ref().unwrap();
+        assert_eq!(recovered.through(), boundary);
+        assert_eq!(recovered.hi, Some(frozen));
+        successor.flush_writer().flush().await.unwrap().unwrap();
+        assert_eq!(successor.state().newest_root().unwrap().root_publish.frontier.0, boundary);
+        for key in 1..=last {
+            let identity = rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap();
+            assert!(successor.writes().tx_status(&identity).await.is_ok());
+        }
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_lease() {
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::put;
@@ -1552,14 +1596,14 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
     writer.apply_transaction(&put(2, 2, "frozen")).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         let mut files = start_cut(&mut writer).await.unwrap();
-        let mut tables = advance_cut(&mut writer, files.ready().await).await.unwrap().unwrap();
-        let mut image = advance_cut(&mut writer, tables.ready().await).await.unwrap().unwrap();
+        let mut tables = advance_cut(&mut writer, files.ready().await, Continuation::Drain).await.unwrap().unwrap();
+        let mut image = advance_cut(&mut writer, tables.ready().await, Continuation::Drain).await.unwrap().unwrap();
         let mut ready = image.ready().await;
         let mut pin = None;
         for attempt in 0..DROP_ATTEMPTS {
             let gate = Arc::new(tokio::sync::Barrier::new(2));
             writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
-            let mut search = advance_cut(&mut writer, ready).await.unwrap().unwrap();
+            let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().unwrap();
             gate.wait().await;
             let reserved = attempt + 1 == DROP_ATTEMPTS;
             assert_eq!(search.blocks_intake(), reserved);
@@ -1573,10 +1617,10 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             assert!(search.blocks_intake());
             assert!(writer.state().cut.is_some());
         }
-        let mut segments = advance_cut(&mut writer, ready).await.unwrap().unwrap();
+        let mut segments = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().unwrap();
         assert!(writer.state().cut.is_none());
         assert_eq!(writer.state().newest_root().unwrap().root_publish.reader_lease_floor, pin.unwrap().time());
-        assert!(advance_cut(&mut writer, segments.ready().await).await.unwrap().is_none());
+        assert!(advance_cut(&mut writer, segments.ready().await, Continuation::Drain).await.unwrap().is_none());
     }).await.unwrap();
 }
 
