@@ -1264,4 +1264,46 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn is_fallible_classifies_arithmetic_casts_nested_case_coalesce_and_membership() {
+        let safe_cmp = apply(ScalarOp::Gt, vec![col(0), lit(Value::Int64(0))]);
+        let safe_case = ScalarExpr::Case {
+            branches: vec![CaseBranch { condition: safe_cmp.clone(), value: lit(Value::Bool(true)) }],
+            otherwise: Box::new(lit(Value::Bool(false))),
+        };
+        let safe_coalesce = apply(ScalarOp::Coalesce, vec![col(0), lit(Value::Int64(1))]);
+        let safe_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![Value::Int64(1)] };
+        assert!(!col(0).is_fallible());
+        assert!(!lit(Value::Int64(1)).is_fallible());
+        assert!(!safe_cmp.is_fallible());
+        assert!(!safe_case.is_fallible());
+        assert!(!safe_coalesce.is_fallible());
+        assert!(!safe_in.is_fallible());
+        assert!(!apply(ScalarOp::IsNull, vec![col(0)]).is_fallible());
+        assert!(!apply(ScalarOp::And, vec![safe_cmp.clone(), safe_case.clone()]).is_fallible());
+
+        for op in [ScalarOp::Add, ScalarOp::Subtract, ScalarOp::Multiply, ScalarOp::Divide, ScalarOp::AddMicros] {
+            assert!(apply(op, vec![col(0), lit(Value::Int64(1))]).is_fallible(), "{op:?} must be fallible");
+        }
+        let cast = ScalarExpr::CastDecimal {
+            value: Box::new(col(0)),
+            target: CheckedDecimalCast { precision: 10, scale: 2 },
+        };
+        assert!(cast.is_fallible());
+        assert!(ScalarExpr::Membership { value: Box::new(cast.clone()), members: vec![] }.is_fallible());
+        assert!(apply(ScalarOp::Coalesce, vec![col(0), cast.clone()]).is_fallible());
+        let nested_case = ScalarExpr::Case {
+            branches: vec![CaseBranch { condition: safe_cmp.clone(), value: lit(Value::Int64(1)) }],
+            otherwise: Box::new(ScalarExpr::Case {
+                branches: vec![CaseBranch {
+                    condition: apply(ScalarOp::Gt, vec![cast, lit(Value::Decimal { scale: 2, unscaled: 0 })]),
+                    value: lit(Value::Int64(2)),
+                }],
+                otherwise: Box::new(lit(Value::Int64(3))),
+            }),
+        };
+        assert!(nested_case.is_fallible());
+        assert!(apply(ScalarOp::Or, vec![safe_cmp, apply(ScalarOp::Eq, vec![nested_case, lit(Value::Int64(2))])]).is_fallible());
+    }
 }

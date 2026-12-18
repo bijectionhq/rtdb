@@ -34,7 +34,7 @@ use crate::{
         Group,
         equijoin::{JoinKey, JoinedRow, MAX_JOIN_KEYS, Mode},
         group_page::{GroupOrder, GroupPage, order_groups},
-        join_chain::{MAX_RELATIONSHIPS, TupleColumn},
+        join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
         tuple_expr::{GroupKey, RelationValue, ScalarError, ScalarExpr},
         tuple_predicate::TuplePredicate,
     },
@@ -381,17 +381,16 @@ fn stage_predicates(
     predicate: TuplePredicate<TupleColumn>,
     steps: &[JoinStepSpec],
 ) -> Result<Vec<TuplePredicate<TupleColumn>>, Refusal> {
-    predicate.check().map_err(|_| Refusal::InvalidPlan)?;
-    let mut staged: Vec<Vec<TuplePredicate<TupleColumn>>> = (0..=steps.len()).map(|_| Vec::new()).collect();
-    for conjunct in predicate.conjuncts() {
-        let mut stage = 0usize;
-        for col in conjunct.columns() {
-            validate_emitted_relation(col.relation, steps)?;
-            stage = stage.max(col.relation);
-        }
-        staged[stage].push(conjunct);
-    }
-    Ok(staged.into_iter().map(TuplePredicate::All).collect())
+    let stage_steps: Vec<StageStep> = steps
+        .iter()
+        .map(|step| StageStep {
+            mode: step.mode,
+            fallible_eval: step.keys.iter().any(|pair| pair.left.is_fallible())
+                || step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible),
+        })
+        .collect();
+    let declared_run: Vec<usize> = (0..steps.len()).collect();
+    stages_for_steps(predicate, &stage_steps, &declared_run).map_err(|_| Refusal::InvalidPlan)
 }
 
 fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
@@ -751,21 +750,41 @@ impl MaintainedRelation {
         }
 
         // Stage 0: base relation 0 delta filtered by predicates naming only relation 0.
+        // When stage 0 itself is fallible (only possible on zero-join specs where stage 0
+        // is the final stage), consolidate base rows first so cancelling +1/-1 entries in
+        // one commit never raise a spurious scalar error before net-zero elimination.
         let mut current_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
         let stage0 = &self.stages[0];
+        let defer_stage0 = !stage0.is_trivial() && stage0.is_fallible();
         if let Some(base_rows) = batch.relations.remove(&0) {
             for (row, weight) in base_rows {
                 if weight == 0 {
                     continue;
                 }
                 let tuple = ComposedTuple::base(row);
-                if stage0.is_trivial()
+                if defer_stage0
+                    || stage0.is_trivial()
                     || stage0
                         .holds_checked(&|col: &TupleColumn| tuple.value(col))
                         .map_err(scalar_error_to_refusal)?
                 {
                     consolidate_entry(&mut current_delta, tuple, weight)?;
                 }
+            }
+            if defer_stage0 {
+                let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
+                for (tuple, weight) in current_delta {
+                    if weight == 0 {
+                        continue;
+                    }
+                    if stage0
+                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
+                        .map_err(scalar_error_to_refusal)?
+                    {
+                        filtered_delta.insert(tuple, weight);
+                    }
+                }
+                current_delta = filtered_delta;
             }
         }
 
@@ -781,6 +800,7 @@ impl MaintainedRelation {
             let mut fanout_remaining = self.spec.max_bytes.checked_sub(retained).ok_or(Refusal::MemoryBound)?;
             let step = &self.spec.steps[s];
             let post_filter = &self.stages[s + 1];
+            let defer_post_filter = !post_filter.is_trivial() && post_filter.is_fallible();
             let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
 
             let mut left_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(current_delta.len());
@@ -801,7 +821,8 @@ impl MaintainedRelation {
             }
 
             // Wrap each right row in a 1-slot ComposedTuple so DeltaJoin<JoinKey, ComposedTuple>
-            // holds both sides symmetrically without extra type plumbing.
+            // holds both sides symmetrically without extra type plumbing. `right_rows` is already
+            // consolidated per `JoinedRow` by `RelationBatch`.
             let mut right_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(right_rows.len());
             for (row, weight) in right_rows {
                 if weight == 0 {
@@ -816,7 +837,8 @@ impl MaintainedRelation {
                 let left_tuple = left.expect("Every emitted join tuple has a left prefix");
                 let right_row = right.and_then(|wrapped| wrapped.relations.first().and_then(Option::as_ref));
                 let next_tuple = left_tuple.extend(right_row, emits_right);
-                if !post_filter.is_trivial()
+                if !defer_post_filter
+                    && !post_filter.is_trivial()
                     && !post_filter
                         .holds_checked(&|col: &TupleColumn| next_tuple.value(col))
                         .map_err(scalar_error_to_refusal)?
@@ -851,7 +873,23 @@ impl MaintainedRelation {
             } else {
                 self.joins[s].apply_batch(left_items, right_items, &mut emit_joined)?;
             }
-            current_delta = next_delta;
+            if defer_post_filter {
+                let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
+                for (tuple, weight) in next_delta {
+                    if weight == 0 {
+                        continue;
+                    }
+                    if post_filter
+                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
+                        .map_err(scalar_error_to_refusal)?
+                    {
+                        filtered_delta.insert(tuple, weight);
+                    }
+                }
+                current_delta = filtered_delta;
+            } else {
+                current_delta = next_delta;
+            }
         }
 
         // Feed surviving joined tuple deltas into exact Groups accumulators under
@@ -2911,5 +2949,288 @@ mod tests {
             Group { key: vec![text("all")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
         ]);
         assert_eq!(tree.distinct_entries(), 0);
+    }
+
+    #[test]
+    fn fallible_post_join_predicates_match_surviving_tuple_semantics_across_inserts_retracts_and_on() {
+        use crate::query::tuple_expr::CheckedDecimalCast;
+
+        let overflow_customer = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::Apply {
+                    op: ScalarOp::Add,
+                    args: vec![col_expr(1, "points"), ScalarExpr::Literal(Value::Int64(1))],
+                },
+                ScalarExpr::Literal(Value::Int64(0)),
+            ],
+        });
+        let order_active = TuplePredicate::Compare {
+            left: col(0, "active"),
+            op: Compare::Eq,
+            right: Operand::Value(Value::Bool(true)),
+        };
+        let make_spec = |customer_mode: Mode,
+                         customer_on: Option<TuplePredicate<TupleColumn>>,
+                         matching: TuplePredicate<TupleColumn>| {
+            RelationSpec {
+                steps: vec![
+                    JoinStepSpec {
+                        mode: customer_mode,
+                        keys: vec![JoinKeyPair::column(0, "customer", "customer")],
+                        key_mode: JoinKeyMode::Standard,
+                        require_present: None,
+                        on_predicate: customer_on,
+                        non_equi: false,
+                    },
+                    JoinStepSpec {
+                        mode: Mode::Inner,
+                        keys: vec![JoinKeyPair::column(0, "sku", "sku")],
+                        key_mode: JoinKeyMode::Standard,
+                        require_present: None,
+                        on_predicate: None,
+                        non_equi: false,
+                    },
+                ],
+                matching,
+                group_by: vec![col_expr(0, "customer")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 16,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            }
+        };
+
+        let o1 = row(&[
+            ("id", text("o1")),
+            ("customer", text("c1")),
+            ("sku", text("s1")),
+            ("active", Value::Bool(false)),
+            ("limit", Value::Int64(i64::MAX)),
+        ]);
+        let c1_max = row(&[
+            ("customer", text("c1")),
+            ("points", Value::Int64(i64::MAX)),
+            ("tier", text("risky")),
+            ("raw_dec", Value::Decimal { scale: 3, unscaled: 12345 }),
+        ]);
+        let c1_safe = row(&[
+            ("customer", text("c1")),
+            ("points", Value::Int64(10)),
+            ("tier", text("safe")),
+            ("raw_dec", Value::Decimal { scale: 3, unscaled: 12345 }),
+        ]);
+        let i1 = row(&[("sku", text("s1"))]);
+
+        // 1. Negative control -> retract -> re-insert -> positive control (P01-1 / P01-6).
+        let mut rel = MaintainedRelation::new(make_spec(Mode::Inner, None, overflow_customer.clone())).unwrap();
+        let mut b1 = RelationBatch::new();
+        b1.change(0, o1.clone(), 1).unwrap();
+        b1.change(1, c1_max.clone(), 1).unwrap();
+        assert_eq!(rel.apply_batch(b1).unwrap(), vec![]);
+        assert!(!rel.is_poisoned());
+        let mut retract_o = RelationBatch::new();
+        retract_o.delete(0, [o1.clone()]).unwrap();
+        assert_eq!(rel.apply_batch(retract_o).unwrap(), vec![]);
+        assert!(!rel.is_poisoned());
+        let mut reinsert_o = RelationBatch::new();
+        reinsert_o.change(0, o1.clone(), 1).unwrap();
+        assert_eq!(rel.apply_batch(reinsert_o).unwrap(), vec![]);
+        let mut add_item = RelationBatch::new();
+        add_item.change(2, i1.clone(), 1).unwrap();
+        assert_eq!(rel.apply_batch(add_item), Err(Refusal::Overflow));
+        assert!(rel.is_poisoned());
+
+        // 2. Retract item then patch customer to i64::MAX stays live and unpoisoned (P01-6).
+        let mut rel2 = MaintainedRelation::new(make_spec(Mode::Inner, None, overflow_customer.clone())).unwrap();
+        let mut seed2 = RelationBatch::new();
+        seed2.change(0, o1.clone(), 1).unwrap();
+        seed2.change(1, c1_safe.clone(), 1).unwrap();
+        seed2.change(2, i1.clone(), 1).unwrap();
+        assert_eq!(
+            rel2.apply_batch(seed2).unwrap(),
+            vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, 1)]
+        );
+        let mut del_item = RelationBatch::new();
+        del_item.delete(2, [i1.clone()]).unwrap();
+        assert_eq!(
+            rel2.apply_batch(del_item).unwrap(),
+            vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, -1)]
+        );
+        let mut patch_max = RelationBatch::new();
+        patch_max.put(1, [c1_safe.clone()], c1_max.clone()).unwrap();
+        assert_eq!(rel2.apply_batch(patch_max).unwrap(), vec![]);
+        assert!(!rel2.is_poisoned());
+        assert_eq!(rel2.snapshot_groups().unwrap(), vec![]);
+
+        // 3. Simultaneous atomic commit patching customer to i64::MAX AND deleting item cancels
+        //    transient +1/-1 before fallible final-stage evaluation (no spurious overflow).
+        let mut rel3 = MaintainedRelation::new(make_spec(Mode::Inner, None, overflow_customer.clone())).unwrap();
+        let mut seed3 = RelationBatch::new();
+        seed3.change(0, o1.clone(), 1).unwrap();
+        seed3.change(1, c1_safe.clone(), 1).unwrap();
+        seed3.change(2, i1.clone(), 1).unwrap();
+        rel3.apply_batch(seed3).unwrap();
+        let mut simultaneous = RelationBatch::new();
+        simultaneous.put(1, [c1_safe.clone()], c1_max.clone()).unwrap();
+        simultaneous.delete(2, [i1.clone()]).unwrap();
+        assert_eq!(
+            rel3.apply_batch(simultaneous).unwrap(),
+            vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, -1)]
+        );
+        assert!(!rel3.is_poisoned());
+        assert_eq!(rel3.snapshot_groups().unwrap(), vec![]);
+
+        // 4. Earlier false conjunct short-circuits vs later false conjunct does not overtake error (P01-2).
+        let mut earlier_false = MaintainedRelation::new(make_spec(
+            Mode::Inner,
+            None,
+            TuplePredicate::All(vec![order_active.clone(), overflow_customer.clone()]),
+        ))
+        .unwrap();
+        let mut all_three = RelationBatch::new();
+        all_three.change(0, o1.clone(), 1).unwrap();
+        all_three.change(1, c1_max.clone(), 1).unwrap();
+        all_three.change(2, i1.clone(), 1).unwrap();
+        assert_eq!(earlier_false.apply_batch(all_three.clone()).unwrap(), vec![]);
+        assert!(!earlier_false.is_poisoned());
+
+        let mut later_false = MaintainedRelation::new(make_spec(
+            Mode::Inner,
+            None,
+            TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone()]),
+        ))
+        .unwrap();
+        assert_eq!(later_false.apply_batch(all_three.clone()), Err(Refusal::Overflow));
+
+        // 5. Nested CASE + checked CastDecimal inexactness (P01-3).
+        let nested_cast = TuplePredicate::Expr(ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: ScalarExpr::Apply {
+                    op: ScalarOp::Eq,
+                    args: vec![col_expr(1, "tier"), ScalarExpr::Literal(text("safe"))],
+                },
+                value: ScalarExpr::Literal(Value::Bool(true)),
+            }],
+            otherwise: Box::new(ScalarExpr::Apply {
+                op: ScalarOp::Gt,
+                args: vec![
+                    ScalarExpr::CastDecimal {
+                        value: Box::new(col_expr(1, "raw_dec")),
+                        target: CheckedDecimalCast { precision: 10, scale: 2 },
+                    },
+                    ScalarExpr::Literal(Value::Decimal { scale: 2, unscaled: 0 }),
+                ],
+            }),
+        });
+        let mut cast_rel = MaintainedRelation::new(make_spec(Mode::Inner, None, nested_cast)).unwrap();
+        let mut no_item = RelationBatch::new();
+        no_item.change(0, o1.clone(), 1).unwrap();
+        no_item.change(1, c1_max.clone(), 1).unwrap();
+        assert_eq!(cast_rel.apply_batch(no_item).unwrap(), vec![]);
+        let mut add_i1 = RelationBatch::new();
+        add_i1.change(2, i1.clone(), 1).unwrap();
+        assert_eq!(cast_rel.apply_batch(add_i1), Err(Refusal::ScalarInexact));
+
+        // 6. Left-join ON predicate runs at step 0 even without matching item; post-join
+        //    matching over unmatched left null extension waits for surviving logical tuples (P01-4).
+        let mut on_rel = MaintainedRelation::new(make_spec(
+            Mode::Left,
+            Some(overflow_customer.clone()),
+            TuplePredicate::All(vec![]),
+        ))
+        .unwrap();
+        let mut on_batch = RelationBatch::new();
+        on_batch.change(0, o1.clone(), 1).unwrap();
+        on_batch.change(1, c1_max.clone(), 1).unwrap();
+        assert_eq!(on_rel.apply_batch(on_batch), Err(Refusal::Overflow));
+
+        let null_branch_overflow = TuplePredicate::Expr(ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: ScalarExpr::Apply { op: ScalarOp::IsNull, args: vec![col_expr(1, "points")] },
+                value: ScalarExpr::Apply {
+                    op: ScalarOp::Gt,
+                    args: vec![
+                        ScalarExpr::Apply {
+                            op: ScalarOp::Add,
+                            args: vec![col_expr(0, "limit"), ScalarExpr::Literal(Value::Int64(1))],
+                        },
+                        ScalarExpr::Literal(Value::Int64(0)),
+                    ],
+                },
+            }],
+            otherwise: Box::new(ScalarExpr::Literal(Value::Bool(false))),
+        });
+        let mut left_post = MaintainedRelation::new(make_spec(Mode::Left, None, null_branch_overflow)).unwrap();
+        let mut only_order = RelationBatch::new();
+        only_order.change(0, o1.clone(), 1).unwrap();
+        assert_eq!(left_post.apply_batch(only_order).unwrap(), vec![]);
+        let mut trigger_item = RelationBatch::new();
+        trigger_item.change(2, i1.clone(), 1).unwrap();
+        assert_eq!(left_post.apply_batch(trigger_item), Err(Refusal::Overflow));
+
+        // 7. Fallible computed left join key clamps safe post-join matching after step 0 (P01-5).
+        let computed_key_spec = RelationSpec {
+            steps: vec![JoinStepSpec {
+                mode: Mode::Inner,
+                keys: vec![JoinKeyPair::expr(
+                    ScalarExpr::Apply {
+                        op: ScalarOp::Add,
+                        args: vec![col_expr(0, "limit"), ScalarExpr::Literal(Value::Int64(1))],
+                    },
+                    ScalarExpr::Column("k".into()),
+                )],
+                key_mode: JoinKeyMode::Standard,
+                require_present: None,
+                on_predicate: None,
+                non_equi: false,
+            }],
+            matching: order_active,
+            group_by: vec![col_expr(0, "customer")],
+            measures: vec![RelationMeasure::Count],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut computed_key_rel = MaintainedRelation::new(computed_key_spec).unwrap();
+        let mut key_batch = RelationBatch::new();
+        key_batch.change(0, o1.clone(), 1).unwrap();
+        assert_eq!(computed_key_rel.apply_batch(key_batch), Err(Refusal::Overflow));
+
+        // 8. Zero-join fallible stage 0 consolidates cancelling +1/-1 in one commit before evaluation (F07-09).
+        let zero_join_overflow = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::Apply {
+                    op: ScalarOp::Add,
+                    args: vec![col_expr(0, "limit"), ScalarExpr::Literal(Value::Int64(1))],
+                },
+                ScalarExpr::Literal(Value::Int64(0)),
+            ],
+        });
+        let zero_join_spec = RelationSpec {
+            steps: vec![],
+            matching: zero_join_overflow,
+            group_by: vec![col_expr(0, "customer")],
+            measures: vec![RelationMeasure::Count],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut zero_join_rel = MaintainedRelation::new(zero_join_spec).unwrap();
+        let mut cancelled_batch = RelationBatch::new();
+        cancelled_batch.change(0, o1.clone(), 1).unwrap();
+        cancelled_batch.change(0, o1.clone(), -1).unwrap();
+        assert_eq!(zero_join_rel.apply_batch(cancelled_batch).unwrap(), vec![]);
+        assert!(!zero_join_rel.is_poisoned());
+        assert_eq!(zero_join_rel.snapshot_groups().unwrap(), vec![]);
+        // Positive control: surviving overflowing row on zero-join still refuses Overflow.
+        let mut surviving_zero_join = RelationBatch::new();
+        surviving_zero_join.change(0, o1, 1).unwrap();
+        assert_eq!(zero_join_rel.apply_batch(surviving_zero_join), Err(Refusal::Overflow));
+        assert!(zero_join_rel.is_poisoned());
     }
 }

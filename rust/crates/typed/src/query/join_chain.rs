@@ -139,10 +139,24 @@ pub struct TupleColumn {
     pub field: String,
 }
 
-/// Split a predicate over complete tuples into what each step of `run` can test: entry 0 once the base is read and entry
-/// `n` once `run[n - 1]` is composed. Every conjunct runs at the first entry that holds all its relations. Later
-/// relationships never change a composed field, an unmatched partner's nulls included, so the tuples that pass are those
-/// the whole predicate passes at the end, under every mode. Only the tuples held between steps shrink.
+/// Per-relationship legality inputs for staging a post-join [`TuplePredicate`]
+/// without altering observable errors, short-circuiting, or left null extensions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StageStep {
+    /// Join mode of this relationship (`Inner`, `Left`, `Semi`, or `Anti`).
+    pub mode: Mode,
+    /// True iff executing this relationship step can raise a runtime [`ScalarError`]
+    /// (for example via a fallible left join-key expression or fallible `on_predicate`).
+    /// No post-join conjunct — even a safe one — may be staged ahead of a fallible
+    /// join step, because dropping a tuple early could suppress that join step's error.
+    pub fallible_eval: bool,
+}
+
+/// Split a predicate over complete tuples into what each step of `run` can test: entry 0 once the base is read, entry
+/// `p + 1` once `run[p]` is composed, and entry `run.len()` once every relationship has completed. Safe leading
+/// conjuncts run at their earliest ready stage (shrinking held tuples without changing answers or errors); starting at
+/// the first fallible conjunct, that conjunct and every subsequent conjunct wait for the final surviving-tuple stage in
+/// declared left-to-right order.
 pub fn stages(
     predicate: TuplePredicate<TupleColumn>, relationships: &[Relationship], run: &[usize],
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
@@ -150,26 +164,76 @@ pub fn stages(
     stages_for_modes(predicate, &modes, run)
 }
 
-/// Split a tuple predicate into earliest-evaluable stages given each relationship's join [`Mode`].
+/// Split a tuple predicate across execution order `run` given each relationship's join [`Mode`],
+/// assuming join steps themselves perform only non-fallible key/match evaluation.
+/// Callers with fallible computed join keys or fallible `on_predicate`s should call [`stages_for_steps`].
 pub fn stages_for_modes(
     predicate: TuplePredicate<TupleColumn>, modes: &[Mode], run: &[usize],
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
+    let steps: Vec<StageStep> = modes
+        .iter()
+        .copied()
+        .map(|mode| StageStep { mode, fallible_eval: false })
+        .collect();
+    stages_for_steps(predicate, &steps, run)
+}
+
+/// Single authoritative post-join predicate staging rule shared across physical execution orders
+/// (fresh grouped joins, partitioned windows) and declared-order maintained views.
+///
+/// 1. Validates `predicate`, verifies that `run` is a bijection on `0..steps.len()`, and verifies
+///    that every referenced relation emits rows (`0` or an `Inner`/`Left` step).
+/// 2. Computes `min_stage` as the stage strictly after the last step in `run` with `fallible_eval == true`
+///    (or `0` if none). No post-join conjunct — even a safe one — runs ahead of a fallible join step.
+/// 3. Walks the flattened left-to-right `predicate.conjuncts()`:
+///    - Safe leading conjuncts (before the first fallible conjunct) stage at `ready.max(min_stage)`,
+///      preserving legal early pushdown.
+///    - Starting at the first fallible conjunct, that conjunct and every subsequent conjunct (including
+///      later safe ones) are pinned to the final stage `run.len()` in exact declared left-to-right order.
+///      Fallible post-join expressions therefore execute only on surviving logical tuples, and no later
+///      safe `false` conjunct can overtake an earlier error.
+pub fn stages_for_steps(
+    predicate: TuplePredicate<TupleColumn>, steps: &[StageStep], run: &[usize],
+) -> Result<Vec<TuplePredicate<TupleColumn>>> {
     let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     predicate.check()?;
-    let mut stages: Vec<Vec<_>> = (0..=run.len()).map(|_| Vec::new()).collect();
+    if run.len() != steps.len() {
+        return Err(invalid("A join execution order must match relationship count"));
+    }
+    let mut step_pos = vec![None; steps.len()];
+    for (pos, &step) in run.iter().enumerate() {
+        let Some(slot) = step_pos.get_mut(step) else {
+            return Err(invalid("A join execution order names an unknown relationship"));
+        };
+        if slot.replace(pos).is_some() {
+            return Err(invalid("A join execution order repeats a relationship"));
+        }
+    }
+    let final_stage = run.len();
+    let min_stage = run
+        .iter()
+        .enumerate()
+        .filter_map(|(pos, &step)| steps[step].fallible_eval.then_some(pos + 1))
+        .max()
+        .unwrap_or(0);
+
+    let mut stages: Vec<Vec<_>> = (0..=final_stage).map(|_| Vec::new()).collect();
+    let mut pin_to_final = false;
     for conjunct in predicate.conjuncts() {
-        let mut stage = 0;
+        let mut ready = 0usize;
         for TupleColumn { relation, .. } in conjunct.columns() {
             let Some(at) = relation.checked_sub(1) else { continue };
-            if !modes.get(at).is_some_and(|mode| matches!(mode, Mode::Inner | Mode::Left)) {
+            if !steps.get(at).is_some_and(|step| matches!(step.mode, Mode::Inner | Mode::Left)) {
                 return Err(invalid("A tuple predicate names a relation that emits its rows"));
             }
-            let step = run
-                .iter()
-                .position(|&step| step == at)
+            let pos = step_pos[at]
                 .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
-            stage = stage.max(step + 1);
+            ready = ready.max(pos + 1);
         }
+        if conjunct.is_fallible() {
+            pin_to_final = true;
+        }
+        let stage = if pin_to_final { final_stage } else { ready.max(min_stage) };
         stages[stage].push(conjunct);
     }
     Ok(stages.into_iter().map(TuplePredicate::All).collect())
@@ -745,5 +809,342 @@ mod tests {
         assert!(budget.charged() < before_base);
         base.release(budget);
         assert_eq!(budget.charged(), 0);
+    }
+
+    fn fold_with_matching(
+        base: &[JoinedRow],
+        rights: &[Right],
+        run: &[usize],
+        by: &[(usize, &str)],
+        matching: TuplePredicate<TupleColumn>,
+    ) -> crate::query::join_chain::Result<Vec<Group>> {
+        let budget = &mut Workspace::default();
+        let key = |row: &JoinedRow| row.get("key").filter(|key| !key.is_null()).cloned();
+        let steps: Vec<super::StageStep> = rights
+            .iter()
+            .map(|r| super::StageStep { mode: r.relationship.mode, fallible_eval: false })
+            .collect();
+        let mut staged = super::stages_for_steps(matching, &steps, run)?;
+        let (&last, composed) = run.split_last().unwrap();
+        let side = |relation: usize, field: &str| {
+            if relation == last + 1 {
+                Column { side: Side::Right, name: field.to_owned() }
+            } else {
+                Column { side: Side::Left, name: column(relation, field) }
+            }
+        };
+        let paired = staged.pop().unwrap().map(&|col: TupleColumn| side(col.relation, &col.field));
+        let dimensions: Vec<_> = by.iter().map(|(relation, field)| side(*relation, field)).collect();
+        let measures = [JoinedMeasure::Count];
+        let mut reduction = JoinReduction::new(
+            rights[last].relationship.mode,
+            JoinedGroup { by: &dimensions, measures: &measures },
+            SIDE_LIMIT,
+        )?
+        .matching(paired)?;
+        let base_window = Tuples::base(base.to_vec(), budget)?.retain_checked(&staged[0], budget)?;
+        let mut windows = if base_window.rows().is_empty() {
+            base_window.release(budget);
+            Vec::new()
+        } else {
+            vec![base_window]
+        };
+        for (depth, &at) in composed.iter().enumerate() {
+            let Right { relationship, left, rows } = &rights[at];
+            let right_keys: Vec<_> = rows.iter().map(key).collect();
+            let mut next = Vec::new();
+            for mut window in windows {
+                let keys = window.keys(relationship.from, left, budget)?;
+                let mut from = Some(Resume::default());
+                while let Some(resume) = from {
+                    let page = page(relationship.mode, &keys, &right_keys, resume, SIDE_LIMIT, JOIN_SCRATCH_BYTES)?;
+                    let pairs = page
+                        .pairs
+                        .iter()
+                        .map(|pair| (pair.left, pair.right.map(|right| rows[right].clone())))
+                        .collect();
+                    let extended = match window
+                        .extend(at + 1, pairs, budget)
+                        .and_then(|tuples| tuples.retain_checked(&staged[depth + 1], budget))
+                    {
+                        Ok(tuples) => tuples,
+                        Err(err) => {
+                            window.release(budget);
+                            for pending in next {
+                                pending.release(budget);
+                            }
+                            reduction.release(budget);
+                            return Err(err);
+                        }
+                    };
+                    if extended.rows().is_empty() {
+                        extended.release(budget);
+                    } else {
+                        next.push(extended);
+                    }
+                    from = page.resume;
+                }
+                window.release(budget);
+            }
+            windows = next;
+        }
+        let Right { relationship, left, rows } = &rights[last];
+        let right_keys: Vec<_> = rows.iter().map(key).collect();
+        let mut iter = windows.into_iter();
+        while let Some(mut window) = iter.next() {
+            let keys = window.keys(relationship.from, left, budget)?;
+            let tuples: Vec<_> = window.rows().iter().collect();
+            let folded = reduction.window((&keys, &tuples), (&right_keys, rows), JOIN_SCRATCH_BYTES, budget);
+            drop(tuples);
+            window.release(budget);
+            if let Err(err) = folded {
+                for pending in iter {
+                    pending.release(budget);
+                }
+                reduction.release(budget);
+                return Err(err);
+            }
+        }
+        let groups = reduction.finish_releasing(budget);
+        if groups.is_empty() {
+            assert_eq!(budget.charged(), 0);
+        }
+        Ok(groups)
+    }
+
+    #[test]
+    fn fallible_post_join_predicate_waits_for_surviving_tuples_and_preserves_conjunction_order() {
+        use super::{StageStep, stages_for_steps};
+        use crate::{
+            errors::{SCALAR_INEXACT, SCALAR_OVERFLOW},
+            query::tuple_expr::{CaseBranch, CheckedDecimalCast, ScalarExpr, ScalarOp},
+        };
+
+        let overflow_customer = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::Apply {
+                    op: ScalarOp::Add,
+                    args: vec![
+                        ScalarExpr::Column(TupleColumn { relation: 1, field: "points".into() }),
+                        ScalarExpr::Literal(Value::Int64(1)),
+                    ],
+                },
+                ScalarExpr::Literal(Value::Int64(0)),
+            ],
+        });
+        let order_active = equals(0, "active", Value::Bool(true));
+        let item_ready = equals(2, "ready", Value::Bool(true));
+        let inner_steps = [
+            StageStep { mode: Mode::Inner, fallible_eval: false },
+            StageStep { mode: Mode::Inner, fallible_eval: false },
+        ];
+
+        // 1. Safe leading conjunct pushes early; fallible conjunct pins itself and every later
+        //    conjunct (even safe ones) to the final stage in exact left-to-right order.
+        let earlier_safe = TuplePredicate::All(vec![order_active.clone(), overflow_customer.clone()]);
+        assert_eq!(
+            stages_for_steps(earlier_safe.clone(), &inner_steps, &[0, 1]).unwrap(),
+            [
+                TuplePredicate::All(vec![order_active.clone()]),
+                TuplePredicate::All(vec![]),
+                TuplePredicate::All(vec![overflow_customer.clone()]),
+            ]
+        );
+        assert_eq!(
+            stages_for_steps(earlier_safe, &inner_steps, &[1, 0]).unwrap(),
+            [
+                TuplePredicate::All(vec![order_active.clone()]),
+                TuplePredicate::All(vec![]),
+                TuplePredicate::All(vec![overflow_customer.clone()]),
+            ]
+        );
+
+        let later_safe = TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone(), item_ready.clone()]);
+        for run in [[0, 1], [1, 0]] {
+            assert_eq!(
+                stages_for_steps(later_safe.clone(), &inner_steps, &run).unwrap(),
+                [
+                    TuplePredicate::All(vec![]),
+                    TuplePredicate::All(vec![]),
+                    TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone(), item_ready.clone()]),
+                ]
+            );
+        }
+
+        // 2. A fallible join step clamps even safe post-join conjuncts after that step.
+        let fallible_step_0 = [
+            StageStep { mode: Mode::Inner, fallible_eval: true },
+            StageStep { mode: Mode::Inner, fallible_eval: false },
+        ];
+        assert_eq!(
+            stages_for_steps(order_active.clone(), &fallible_step_0, &[0, 1]).unwrap(),
+            [
+                TuplePredicate::All(vec![]),
+                TuplePredicate::All(vec![order_active.clone()]),
+                TuplePredicate::All(vec![]),
+            ]
+        );
+        // Invalid run permutations refuse cleanly.
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0]).is_err());
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 0]).is_err());
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 2]).is_err());
+
+        // 3. Canonical counterexample (P01-1): customer.points = i64::MAX, matching customer,
+        //    NO matching item -> Ok([]) under BOTH [0, 1] and [1, 0].
+        //    Positive control (matching item) -> SCALAR_OVERFLOW under BOTH [0, 1] and [1, 0].
+        let orders = vec![row(&[
+            ("customer", text("c1")),
+            ("sku", text("s1")),
+            ("active", Value::Bool(false)),
+            ("limit", Value::Int64(i64::MAX)),
+        ])];
+        let customers = vec![row(&[
+            ("key", text("c1")),
+            ("points", Value::Int64(i64::MAX)),
+            ("tier", text("risky")),
+            ("raw_dec", Value::Decimal { scale: 3, unscaled: 12345 }),
+        ])];
+        let no_items: Vec<JoinedRow> = Vec::new();
+        let matching_items = vec![row(&[("key", text("s1")), ("ready", Value::Bool(true))])];
+
+        let rights_no_item = [
+            Right { relationship: related(0, Mode::Inner, true), left: "customer", rows: customers.clone() },
+            Right { relationship: related(0, Mode::Inner, true), left: "sku", rows: no_items.clone() },
+        ];
+        let rights_with_item = [
+            Right { relationship: related(0, Mode::Inner, true), left: "customer", rows: customers.clone() },
+            Right { relationship: related(0, Mode::Inner, true), left: "sku", rows: matching_items.clone() },
+        ];
+
+        for run in [[0, 1], [1, 0]] {
+            assert_eq!(
+                fold_with_matching(&orders, &rights_no_item, &run, &[(0, "customer")], overflow_customer.clone()).unwrap(),
+                vec![],
+                "eliminated tuple must never overflow under {run:?}"
+            );
+            let err = fold_with_matching(&orders, &rights_with_item, &run, &[(0, "customer")], overflow_customer.clone())
+                .unwrap_err();
+            assert_eq!(err.code, SCALAR_OVERFLOW, "surviving tuple must overflow under {run:?}");
+        }
+
+        // 4. Earlier false conjunct short-circuits vs later false conjunct does NOT overtake overflow (P01-2).
+        for run in [[0, 1], [1, 0]] {
+            assert_eq!(
+                fold_with_matching(
+                    &orders,
+                    &rights_with_item,
+                    &run,
+                    &[(0, "customer")],
+                    TuplePredicate::All(vec![order_active.clone(), overflow_customer.clone()]),
+                )
+                .unwrap(),
+                vec![],
+                "earlier safe false conjunct must short-circuit overflow under {run:?}"
+            );
+            let err = fold_with_matching(
+                &orders,
+                &rights_with_item,
+                &run,
+                &[(0, "customer")],
+                TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone()]),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, SCALAR_OVERFLOW, "later safe false conjunct must not overtake overflow under {run:?}");
+        }
+
+        // 5. Nested CASE + checked CastDecimal inexactness (P01-3).
+        let nested_case_cast = TuplePredicate::Expr(ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: ScalarExpr::Apply {
+                    op: ScalarOp::Eq,
+                    args: vec![
+                        ScalarExpr::Column(TupleColumn { relation: 1, field: "tier".into() }),
+                        ScalarExpr::Literal(text("safe")),
+                    ],
+                },
+                value: ScalarExpr::Literal(Value::Bool(true)),
+            }],
+            otherwise: Box::new(ScalarExpr::Case {
+                branches: vec![CaseBranch {
+                    condition: ScalarExpr::Apply {
+                        op: ScalarOp::Gt,
+                        args: vec![
+                            ScalarExpr::CastDecimal {
+                                value: Box::new(ScalarExpr::Column(TupleColumn { relation: 1, field: "raw_dec".into() })),
+                                target: CheckedDecimalCast { precision: 10, scale: 2 },
+                            },
+                            ScalarExpr::Literal(Value::Decimal { scale: 2, unscaled: 0 }),
+                        ],
+                    },
+                    value: ScalarExpr::Literal(Value::Bool(true)),
+                }],
+                otherwise: Box::new(ScalarExpr::Literal(Value::Bool(false))),
+            }),
+        });
+        assert!(nested_case_cast.is_fallible());
+        for run in [[0, 1], [1, 0]] {
+            assert_eq!(
+                fold_with_matching(&orders, &rights_no_item, &run, &[(0, "customer")], nested_case_cast.clone()).unwrap(),
+                vec![]
+            );
+            let err = fold_with_matching(&orders, &rights_with_item, &run, &[(0, "customer")], nested_case_cast.clone())
+                .unwrap_err();
+            assert_eq!(err.code, SCALAR_INEXACT);
+        }
+
+        // 6. Left-join null extension + inner join elimination (P01-4).
+        let case_on_null_partner = TuplePredicate::Expr(ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: ScalarExpr::Apply {
+                    op: ScalarOp::IsNull,
+                    args: vec![ScalarExpr::Column(TupleColumn { relation: 1, field: "points".into() })],
+                },
+                value: ScalarExpr::Apply {
+                    op: ScalarOp::Gt,
+                    args: vec![
+                        ScalarExpr::Apply {
+                            op: ScalarOp::Add,
+                            args: vec![
+                                ScalarExpr::Column(TupleColumn { relation: 0, field: "limit".into() }),
+                                ScalarExpr::Literal(Value::Int64(1)),
+                            ],
+                        },
+                        ScalarExpr::Literal(Value::Int64(0)),
+                    ],
+                },
+            }],
+            otherwise: Box::new(ScalarExpr::Literal(Value::Bool(false))),
+        });
+        let left_unmatched_no_item = [
+            Right { relationship: related(0, Mode::Left, true), left: "customer", rows: vec![] },
+            Right { relationship: related(0, Mode::Inner, true), left: "sku", rows: no_items },
+        ];
+        let left_unmatched_with_item = [
+            Right { relationship: related(0, Mode::Left, true), left: "customer", rows: vec![] },
+            Right { relationship: related(0, Mode::Inner, true), left: "sku", rows: matching_items },
+        ];
+        for run in [[0, 1], [1, 0]] {
+            assert_eq!(
+                fold_with_matching(&orders, &left_unmatched_no_item, &run, &[(0, "customer")], case_on_null_partner.clone())
+                    .unwrap(),
+                vec![]
+            );
+            let err = fold_with_matching(
+                &orders,
+                &left_unmatched_with_item,
+                &run,
+                &[(0, "customer")],
+                case_on_null_partner.clone(),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, SCALAR_OVERFLOW);
+            // Null + 1 evaluates to Null (falsy), never overflowing on unmatched left partner.
+            assert_eq!(
+                fold_with_matching(&orders, &left_unmatched_with_item, &run, &[(0, "customer")], overflow_customer.clone())
+                    .unwrap(),
+                vec![]
+            );
+        }
     }
 }

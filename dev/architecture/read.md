@@ -1027,15 +1027,14 @@ A replay at ordering uses an account that never refuses: its inputs are already 
 ### Several relationships
 
 `rtdb_typed::query::join_chain` composes equality joins over one base relation.
-`order` runs relationships that only drop tuples first, then unique left lookups, and a fan-out as late as its dependents allow.
-It uses the mode, the uniqueness of the right key and the tree alone, never an estimate, and the order never changes a group.
+`order` and `order_dag_with_barriers` choose the deterministic static order (relationships that drop tuples first, then unique left lookups, fan-outs as late as dependents and barriers allow), and `planning::plan_join_order` may cost-reorder independent safe relationships only when all inputs are public clear atemporal unstaged tables with fresh cut-exact statistics.
 A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied or its fields are renamed, and folds the last relationship through `JoinReduction` without holding its pairs.
 
 `rtdb_typed::query::tuple_predicate` tests the composed tuple after matching, with null below every value and equal to null.
 It differs from a condition on a relation's own read, which only removes partners, so under a left join the two answer differently.
-`join_chain::stages` tests each conjunct as soon as every relation it names is composed.
-Later relationships never change a composed field, so this changes the tuples held and never the answer.
-`JoinReduction::matching` tests the rest on the last relationship's pairs, before a group is admitted or charged.
+`join_chain::stages_for_steps` (shared by fresh physical orders, partitioned windows, and declared-order `MaintainedRelation`) stages safe leading conjuncts as soon as every relation they name is composed and strictly after any join step with a fallible left key or ON predicate.
+Starting at the first fallible conjunct, that conjunct and every subsequent conjunct wait at the final surviving-tuple stage in declared left-to-right order so errors, short-circuiting, left null extensions, and ON versus post-join semantics never depend on physical order.
+`JoinReduction::matching` tests the final stage on the last relationship's surviving pairs, before a group is admitted or charged.
 An ungrouped join is the reduction by its output columns with one count, which is the bag of joined rows.
 `group_page::order_groups` pages either form, and every page folds the join again at the same cut.
 

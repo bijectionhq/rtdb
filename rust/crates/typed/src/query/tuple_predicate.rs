@@ -304,4 +304,35 @@ mod tests {
         assert!(nested.check().is_ok());
         assert!(TuplePredicate::Not(Box::new(nested)).check().is_err());
     }
+
+    #[test]
+    fn is_fallible_propagates_through_connectives_and_keeps_plain_compare_safe() {
+        use crate::query::tuple_expr::CheckedDecimalCast;
+
+        let safe_cmp = compare(0, Compare::Eq, Operand::Value(Value::Int64(1)));
+        let safe_expr = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::IsNull,
+            args: vec![ScalarExpr::Column(1)],
+        });
+        assert!(!safe_cmp.is_fallible());
+        assert!(!safe_expr.is_fallible());
+        assert!(!TuplePredicate::All(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());
+        assert!(!TuplePredicate::Any(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());
+        assert!(!TuplePredicate::Not(Box::new(safe_cmp.clone())).is_fallible());
+
+        let fallible_cast = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::CastDecimal {
+                    value: Box::new(ScalarExpr::Column(0)),
+                    target: CheckedDecimalCast { precision: 10, scale: 1 },
+                },
+                ScalarExpr::Literal(Value::Decimal { scale: 1, unscaled: 0 }),
+            ],
+        });
+        assert!(fallible_cast.is_fallible());
+        assert!(TuplePredicate::All(vec![safe_cmp.clone(), fallible_cast.clone()]).is_fallible());
+        assert!(TuplePredicate::Any(vec![safe_cmp, fallible_cast.clone()]).is_fallible());
+        assert!(TuplePredicate::Not(Box::new(fallible_cast)).is_fallible());
+    }
 }

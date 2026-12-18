@@ -260,7 +260,9 @@ pub struct SeekInputs<'a> {
     /// Whether the base selection already excludes null/absent on its lead free column
     /// (for example, an explicit lower bound or an exclusive upper bound on null).
     pub lead_excludes_null: bool,
-    /// Whether any measure can refuse on a later partition due to overflow (integer `Sum`).
+    /// Whether any measure (`Sum`) or fallible scalar evaluation (`matching`, computed
+    /// measures, join keys, or `on_predicate`) can refuse on a later partition due to
+    /// overflow or inexact cast, requiring a complete fold before returning page 1.
     pub has_overflowing_measure: bool,
     /// Whether caller semantics require checking total groups `<= limit` before
     /// returning page 1 (for example `.first(n).atMost(limit)` with `n < limit`).

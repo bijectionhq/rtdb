@@ -1011,6 +1011,10 @@ pub struct WindowSeekInputs<'a> {
     pub lead_excludes_null: bool,
     /// True iff caller semantics require checking `total_rows <= limit` before returning page 1.
     pub require_eager_bound_check: bool,
+    /// True iff any post-join predicate, window partition/order/output expression,
+    /// or join key / ON predicate can raise a runtime scalar error on a later
+    /// partition, requiring a complete fold before emitting page 1.
+    pub has_fallible_eval: bool,
     /// True iff query algebra admits stateless ordered seeking (`can_use_ordered_seek().is_ok()`).
     pub ordered_seek_allowed: bool,
 }
@@ -1060,6 +1064,9 @@ pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<Wind
     };
     if inputs.has_any_of {
         return fallback(RejectionReason::UnsupportedShape);
+    }
+    if inputs.has_fallible_eval {
+        return fallback(RejectionReason::OverflowRequiresCompleteFold);
     }
     if inputs.require_eager_bound_check {
         return fallback(RejectionReason::EagerBoundCheckRequired);
@@ -1629,6 +1636,7 @@ mod tests {
             has_any_of: false,
             lead_excludes_null: false,
             require_eager_bound_check: false,
+            has_fallible_eval: false,
             ordered_seek_allowed: true,
         });
         assert_eq!(
@@ -1648,11 +1656,27 @@ mod tests {
             has_any_of: false,
             lead_excludes_null: false,
             require_eager_bound_check: false,
+            has_fallible_eval: false,
             ordered_seek_allowed: true,
         });
         assert_eq!(computed.plan, WindowSeekPlan::TopKPerPartition);
         assert_eq!(computed.receipt.chosen, PhysicalStrategy::WindowTopKPerPartition);
         assert_eq!(computed.receipt.rejected[0].reason, RejectionReason::UnsupportedShape);
+
+        // Fallible predicate or expression requires complete fold before emitting page 1.
+        let fallible = plan_window_with_receipt(WindowSeekInputs {
+            index_fields: &idx,
+            lead_partition_field: Some("team"),
+            op: WindowOp::Deduplicate,
+            has_any_of: false,
+            lead_excludes_null: false,
+            require_eager_bound_check: false,
+            has_fallible_eval: true,
+            ordered_seek_allowed: true,
+        });
+        assert_eq!(fallible.plan, WindowSeekPlan::TopKPerPartition);
+        assert_eq!(fallible.receipt.chosen, PhysicalStrategy::WindowTopKPerPartition);
+        assert_eq!(fallible.receipt.rejected[0].reason, RejectionReason::OverflowRequiresCompleteFold);
 
         // Disclosure blocks ordered seek on unbounded Rank -> MaterializedSort.
         let protected = plan_window_with_receipt(WindowSeekInputs {
@@ -1662,6 +1686,7 @@ mod tests {
             has_any_of: false,
             lead_excludes_null: false,
             require_eager_bound_check: false,
+            has_fallible_eval: false,
             ordered_seek_allowed: false,
         });
         assert_eq!(protected.plan, WindowSeekPlan::MaterializedSort);

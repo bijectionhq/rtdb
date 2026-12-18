@@ -33,7 +33,8 @@
 -- A bounded materialized right relation sorts its rows by join key in original input order, charges its keys and rows to the caller's budget before holding them, and folds every matching partner slice with exact multiplicity.
 -- A tuple predicate tests each pair after matching, with null below every value and equal to null, so it drops an unmatched left row but never creates one.
 -- Two-valued TuplePredicate::Not admits only provably two-valued children and refuses wrapping a three-valued scalar expression so nullable boolean negation always uses three-valued ScalarOp::Not.
--- A conjunct may be tested as soon as every relation it names is composed, which changes the tuples held and never the groups.
+-- Safe leading conjuncts of a post-join tuple predicate may be staged as soon as every relation they name is composed, never ahead of any join step whose left key or ON predicate is fallible.
+-- Starting at the first fallible post-join conjunct, that conjunct and every subsequent conjunct wait until the final surviving-tuple stage in declared left-to-right order so errors, short-circuiting, left null extensions, and ON versus post-join semantics stay identical across every physical order and maintained declared order.
 -- A dropped pair admits no group and charges no state, and still counts as folded.
 -- A group page orders complete groups by the declared terms and then by the full group key ascending, so every order is total.
 -- Group count, pairs folded and bytes held are separate bounds: one more group than declared is over bound, and state past the budget is ResourceExhausted.
@@ -56,7 +57,7 @@
 -- Live delivery of any host-maintained relational or ranked answer requires scope-bound admission evidence validated against the admitted plan's bound scope, three-way structural epoch equality across cut, live head and view, cut coverage, erasure unit exclusion, monotonic clock and temporal bounds, valid-time mode, covering predicate completeness and standing window before realization or group-plan selection succeeds.
 -- Realizing runtime delivery against an admitted plan refuses any execution outcome that violates requested exactness, forbidden continuation or fast-path admissibility.
 -- A bag union preserves componentwise-OR disclosure, clock, erasure and weakest approximation properties across every branch and refuses unexpanded counted-bag inputs.
--- When a grouped equality join's total output order aligns with an order-preserving leading prefix of the base index and no measure or global bound requires the whole input first, pages stream by partition seek (non-null partitions before any null partition) instead of refolding earlier partitions.
+-- When a grouped equality join or partitioned window aligns with an order-preserving leading prefix of the base index and no overflowing measure, fallible scalar evaluation, or global bound requires the whole input first, pages stream by partition seek (non-null partitions before any null partition) instead of refolding earlier partitions.
 -- Partition-seek pages scanning past empty or filtered partitions bound per-page base window work and advance their continuation strictly forward.
 -- Non-seekable complete group pages slice an immutable ordered snapshot by group key, so retried and concurrent reads at one cursor return identical pages and never mutate shared state.
 -- Repeated reply-byte splits inside one duplicate right run preserve an incrementally extendable rolling prefix commitment anchored to the latest right-index continuation so replay stays bounded to at most one page.
@@ -1747,7 +1748,7 @@ entity ReadWithEpoch {
 -- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
 -- Standard join keys never match null or absent components; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.
 -- Only first and last matches switch outer padding and semi or anti membership.
--- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple and computed scalar predicates once their referenced relations are composed.
+-- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple predicates through the shared join-chain staging rule so fallible predicates run only on net non-zero surviving tuples after all joins and consolidation.
 -- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact uniform-scale decimal sums with arbitrary signed retractions, and relation-order extrema.
 -- Composable MaintainedTree plans propagate leaf Z-set deltas bottom-up across bounded nested Query (including counted multiplicity expansion and constant extend fields) and UnionAll intermediates in one atomic step.
 -- Groups retract their prior answer and publish the final answer once per changed key, enforcing group, intermediate row and byte ceilings before publishing.
