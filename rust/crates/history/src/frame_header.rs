@@ -11,7 +11,10 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timesta
 pub enum HeaderInput<'a> {
     Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
     Idle {
-        time: Timestamp, rounds: Vec<IdleRound>, tail: BTreeMap<SegmentId, SegmentHeader>,
+        time: Timestamp,
+        floor: logkeeper_contract::ClockBounds,
+        rounds: Vec<IdleRound>,
+        tail: BTreeMap<SegmentId, SegmentHeader>,
     },
     Continuing { time: ContinuingTime },
     Restored { fields: RestoredControlFields },
@@ -375,18 +378,40 @@ pub struct ContinuingHeader {
 mod idle;
 pub use idle::IdleRound;
 
+/// Authenticated widening floor and rolled-over predecessor segment headers
+/// attached to an idle Beacon frame (`IDLE_BEACON`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdleEvidence {
+    /// Minimum [`logkeeper_contract::ClockBounds`] floor under which the writer
+    /// widened the idle Beacon's signed rounds (`stamp.clock_bounds.union(floor)`).
+    /// Always validated (`floor.is_valid()`), so a writer can only widen
+    /// conservatively and can never shrink any keeper's signed bounds.
+    pub floor: logkeeper_contract::ClockBounds,
+    /// Membership headers for earlier segments whose unfolded append rounds the
+    /// idle Beacon folds.
+    pub tail: BTreeMap<SegmentId, SegmentHeader>,
+}
+
 /// Additional evidence carried by a continuing frame's public commitment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeaderCommitment {
     /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`RestoredRecordOpening`]. Untimed only.
     Restore([u8; 32]),
-    /// The membership headers for earlier segments whose rounds the idle Beacon folds.
-    IdleTail(BTreeMap<SegmentId, SegmentHeader>),
+    /// The widening floor and membership headers for earlier segments whose rounds the idle Beacon folds.
+    IdleTail(IdleEvidence),
 }
 
 impl HeaderCommitment {
     pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
-        (!tail.is_empty()).then_some(Self::IdleTail(tail))
+        Self::idle(logkeeper_contract::ClockBounds::EXACT, tail)
+    }
+
+    pub fn idle(
+        floor: logkeeper_contract::ClockBounds,
+        tail: BTreeMap<SegmentId, SegmentHeader>,
+    ) -> Option<Self> {
+        (floor != logkeeper_contract::ClockBounds::EXACT || !tail.is_empty())
+            .then_some(Self::IdleTail(IdleEvidence { floor, tail }))
     }
 }
 
@@ -408,8 +433,17 @@ impl ContinuingHeader {
 
     fn idle_tail(&self) -> Option<&BTreeMap<SegmentId, SegmentHeader>> {
         match &self.commitment {
-            Some(HeaderCommitment::IdleTail(tail)) => Some(tail),
+            Some(HeaderCommitment::IdleTail(evidence)) if !evidence.tail.is_empty() => Some(&evidence.tail),
             _ => None,
+        }
+    }
+
+    /// Authenticated widening floor recorded on an idle Beacon header, defaulting
+    /// to [`logkeeper_contract::ClockBounds::EXACT`] when absent.
+    pub fn idle_floor(&self) -> logkeeper_contract::ClockBounds {
+        match &self.commitment {
+            Some(HeaderCommitment::IdleTail(evidence)) => evidence.floor,
+            _ => logkeeper_contract::ClockBounds::EXACT,
         }
     }
 
@@ -422,22 +456,28 @@ impl ContinuingHeader {
 }
 
 /// Single pure derivation of an idle Beacon's authenticated X-7 widened lower
-/// bound from its committed signed rounds (`[unfolded_appends..., fresh]`).
+/// bound from its committed signed rounds (`[unfolded_appends..., fresh]`) and
+/// durable widening `floor`.
 ///
 /// Every round (`fresh` and each unfolded append round, including rolled-over
 /// predecessor tail segments) is verified against its segment header and
-/// `verifier`, and each keeper reading is widened purely by its own
-/// Ed25519-signed [`logkeeper_contract::ClockBounds`]. Neither process state
-/// nor node deployment configuration participates in the derivation, so writer
-/// sealing, log reopen/replay, and offline certificate verification derive the
-/// exact same [`logkeeper_contract::SafeLowerBound`].
+/// `verifier`, and each keeper reading is widened by
+/// `stamp.clock_bounds.union(floor)` (never shrinking any keeper's signed
+/// bounds). Neither process state nor node deployment configuration participates
+/// in the derivation during verification or replay, so writer sealing, log
+/// reopen/replay, and offline certificate verification derive the exact same
+/// [`logkeeper_contract::SafeLowerBound`].
 pub fn derive_idle_witness(
     genesis: &SegmentHeader,
     tail: Option<&BTreeMap<SegmentId, SegmentHeader>>,
     rounds: &[IdleRound],
     at: Lsn,
     verifier: &dyn IdentityVerifier,
+    floor: logkeeper_contract::ClockBounds,
 ) -> Option<logkeeper_contract::SafeLowerBound> {
+    if !floor.is_valid() {
+        return None;
+    }
     let (fresh, appends) = rounds.split_last()?;
     if !fresh.check(genesis, at, verifier)
         || !appends.windows(2).all(|pair| pair[0].through < pair[1].through)
@@ -447,7 +487,7 @@ pub fn derive_idle_witness(
     let fresh_nonce = fresh.stamps.nonce.as_ref()?;
     let fresh_bound = fresh
         .stamps
-        .authenticated_offline_bounds(genesis, fresh_nonce, verifier)
+        .offline_bounds(genesis, fresh_nonce, verifier, floor)
         .ok()?
         .lower_bound();
     let mut proven_lo = fresh_bound.as_micros();
@@ -466,7 +506,7 @@ pub fn derive_idle_witness(
         }
         let append_bound = round
             .stamps
-            .authenticated_append_lower_bound(header, verifier)
+            .append_lower_bound(header, verifier, floor)
             .ok()?;
         proven_lo = proven_lo.max(append_bound.as_micros());
         union_bounds = union_bounds.union(append_bound.clock_bounds())?;
@@ -564,29 +604,49 @@ impl FrameHeader {
         }
     }
 
-    /// Componentwise union of the authenticated keeper-signed [`logkeeper_contract::ClockBounds`]
-    /// across every stamp in [`Self::idle_rounds`], or `None` if no idle rounds or invalid bounds
+    /// Componentwise union of the authenticated widening floor and every
+    /// keeper-signed [`logkeeper_contract::ClockBounds`] across
+    /// [`Self::idle_rounds`], or `None` if no idle rounds or invalid bounds
     /// are present.
     pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_contract::ClockBounds> {
-        let bounds: Vec<logkeeper_contract::ClockBounds> = self
+        let Self::Continuing(next) = self else { return None };
+        let floor = next.idle_floor();
+        if !floor.is_valid() {
+            return None;
+        }
+        let mut bounds: Vec<logkeeper_contract::ClockBounds> = self
             .idle_rounds()
             .iter()
             .flat_map(|round| round.stamps.stamps.iter().map(|stamp| stamp.clock_bounds))
             .collect();
+        if bounds.is_empty() {
+            return None;
+        }
+        bounds.push(floor);
         logkeeper_contract::ClockBounds::union_all(&bounds)
     }
 
-    /// Verifies an idle Beacon header's signed rounds purely from each stamp's
-    /// authenticated keeper-signed [`logkeeper_contract::ClockBounds`] and
-    /// checks that `ContinuingTime::Idle` equals the exact derived lower bound.
+    /// Authenticated widening floor recorded on an idle Beacon header, or `None`
+    /// for non-idle headers.
+    pub fn idle_floor(&self) -> Option<logkeeper_contract::ClockBounds> {
+        match self {
+            Self::Continuing(next) if matches!(next.time, ContinuingTime::Idle(_)) => Some(next.idle_floor()),
+            _ => None,
+        }
+    }
+
+    /// Verifies an idle Beacon header's signed rounds under its durable widening
+    /// floor (`stamp.clock_bounds.union(floor)`) and checks that
+    /// `ContinuingTime::Idle` equals the exact derived lower bound.
     pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
         self.checked_idle_witness_bound(genesis, at, verifier).map(|bound| Timestamp(bound.as_micros()))
     }
 
-    /// Verifies an idle Beacon header's signed rounds and returns its
-    /// authenticated [`logkeeper_contract::SafeLowerBound`] (carrying the union
-    /// of the signed keeper bounds) iff `ContinuingTime::Idle` equals the exact
-    /// derived lower bound from [`derive_idle_witness`].
+    /// Verifies an idle Beacon header's signed rounds under its durable widening
+    /// floor and returns its authenticated [`logkeeper_contract::SafeLowerBound`]
+    /// (carrying the union of the signed keeper bounds and widening floor) iff
+    /// `ContinuingTime::Idle` equals the exact derived lower bound from
+    /// [`derive_idle_witness`].
     pub fn checked_idle_witness_bound(
         &self,
         genesis: &SegmentHeader,
@@ -598,7 +658,7 @@ impl FrameHeader {
         if self.segment() != genesis.id() {
             return None;
         }
-        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, verifier)?;
+        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, verifier, next.idle_floor())?;
         (proven.as_micros() == lo.0).then_some(proven)
     }
 
@@ -620,10 +680,15 @@ impl FrameHeader {
             Self::Continuing(header) => {
                 let variant = match header.time {
                     ContinuingTime::Idle(time)
-                        if header.idle_only_commitment() && !header.idle_rounds.is_empty() && time < Timestamp(i64::MAX - 1) =>
+                        if header.idle_only_commitment()
+                            && header.idle_floor().is_valid()
+                            && !header.idle_rounds.is_empty()
+                            && time < Timestamp(i64::MAX - 1) =>
                         CONTINUING | IDLE_BEACON,
                     ContinuingTime::Idle(_) => return Err(malformed()),
-                    _ if !header.idle_rounds.is_empty() || header.idle_tail().is_some() => return Err(malformed()),
+                    _ if !header.idle_rounds.is_empty()
+                        || matches!(header.commitment, Some(HeaderCommitment::IdleTail(_))) =>
+                        return Err(malformed()),
                     _ => CONTINUING,
                 };
                 bytes.push(variant);
@@ -647,7 +712,7 @@ impl FrameHeader {
         if let Self::Continuing(next) = self
             && matches!(time, ContinuingTime::Idle(_))
         {
-            idle::encode(&mut bytes, next.segment, next.idle_tail(), &next.idle_rounds)?;
+            idle::encode(&mut bytes, next.segment, next.idle_floor(), next.idle_tail(), &next.idle_rounds)?;
             return Ok(bytes);
         }
         let commitment = match self {
@@ -727,9 +792,9 @@ impl FrameHeader {
             if coordinates.require_aligned().is_err() || time >= Timestamp(i64::MAX - 1) {
                 return Err(malformed());
             }
-            let (idle_rounds, tail) = idle::decode(bytes, segment)?;
+            let (floor, idle_rounds, tail) = idle::decode(bytes, segment)?;
             return Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds, time: ContinuingTime::Idle(time),
-                coordinates, digest, commitment: HeaderCommitment::idle_tail(tail) }));
+                coordinates, digest, commitment: HeaderCommitment::idle(floor, tail) }));
         }
         let commitment = match bytes.split_first() {
             None => None,

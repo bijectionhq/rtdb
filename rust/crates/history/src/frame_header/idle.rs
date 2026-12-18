@@ -47,15 +47,26 @@ type Digest32 = [u8; 32];
 // A digest reference must not let an opening expand beyond the log's append ceiling.
 const MAX_CERTIFICATE_EXPANSION: usize = 4 * 1024 * 1024;
 
-/// The idle opening carries each prior segment header and each DER certificate once.
-/// Rounds follow in position order, naming segments by ID and certificates by digest.
-/// The final round alone carries a nonce, shared by every signature in that round.
-pub(super) fn encode(out: &mut Vec<u8>, segment: SegmentId, tail: Option<&Tail>, rounds: &[IdleRound]) -> Result<()> {
+/// The idle opening carries the authenticated widening floor, each prior segment header,
+/// and each DER certificate once. Rounds follow in position order, naming segments by ID
+/// and certificates by digest. The final round alone carries a nonce, shared by every
+/// signature in that round.
+pub(super) fn encode(
+    out: &mut Vec<u8>,
+    segment: SegmentId,
+    floor: logkeeper_contract::ClockBounds,
+    tail: Option<&Tail>,
+    rounds: &[IdleRound],
+) -> Result<()> {
+    if !floor.is_valid() {
+        return Err(malformed());
+    }
     let (fresh, appends) = rounds.split_last().ok_or_else(malformed)?;
     let older: BTreeSet<_> = appends.iter().map(|round| round.stamps.segment).filter(|id| *id != segment).collect();
     if fresh.stamps.segment != segment || !older.iter().copied().eq(tail.into_iter().flat_map(|tail| tail.keys().copied())) {
         return Err(malformed());
     }
+    out.extend(floor.to_be_bytes());
     put_count(out, older.len())?;
     for (id, header) in tail.into_iter().flatten() {
         if header.id() != *id {
@@ -104,7 +115,11 @@ pub(super) fn encode(out: &mut Vec<u8>, segment: SegmentId, tail: Option<&Tail>,
     Ok(())
 }
 
-pub(super) fn decode(mut bytes: &[u8], segment: SegmentId) -> Result<(Vec<IdleRound>, Tail)> {
+pub(super) fn decode(
+    mut bytes: &[u8],
+    segment: SegmentId,
+) -> Result<(logkeeper_contract::ClockBounds, Vec<IdleRound>, Tail)> {
+    let floor = logkeeper_contract::ClockBounds::from_be_bytes(take(&mut bytes)?).ok_or_else(malformed)?;
     let mut tail = Tail::new();
     for _ in 0..take_count(&mut bytes, 4)? {
         let header = SegmentHeader::decode(take_sized(&mut bytes)?).ok_or_else(malformed)?;
@@ -160,7 +175,7 @@ pub(super) fn decode(mut bytes: &[u8], segment: SegmentId) -> Result<(Vec<IdleRo
     if !bytes.is_empty() || !older.iter().eq(tail.keys()) || certificates.values().any(|(_, used)| !used) {
         return Err(malformed());
     }
-    Ok((rounds, tail))
+    Ok((floor, rounds, tail))
 }
 
 fn put_stamp(out: &mut Vec<u8>, stamp: &SignedPosition) -> Result<()> {
