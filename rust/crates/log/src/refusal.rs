@@ -100,7 +100,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
-        Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
+        Refusal::NotFound | Refusal::RootAbsent | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
         Refusal::StorageDenied { operation, object } => return storage_denied(*operation, object.clone()),
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
@@ -154,6 +154,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
         Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A fence certificate or root basis does not admit the recorded end and chain"),
         Refusal::ForkParent => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
+        Refusal::RootAbsent => crate::log_error(error),
         Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),

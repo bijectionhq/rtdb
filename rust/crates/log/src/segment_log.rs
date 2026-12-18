@@ -141,6 +141,7 @@ pub enum SegmentLogError {
     NotInScope,
     StorageDenied { operation: logkeeper_contract::ObjectOperation, object: String },
     NotFound,
+    RootAbsent,
     Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
     Unavailable,
@@ -2156,6 +2157,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
         },
         Refusal::NotFound | Refusal::RetiredUnborn { .. } => SegmentLogError::NotFound,
+        Refusal::RootAbsent => SegmentLogError::RootAbsent,
         // A read maps them in `page`, which knows the position; no other call meets them.
         Refusal::Punctured => SegmentLogError::Unavailable,
         Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
@@ -2363,6 +2365,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::TooLarge { .. } => crate::errors::RECORD_TOO_LARGE,
         SegmentLogError::Full => crate::errors::LOG_FULL,
         SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,
+        SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,
         SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
         SegmentLogError::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
         SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,

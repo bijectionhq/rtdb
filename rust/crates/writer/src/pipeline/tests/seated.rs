@@ -1530,7 +1530,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a `RootBasis::Fork`") };
     let other = RootBasis::Fork { parent: Box::new(Checkpoint { root: [9; 32], ..*parent }), cap };
-    assert_eq!(handle.sibling(CHILD).adopt_fork(forked.root.clone(), other).await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable),
+    assert_eq!(handle.sibling(CHILD).adopt_fork(forked.root.clone(), other).await.unwrap_err(), WriteError::Definite(Refusal::RootAbsent),
         "the log fetches the parent root a `RootBasis::Fork` names from the store, and no root object has a forged digest");
     assert_eq!(handle.sibling(CHILD).head().await.unwrap_err(), Refusal::NotFound, "nothing was adopted");
     handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis).await.expect("the basis naming the parent's root is adopted");

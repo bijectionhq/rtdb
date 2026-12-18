@@ -178,7 +178,7 @@ impl DatabaseOpener {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
-        attach_root_objects(&parent_roots, Arc::clone(&store));
+        parent_roots.read_objects(Arc::clone(&store));
         Self { interpreters, domain, units, store, keys, settings, fair_memory, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication: logkeeper_contract::Replication::Standard }
     }
 
@@ -640,28 +640,6 @@ impl ReceiptDirectory {
         }
         self.reader.write_view().original_receipt(key, namespace, anchor, labels).await
     }
-}
-
-fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, store: Arc<UnitStore>) {
-    use rtdb_fold_persisted::durable_roots::{RootFetchOutcome, STORE_BOUND, fetch_from_store};
-
-    roots.read_objects(Arc::clone(&store));
-    let worker = std::sync::OnceLock::<crate::root_fetch::BlockingFetch>::new();
-    roots.set_sync_fallback_if_absent(Arc::new(move |reference| {
-        // The worker starts on the first miss asked on a runtime, and serves every later one.
-        let worker = match worker.get() {
-            Some(worker) => worker,
-            None => {
-                let started = crate::root_fetch::BlockingFetch::start(tokio::runtime::Handle::try_current().ok()?).ok()?;
-                worker.get_or_init(|| started)
-            }
-        };
-        let (store, key) = (Arc::clone(&store), reference.clone());
-        match worker.run(STORE_BOUND, async move { fetch_from_store(store.as_ref(), &key).await })? {
-            RootFetchOutcome::Found(root) => Some(root),
-            RootFetchOutcome::Absent | RootFetchOutcome::Unavailable(_) => None,
-        }
-    }));
 }
 
 #[cfg(test)]

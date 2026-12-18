@@ -296,7 +296,7 @@ impl ResidualSweep {
         let drop_limit = self.checkpoint.through.min(database.drop_limit());
         if observed.head.version != self.auth.head_version()
             || self.auth.drop_limit() != drop_limit || records.read_root_register(db).await? != self.register
-            || self.checkpoint.verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).is_err()
+            || self.checkpoint.verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_err()
         {
             return Ok(false);
         }

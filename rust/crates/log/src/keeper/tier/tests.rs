@@ -66,8 +66,14 @@ impl PublishedRoots {
 }
 
 impl RootFetch for PublishedRoots {
-    fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
-        self.0.lock().unwrap().iter().find(|root| root.reference().as_ref() == Some(reference)).cloned()
+    fn fetch_root<'a>(
+        &'a self, reference: &'a logkeeper_contract::RootReference,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
+        use logkeeper_contract::RootLookup;
+        Box::pin(async move {
+            self.0.lock().unwrap().iter().find(|root| root.reference().as_ref() == Some(reference)).cloned()
+                .map_or(RootLookup::Absent, RootLookup::Found)
+        })
     }
 }
 

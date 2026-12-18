@@ -31,6 +31,11 @@ An interval that no longer covers the lower bound is discarded.
 
 `rtdb-log` owns ordered database segment operations, witnessed keeper time (`KeeperTime`), sealed frame headers, evidence verification, head feeds, declared loss (`lost_end`), restorable floor publication, and terminal records over the `LogContract` premise.
 `rtdb-history` shares writer signature, span and chain checks between native log operations and clients.
+The passive domain root source serves exact reference hits from its bounded cache.
+On a miss it admits up to sixteen caller-owned reads, each with a ten-second deadline per attempt and one retry for timeouts or retryable outages.
+It consults the current Cold head only after a store miss or when no store is attached.
+Cancellation drops the future and releases its permit, and saturation reports unavailability.
+The request retains its verifier through completion and checks the independently decoded basis, including declared loss.
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.

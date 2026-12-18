@@ -143,9 +143,6 @@ pub(crate) struct LogkeeperLogs {
 /// How often a node re-reads the keeper hints.
 const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
-/// How long a root fetch waits on a read of a database's current head.
-const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
-
 pub(crate) fn register_append_metrics(
     metrics: &crate::metrics::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
 ) -> Result<crate::metrics::MetricRegistration> {
@@ -241,49 +238,12 @@ impl LogkeeperLogs {
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
-        let parent_roots = Arc::new(match tokio::runtime::Handle::try_current() {
-            Ok(_) => {
-                let heads = Arc::clone(&built);
-                let logs: ParentLogs = Arc::new(move |_| {
-                    let log = heads.get()?.upgrade()?.log().ok()?;
-                    Some(log as Arc<dyn HeadReads>)
-                });
-                ParentRoots::reading(logs, Arc::clone(&verifier))
-            }
-            Err(_) => ParentRoots::cached(),
+        let tier = Arc::clone(&built);
+        let logs: ParentLogs = Arc::new(move |_| {
+            let log = tier.get()?.upgrade()?.log().ok()?;
+            Some(log as Arc<dyn HeadReads>)
         });
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            let roots_weak = Arc::downgrade(&parent_roots);
-            let heads = Arc::clone(&built);
-            let verifier = Arc::clone(&verifier);
-            let objects = rtdb_writer::root_fetch::BlockingFetch::start(runtime.clone()).ok();
-            parent_roots.set_sync_fallback(Arc::new(move |reference| {
-                let roots = roots_weak.upgrade()?;
-                if let (Some(store), Some(objects)) = (roots.object_store(), &objects) {
-                    let key = reference.clone();
-                    let fetched = objects.run(rtdb_fold_persisted::durable_roots::STORE_BOUND, async move {
-                        rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &key).await
-                    });
-                    if let Some(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) = fetched {
-                        return Some(root);
-                    }
-                }
-                if tokio::runtime::Handle::try_current().is_ok_and(|c| c.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread) {
-                    return None;
-                }
-                let log: Arc<dyn HeadReads> = heads.get()?.upgrade()?.log().ok()?;
-                let verifier = Arc::clone(&verifier);
-                let parent = reference.db.clone();
-                let (sent, received) = std::sync::mpsc::sync_channel(1);
-                runtime.spawn(async move {
-                    let head = log.head(&parent).await.ok().flatten().map(|versioned| versioned.value);
-                    let root = head.and_then(|head| rtdb_fold_persisted::durable_roots::fetched_cold_head(&parent, &head, verifier.as_ref()));
-                    let _ = sent.send(root);
-                });
-                let root = received.recv_timeout(ROOT_HEAD_BOUND).ok()??;
-                (root.reference().as_ref() == Some(reference)).then_some(root)
-            }));
-        }
+        let parent_roots = Arc::new(ParentRoots::reading(logs, Arc::clone(&verifier)));
         let wall = Arc::clone(effects.wall());
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = config.pipeline_depth;

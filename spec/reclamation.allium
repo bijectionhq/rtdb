@@ -142,7 +142,9 @@ entity SegmentRetirement {
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
     -- The dropped extent also ends at or below a predecessor end the root register records as published (live and not pending).
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
-    -- Logkeeper admits a drop only after Checkpoint::verify fetches the named root (K6); it cannot see the register, so publication is RTDB's judgment.
+    -- For a drop, Logkeeper authenticates the checkpoint before lookup and checks the independently stored basis and bytes against that exact request (K6).
+    -- Neither a completed miss nor an unavailable lookup authorizes a drop.
+    -- RTDB separately establishes publication from its register.
     -- Destruction has one evidence form: this journal.
     -- A Pending or Withdrawn row, a punctured record, a logged Punctured section and a provider's refusal are each evidence of nothing destroyed.
     database: history/DatabaseId

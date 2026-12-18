@@ -356,10 +356,9 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
 }
 
 #[tokio::test]
-async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
+async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     let (logs, _) = keeper_logs().await;
     let pool_log = logs.of(&Pool::new("pool")).await.unwrap();
-    let roots = logs.lifecycle_logs().parent_roots.unwrap();
     let parent = pool_log.database(uuid::Uuid::from_u128(7));
     let child = pool_log.database(uuid::Uuid::from_u128(8));
     // The parent writes one record and parks on the checkpoint its fence certifies.
@@ -368,25 +367,34 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let segment = woken.value.segment().unwrap();
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
     let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.as_ref()).unwrap();
-    let root = Bytes::from_static(b"parent root");
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootRef};
+    use rtdb_value::timestamp::Timestamp;
+    let root = ColdRoot::Root(RootRef {
+        root_publish: rtdb_catalog::publish::RootPublish {
+            frontier: rtdb_value::coord::Version(end.0), through: rtdb_value::coord::Lsn(end.0), root: [7; 32],
+            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(42),
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        },
+        through: end, last_masking: Lsn(0), depth: 0, owed: Vec::new(),
+    }).encode().unwrap();
     let parked = parent.seal_parked(woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) }, Default::default())
         .await.unwrap();
     let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
     let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
     let child_root = ColdRoot::Fork(ForkRoot {
         parent: parent.database(), at: checkpoint.through.0, root: [7; 32], cut: ForkCut::Head,
         depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
         birth_time: rtdb_value::timestamp::Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
     }).encode().unwrap();
-    let adopt = || child.adopt_fork_with_deadlines(child_root.clone(), basis.clone(), deadlines);
-
-    assert_eq!(adopt().await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable), "the parent's root is fetched to check the basis");
+    let wrong = RootBasis::Fork {
+        parent: Box::new(logkeeper_contract::Checkpoint { root: [99; 32], ..checkpoint.clone() }),
+        cap: checkpoint.through,
+    };
+    assert_eq!(child.adopt_fork_with_deadlines(child_root.clone(), wrong, deadlines).await.unwrap_err(),
+        WriteError::Definite(Refusal::RootAbsent));
     assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
-    roots.remember(parent.db.clone(), &parked.value, parent.verifier.as_ref());
-
-    let born = adopt().await.unwrap();
+    let born = child.adopt_fork_with_deadlines(child_root, basis, deadlines).await.unwrap();
     let observed = child.head().await.unwrap();
     assert_eq!(observed.version, born.version);
     assert_eq!(child.read_row_deadline_head(&observed).await.unwrap(), rtdb_log::deadline::RowDeadlineHead::Open(deadlines));

@@ -1097,7 +1097,7 @@ impl PoolFeedVerifier {
             Predecessor::Empty => true,
             Predecessor::Checkpoint(checkpoint) => checkpoint.verify_evidence(verifier).is_ok(),
             Predecessor::Root { through, chain, basis, .. } => {
-                basis.check(&genesis.db, *through, chain, genesis.masking_base, None, verifier, None).is_ok()
+                basis.check(&genesis.db, *through, chain, genesis.masking_base, None, verifier).is_ok()
             }
             Predecessor::Segment { id, base, members, end, chain, seal, fence, checkpoint } => {
                 base.0.checked_sub(1).is_some_and(|before| {

@@ -2713,10 +2713,16 @@ mod tests {
         struct CheckpointRoot(Mutex<Option<FetchedRoot>>);
 
         impl RootFetch for CheckpointRoot {
-            fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
-                lock(&self.0).as_ref()
-                    .filter(|root| root.reference().as_ref() == Some(reference))
-                    .cloned()
+            fn fetch_root<'a>(
+                &'a self, reference: &'a logkeeper_contract::RootReference,
+            ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
+                use logkeeper_contract::RootLookup;
+                Box::pin(async move {
+                    lock(&self.0).as_ref()
+                        .filter(|root| root.reference().as_ref() == Some(reference))
+                        .cloned()
+                        .map_or(RootLookup::Absent, RootLookup::Found)
+                })
             }
         }
 

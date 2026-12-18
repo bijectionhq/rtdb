@@ -1,10 +1,6 @@
-//! Root objects, served via pure async [`ParentRoots::fetch_root_async`] (`RootFetchOutcome::{Found, Absent, Unavailable}`,
-//! no spawned OS thread; Pass E §3.4 / I04-40) and bridged to Logkeeper's synchronous `Checkpoint::verify` [`RootFetch`]
-//! trait via cache lookup and an optional host-provided fallback.
-//!
-//! Different parked and flushed checkpoints can name identical bytes.
-//! Index by the stored checkpoint's full reference, including its original
-//! pool and masking frontier. Logkeeper checks evidence after lookup.
+//! Passive, caller-owned root reads. The lookup key includes the original
+//! pool and masking frontier. Only Logkeeper can complete the request
+//! against the independently decoded object returned here.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
@@ -12,9 +8,10 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{DbRef, FetchedRoot, Head, HeadReads, IdentityVerifier, RootFetch, RootReference};
+use logkeeper_contract::{DbRef, FetchedRoot, Head, HeadReads, IdentityVerifier, RootFetch, RootLookup, RootReference};
 use rtdb_budget::lru::Lru;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result, Retry};
+use tokio::{sync::Semaphore, time::timeout};
 use uuid::Uuid;
 
 use super::{ColdImage, RootNamed, object_keys_at, select_image};
@@ -22,28 +19,17 @@ use super::{ColdImage, RootNamed, object_keys_at, select_image};
 /// The log a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
 pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn HeadReads>> + Send + Sync>;
 
-/// Optional synchronous store/head fallback for hosts calling Logkeeper's synchronous [`RootFetch::fetch_root`].
-pub type SyncFetchFallback = Arc<dyn Fn(&RootReference) -> Option<FetchedRoot> + Send + Sync>;
-
-/// How long a fetch waits on the store's reads of one database's root objects.
-pub const STORE_BOUND: Duration = Duration::from_secs(10);
-
 const ROOT_CACHE_BYTES: usize = 64 * 1024 * 1024;
-
-/// Typed result of an async root fetch (`Pass E §3.4`, I04-40).
-#[derive(Clone, Debug)]
-pub enum RootFetchOutcome {
-    Found(FetchedRoot),
-    Absent,
-    Unavailable(Anomaly),
-}
+const MAX_READS: usize = 16;
+const READ_BOUND: Duration = Duration::from_secs(10);
+const RETRY_DELAY: Duration = Duration::from_millis(50);
 
 pub struct ParentRoots {
     cached: Mutex<Lru<RootReference, FetchedRoot>>,
     read: Option<HeadSource>,
     /// The domain's object store, which root objects are read from once it is given.
     objects: Mutex<Option<Arc<UnitStore>>>,
-    sync_fallback: Mutex<Option<SyncFetchFallback>>,
+    reads: Semaphore,
 }
 
 struct HeadSource {
@@ -59,7 +45,7 @@ impl ParentRoots {
             cached: Mutex::new(Lru::new(ROOT_CACHE_BYTES)),
             read: None,
             objects: Mutex::new(None),
-            sync_fallback: Mutex::new(None),
+            reads: Semaphore::new(MAX_READS),
         }
     }
 
@@ -69,26 +55,13 @@ impl ParentRoots {
         Self { read: Some(HeadSource { logs, verifier }), ..Self::cached() }
     }
 
-    /// Installs a host-provided synchronous fallback used only by Logkeeper's synchronous [`RootFetch::fetch_root`].
-    pub fn set_sync_fallback(&self, fallback: SyncFetchFallback) {
-        *self.sync_fallback.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(fallback);
-    }
-
-    /// Installs a host-provided synchronous fallback only if none is already installed.
-    pub fn set_sync_fallback_if_absent(&self, fallback: SyncFetchFallback) {
-        let mut slot = self.sync_fallback.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if slot.is_none() {
-            *slot = Some(fallback);
-        }
-    }
-
     /// Reads root objects from `store`, the domain's object store as its databases write through it.
     pub fn read_objects(&self, store: Arc<UnitStore>) {
         *self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(store);
     }
 
     /// The domain's currently attached object store, if any.
-    pub fn object_store(&self) -> Option<Arc<UnitStore>> {
+    fn object_store(&self) -> Option<Arc<UnitStore>> {
         self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
@@ -107,44 +80,61 @@ impl ParentRoots {
         }
     }
 
-    /// Fetches the exact checkpoint asynchronously without spawning an OS thread.
-    pub async fn fetch_root_async(&self, key: &RootReference) -> RootFetchOutcome {
-        let parent = &key.db;
-        if let Some(root) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(key) {
-            return RootFetchOutcome::Found(root.clone());
-        }
-        if let Some(store) = self.object_store() {
-            match fetch_from_store(store.as_ref(), key).await {
-                RootFetchOutcome::Found(root) => {
-                    self.insert(root.clone());
-                    return RootFetchOutcome::Found(root);
-                }
-                RootFetchOutcome::Unavailable(error) => return RootFetchOutcome::Unavailable(error),
-                RootFetchOutcome::Absent => {}
-            }
-        }
-        if let Some(read) = &self.read
-            && let Some(log) = (read.logs)(parent)
+    fn remembered(&self, key: &RootReference) -> Option<FetchedRoot> {
+        self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(key).cloned()
+    }
+
+    async fn read_once(&self, key: &RootReference) -> Result<Option<FetchedRoot>> {
+        if let Some(store) = self.object_store()
+            && let Some(root) = stored(&store, key).await?
         {
-            match log.head(parent).await {
-                Ok(Some(head)) => {
-                    if let Some(root) = fetched_cold_head(parent, &head.value, read.verifier.as_ref())
-                        && root.reference().as_ref() == Some(key)
-                    {
-                        self.insert(root.clone());
-                        return RootFetchOutcome::Found(root);
+            return Ok(Some(root));
+        }
+        let Some(read) = &self.read else { return Ok(None) };
+        let log = (read.logs)(&key.db).ok_or_else(|| Anomaly::from_code(
+            crate::errors::ROOT_FETCH_UNAVAILABLE, "The parent log is unavailable",
+        ))?;
+        let Some(head) = log.head(&key.db).await.map_err(rtdb_log::log_error)? else { return Ok(None) };
+        let Some(image) = ColdImage::of_cold_head(&head.value) else { return Ok(None) };
+        if !RootNamed::Checkpoint(key).names(&image)? {
+            return Ok(None);
+        }
+        head.value.check_basis(&key.db, read.verifier.as_ref()).map_err(rtdb_log::log_error)?;
+        checkpoint_root(&key.db, &image).map(Some).ok_or_else(|| super::malformed("invalid parent checkpoint image"))
+    }
+
+    async fn lookup(&self, key: &RootReference) -> RootLookup {
+        if let Some(root) = self.remembered(key) {
+            return RootLookup::Found(root);
+        }
+        // Saturation is a refusal, never an unbounded waiter queue.
+        let Ok(_permit) = self.reads.try_acquire() else { return RootLookup::Unavailable };
+        for attempt in 0..2 {
+            match timeout(READ_BOUND, self.read_once(key)).await {
+                Ok(Ok(Some(root))) => {
+                    self.insert(root.clone());
+                    return RootLookup::Found(root);
+                }
+                Ok(Ok(None)) => return RootLookup::Absent,
+                Ok(Err(error)) => {
+                    tracing::warn!(code = %error.code.name, "Checkpoint read failed");
+                    if attempt != 0 || error.retry() != Retry::Later {
+                        return RootLookup::Unavailable;
                     }
+                    let delay = error.retry_after().unwrap_or_default().max(RETRY_DELAY);
+                    if delay > READ_BOUND {
+                        return RootLookup::Unavailable;
+                    }
+                    tokio::time::sleep(delay).await;
                 }
-                Ok(None) => {}
-                Err(error) => {
-                    return RootFetchOutcome::Unavailable(Anomaly::from_code(
-                        crate::errors::ROOT_FETCH_UNAVAILABLE,
-                        format!("A parent head read failed: {error:?}"),
-                    ));
-                }
+                Err(_) if attempt == 0 => tokio::time::sleep(RETRY_DELAY).await,
+                Err(_) => return RootLookup::Unavailable,
+            }
+            if let Some(root) = self.remembered(key) {
+                return RootLookup::Found(root);
             }
         }
-        RootFetchOutcome::Absent
+        RootLookup::Unavailable
     }
 
     fn insert(&self, root: FetchedRoot) {
@@ -157,27 +147,8 @@ impl ParentRoots {
 }
 
 impl RootFetch for ParentRoots {
-    fn fetch_root(&self, key: &RootReference) -> Option<FetchedRoot> {
-        if let Some(root) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(key) {
-            return Some(root.clone());
-        }
-        let fallback = self.sync_fallback.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()?;
-        let root = fallback(key)?;
-        if root.reference().as_ref() != Some(key) { return None; }
-        self.insert(root.clone());
-        Some(root)
-    }
-}
-
-/// Read only objects at the requested physical position, including older publishers.
-pub async fn fetch_from_store(store: &UnitStore, key: &RootReference) -> RootFetchOutcome {
-    match stored(store, key).await {
-        Ok(Some(root)) => RootFetchOutcome::Found(root),
-        Ok(None) => RootFetchOutcome::Absent,
-        Err(error) => {
-            tracing::warn!(target: "rtdb_fold_persisted::durable_roots::fetch", code = %error.code.name, "A root object was not read");
-            RootFetchOutcome::Unavailable(error)
-        }
+    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> logkeeper_contract::BoxFuture<'a, RootLookup> {
+        Box::pin(self.lookup(key))
     }
 }
 
@@ -185,7 +156,8 @@ async fn stored(store: &UnitStore, key: &RootReference) -> Result<Option<Fetched
     let id = Uuid::from_u128(key.db.db.0);
     let keys = object_keys_at(store, id, key.through).await?;
     let image = select_image(store, id, keys, Some(RootNamed::Checkpoint(key))).await?;
-    Ok(image.and_then(|image| checkpoint_root(&key.db, &image)).filter(|root| root.reference().as_ref() == Some(key)))
+    image.map(|image| checkpoint_root(&key.db, &image)
+        .ok_or_else(|| super::malformed("invalid stored checkpoint image"))).transpose()
 }
 
 fn checkpoint_root(owner: &DbRef, image: &ColdImage) -> Option<FetchedRoot> {
@@ -201,8 +173,8 @@ fn checkpoint_root(owner: &DbRef, image: &ColdImage) -> Option<FetchedRoot> {
 }
 
 /// A moved head retains the checkpoint's original pool.
-pub fn fetched_cold_head(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<FetchedRoot> {
-    head.check_basis(parent, verifier, None).ok()?;
+fn fetched_cold_head(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<FetchedRoot> {
+    head.check_basis(parent, verifier).ok()?;
     checkpoint_root(parent, &ColdImage::of_cold_head(head)?)
 }
 
@@ -227,6 +199,57 @@ mod tests {
         let world = MemoryLog::world(Duration::from_millis(100));
         let verifier: Arc<dyn IdentityVerifier> = world.lock().unwrap().identities();
         (MemoryLog::handle(&world, [1; 32], NodeId(1), scope().cell, scope().pool, Arc::new(NoRoots)), verifier)
+    }
+
+    struct Stalled {
+        attempts: std::sync::atomic::AtomicUsize,
+        active: Semaphore,
+    }
+
+    impl HeadReads for Stalled {
+        fn head<'a>(&'a self, _: &'a DbRef) -> logkeeper_contract::BoxFuture<'a,
+            logkeeper_contract::ReadResult<Option<logkeeper_contract::Versioned<Head>>>> {
+            Box::pin(async move {
+                self.attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _only = self.active.try_acquire().expect("previous attempt still running");
+                std::future::pending().await
+            })
+        }
+
+        fn fresh<'a>(&'a self, _: &'a DbRef) -> logkeeper_contract::BoxFuture<'a,
+            logkeeper_contract::ReadResult<logkeeper_contract::Fresh>> {
+            panic!("root lookup must only read the register")
+        }
+
+        fn feed<'a>(&'a self, _: &'a DbRef, _: logkeeper_contract::Lsn, _: usize) -> logkeeper_contract::BoxFuture<'a,
+            logkeeper_contract::ReadResult<logkeeper_contract::Feed>> {
+            panic!("root lookup must only read the register")
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancellation_releases_the_read_and_timeout_retries_without_leaking_work() {
+        use logkeeper_contract::Lsn;
+        use std::sync::atomic::Ordering;
+        let (_, verifier) = log();
+        let stalled = Arc::new(Stalled { attempts: Default::default(), active: Semaphore::new(1) });
+        let source = stalled.clone();
+        let roots = ParentRoots {
+            reads: Semaphore::new(1),
+            ..ParentRoots::reading(Arc::new(move |_| Some(source.clone())), verifier)
+        };
+        let key = RootReference { db: parent(), through: Lsn(3), chain: [2; 32], root: [3; 32], last_masking: Lsn(0) };
+        let mut read = roots.fetch_root(&key);
+        assert!(futures::poll!(&mut read).is_pending());
+        assert_eq!(stalled.active.available_permits(), 0);
+        assert!(matches!(roots.fetch_root(&key).await, RootLookup::Unavailable));
+        drop(read);
+        assert_eq!(stalled.active.available_permits(), 1);
+        assert_eq!(roots.reads.available_permits(), 1);
+        assert!(matches!(roots.fetch_root(&key).await, RootLookup::Unavailable));
+        assert_eq!(stalled.attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(stalled.active.available_permits(), 1);
+        assert_eq!(roots.reads.available_permits(), 1);
     }
 
     #[tokio::test]
@@ -269,15 +292,21 @@ mod tests {
         remembered.remember_object(db.clone(), &flushed);
         let mut wrong = flush.reference();
         wrong.last_masking = Lsn(1);
-        assert!(remembered.fetch_root(&wrong).is_none());
+        assert!(matches!(remembered.fetch_root(&wrong).await, RootLookup::Absent));
         for cp in [&flush, sealed] {
-            assert_eq!(cp.verify(verifier.as_ref(), &remembered).unwrap().bytes, bytes);
+            assert_eq!(cp.verify(verifier.as_ref(), &remembered).await.unwrap().bytes, bytes);
         }
 
         let reader: Arc<dyn HeadReads> = Arc::new(log);
+        let once = reader.clone();
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        let retry = ParentRoots::reading(Arc::new(move |_| {
+            failed.swap(true, std::sync::atomic::Ordering::SeqCst).then(|| once.clone())
+        }), verifier.clone());
+        assert_eq!(sealed.verify(verifier.as_ref(), &retry).await.unwrap().reference(), Some(sealed.reference()));
         let roots = ParentRoots::reading(Arc::new(move |_| Some(reader.clone())), verifier.clone());
-        assert!(matches!(roots.fetch_root_async(&flush.reference()).await, RootFetchOutcome::Absent));
-        assert!(matches!(roots.fetch_root_async(&sealed.reference()).await, RootFetchOutcome::Found(_)));
+        assert!(matches!(roots.fetch_root(&flush.reference()).await, RootLookup::Absent));
+        assert!(matches!(roots.fetch_root(&sealed.reference()).await, RootLookup::Found(_)));
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         for (publisher, image) in [(1, &flushed), (2, &image)] {
@@ -288,17 +317,17 @@ mod tests {
         let reopened = ParentRoots::cached();
         reopened.read_objects(store);
         for cp in [sealed, &flush] {
-            assert!(matches!(reopened.fetch_root_async(&cp.reference()).await, RootFetchOutcome::Found(_)));
-            assert_eq!(cp.verify(verifier.as_ref(), &reopened).unwrap().reference(), Some(cp.reference()));
+            assert!(matches!(reopened.fetch_root(&cp.reference()).await, RootLookup::Found(_)));
+            assert_eq!(cp.verify(verifier.as_ref(), &reopened).await.unwrap().reference(), Some(cp.reference()));
         }
-        assert!(matches!(reopened.fetch_root_async(&wrong).await, RootFetchOutcome::Absent));
+        assert!(matches!(reopened.fetch_root(&wrong).await, RootLookup::Absent));
         let mut other = flush.reference();
         other.db.db = logkeeper_contract::DbId(8);
-        assert!(matches!(reopened.fetch_root_async(&other).await, RootFetchOutcome::Absent));
+        assert!(matches!(reopened.fetch_root(&other).await, RootLookup::Absent));
 
         // Keep exactly two entries and touch the older one before a third insert.
-        let first = reopened.fetch_root(&flush.reference()).unwrap();
-        let second = reopened.fetch_root(&sealed.reference()).unwrap();
+        let first = flush.verify(verifier.as_ref(), &reopened).await.unwrap();
+        let second = sealed.verify(verifier.as_ref(), &reopened).await.unwrap();
         let mut basis = Vec::new();
         first.basis.put(&mut basis);
         second.basis.put(&mut basis);
@@ -306,18 +335,12 @@ mod tests {
         let bounded = ParentRoots { cached: Mutex::new(Lru::new(capacity)), ..ParentRoots::cached() };
         bounded.insert(first);
         bounded.insert(second.clone());
-        assert!(bounded.fetch_root(&flush.reference()).is_some());
+        assert!(bounded.remembered(&flush.reference()).is_some());
         let mut third = sealed.clone();
         third.last_masking = Lsn(1);
         bounded.insert(FetchedRoot { basis: RootBasis::Checkpoint(Box::new(third.clone())), ..second });
-        assert!(bounded.fetch_root(&flush.reference()).is_some());
-        assert!(bounded.fetch_root(&sealed.reference()).is_none());
-        assert!(bounded.fetch_root(&third.reference()).is_some());
-
-        let fallback = ParentRoots::cached();
-        let unrelated = reopened.fetch_root(&sealed.reference()).unwrap();
-        fallback.set_sync_fallback(Arc::new(move |_| Some(unrelated.clone())));
-        assert!(fallback.fetch_root(&flush.reference()).is_none());
-        assert!(fallback.fetch_root(&sealed.reference()).is_some());
+        assert!(bounded.remembered(&flush.reference()).is_some());
+        assert!(bounded.remembered(&sealed.reference()).is_none());
+        assert!(bounded.remembered(&third.reference()).is_some());
     }
 }

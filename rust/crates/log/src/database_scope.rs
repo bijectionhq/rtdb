@@ -1203,7 +1203,7 @@ impl DatabaseLog {
         &self,
         observed: HeadObservation,
         checkpoint: &Checkpoint,
-        roots: &dyn logkeeper_contract::RootFetch,
+        roots: &dyn RootFetch,
         published_roots: &[(u64, [u8; 32])],
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
@@ -1236,7 +1236,7 @@ impl DatabaseLog {
             .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
             .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
         let root_published = published_roots.contains(&(checkpoint.through.0, checkpoint.root)) || checkpoint_in_chain;
-        if !root_published || checkpoint.verify(self.verifier.as_ref(), roots).is_err() {
+        if !root_published || checkpoint.verify(self.verifier.as_ref(), roots).await.is_err() {
             return Ok(None);
         }
         let (barrier, members) = match &barrier_parent.genesis.predecessor {
@@ -2374,7 +2374,7 @@ impl DatabaseLog {
         if genesis.is_some_and(|genesis| !genesis.verify_writer_binding(verifier)) {
             return Err(Refusal::Corrupted);
         }
-        head.check_basis(&self.db, verifier, None)
+        head.check_basis(&self.db, verifier)
     }
 }
 

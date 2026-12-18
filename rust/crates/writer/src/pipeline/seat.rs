@@ -904,7 +904,7 @@ impl SeatLifecycle<'_> {
                 if *through != opened {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root a wake opens from is not exact where its genesis names it"));
                 }
-                basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref(), None)
+                basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref())
                     .map_err(|_| fence_refused())?;
                 Some(basis.clone())
             }

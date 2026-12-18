@@ -1596,7 +1596,7 @@ impl<'a> CollectionRecords<'a> {
         if let Some((coverage, roots)) = coverage
             && extent.end <= coverage.through.0
             && coverage.db.same_database(&log.db)
-            && coverage.verify(log.verifier.as_ref(), roots).is_ok()
+            && coverage.verify(log.verifier.as_ref(), roots).await.is_ok()
             && self.has_segment_drop_sender(log.database(), Uuid::from_u128(segment.0)).await.map_err(DropCoveredError::Evidence)?
         {
             // After wake the head no longer reaches the parked segment through segment links.

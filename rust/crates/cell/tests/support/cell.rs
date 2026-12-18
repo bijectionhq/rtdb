@@ -112,12 +112,19 @@ impl FakeRoots {
 }
 
 impl RootFetch for FakeRoots {
-    fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
-        self.installed
-            .lock()
-            .get(reference)
-            .cloned()
-            .or_else(|| self.parent.get().and_then(|parent| parent.fetch_root(reference)))
+    fn fetch_root<'a>(
+        &'a self, reference: &'a logkeeper_contract::RootReference,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
+        use logkeeper_contract::RootLookup;
+        Box::pin(async move {
+            if let Some(root) = self.installed.lock().get(reference).cloned() {
+                return RootLookup::Found(root);
+            }
+            match self.parent.get() {
+                Some(parent) => parent.fetch_root(reference).await,
+                None => RootLookup::Absent,
+            }
+        })
     }
 }
 

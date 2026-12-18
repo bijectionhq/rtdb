@@ -32,6 +32,7 @@ arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
+tokio.workspace = true
 tokio-util.workspace = true
 rtdb-observe.workspace = true
 rtdb-store.workspace = true
@@ -68,7 +69,7 @@ sha2.workspace = true
 logkeeper-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
