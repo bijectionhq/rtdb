@@ -49,7 +49,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "a denied Publish retry preserves the exact recorded terminal outcome": "Some\\(original\\) if original == intent => return Ok\\(Some\\(replay\\(&stored\\.receipt\\)\\)\\),\\s*Some\\(_\\) => Refusal::KeyConflict"
+        "a denied Publish retry preserves the exact recorded terminal outcome": "ReceiptStep::Replay\\(\\(\\)\\) => return Ok\\(Some\\(replay\\(&retained\\.body\\(\\)\\?\\.receipt\\)\\)\\),\\s*ReceiptStep::KeyConflict => Refusal::KeyConflict"
       }
     },
     {

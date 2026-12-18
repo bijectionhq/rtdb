@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/seal_history.rs"],
+      "require": {
+        "restore pages stop strictly below the observed floor and walk decreasing physical markers": "(?s)pub async fn restore_chain\\(.*?let floor = rtdb_log::restorable_floor::RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;.*?if marker < floor\\.position \\{\\s*let evidence = crate::floor_evidence::restorable_floor\\(log, &observed, Some\\(self\\)\\)\\.await\\?;.*?while let Some\\(marker\\) = current \\{\\s*if marker < Version\\(floor\\.position\\) \\{\\s*let evidence = crate::floor_evidence::restorable_floor\\(log, &observed, Some\\(self\\)\\)\\.await\\?;.*?self\\.predecessor\\(log, marker\\)\\.await\\?\\s*\\};\\s*if newer\\.is_some_and\\(\\|newer\\| entry\\.marker_position\\(\\) >= newer\\) \\{\\s*return Err\\(HistoryError::Discontinuous\\);\\s*\\}\\s*newer = Some\\(entry\\.marker_position\\(\\)\\);\\s*current = entry\\.previous_marker\\(\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/log/src/sealed_frame.rs"
       ],

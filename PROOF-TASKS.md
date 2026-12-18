@@ -4184,6 +4184,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - anchored-receipts, authz-receipt-birth, answer-guard, placed-ever and s3e-typed-refusals distinguish expiry, conflict, unavailable evidence and deletion. Keep adapter and coordinator openings intact.
   - Retire bulk-mask-before-unfence, bulk-mask-refuses-write and bulk-retire-after-resolution with their deleted protocol. Follow the surviving membership, predicate erasure, mask and retirement laws in SHELL-LAWS.md and spec/README.md.
   - dependencies/logkeeper-restorable-floor.json and logkeeper-seat-roll.json follow the selected Logkeeper settlement and signing sites. Dependency shells require the same checkout as the Cargo and Lake selections.
+- Phase 12 source updates follow SealHistory.restore_chain through exact_floor_frame and VerifiedFloorFrames, Stage through install_stage and Publish through Retained and StoredReceipt.decide.
+  The adapter-erase mutation now targets the ordered attempt after probe adoption.
+  Keep paired controls for strict floor comparison, equal physical markers, archive database substitution, hidden intent, occupied keys and changed attempt epoch.
 - Outstanding evidence. Neither positive bindings nor the paired shell_tests mutants were executed. Revisit transitive cell-records restore and floor evidence, staged-publication, adapter-erase and unchanged writer controls when auditing drift. No aggregate discharge follows from this map.
 - maps-to: verification/rtdb/SHELL-LAWS.md, verification/rtdb/TRACE.md, spec/README.md and the P8 owner entries above.
 - Verify: only on later authorization, run the shell gate against the selected dependency and the shell_tests discovery suite with nonempty coverage.

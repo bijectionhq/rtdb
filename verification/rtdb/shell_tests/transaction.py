@@ -2279,14 +2279,14 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "every occupied publication receipt key closes Stage",
-            "if find_receipt(reads, key, None)?.is_some() {",
-            ("if find_receipt(reads, key, None)?.is_some_and(|row| row.publication_intent.is_some()) {",),
+            "Some(_) => Err(conflicting_key()),",
+            ("Some(_) => Ok(()),",),
         )
-        vacant = "let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };"
+        vacant = "let Some(retained) = find_receipt(reads, key, None)? else { return Ok(None); };"
         for refusal in ("OutsideWindow", "Fence"):
             self.check_forbidden_replacements(
                 shell, "a present Publish receipt cannot become vacant", vacant,
-                (vacant + f"\n            if matches!(stored.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
+                (vacant + f"\n            if matches!(retained.body()?.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
             )
         stage_closure = "self.require_staging_units_open(units).await?;"
         self.check_rejected_replacements(
@@ -2295,13 +2295,13 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "same-body Stage rechecks receipt closure against the held root before acknowledging",
-            "None => StagingRootEdit::new(predecessor.clone(), predecessor),",
-            ("None => return Ok(staged),",),
+            "let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));",
+            ("let Some(edit) = edit else { return Ok(staged); };",),
         )
         self.check_rejected_replacements(
             shell, "a missing Publish intent occupies its key and returns the original position as unverifiable",
-            "None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },",
-            ("None => return Ok(None),",),
+            "(false, None) => ReceiptState::Redacted { position: self.receipt.basis.position() },",
+            ("(false, None) => ReceiptState::Absent,",),
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
@@ -2380,8 +2380,8 @@ class TransactionShellTests(ShellCase):
             ("an exact Publish retry answers before opening released staging pages",
              "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
             ("the retained Publish intent must match before the original receipt is returned",
-             "Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),",
-             "Some(_) => return Ok(Some(replay(&stored.receipt))),"),
+             "ReceiptStep::Replay(()) => return Ok(Some(replay(&retained.body()?.receipt))),",
+             "ReceiptStep::Replay(()) => return Ok(None),"),
             ("only a successful publication settles its directory at the transaction cut",
              "decided.metadata.settle_staging(settlement.clone());", ""),
             ("the sealed receipt and the ordered request bind the same manifest",
@@ -3251,8 +3251,8 @@ class TransactionShellTests(ShellCase):
             ('capacity denials round trip through the ordered submit frame',
              'Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
-             'Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),',
-             ('Some(original) if original == intent => return Ok(None),',)),
+             'ReceiptStep::Replay(()) => return Ok(Some(replay(&retained.body()?.receipt))),',
+             ('ReceiptStep::Replay(()) => return Ok(None),',)),
             ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
              'contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
              ('contributing_condition_add_indices: Vec::new(),',)),

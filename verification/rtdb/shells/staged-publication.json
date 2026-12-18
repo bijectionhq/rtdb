@@ -6,11 +6,11 @@
       ],
       "require": {
         "every recorded adapter outcome takes publication intent from its canonical request": "(?s)let publication_intent = if receipt\\.adapter\\.is_some\\(\\) \\{\\s*let request = tx\\.canonical_request\\(\\)\\.ok_or_else\\(invalid_record\\)\\?\\.decode\\(\\)\\?;\\s*request\\.adapter\\.as_ref\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*request\\.retained_publication_intent\\(\\)",
-        "every occupied publication receipt key closes Stage": "(?s)pub fn require_open_publication\\((?:(?!pub fn retry_publication).)*?if find_receipt\\(reads, key, None\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(conflicting_key\\(\\)\\);",
-        "a missing Publish intent occupies its key and returns the original position as unverifiable": "None => Refusal::RetryUnverifiable \\{ position: stored\\.receipt\\.basis\\.version\\(\\) \\}"
+        "every occupied publication receipt key closes Stage": "pub fn require_open_publication\\([^{]*\\{\\s*lookup\\([^{]*\\{\\s*match find_receipt\\(reads, key, None\\)\\? \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(Retained::Expired \\{ horizon \\}\\) => Err\\(crate::ledger::expired_key\\(horizon\\)\\),\\s*Some\\(_\\) => Err\\(conflicting_key\\(\\)\\),\\s*\\}",
+        "a missing Publish intent occupies its key and returns the original position as unverifiable": "(?s)decide_receipt\\(match \\(expired, retained\\) \\{\\s*\\(true, _\\) => ReceiptState::Expired,\\s*\\(false, None\\) => ReceiptState::Redacted \\{ position: self\\.receipt\\.basis\\.position\\(\\) \\},.*?pub fn retry_publication\\(.*?ReceiptStep::RetryUnverifiable \\{ position \\} => Refusal::RetryUnverifiable \\{ position: rtdb_value::coord::Version\\(position\\) \\}"
       },
       "forbid": {
-        "a present Publish receipt cannot become vacant": "(?s)let Some\\(stored\\) = find_receipt\\(reads, key, None\\)\\? else \\{ return Ok\\(None\\); \\};(?:(?!pub fn receipt_read_key).)*?return Ok\\(None\\)"
+        "a present Publish receipt cannot become vacant": "(?s)let Some\\(retained\\) = find_receipt\\(reads, key, None\\)\\? else \\{ return Ok\\(None\\); \\};(?:(?!pub fn receipt_read_key).)*?Ok\\(None\\)"
       }
     },
     {
@@ -19,7 +19,7 @@
       ],
       "require": {
         "Stage rechecks receipt closure after upload before comparing the install root": "(?s)async fn commit_staging_root\\((?:(?!fn publish_order_failure).)*?StagingRootInstall::Stage \\{ units, staging_limit, manifest, \\.\\. \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;\\s*self\\.require_open_publication\\(id\\)\\.await\\?;.*?let current = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\);",
-        "same-body Stage rechecks receipt closure against the held root before acknowledging": "(?s)None => StagingRootEdit::new\\(predecessor\\.clone\\(\\), predecessor\\),\\s*\\};\\s*let install = StagingRootInstall::Stage .*?self\\.commit_staging_root\\(admission, id, edit, install\\)\\.await\\?;"
+        "same-body Stage rechecks receipt closure against the held root before acknowledging": "(?s)let edit = edit\\.unwrap_or_else\\(\\|\\| StagingRootEdit::new\\(predecessor\\.clone\\(\\), predecessor\\)\\);\\s*let install = StagingRootInstall::Stage [^;]*;\\s*self\\.install_stage\\(admission, id, &pages, &staged_units, edit, install\\)\\.await\\?;.*?async fn install_stage\\(.*?pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, install\\)\\.await"
       }
     },
     {
@@ -130,7 +130,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "the retained Publish intent must match before the original receipt is returned": "Some\\(original\\) if original == intent => return Ok\\(Some\\(replay\\(&stored\\.receipt\\)\\)\\),\\s*Some\\(_\\) => Refusal::KeyConflict"
+        "the retained Publish intent must match before the original receipt is returned": "(?s)\\(false, Some\\(original\\)\\) => ReceiptState::Comparable \\{ fingerprint_matches: original == wanted, recorded: \\(\\) \\}.*?pub fn retry_publication\\(.*?let expired = retained\\.as_ref\\(\\)\\.expired\\(key, retention, meta\\.effective_retry_floor\\(\\)\\);.*?let step = match &retained \\{\\s*Retained::Body\\(stored\\) => stored\\.decide\\(expired, stored\\.publication_intent, intent\\),\\s*Retained::Redacted \\{ position, \\.\\. \\} => decide_redacted\\(expired, \\*position\\),\\s*Retained::Expired \\{ \\.\\. \\} => decide_receipt\\(ReceiptState::Expired\\),\\s*\\};\\s*let refusal = match step \\{\\s*ReceiptStep::Replay\\(\\(\\)\\) => return Ok\\(Some\\(replay\\(&retained\\.body\\(\\)\\?\\.receipt\\)\\)\\),\\s*ReceiptStep::KeyConflict => Refusal::KeyConflict"
       }
     },
     {

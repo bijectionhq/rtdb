@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/runtime.rs"],
+      "require": {
+        "verified floor search binds the archive to the same database and signed version": "(?s)impl FloorFrameRead for VerifiedFloorFrames \\{.*?search_floor_frame\\(log, head, archive, version\\)\\.await.*?async fn search_floor_frame\\(.*?find_home_frame\\(log\\.database\\(\\)\\.into\\(\\), version, Lsn\\(1\\), through, log\\.facts\\(\\), \\|at\\| \\{\\s*live_frame\\(log, head, at\\).*?Some\\(archive\\) => Ok\\(archive\\.signed_floor\\(version, through, log\\.facts\\(\\)\\)\\.await\\?\\s*\\.filter\\(\\|boundary\\| boundary\\.frame\\(\\)\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\)\\),\\s*None => Ok\\(None\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-records/src/floor_evidence.rs"],
+      "require": {
+        "nonzero floors require an exact boundary and unavailable evidence fails closed": "(?s)if floor\\.position > 0 \\{\\s*let boundary = exact_floor_frame\\(&VerifiedFloorFrames, log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s*return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);.*?pub async fn exact_floor_frame\\(.*?let archive = history\\.map\\(\\|history\\| history\\.archive\\(log\\)\\);\\s*read\\.floor_frame\\(log, head, archive\\.as_ref\\(\\), version\\)\\.await\\?\\s*\\.ok_or_else\\(floor_unavailable\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/seal_history.rs"
       ],

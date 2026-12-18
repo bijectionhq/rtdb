@@ -3277,3 +3277,20 @@ class HistoryShellTests(ShellCase):
             "match Box::pin(database.sweep_row_expiry_page()).await {",
             ("let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"
              "                        match Box::pin(database.sweep_row_expiry_page()).await {",))
+
+    def test_restore_chain_and_floor_require_the_observed_boundary(self):
+        walk = "restore pages stop strictly below the observed floor and walk decreasing physical markers"
+        for original, mutant in (
+            ("if marker < floor.position {", "if marker <= floor.position {"),
+            ("if marker < Version(floor.position) {", "if marker <= Version(floor.position) {"),
+            ("entry.marker_position() >= newer", "entry.marker_position() > newer"),
+        ):
+            self.check_rejected_replacements("restore-chain", walk, original, (mutant,))
+        self.check_rejected_replacements(
+            "floor-evidence", "nonzero floors require an exact boundary and unavailable evidence fails closed",
+            "history, Version(floor.position)).await?;", ("history, Version(1)).await?;",),
+        )
+        self.check_rejected_replacements(
+            "floor-evidence", "verified floor search binds the archive to the same database and signed version",
+            ".filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))", ("",),
+        )
