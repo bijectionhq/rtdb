@@ -133,9 +133,6 @@ impl<C> ScalarExpr<C> {
                 Ok(())
             }
             Self::Membership { value, members } => {
-                if members.is_empty() {
-                    return Err(ScalarError::Invalid("A membership test names at least one member".into()));
-                }
                 *nodes = nodes.saturating_add(members.len());
                 if *nodes > MAX_EXPR_NODES {
                     return Err(ScalarError::Invalid(format!(
@@ -245,6 +242,38 @@ impl<C> ScalarExpr<C> {
             }
             Self::CastDecimal { value, target } => cast_decimal(value.eval(read)?, *target),
             Self::Apply { op, args } => eval_apply(*op, args, read),
+        }
+    }
+
+    /// Whether this expression always evaluates to a present boolean (`Value::Bool(_)`)
+    /// and never `Value::Null` under valid inputs.
+    ///
+    /// Total comparisons (`Eq`..`Ge`), `IsNull`, `Membership`, boolean literals, and
+    /// `Not`/`And`/`Or` over two-valued boolean children satisfy this invariant; bare
+    /// columns, `Case`, `Coalesce`, and `Literal(Null)` carry three-valued boolean
+    /// semantics and must not be negated with two-valued `TuplePredicate::Not`.
+    pub fn is_two_valued_bool(&self) -> bool {
+        match self {
+            Self::Literal(Value::Bool(_)) | Self::Membership { .. } => true,
+            Self::Apply { op, args } => match op {
+                ScalarOp::Eq
+                | ScalarOp::Ne
+                | ScalarOp::Lt
+                | ScalarOp::Le
+                | ScalarOp::Gt
+                | ScalarOp::Ge
+                | ScalarOp::IsNull => true,
+                ScalarOp::Not | ScalarOp::And | ScalarOp::Or => {
+                    !args.is_empty() && args.iter().all(Self::is_two_valued_bool)
+                }
+                ScalarOp::Coalesce
+                | ScalarOp::Add
+                | ScalarOp::Subtract
+                | ScalarOp::Multiply
+                | ScalarOp::Divide
+                | ScalarOp::AddMicros => false,
+            },
+            Self::Column(_) | Self::Literal(_) | Self::Case { .. } | Self::CastDecimal { .. } => false,
         }
     }
 
@@ -688,5 +717,13 @@ mod tests {
         let not_null_bool = apply(ScalarOp::Not, vec![col(0)]);
         assert_eq!(not_null_bool.eval(&read).unwrap(), Value::Null);
         assert!(!not_null_bool.holds(&read).unwrap());
+        // Empty membership is valid and evaluates to false for null and non-null alike.
+        let empty_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![] };
+        assert!(empty_in.check().is_ok());
+        assert_eq!(empty_in.eval(&read).unwrap(), Value::Bool(false));
+        assert!(empty_in.is_two_valued_bool());
+        assert!(not_gt.is_two_valued_bool());
+        assert!(!col(0).is_two_valued_bool());
+        assert!(!not_null_bool.is_two_valued_bool());
     }
 }

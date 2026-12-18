@@ -5,7 +5,7 @@
 //! own read instead, because under a left join the two answer differently. Computed scalar predicates evaluate through
 //! [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
 use super::tuple_expr::{ScalarError, ScalarExpr, compare_values};
-use crate::{errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
+use crate::{algebra::PredicateLogic, errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
 use rtdb_value::error::{Anomaly, Result};
 
 /// What a column compares with. Both sides share one codec, which the caller has agreed before any read.
@@ -32,7 +32,28 @@ impl<C> TuplePredicate<C> {
         matches!(self, Self::All(terms) if terms.is_empty())
     }
 
-    /// Refuses a predicate of more terms than a row filter may hold, or an invalid scalar expression.
+    /// Whether every leaf of this predicate evaluates strictly to a two-valued boolean
+    /// (never relying on three-valued null propagation).
+    pub fn is_two_valued(&self) -> bool {
+        match self {
+            Self::Compare { .. } => true,
+            Self::Expr(expr) => expr.is_two_valued_bool(),
+            Self::All(terms) | Self::Any(terms) => terms.iter().all(Self::is_two_valued),
+            Self::Not(term) => term.is_two_valued(),
+        }
+    }
+
+    /// Logical valuation discipline of this predicate (`F13-Q6`).
+    pub fn predicate_logic(&self) -> PredicateLogic {
+        if self.is_two_valued() {
+            PredicateLogic::TwoValuedComparison
+        } else {
+            PredicateLogic::ThreeValuedBoolean
+        }
+    }
+
+    /// Refuses a predicate of more terms than a row filter may hold, an invalid scalar
+    /// expression, or a two-valued `Not` wrapping a three-valued scalar expression.
     pub fn check(&self) -> Result<()> {
         if self.terms() > MAX_FILTER_TERMS {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "A tuple predicate holds too many terms"));
@@ -45,7 +66,15 @@ impl<C> TuplePredicate<C> {
             Self::Compare { .. } => Ok(()),
             Self::Expr(expr) => expr.check().map_err(ScalarError::into_anomaly),
             Self::All(terms) | Self::Any(terms) => terms.iter().try_for_each(Self::check_exprs),
-            Self::Not(term) => term.check_exprs(),
+            Self::Not(term) => {
+                if !term.is_two_valued() {
+                    return Err(Anomaly::from_code(
+                        INVALID_PREDICATE,
+                        "Two-valued TuplePredicate::Not cannot wrap a three-valued scalar expression; use ScalarOp::Not inside Expr",
+                    ));
+                }
+                term.check_exprs()
+            }
         }
     }
 
@@ -203,5 +232,30 @@ mod tests {
             ],
         });
         assert!(matches!(overflow.holds_checked(&read), Err(ScalarError::OutOfRange(_))));
+    }
+
+    #[test]
+    fn two_valued_not_refuses_three_valued_scalar_expr_and_admits_comparisons() {
+        use crate::algebra::PredicateLogic;
+
+        let cmp_expr = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![ScalarExpr::Column(0), ScalarExpr::Literal(Value::Int64(1))],
+        });
+        assert_eq!(cmp_expr.predicate_logic(), PredicateLogic::TwoValuedComparison);
+        assert!(TuplePredicate::Not(Box::new(cmp_expr)).check().is_ok());
+
+        let bare_bool = TuplePredicate::Expr(ScalarExpr::Column(0));
+        assert_eq!(bare_bool.predicate_logic(), PredicateLogic::ThreeValuedBoolean);
+        assert!(bare_bool.check().is_ok());
+        assert!(TuplePredicate::Not(Box::new(bare_bool.clone())).check().is_err());
+        assert!(TuplePredicate::Not(Box::new(TuplePredicate::All(vec![bare_bool]))).check().is_err());
+
+        let three_valued_not = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Not,
+            args: vec![ScalarExpr::Column(0)],
+        });
+        assert_eq!(three_valued_not.predicate_logic(), PredicateLogic::ThreeValuedBoolean);
+        assert!(three_valued_not.check().is_ok());
     }
 }
