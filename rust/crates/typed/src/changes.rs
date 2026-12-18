@@ -1,12 +1,13 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
-use std::{num::NonZeroU64, ops::Bound};
+use std::{borrow::Borrow, num::NonZeroU64, ops::Bound};
 use std::collections::BTreeSet;
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use rtdb_index::derive::{cover, uncovered};
-use crate::{filter::ValidSelect, interest::Selection, model::{Row, TableName, ValidTime}};
+use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
 mod hash_range;
 pub use hash_range::KeyedSelection;
@@ -258,9 +259,8 @@ impl<Image> RowChange<Image> {
         }
     }
 
-    /// Projects the change with the same predicate for owned and shared images, after storage masks its reads.
-    /// The caller strips memberships from images before exposing them.
-    pub fn select_valid_with(
+    /// Match only the admitted, masked images. Projection follows both predicate evaluations.
+    fn matching(
         mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
         row: impl Fn(&Image) -> &Row,
     ) -> Option<Self> {
@@ -275,7 +275,7 @@ impl<Image> RowChange<Image> {
             self.before.clear();
             return visible.then_some(self);
         }
-        if selection.ids_only && matches!(self.action, ChangeAction::Delete)
+        if selection.projection == ChangeProjection::Ids && matches!(self.action, ChangeAction::Delete)
             && selection.filter.as_ref().is_some_and(|filter| !filter.may_match_id(&self.id))
         {
             return None;
@@ -287,7 +287,7 @@ impl<Image> RowChange<Image> {
         self.before.retain(matches);
         if let ChangeAction::Put(after) = &self.action {
             if visible && matches(after) {
-                if selection.ids_only { self.action = ChangeAction::Touched; }
+                if selection.projection == ChangeProjection::Ids { self.action = ChangeAction::Touched; }
             } else if !self.before.is_empty() {
                 self.action = ChangeAction::Delete;
             } else {
@@ -298,24 +298,78 @@ impl<Image> RowChange<Image> {
         {
             return None;
         }
-        if selection.ids_only || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {
+        if selection.projection == ChangeProjection::Ids || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {
             self.before.clear();
         }
         Some(self)
     }
+
+    /// Borrow retained images so that matching a narrow feed never clones the original payload.
+    pub fn as_ref(&self) -> RowChange<&Image> {
+        RowChange {
+            table: self.table.clone(), place: self.place.clone(), id: self.id.clone(),
+            before: self.before.iter().collect(),
+            action: match &self.action {
+                ChangeAction::Put(row) => ChangeAction::Put(row),
+                ChangeAction::Touched => ChangeAction::Touched,
+                ChangeAction::Delete => ChangeAction::Delete,
+                ChangeAction::Erased => ChangeAction::Erased,
+                ChangeAction::ErasedAddress => ChangeAction::ErasedAddress,
+                ChangeAction::Schema => ChangeAction::Schema,
+            },
+        }
+    }
 }
 
-impl RowChange {
-    /// Match the interest after storage has masked erased rows and determined which images its authority reads.
-    pub fn select(self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
-        self.select_valid(selection, ValidSelect::All, visible, at)
-    }
-
-    pub fn select_valid(self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64) -> Option<Self> {
-        let mut selected = self.select_valid_with(selection, valid, visible, at, |row| row)?;
-        for row in &mut selected.before { row.units.clear(); }
-        if let ChangeAction::Put(after) = &mut selected.action { after.units.clear(); }
-        Some(selected)
+impl<Image: Borrow<Row>> RowChange<Image> {
+    /// Apply identical admission and image semantics to owned and shared changes.
+    pub fn select_valid<Output: From<Row>>(
+        self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
+        def: Option<&TableDef>, masked_before: bool, full: impl Fn(Image) -> Output,
+    ) -> Result<Option<RowChange<Output>>> {
+        let incomplete = || Anomaly::from_code(Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
+            "A projected change lacks required image evidence");
+        if masked_before && matches!(selection.projection, ChangeProjection::Columns(_))
+            && selection.table == self.table && selection.admits_place(&self.place)
+        {
+            return Err(incomplete());
+        }
+        let Some(change) = self.matching(selection, valid, visible, at, |image| image.borrow()) else { return Ok(None) };
+        let project = |image: Image| {
+            let row: &Row = image.borrow();
+            let columns = match &selection.projection {
+                ChangeProjection::Ids => return Err(incomplete()),
+                ChangeProjection::Full if row.units.is_empty() => return Ok(full(image)),
+                ChangeProjection::Full => row.columns.clone(),
+                ChangeProjection::Columns(names) => {
+                    let def = def.filter(|def| def.table == selection.table).ok_or_else(incomplete)?;
+                    names.iter().map(|name| {
+                        let column = def.column(name).ok_or_else(incomplete)?;
+                        let value = row.columns.get(name).unwrap_or(&Value::Null);
+                        if !((column.nullable && value.is_null()) || column.ty.admits(value)) {
+                            return Err(incomplete());
+                        }
+                        Ok((name.clone(), value.clone()))
+                    }).collect::<Result<_>>()?
+                }
+            };
+            Ok(Output::from(Row {
+                id: row.id.clone(), place: row.place.clone(), valid: row.valid, expires: row.expires,
+                units: BTreeSet::new(), columns,
+            }))
+        };
+        Ok(Some(RowChange {
+            table: change.table, place: change.place, id: change.id,
+            before: change.before.into_iter().map(&project).collect::<Result<_>>()?,
+            action: match change.action {
+                ChangeAction::Put(row) => ChangeAction::Put(project(row)?),
+                ChangeAction::Touched => ChangeAction::Touched,
+                ChangeAction::Delete => ChangeAction::Delete,
+                ChangeAction::Erased => ChangeAction::Erased,
+                ChangeAction::ErasedAddress => ChangeAction::ErasedAddress,
+                ChangeAction::Schema => ChangeAction::Schema,
+            },
+        }))
     }
 }
 
@@ -392,20 +446,23 @@ pub enum PriorImage<T> {
     Masked,
 }
 
-/// A masked predecessor slice turns its delete into an address-only event.
-/// An actual deletion still covers older edits without contributing an image.
+/// A masked slice covers older edits but cannot establish that an upsert was an insertion.
+pub struct BeforeImages<T> {
+    pub readable: Vec<(ValidTime, T)>,
+    pub masked: bool,
+}
+
 pub fn change_before_images<T: Clone>(
-    edits: impl IntoIterator<Item = (ValidTime, Option<PriorImage<T>>)>, replaced: ValidTime, deleting: bool,
-) -> Option<Vec<(ValidTime, T)>> {
-    let mut before = Vec::new();
+    edits: impl IntoIterator<Item = (ValidTime, Option<PriorImage<T>>)>, replaced: ValidTime,
+) -> BeforeImages<T> {
+    let mut before = BeforeImages { readable: Vec::new(), masked: false };
     for (valid, image) in prior_images(edits, replaced) {
         match image {
-            PriorImage::Readable(image) => before.push((valid, image)),
-            PriorImage::Masked if deleting => return None,
-            PriorImage::Masked => {}
+            PriorImage::Readable(image) => before.readable.push((valid, image)),
+            PriorImage::Masked => before.masked = true,
         }
     }
-    Some(before)
+    before
 }
 
 #[cfg(test)]
@@ -419,23 +476,57 @@ mod tests {
         let lower = Filter::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(b"m".to_vec()) };
         let field = Filter::IsNull(Column::Field("price".into()));
         let mut selection = Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), ids_only: true,
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: ChangeProjection::Ids,
             filter: Some(Filter::And(vec![lower.clone(), Filter::Not(Box::new(field.clone()))])),
         };
         let delete = |id: &[u8]| RowChange::<Row> {
             table: table.clone(), place: b"shop".to_vec(), id: id.to_vec(),
             before: Vec::new(), action: ChangeAction::Delete,
         };
-        assert!(delete(b"a").select(&selection, true, 0).is_none());
-        assert!(delete(b"m").select(&selection, true, 0).is_some());
-        assert!(delete(b"m").select(&selection, false, 0).is_none());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, |row| row).is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.select(&selection, true, 0).unwrap().id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, |row| row).unwrap().id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
-        assert!(delete(b"a").select(&selection, true, 0).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
-        assert!(delete(b"a").select(&selection, true, 0).is_none());
-        assert!(delete(b"m").select(&selection, true, 0).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
+    }
+
+    #[test]
+    fn missing_required_cells_refuse_but_a_declared_null_keeps_its_slice() {
+        use crate::model::{ColumnDef, ColumnType};
+
+        let table = TableName::new("app", "products").unwrap();
+        let mut def = TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: Vec::new(), valid_time: true, expires: true, place_by: None, domain: None,
+        };
+        let selection = Selection {
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+            projection: ChangeProjection::Columns(["title".into()].into()),
+        };
+        let before = Row {
+            id: vec![1], place: b"shop".to_vec(), valid: ValidTime { from: 4, to: Some(8) }, expires: Some(9),
+            units: [b"private".to_vec()].into(), columns: Default::default(),
+        };
+        let change = RowChange {
+            table, place: before.place.clone(), id: before.id.clone(), before: vec![before.clone()], action: ChangeAction::Delete,
+        };
+        let select = |def: &TableDef| change.clone().select_valid(
+            &selection, ValidSelect::At(5), true, 6, Some(def), false, std::convert::identity,
+        );
+        assert!(select(&def).is_err());
+        def.columns[0].nullable = true;
+        let delete = select(&def).unwrap().unwrap();
+        assert_eq!(delete.action, ChangeAction::Delete);
+        assert_eq!(delete.before[0].columns["title"], Value::Null);
+        assert_eq!(delete.before[0].valid, before.valid);
+        assert_eq!(delete.before[0].expires, before.expires);
+        assert!(delete.before[0].units.is_empty());
     }
 
     #[test]

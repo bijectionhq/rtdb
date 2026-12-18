@@ -30,7 +30,7 @@ use rtdb_typed::{
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
-    interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
+    interest::{ChangeProjection, IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
@@ -359,7 +359,7 @@ struct Removal {
     units: BTreeSet<UnitDigest>,
     /// Whether one of those units was closed.
     masked: bool,
-    /// Whether an image the delete ended was masked.
+    /// Whether a predecessor slice was masked, including after purge.
     masks_image: bool,
 }
 
@@ -889,6 +889,10 @@ impl MemoryDatabase {
                     ((at, ordinal), entry.state.time.expect("a logged change has a system time"), &entry.feed[(ordinal - 1) as usize])
                 }))),
         };
+        let def = self.state.tables.get(&rows.table).map(|table| &table.def.def);
+        if matches!(rows.projection, ChangeProjection::Columns(_)) {
+            rows.check_projection(def.ok_or_else(|| read::unknown_table(&rows.table))?)?;
+        }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let group_limit = group_limit(limits.groups);
         let event_limit = limits.event_limit();
@@ -898,7 +902,8 @@ impl MemoryDatabase {
         let mut bytes = 0usize;
         let mut next = ChangeCursor::Commit(Version(through));
         for ((at, ordinal), time, stored) in candidates {
-            let Some(change) = stored.select(rows, valid, scope, &erased, time) else { continue };
+            if stored.change.table != rows.table { continue; }
+            let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else { continue };
             let charge = change_bytes(&change);
             let new_group = groups.last().is_none_or(|group| group.at.0 != at);
             if event_count >= event_limit
@@ -1269,7 +1274,10 @@ impl StoredChange {
         )
     }
 
-    fn select(&self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
+    fn select(
+        &self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>,
+        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
+    ) -> Result<Option<RowChange>> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
@@ -1278,17 +1286,19 @@ impl StoredChange {
             ChangeAction::Put(row) => admitted(row),
             ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
-                || change.before.iter().any(admitted),
+                || change.before.iter().any(|row| admitted(row)),
             ChangeAction::Touched | ChangeAction::ErasedAddress | ChangeAction::Schema => access == RowAccess::All,
         };
-        change.before.retain(admitted);
-        change.select_valid(selection, valid, visible, time.0)
+        change.before.retain(|row| admitted(row));
+        let masked_before = access == RowAccess::All && matches!(change.action, ChangeAction::Put(_))
+            && (self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased)));
+        change.select_valid(selection, valid, visible, time.0, def, masked_before, Row::clone)
     }
 
     /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.
     /// A masked removal names its row only to such a reader, who otherwise would hold the row as live.
-    fn masked(&self, erased: &BTreeSet<UnitDigest>, admitted: impl Fn(&Row) -> bool) -> (RowChange, bool) {
-        let mut change = self.change.clone();
+    fn masked(&self, erased: &BTreeSet<UnitDigest>, admitted: impl Fn(&Row) -> bool) -> (RowChange<&Row>, bool) {
+        let mut change = self.change.as_ref();
         match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 change.action = ChangeAction::Erased;
@@ -1298,7 +1308,7 @@ impl StoredChange {
                 let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
                 change.before.retain(|row| !row_erased(row, erased));
                 if self.removal.masked || !self.removal.units.is_disjoint(erased) {
-                    let ended = change.before.iter().any(admitted);
+                    let ended = change.before.iter().any(|row| admitted(row));
                     change.action = if ended { ChangeAction::Erased } else { ChangeAction::ErasedAddress };
                     change.before.clear();
                     return (change, ended);
@@ -1328,7 +1338,10 @@ impl StoredChange {
                 }
                 self.change.before.retain(|row| !row_erased(row, erased));
             }
-            _ => self.change.before.retain(|row| !row_erased(row, erased)),
+            _ => {
+                self.removal.masks_image |= self.change.before.iter().any(|row| row_erased(row, erased));
+                self.change.before.retain(|row| !row_erased(row, erased));
+            }
         }
     }
 }
@@ -1433,7 +1446,7 @@ impl Table {
         self.images(events, ValidTime::ALWAYS, hidden)
     }
 
-    fn feed_before(&self, events: &[Event], valid: ValidTime, deleting: bool, erased: &BTreeSet<UnitDigest>) -> Option<Vec<Row>> {
+    fn feed_before(&self, events: &[Event], valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
         let edits = events.iter().rev().map(|event| {
             let image = match &event.operation {
                 EventOperation::Put(row) if row_erased(row, erased) => Some(PriorImage::Masked),
@@ -1443,11 +1456,12 @@ impl Table {
             };
             (event.valid, image)
         });
-        Some(change_before_images(edits, valid, deleting)?.into_iter().map(|(valid, event)| {
+        let before = change_before_images(edits, valid);
+        (before.readable.into_iter().map(|(valid, event)| {
             let mut row = event.stored_row(&self.def).expect("a readable predecessor is a put");
             row.valid = valid;
             row
-        }).collect())
+        }).collect(), before.masked)
     }
 
     fn append(

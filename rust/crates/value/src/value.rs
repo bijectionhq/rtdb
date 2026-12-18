@@ -207,8 +207,14 @@ impl Value {
     }
 
     pub fn document_retained_bytes(fields: &StructFields<Self>) -> Result<usize> {
+        Self::projected_document_retained_bytes(fields, |_| true)
+    }
+
+    /// Bound a projected copy before allocation. The source table bounds the smaller map,
+    /// while only selected names and values contribute heap payload.
+    pub fn projected_document_retained_bytes(fields: &StructFields<Self>, keep: impl Fn(&str) -> bool) -> Result<usize> {
         let table = fields.table_bytes_bound().and_then(|bytes| bytes.checked_add(std::mem::size_of::<StructFields<Self>>())).ok_or_else(size_overflow)?;
-        fields.iter().try_fold(table, |bytes, (name, value)| {
+        fields.iter().filter(|(name, _)| keep(name)).try_fold(table, |bytes, (name, value)| {
             let heap = value.heap_bytes()?;
             bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(heap)).ok_or_else(size_overflow)
         })

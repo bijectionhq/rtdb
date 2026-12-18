@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use bytes::Bytes;
 use rtdb_typed::{
     filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
-    interest::Selection,
+    interest::{ChangeProjection, Selection},
     query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
 };
@@ -187,7 +187,11 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
         places: keys_to_wire(&selection.places),
         families: keys_to_wire(&selection.families),
         filter: selection.filter.as_ref().map(filter_to_wire),
-        ids_only: selection.ids_only,
+        ids_only: selection.projection == ChangeProjection::Ids,
+        columns: match &selection.projection {
+            ChangeProjection::Columns(names) => Some(proto::ChangeColumns { names: names.iter().cloned().collect() }),
+            ChangeProjection::Full | ChangeProjection::Ids => None,
+        },
     }
 }
 

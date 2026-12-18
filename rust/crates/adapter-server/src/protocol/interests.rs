@@ -112,30 +112,30 @@ impl Target {
     }
 }
 
-/// The interests of one table, by what each reads, and the distinct label scopes they read under, each with the count
-/// of its interests.
+/// The interests of one table, by what each reads, and the distinct label scopes they read under, each with its
+/// registered interests.
 #[derive(Default)]
 struct TableInterests {
     every_place: PlaceInterests,
     places: HashMap<Vec<u8>, PlaceInterests>,
     families: HashMap<Vec<u8>, PlaceInterests>,
-    scopes: Vec<(ReaderScope, usize)>,
+    scopes: Vec<(ReaderScope, BTreeSet<InterestId>)>,
 }
 
 impl TableInterests {
     fn is_empty(&self) -> bool { self.every_place.is_empty() && self.places.is_empty() && self.families.is_empty() }
 
-    fn add_scope(&mut self, scope: &ReaderScope) {
+    fn add_scope(&mut self, scope: &ReaderScope, id: InterestId) {
         match self.scopes.iter_mut().find(|(held, _)| held == scope) {
-            Some((_, count)) => *count += 1,
-            None => self.scopes.push((scope.clone(), 1)),
+            Some((_, ids)) => { ids.insert(id); }
+            None => self.scopes.push((scope.clone(), BTreeSet::from([id]))),
         }
     }
 
-    fn drop_scope(&mut self, scope: &ReaderScope) {
+    fn drop_scope(&mut self, scope: &ReaderScope, id: InterestId) {
         if let Some(at) = self.scopes.iter().position(|(held, _)| held == scope) {
-            self.scopes[at].1 -= 1;
-            if self.scopes[at].1 == 0 { self.scopes.swap_remove(at); }
+            self.scopes[at].1.remove(&id);
+            if self.scopes[at].1.is_empty() { self.scopes.swap_remove(at); }
         }
     }
 }
@@ -300,7 +300,7 @@ impl<A> InterestIndex<A> {
             for family in &selection.families {
                 table.families.entry(family.clone()).or_default().insert(id, &shape);
             }
-            table.add_scope(&entry.admission.scope);
+            table.add_scope(&entry.admission.scope, id);
             shape
         });
         match &target {
@@ -337,7 +337,7 @@ impl<A> InterestIndex<A> {
         };
         drop_from(&mut table.places, &selection.places);
         drop_from(&mut table.families, &selection.families);
-        table.drop_scope(&entry.admission.scope);
+        table.drop_scope(&entry.admission.scope, id);
         if table.is_empty() {
             self.tables.remove(&selection.table);
         }
@@ -349,7 +349,12 @@ impl<A> InterestIndex<A> {
     pub fn len(&self) -> usize { self.interests.len() }
 
     /// The live interest `id`.
-    pub fn get(&self, id: InterestId) -> Option<&Selection> { self.target(id)?.selection() }
+    pub fn get(&self, id: InterestId) -> Option<&Selection> {
+        match self.target(id)? {
+            Target::Keyed(interest) => Some(&interest.rows.selection),
+            target => target.selection(),
+        }
+    }
 
     pub fn target(&self, id: InterestId) -> Option<&Target> {
         self.interests.get(&id).map(|registered| &registered.target)
@@ -488,6 +493,21 @@ impl<A> InterestIndex<A> {
         self.tables.get(table).into_iter().flat_map(|interests| interests.scopes.iter().map(|(scope, _)| scope))
     }
 
+    /// Storage shares a scan only among interests on the same table under the same reader scope.
+    pub fn scan_columns(
+        &self, table: &TableName, scope: &ReaderScope, def: &rtdb_typed::model::TableDef,
+    ) -> Outcome<Option<BTreeSet<String>>> {
+        let (_, ids) = self.tables[table].scopes.iter().find(|(held, _)| held == scope)
+            .expect("a scan belongs to a registered scope");
+        let mut columns = Some(BTreeSet::new());
+        for &id in ids {
+            let selection = self.get(id).expect("a registered row selection");
+            selection.check_projection(def).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {}))?;
+            selection.include_fields(&mut columns);
+        }
+        Ok(columns)
+    }
+
     pub fn range_completeness(&self, through: u64, partial: bool) -> impl Iterator<Item = proto::ChangeRangeCompleteness> + '_ {
         self.interests.iter().filter_map(|(&interest, registered)| Some((interest, registered.target.selection()?)))
             .flat_map(move |(interest, selection)| {
@@ -575,7 +595,7 @@ mod tests {
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: families.iter().map(|family| family.to_vec()).collect(),
             filter: None,
-            ids_only: false,
+            projection: rtdb_typed::interest::ChangeProjection::Full,
         }
     }
 
@@ -706,7 +726,7 @@ mod tests {
             };
             let ChangeAction::Put(after) = &change.action else { unreachable!() };
             let project = |(id, selection, _): (InterestId, &Selection, &ReaderScope)| {
-                let action = change.clone().select_valid_with(selection, ValidSelect::All, true, 0, Arc::as_ref)?.action;
+                let action = change.clone().select_valid(selection, ValidSelect::All, true, 0, None, false, std::convert::identity).unwrap()?.action;
                 Some((id, action))
             };
             let shaped = index.reading(&name, b"home", Some((&[id], &change.before, after))).filter_map(project).collect::<Vec<_>>();
@@ -748,7 +768,7 @@ mod tests {
         let candidates = index.reading(&name, b"home", Some((b"a", &before, &after))).collect::<Vec<_>>();
         assert_eq!(candidates.iter().map(|(id, ..)| *id).collect::<Vec<_>>(), [1, 2, 3]);
         let projected = candidates.into_iter().filter_map(|(id, selection, _)| {
-            Some((id, change.clone().select_valid_with(selection, ValidSelect::All, true, 0, Arc::as_ref)?.action))
+            Some((id, change.clone().select_valid(selection, ValidSelect::All, true, 0, None, false, std::convert::identity).unwrap()?.action))
         }).collect::<Vec<_>>();
         assert_eq!(projected, [(1, ChangeAction::Delete), (3, ChangeAction::Put(after))]);
     }

@@ -259,22 +259,13 @@ impl State {
         changed.images.extend(row.cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
         let history = storage.rows.get(&key).map_or(&[][..], EventList::as_slice);
-        let (before, action, removal) = match &operation {
-            EventOperation::Put(row) => (
-                storage.feed_before(history, valid, false, erased).unwrap_or_default(), ChangeAction::Put(row.clone()), Removal::default(),
-            ),
-            EventOperation::Delete(units) => {
-                let before = storage.feed_before(history, valid, true, erased);
-                let removal = Removal {
-                    units: units.iter().map(|unit| UnitDigest::of(unit)).collect(), masked: false, masks_image: before.is_none(),
-                };
-                let before = before.unwrap_or_else(|| {
-                    storage.images(history, valid, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect()
-                });
-                (before, ChangeAction::Delete, removal)
-            }
+        let (before, masks_image) = storage.feed_before(history, valid, erased);
+        let (action, units) = match &operation {
+            EventOperation::Put(row) => (ChangeAction::Put(row.clone()), BTreeSet::new()),
+            EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| UnitDigest::of(unit)).collect()),
             EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
+        let removal = Removal { units, masked: false, masks_image };
         feed.push(StoredChange { removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });

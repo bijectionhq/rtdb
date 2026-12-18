@@ -367,7 +367,7 @@ A wide Changes registration that exceeds this byte budget is refused at its inte
 An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both Changes and SealedChanges.
 With `typed.place-set-indexed-interest`, live Changes also accepts `PlaceSet` and indexed `PlaceSetUnion` in `Selection.filter`.
 Registration resolves the registry at the feed cursor's complete basis in the interest's own scope, including the predecessor when the cursor is inside a commit.
-The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and `ids_only`.
+The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and the original image projection.
 Data changes can deliver events while the interest stays live.
 The existing witnessed feed drains through the complete commit that invalidates a registry dependency.
 A page reads the interested tables under their definitions at the applied head, limited to explicit place ranges unless an interest follows the whole table or a place family.
@@ -411,7 +411,17 @@ The feed uses a conservative wake when the writer's retained addresses cannot es
 Within each place bucket, puts probe row IDs, equality prefixes and ordered keyset intervals using both before and after images.
 Other filters stay in the residual bucket, and address-only changes can reach the entire place bucket.
 The full selection, validity and visibility checks still govern each candidate.
-A full projection references one image entry in the page's Arrow stream for its table, shared across eligible interests and commit groups.
+A row selection names full images, keys only, or a set of declared columns for its table.
+The same set applies to every readable before slice and put.
+The hosted scan keeps the union of predicate and delivery fields for one table and reader scope, including the full image when required.
+Visibility, erase masking and historical slicing still use the original history.
+The retained predecessor copy charges selected payloads before allocation.
+The embedded path borrows retained images for matching and charges only the delivered row shapes to the page.
+Each matching interest strips private fields independently after testing both sides of the edit.
+A projected put with a predecessor known to be masked under that scope refuses `IncompleteHistory`, including after embedded purge.
+The projection preserves the envelope even with zero declared fields.
+Every selected nullable null has an explicit entry, every omitted name is absent, and a missing non-nullable value refuses delivery.
+Each table and exact projection has one Arrow stream, shared across eligible interests and commit groups.
 Those streams contain only images referenced by events in the delivered prefix.
 In positioned Data Changes, one delivery includes every fragment of an original receipt projected to one interest.
 A first delivery can exceed the requested page byte target and still settle alone.
@@ -976,7 +986,9 @@ A unit lookup seeks the digest range and resolves the erasure mask on the named 
 It searches vectors exactly because it has no learned router.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
-The adapter codec places readable before and put images in one Arrow stream per table and references them by index within a commit group.
+The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes and SealedChanges.
+The decoder concatenates streams in encounter order within each table and binds each page-relative index to the requested image shape, place and id.
+Full images retain sparse null semantics and stay separate from projections even when every column was requested.
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
 A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.

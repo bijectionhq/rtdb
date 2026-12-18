@@ -7,7 +7,7 @@ use rtdb_domain::{
     cell::KeyHashRange,
 };
 
-use crate::{interest::Selection, model::{MAX_KEY_BYTES, TableName, declared_identifier}};
+use crate::{interest::{ChangeProjection, Selection}, model::{MAX_KEY_BYTES, TableName, declared_identifier}};
 use super::KeySelector;
 
 /// One keyed feed over a table and an exact logical place.
@@ -31,7 +31,7 @@ impl KeyedSelection {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A keyed feed requires a valid declared column name"));
         }
-        let rows = Selection { table, places: BTreeSet::from([place]), families: BTreeSet::new(), filter: None, ids_only };
+        let rows = Selection { table, places: BTreeSet::from([place]), families: BTreeSet::new(), filter: None, projection: if ids_only { ChangeProjection::Ids } else { ChangeProjection::Full } };
         Ok(Self { rows, range, key })
     }
 

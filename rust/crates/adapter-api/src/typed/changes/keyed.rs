@@ -2,7 +2,7 @@
 
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
-    interest::Selection,
+    interest::{ChangeProjection, Selection},
     model::{MAX_KEY_BYTES, declared_identifier},
     submit::reaction::{ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
 };
@@ -79,7 +79,7 @@ pub fn keyed_rows(wire: &proto::interest::KeyedRows) -> Result<KeyedRows, Status
         return Err(invalid("Keyed Changes requires an exact typed place"));
     }
     let selection = Selection { table, places: [wire.place.to_vec()].into(), families: Default::default(),
-        filter: None, ids_only: wire.ids_only };
+        filter: None, projection: if wire.ids_only { ChangeProjection::Ids } else { ChangeProjection::Full } };
     let binding = if wire.reaction.is_empty() && wire.lane.is_none() {
         None
     } else {

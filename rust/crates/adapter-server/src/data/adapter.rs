@@ -2016,14 +2016,14 @@ mod tests {
             interests.register_target(11, Target::Witnessed(witness), 1, Some(charge)).unwrap();
             let selection = IndexedSelection::new(rtdb_typed::interest::Selection {
                 table: table.clone(), places: Default::default(), families: Default::default(),
-                filter: union.predicate.filter, ids_only: true,
+                filter: union.predicate.filter, projection: rtdb_typed::interest::ChangeProjection::Ids,
             }).unwrap();
             let mut capture_charge = cell.memory.try_reserve(0).unwrap();
             let witness = port.admit_indexed_selection(
                 interests.admission(1).unwrap(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(capture_charge.bytes() > 0);
-            assert!(witness.interest.rows().unwrap().ids_only);
+            assert!(witness.interest.rows().unwrap().projection == rtdb_typed::interest::ChangeProjection::Ids);
             interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
             let mut mismatch = cell.memory.try_reserve(0).unwrap();
             assert!(matches!(port.admit_held_witness(

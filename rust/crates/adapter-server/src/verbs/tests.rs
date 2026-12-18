@@ -1578,7 +1578,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     let mut page = proto::RowChangePage {
         through: Some(cut(1)),
         groups: vec![proto::RowChangeGroup { at: 1, events: vec![event.clone(), event] }],
-        rows: vec![proto::TableRows { table: Some(items()), arrow_ipc: rows::encode(&definition, &[row], None).unwrap() }],
+        rows: vec![proto::ChangeImages { table: Some(items()), arrow_ipc: rows::encode(&definition, &[row], None).unwrap(), projected: false }],
         ..Default::default()
     };
     let bytes = u32::try_from(encoded_fields_len(&page.groups, &page.rows)).unwrap();

@@ -516,6 +516,23 @@ pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<B
     encode_with_valid_from(layout, &rows, valid_from.into_iter(), None)
 }
 
+/// Change streams have one canonical envelope and a distinct set of declared fields.
+pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
+    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("invalid change stream"))?;
+    let schema = reader.schema();
+    let system = system_fields();
+    let mut names = std::collections::BTreeSet::new();
+    if schema.fields().len() < system.len()
+        || schema.fields().iter().zip(&system).any(|(actual, expected)| actual.as_ref() != expected)
+        || schema.fields().iter().skip(system.len()).any(|field| {
+            !typed::declared_identifier(field.name()) || !names.insert(field.name())
+        })
+    {
+        return Err(invalid("invalid change image layout"));
+    }
+    untyped_layout(bytes)
+}
+
 fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];

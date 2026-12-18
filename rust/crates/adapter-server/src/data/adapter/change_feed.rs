@@ -315,9 +315,9 @@ impl ChangeFeedPort for FeedPort {
         let opened = &self.opened;
         admission.authority.interest_scope().await?;
         admission.authority.admit_every_place(selection.every_place())?;
-        opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
+        let defined = opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
             .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
-        Ok(())
+        selection.check_projection(&defined.def).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))
     }
 
     async fn admit_keyed(

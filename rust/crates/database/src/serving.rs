@@ -2081,7 +2081,7 @@ impl HostedDatabase {
     /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
     async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
         let request = crate::feeds::AdapterChangesRequest {
-            table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
+            columns: None, table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
             after_event: None,

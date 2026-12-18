@@ -26,6 +26,23 @@ message Selection {
   Filter filter = 3;
   // Only Delete, Erased and Schema events, and Touched for each put.
   bool ids_only = 4;
+  // Mutually exclusive with ids_only. Omit both for full images.
+  // Presence with no names requests the envelope of each readable image.
+  ChangeColumns columns = 6;
+}
+
+message ChangeColumns {
+  // Strictly increasing declared names for both prior and put images.
+  repeated string names = 1;
+}
+
+// One Arrow stream per (table, projection). System fields remain present.
+// Projected streams contain exactly the requested columns, including nulls.
+// A projected row must never be treated as a full replacement.
+message ChangeImages {
+  Table table = 1;
+  bytes arrow_ipc = 2;
+  bool projected = 3;
 }
 
 // One target under an id the client chooses, distinct among the feed's live
@@ -273,7 +290,7 @@ message RowEvent {
   Table table = 2;
   bytes place = 3;
   bytes id = 4;
-  // Row indices in this table's stream for the readable valid-time slices
+  // Row indices across this table's streams for the readable valid-time slices
   // replaced by the event. Empty for keys-only interests and erases.
   // With typed.delete-before-image, delete includes the selected images from
   // the latest replaced versions held in the receipt owner's row history.
@@ -281,7 +298,7 @@ message RowEvent {
   repeated uint32 before = 11;
   ChangeWriterReceipt writer_receipt = 12;
   oneof event {
-    // The row's index in the page's stream for this table.
+    // The row's index across this page's streams for its table.
     uint32 put = 5;
     Empty touched = 6;
     Empty delete = 7;
@@ -343,8 +360,9 @@ message RowChangePage {
   reserved 15;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 17;
-  // Shared before and put images. An event's indexes name this page's stream for its table.
-  repeated TableRows rows = 16;
+  // Concatenate streams for the same table in encounter order to resolve
+  // zero-based before and put indexes. Share only within an identical projection.
+  repeated ChangeImages rows = 16;
 }
 
 message OwnerCompleteThrough {

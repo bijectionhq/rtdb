@@ -640,7 +640,7 @@ mod tests {
         }, None));
         interests.register(1, Rows {
             table: rtdb_typed::model::TableName::new("app", "rows").unwrap(), places: [b"orders".to_vec()].into(),
-            families: Default::default(), filter: None, ids_only: true,
+            families: Default::default(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Ids,
         }, 1, None).unwrap();
         assert!(interests.lapsed(WallTime::from_micros(expires_at.0 - 1)).is_empty());
         assert_eq!(interests.lapsed(WallTime::from_micros(expires_at.0)), [1]);

@@ -182,6 +182,30 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
 }
 
 #[test]
+fn change_columns_have_canonical_names_and_distinguish_empty_from_ids() {
+    let mut selection = Selection {
+        table: schema().table, places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+        projection: ChangeProjection::Columns(BTreeSet::new()),
+    };
+    for projection in [
+        ChangeProjection::Full, ChangeProjection::Ids, ChangeProjection::Columns(BTreeSet::new()),
+        ChangeProjection::Columns(["body".into(), "title".into()].into()),
+    ] {
+        selection.projection = projection;
+        let wire = protobuf(selection_to_wire(&selection));
+        assert_eq!(super::selection(&wire).unwrap(), selection);
+    }
+    let mut wire = selection_to_wire(&selection);
+    wire.ids_only = true;
+    assert!(super::selection(&wire).is_err());
+    wire.ids_only = false;
+    for names in [vec!["title", "body"], vec!["title", "title"], vec!["_units"]] {
+        wire.columns.as_mut().unwrap().names = names.into_iter().map(str::to_owned).collect();
+        assert!(super::selection(&wire).is_err());
+    }
+}
+
+#[test]
 fn a_literal_union_interest_stays_an_exact_selection() {
     let filter = Filter::PlaceSetUnion {
         union: PlaceSetUnion::new([b"".as_slice(), b"group\0member", b"group\0member"].map(|place| {
@@ -197,7 +221,7 @@ fn a_literal_union_interest_stays_an_exact_selection() {
     assert!(!selection.every_place());
     assert!(!selection.admits_place(b"group\0other"));
     assert_eq!(selection.filter, Some(Filter::IsNull(Column::Expires)));
-    assert!(selection.ids_only);
+    assert!(selection.projection == rtdb_typed::interest::ChangeProjection::Ids);
     interest.places.push(Bytes::from_static(b"extra"));
     assert!(super::selection(&interest).is_err());
 }

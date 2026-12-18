@@ -1332,7 +1332,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         selector: MembershipSelector::Range { lower: None, upper: None },
     };
     let selection = Selection {
-        table: table(), places: Default::default(), families: Default::default(), ids_only: true,
+        table: table(), places: Default::default(), families: Default::default(), projection: rtdb_typed::interest::ChangeProjection::Ids,
         filter: Some(Filter::PlaceSetUnion {
             union: PlaceSetUnion::new([
                 PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: membership.clone() },

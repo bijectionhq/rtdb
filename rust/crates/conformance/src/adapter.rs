@@ -150,6 +150,12 @@ impl Adapter {
         &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool, cursor_pin: Option<u64>,
     ) -> Result<InterestEvents> {
         use wire::{changes_command::Command, changes_reply::Outcome};
+        use rtdb_typed::interest::ChangeProjection;
+        let projection = match &target {
+            wire::interest::Target::Selection(selection) => typed::change_projection(selection)?,
+            wire::interest::Target::KeyedRows(rows) if rows.ids_only => ChangeProjection::Ids,
+            _ => ChangeProjection::Full,
+        };
         let (send, receive) = tokio::sync::mpsc::channel(3);
         send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned, cursor_pin))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
@@ -192,7 +198,7 @@ impl Adapter {
                         let delivered = observed.ranges.entry(start).or_default();
                         *delivered = (*delivered).max(range.complete_through.min(through));
                     }
-                    for group in typed::changes::from_wire(&page, &self.definitions)?.into_iter().filter(|group| group.at.0 <= through) {
+                    for group in typed::changes::from_wire(&page, &self.definitions, |id| (id == 1).then_some(&projection))?.into_iter().filter(|group| group.at.0 <= through) {
                         for event in group.events {
                             if event.interest != 1 {
                                 return Err("unexpected changes interest".into());
@@ -436,7 +442,7 @@ impl Runner for Adapter {
         let keys = |page: Option<&wire::RowChangePage>| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
             let page = page.ok_or("a sealed window lacks its page")?;
             let mut keys = Vec::new();
-            for group in typed::changes::from_wire(page, &self.definitions)? {
+            for group in typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(&selection.projection))? {
                 for event in group.events {
                     let typed::changes::HostedChange::Row(change) = event.change else { return Err("unexpected non-row sealed change".into()) };
                     keys.push((change.place, change.id));

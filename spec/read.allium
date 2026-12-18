@@ -1072,7 +1072,23 @@ entity TypedChangeFeed {
     -- Each candidate still runs the full selection under its own authority; a put leaving the selection with an admitted before image is delivered as a delete.
     -- A keys-only interest skips a delete when its row id alone disproves the selection, even without a readable predecessor.
     -- Unknown fields cannot disprove a match and an erased address never participates in this pruning.
-    -- Full projections reference images in a page-local stream per table, with a single entry for each distinct image.
+    -- Each row selection requests full images, keys only, or an exact set of declared columns of its own table.
+    -- The set applies to all readable predecessor slices and to the put, and an empty set still requests row envelopes.
+    -- Literal and indexed place resolution preserve the projection, and a registry pin binds it.
+    -- Unknown names, duplicate names and combined keys-only and column requests are invalid.
+    -- A shared storage scan retains predicate inputs and requested cells under its table and reader scope.
+    -- A full obligation requires all cells in that scan but never widens another delivery.
+    -- Matching, visibility, erasure, expiry and valid-time slicing precede each interest's image projection.
+    -- A projected put with a predecessor slice known to be masked under this admission refuses IncompleteHistory.
+    -- A masked delete retains its ordinary erased-address rules.
+    -- A readable projected image contains every requested name, including explicit null for a selected nullable null.
+    -- It omits every other declared name and refuses a missing required value.
+    -- A missing prior image on a delete gives no evidence that the prior row was absent.
+    -- Projection retains place, id, valid interval, expiry, writer receipt, schema and erase markers and group order.
+    -- Embedded limits charge selected images and hosted limits charge the encoded groups and selected streams.
+    -- One page-local Arrow stream per table and exact projection contains one entry for each distinct visible image.
+    -- Full streams retain sparse null semantics and are distinct even from a projection naming all declared fields.
+    -- Table-relative indices concatenate that table's streams in page order and must match the delivery's projection and address.
     -- The image stream contains only images referenced by the delivered prefix.
     -- Keys-only interests receive no images, row images carry no unit memberships, and erased versions leave no payload in any retained group.
     -- One live typed change feed: a persistent, server-side interest index per client stream and database, served
@@ -1089,7 +1105,7 @@ entity TypedChangeFeed {
     -- A live selection may submit a PlaceSet or an indexed PlaceSetUnion directly.
     -- It captures the union and its registry dependencies under its own authority at the complete cut before the next deliverable event.
     -- If the cursor is mid-commit, that basis is the predecessor of the partial commit.
-    -- A positioned interest applies the row residual at the captured destinations and preserves ids_only.
+    -- A positioned interest applies the row residual at the captured destinations and preserves the requested image projection.
     -- A data-only commit can deliver rows without ending the indexed selection.
     -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.

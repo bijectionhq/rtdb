@@ -32,6 +32,7 @@
     "typed.byte-budgeted-selectors",
     "typed.change-cursor-pin",
     "typed.change-erased-address",
+    "typed.change-projection",
     "typed.complete-count-witness",
     "typed.complete-group-witness",
     "typed.count-contributor-redemption",

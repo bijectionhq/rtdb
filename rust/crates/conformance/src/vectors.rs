@@ -235,7 +235,7 @@ impl Fixture {
             ..shape(&def, Shape::Count)
         };
         let selection = Selection {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter, ids_only: false,
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter, projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let follow = |target, invalidated| Check {
             operation: Operation::InterestEvents { after: "initial", through: "admitted", target },
@@ -847,7 +847,7 @@ impl Fixture {
             places: BTreeSet::from([HERE.to_vec()]),
             families: BTreeSet::new(),
             filter: None,
-            ids_only: false,
+            projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let due_time = self.time(5);
         let key = (HERE.to_vec(), vec![1]);
@@ -956,7 +956,7 @@ impl Fixture {
         };
         let selection = Selection {
             table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
-            filter: Some(filter.clone()), ids_only: false,
+            filter: Some(filter.clone()), projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let query = Query {
             predicate: Predicate { places: BTreeSet::new(), filter: Some(filter), ..predicate(&def, HERE) },
@@ -1095,7 +1095,7 @@ impl Fixture {
                             places: BTreeSet::from([HERE.to_vec()]),
                             families: BTreeSet::new(),
                             filter: None,
-                            ids_only: false,
+                            projection: rtdb_typed::interest::ChangeProjection::Full,
                         },
                     },
                     expected: Expected::ChangeImages(vec![Change {
@@ -1976,7 +1976,7 @@ impl Fixture {
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
         };
         let selection = Selection {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), ids_only: false,
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: rtdb_typed::interest::ChangeProjection::Full,
             filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([selector]).unwrap(), residual: None }),
         };
         let window = |after, keys: Vec<(&[u8], u8)>, registry_changed_at| Check {
@@ -2048,7 +2048,7 @@ impl Fixture {
     fn change_cursor_pin(&self) -> Vector {
         let def = self.def("change_cursor_pin");
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         Vector {
             name: "an enrolled change cursor holds the floor and resumes under its pin",
@@ -2106,7 +2106,7 @@ impl Fixture {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
             operation: Operation::Changes { after: "put", through: "deleted", selection: selection.clone() }, expected,
@@ -2142,7 +2142,7 @@ impl Fixture {
         let subject = table_unit("closed_delete_subject");
         let units: BTreeSet<_> = [subject.clone()].into();
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let image = || Row {
             id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,

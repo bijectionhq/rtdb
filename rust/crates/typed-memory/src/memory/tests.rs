@@ -4346,7 +4346,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     assert_eq!(slices(&db), [1, 0, 0, 1]);
     let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
     let markers = |db: &MemoryDatabase, after| {
-        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
             ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
         ).unwrap() else { panic!("a change page") };
@@ -4763,7 +4763,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     apply(&mut db, 3, vec![put(1, "updated", b"unit/private")]);
     let before_delete = db.cut().basis.position();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let scope = ReaderScope::Unrestricted;
 
     let query = Query {
@@ -4800,6 +4800,84 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
 }
 
 #[test]
+fn change_image_limits_apply_after_matching_and_column_selection() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    for name in ["notes", "title"] {
+        def.columns.push(ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    }
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let write = |body: &str, width, title: Option<&str>| {
+        let Mutation::Put { table, mut row } = put(1, body, b"unit/one") else { unreachable!() };
+        row.columns.insert("notes".into(), Term::Value(Value::Utf8("x".repeat(width))));
+        if let Some(title) = title {
+            row.columns.insert("title".into(), Term::Value(Value::Utf8(title.to_owned())));
+        }
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![write("lamp", 1, None)]);
+    apply(&mut db, 3, vec![write("lamp", 16384, None)]);
+    apply(&mut db, 4, vec![write("lamp", 16384, Some("desk"))]);
+    apply(&mut db, 5, vec![write("chair", 16384, Some("other"))]);
+    let scope = ReaderScope::Unrestricted;
+    let mut selection = Selection {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(),
+        filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
+        projection: ChangeProjection::Columns(["title".into()].into()),
+    };
+    let start = ChangeCursor::Commit(Version(2));
+    let limits = ChangeLimits { bytes: 1024, ..Default::default() };
+    let Changes::Page { groups, through, cursor, range_completeness, .. } = db.changes(start, None, limits, &selection, &scope).unwrap()
+        else { panic!("projected page") };
+    assert_eq!(cursor, ChangeCursor::Commit(Version(5)));
+    assert_eq!(groups.len(), 3);
+    let unchanged = &groups[0].events[0].change;
+    assert_eq!(unchanged.before[0].columns, BTreeMap::from([("title".into(), Value::Null)]));
+    assert_eq!(unchanged.action, ChangeAction::Put(unchanged.before[0].clone()));
+    let left = &groups[2].events[0].change;
+    assert_eq!(left.action, ChangeAction::Delete);
+    assert_eq!(left.before[0].columns, BTreeMap::from([("title".into(), Value::Utf8("desk".into()))]));
+    assert!(left.before[0].units.is_empty());
+    selection.projection = ChangeProjection::Full;
+    assert!(db.changes(start, None, limits, &selection, &scope).is_err());
+    let Changes::Page { groups: full, through: cut, cursor: end, range_completeness: marks } =
+        db.changes(start, None, ChangeLimits::default(), &selection, &scope).unwrap() else { panic!("full page") };
+    assert_eq!((cut, end, marks), (through, cursor, range_completeness));
+    assert_eq!(full.len(), groups.len());
+    for (full, narrow) in full.iter().zip(&groups) {
+        assert_eq!(full.at, narrow.at);
+        assert_eq!(full.events[0].receipt, narrow.events[0].receipt);
+    }
+    selection.projection = ChangeProjection::Columns(["absent".into()].into());
+    assert!(db.changes(cursor, None, limits, &selection, &scope).is_err());
+}
+
+#[test]
+fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "original", b"unit/erase")]);
+    apply(&mut db, 3, vec![put(1, "replacement", b"unit/keep")]);
+    let selection = Selection {
+        table: table(), places: Default::default(), families: Default::default(), filter: None,
+        projection: ChangeProjection::Columns(["body".into()].into()),
+    };
+    let read = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(2)), Some(3),
+        ChangeLimits::default(), &selection, &ReaderScope::Unrestricted);
+    let Changes::Page { groups, .. } = read(&db).unwrap() else { panic!("projected update") };
+    assert_eq!(groups[0].events[0].change.before.len(), 1);
+    apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+    })]);
+    let missing = Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
+    assert!(read(&db).unwrap_err().is(&missing));
+    db.purge(Timestamp(5)).unwrap();
+    assert!(read(&db).unwrap_err().is(&missing));
+}
+
+#[test]
 fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
     use rtdb_typed::changes::lanes::Lane;
     use rtdb_value::{labels::LabelScope};
@@ -4818,7 +4896,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), range, false).unwrap();
     let start = ChangeCursor::Commit(Version(3));
     let lane = Lane::uniform(range, start, Version(3));
-    let ordinary = Selection { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: false };
+    let ordinary = Selection { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), ..LabelScope::default() });
     let read = |db: &MemoryDatabase, scope: &ReaderScope| {
         let limits = ChangeLimits::default();
@@ -4860,7 +4938,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let storage = &db.state.tables[&table()];
     let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
     assert!(matches!(history[1].operation, EventOperation::Erased));
-    assert!(storage.feed_before(&history[..2], ValidTime::ALWAYS, true, &BTreeSet::new()).is_none());
+    assert!(storage.feed_before(&history[..2], ValidTime::ALWAYS, &BTreeSet::new()).1);
 }
 
 #[test]
@@ -5301,7 +5379,7 @@ fn archive_range_completeness_resumes_at_whole_commits_in_memory() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "first", b"unit/unit"), put(2, "second", b"unit/unit")]);
     let selection = Selection { table: table(), places: [b"one".to_vec(), b"idle".to_vec()].into(),
-        families: BTreeSet::new(), filter: None, ids_only: false };
+        families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let scope = ReaderScope::Unrestricted;
     let limits = ChangeLimits { events: 1, ..Default::default() };
     let read = |cursor| db.changes(cursor, None, limits, &selection, &scope).unwrap();
@@ -5323,7 +5401,7 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
     let Evidence::Applied { head, .. } =
         apply(&mut db, 2, vec![put(1, "first", b"unit/erase"), put(2, "second", b"unit/keep"), put(3, "third", b"unit/keep")])
         else { panic!("applied submit") };
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let scope = ReaderScope::Unrestricted;
     let start = ChangeCursor::Commit(Version(1));
     let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
@@ -5438,7 +5516,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     apply(&mut db, 2, vec![put(1, "first", b"unit/one"), put(2, "second", b"unit/two")]);
     let after = ChangeCursor::Commit(Version(1));
     let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3)).unwrap();
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let scope = ReaderScope::Unrestricted;
     let page = db.changes_held(&pin, after, Some(2), limits, &selection, &scope).unwrap();
@@ -5621,7 +5699,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
     assert_eq!(boundary.system_time, Timestamp(5));
     assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(5)).unwrap(), Some(Version(boundary.basis.position())));
 
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let Changes::Page { groups, through, .. } = fork.changes(ChangeCursor::Commit(Version(birth)), None, ChangeLimits::default(), &selection, &scope).unwrap()
         else { panic!("child change page") };
     assert_eq!(through, boundary);
@@ -5655,7 +5733,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     assert!(hits(&fork, Some(original)).is_empty());
     assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { family_masked: true, .. }));
 
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let Changes::Page { groups, .. } = root.changes(ChangeCursor::Commit(Version(start)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap()
         else { panic!("retained change page") };
     assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3), Version(4)]);
@@ -6062,12 +6140,12 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
     assert!(watch.0.evidence.selection().places.contains(exact.as_slice()));
     let direct = || IndexedSelection::new(Selection {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), ids_only: true,
+        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), projection: rtdb_typed::interest::ChangeProjection::Ids,
     }).unwrap();
     let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(2)), &scope, 1 << 20, Timestamp(2))).unwrap();
     let rows = raw.0.rows().unwrap();
     assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
-    assert!(rows.ids_only);
+    assert!(rows.projection == rtdb_typed::interest::ChangeProjection::Ids);
     let predicate_guard = |db: &mut MemoryDatabase, time: u8, guard: Guard| db.submit(&Submit {
         fence_lineage: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),

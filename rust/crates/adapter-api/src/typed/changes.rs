@@ -2,12 +2,13 @@
 
 pub mod keyed;
 
-use std::{borrow::Borrow, collections::{BTreeMap, HashMap}};
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, HashMap}};
 
 use bytes::Bytes;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeGroup, RowChange},
-    model::{Defined, Row, TableName},
+    interest::ChangeProjection,
+    model::{Defined, Row, TableName, Value},
 };
 use rtdb_value::coord::Version;
 use tonic::Status;
@@ -41,7 +42,7 @@ pub enum HostedChange<Image = Row> {
 
 pub struct EncodedChanges {
     pub groups: Vec<proto::RowChangeGroup>,
-    pub rows: Vec<proto::TableRows>,
+    pub rows: Vec<proto::ChangeImages>,
 }
 
 impl EncodedChanges {
@@ -52,7 +53,7 @@ impl EncodedChanges {
 }
 
 /// Encoded size of the event groups and shared image streams in `RowChangePage`.
-pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::TableRows]) -> usize {
+pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::ChangeImages]) -> usize {
     use prost::encoding::message;
     groups.iter().map(|group| message::encoded_len(3, group)).sum::<usize>()
         + rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
@@ -93,18 +94,31 @@ impl<'a> Images<'a> {
 fn invalid() -> Status { invalid_request_status("invalid typed change page") }
 
 /// Encode events in cursor order, sharing each visible image throughout the page's table stream.
-pub fn to_wire<'a, Image: Borrow<Row> + 'a>(
+pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
     groups: impl IntoIterator<Item = (Version, &'a [InterestChange<Image>])>, tables: &BTreeMap<TableName, Defined>,
+    projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
 ) -> Result<EncodedChanges, Status> {
     use proto::row_event::Event;
 
-    let mut images = BTreeMap::<&TableName, Images<'_>>::new();
-    let groups = groups.into_iter().map(|(at, group)| {
+    let mut images = BTreeMap::<(&TableName, &ChangeProjection), Images<'_>>::new();
+    let mut streams = BTreeMap::new();
+    let mut groups: Vec<proto::RowChangeGroup> = groups.into_iter().map(|(at, group)| {
         let mut events = Vec::with_capacity(group.len());
         for InterestChange { interest, change, writer_receipt } in group {
             let (table, place, id, before, event) = match change {
                 HostedChange::Row(RowChange { table, place, id, before, action }) => {
-                    let mut image = |row: &'a Image| images.entry(table).or_default().intern(row.borrow());
+                    let demand = projection(*interest).ok_or_else(invalid)?;
+                    let mut image = |image: &'a Image| {
+                        let row: &Row = image.borrow();
+                        if !row.units.is_empty() || !matches_projection(row, demand) {
+                            return Err(invalid());
+                        }
+                        let stream = (table, demand);
+                        if streams.insert(*interest, stream).is_some_and(|prior| prior != stream) {
+                            return Err(invalid());
+                        }
+                        images.entry(stream).or_default().intern(row)
+                    };
                     let before = before.iter().map(&mut image).collect::<Result<Vec<_>, Status>>()?;
                     let event = match action {
                         ChangeAction::Put(row) => Event::Put(image(row)?),
@@ -138,33 +152,106 @@ pub fn to_wire<'a, Image: Borrow<Row> + 'a>(
         }
         Ok(proto::RowChangeGroup { at: at.0, events })
     }).collect::<Result<_, Status>>()?;
-    let rows = images.into_iter().map(|(table, images)| {
-        let def = tables.get(table).ok_or_else(invalid)?;
-        let rows = images.rows.into_iter().map(|row| {
-            let mut row = row.clone();
-            row.units.clear();
-            row
-        }).collect::<Vec<_>>();
-        let arrow_ipc = super::rows::encode(&def.def, &rows, None)?;
-        Ok(proto::TableRows { table: Some(super::table_to_wire(table)), arrow_ipc })
-    }).collect::<Result<_, Status>>()?;
+    // Intern within each projection first. Only the concatenated per-table positions go on the wire.
+    let mut offsets = BTreeMap::new();
+    let mut lengths = BTreeMap::<&TableName, u32>::new();
+    let mut rows = Vec::with_capacity(images.len());
+    for ((table, demand), images) in images {
+        let length = lengths.entry(table).or_default();
+        offsets.insert((table, demand), *length);
+        *length = length.checked_add(u32::try_from(images.rows.len()).map_err(|_| invalid())?).ok_or_else(invalid)?;
+        let mut layout = tables.get(table).ok_or_else(invalid)?.def.clone();
+        let projected = if let ChangeProjection::Columns(names) = demand {
+            demand.check(&layout).map_err(|_| invalid())?;
+            layout.columns.retain(|column| names.contains(&column.name));
+            true
+        } else {
+            false
+        };
+        let images = images.rows.into_iter().cloned().collect::<Vec<_>>();
+        let arrow_ipc = super::rows::encode(&layout, &images, None)?;
+        rows.push(proto::ChangeImages { table: Some(super::table_to_wire(table)), arrow_ipc, projected });
+    }
+    for event in groups.iter_mut().flat_map(|group| &mut group.events) {
+        if let Some(stream) = streams.get(&event.interest) {
+            let offset = offsets[stream];
+            for index in &mut event.before { *index += offset; }
+            if let Some(Event::Put(index)) = &mut event.event { *index += offset; }
+        }
+    }
     Ok(EncodedChanges { groups, rows })
 }
 
-/// Decode a page with each image reference bound to the event's table, place and id.
-pub fn from_wire(page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
-    let mut rows = BTreeMap::new();
-    for stream in &page.rows {
-        let table = super::table(stream.table.as_ref())?;
-        let def = tables.get(&table).ok_or_else(invalid)?;
-        if rows.insert(table, super::rows::decode(&def.def, &stream.arrow_ipc)?).is_some() {
-            return Err(invalid());
-        }
+fn matches_projection(row: &Row, projection: &ChangeProjection) -> bool {
+    match projection {
+        ChangeProjection::Ids => false,
+        ChangeProjection::Full => true,
+        ChangeProjection::Columns(names) => row.columns.keys().eq(names),
     }
-    page.groups.iter().map(|group| decode_group(group, &rows)).collect()
 }
 
-fn decode_group(group: &proto::RowChangeGroup, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<ChangeGroup<InterestChange>, Status> {
+/// Keep projected evidence distinct even when its keys happen to cover the current table.
+pub struct ChangeImage {
+    pub row: Row,
+    pub projected: bool,
+}
+
+pub fn decode_images_untyped(streams: &[proto::ChangeImages]) -> Result<BTreeMap<TableName, Vec<ChangeImage>>, Status> {
+    decode_images(streams, None)
+}
+
+fn decode_images(
+    streams: &[proto::ChangeImages], tables: Option<&BTreeMap<TableName, Defined>>,
+) -> Result<BTreeMap<TableName, Vec<ChangeImage>>, Status> {
+    let mut rows = BTreeMap::<TableName, Vec<ChangeImage>>::new();
+    let mut seen = BTreeSet::new();
+    for stream in streams {
+        let table = super::table(stream.table.as_ref())?;
+        let layout = super::rows::change_layout(&stream.arrow_ipc)?;
+        let names = layout.columns.iter().map(|column| column.name.clone()).collect::<BTreeSet<_>>();
+        let projection = stream.projected.then_some(names);
+        if !seen.insert((table.clone(), projection)) { return Err(invalid()); }
+        let def = tables.map(|tables| tables.get(&table).map(|defined| &defined.def).ok_or_else(invalid)).transpose()?;
+        if let Some(def) = def
+            && ((!stream.projected && def.columns.len() != layout.columns.len())
+                || layout.columns.iter().any(|column| def.column(&column.name).is_none_or(|declared| declared.ty != column.ty)))
+        {
+            return Err(invalid());
+        }
+        let decoded = super::rows::decode(&layout, &stream.arrow_ipc)?;
+        if decoded.is_empty() { return Err(invalid()); }
+        let images = rows.entry(table).or_default();
+        for mut row in decoded {
+            if !row.units.is_empty() { return Err(invalid()); }
+            if stream.projected {
+                for column in &layout.columns {
+                    if !row.columns.contains_key(&column.name) {
+                        if def.is_some_and(|def| def.column(&column.name).is_some_and(|declared| !declared.nullable)) {
+                            return Err(invalid());
+                        }
+                        row.columns.insert(column.name.clone(), Value::Null);
+                    }
+                }
+            }
+            images.push(ChangeImage { row, projected: stream.projected });
+        }
+    }
+    Ok(rows)
+}
+
+/// Bind every reference to the requested image shape as well as the table and row address.
+pub fn from_wire<'p>(
+    page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>,
+    projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
+) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
+    let rows = decode_images(&page.rows, Some(tables))?;
+    page.groups.iter().map(|group| decode_group(group, &rows, &projection)).collect()
+}
+
+fn decode_group<'p>(
+    group: &proto::RowChangeGroup, rows: &BTreeMap<TableName, Vec<ChangeImage>>,
+    projection: &impl Fn(u64) -> Option<&'p ChangeProjection>,
+) -> Result<ChangeGroup<InterestChange>, Status> {
     use proto::row_event::Event;
 
     let events = group.events.iter().map(|event| {
@@ -176,14 +263,18 @@ fn decode_group(group: &proto::RowChangeGroup, rows: &BTreeMap<TableName, Vec<Ro
             return Err(invalid());
         }
         let table = super::table(event.table.as_ref())?;
+        let demand = projection(event.interest).ok_or_else(invalid)?;
         let image = |index: u32| {
             rows.get(&table).and_then(|rows| rows.get(index as usize))
-                .filter(|row| row.place.as_slice() == event.place.as_ref() && row.id.as_slice() == event.id.as_ref() && row.units.is_empty())
+                .filter(|image| image.projected == matches!(demand, ChangeProjection::Columns(_)))
+                .map(|image| &image.row)
+                .filter(|row| matches_projection(row, demand) && row.place.as_slice() == event.place.as_ref() && row.id.as_slice() == event.id.as_ref() && row.units.is_empty())
                 .cloned().ok_or_else(invalid)
         };
         let action = match event.event.as_ref().ok_or_else(invalid)? {
             Event::Put(index) => ChangeAction::Put(image(*index)?),
-            Event::Touched(_) => ChangeAction::Touched,
+            Event::Touched(_) if *demand == ChangeProjection::Ids => ChangeAction::Touched,
+            Event::Touched(_) => return Err(invalid()),
             Event::Delete(_) => ChangeAction::Delete,
             Event::Erased(_) => ChangeAction::Erased,
             Event::Schema(_) => ChangeAction::Schema,
@@ -262,19 +353,19 @@ mod tests {
         change.before.push(row(2, "last version"));
         change.action = ChangeAction::Delete;
         let group = ChangeGroup { at: Version(9), events: vec![event(vec![row(1, "before")], row(1, "after")), delete] };
-        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables).unwrap();
+        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables, |_| Some(&ChangeProjection::Full)).unwrap();
         let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
         assert_eq!(wire.groups[0].events[0].before, [0]);
         assert_eq!(wire.groups[0].events[0].event, Some(proto::row_event::Event::Put(1)));
         assert_eq!(wire.groups[0].events[1].before, [2]);
         assert_eq!(wire.groups[0].events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
-        assert_eq!(from_wire(&wire, &tables).unwrap(), [group]);
+        assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
 
         wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
-        assert!(from_wire(&wire, &tables).is_err());
+        assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
         wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
         wire.groups[0].events[0].before = vec![2];
-        assert!(from_wire(&wire, &tables).is_err());
+        assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
     }
 
     #[test]
@@ -289,19 +380,19 @@ mod tests {
             }),
         };
         let group = ChangeGroup { at: Version(9), events: vec![event] };
-        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &BTreeMap::new()).unwrap();
+        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
         let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
-        assert_eq!(from_wire(&wire, &BTreeMap::new()).unwrap(), [group]);
+        assert_eq!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
         for change in [
             (Bytes::from_static(b"place"), Bytes::new(), vec![]),
             (Bytes::new(), Bytes::from_static(b"key"), vec![]),
             (Bytes::new(), Bytes::new(), vec![0]),
         ] {
             (wire.groups[0].events[0].place, wire.groups[0].events[0].id, wire.groups[0].events[0].before) = change;
-            assert!(from_wire(&wire, &BTreeMap::new()).is_err());
+            assert!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err());
         }
         wire.groups[0].events[0].before.clear();
         wire.groups[0].events[0].writer_receipt = None;
-        assert!(from_wire(&wire, &BTreeMap::new()).is_err());
+        assert!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err());
     }
 }

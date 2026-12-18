@@ -2522,6 +2522,7 @@ mod tests {
         let reply = verbs::capabilities();
         let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
         assert!(decoded.features.iter().any(|name| name == "typed.delete-before-image"));
+        assert!(decoded.features.iter().any(|name| name == "typed.change-projection"));
     }
 
     #[test]

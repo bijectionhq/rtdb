@@ -1,6 +1,6 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
-use rtdb_typed::interest::Selection;
+use rtdb_typed::interest::{ChangeProjection, Selection};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
@@ -1349,6 +1349,17 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     }
 }
 
+pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
+    match (selection.ids_only, &selection.columns) {
+        (false, None) => Ok(ChangeProjection::Full),
+        (true, None) => Ok(ChangeProjection::Ids),
+        (false, Some(columns)) if columns.names.windows(2).all(|pair| pair[0] < pair[1])
+            && columns.names.iter().all(|name| rtdb_typed::model::declared_identifier(name)) =>
+                Ok(ChangeProjection::Columns(columns.names.iter().cloned().collect())),
+        _ => Err(invalid("invalid change projection")),
+    }
+}
+
 pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
@@ -1359,7 +1370,7 @@ pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection,
         places: selection.places.iter().map(|place| place.to_vec()).collect(),
         families: selection.families.iter().map(|family| family.to_vec()).collect(),
         filter: selection.filter.as_ref().map(filter).transpose()?,
-        ids_only: selection.ids_only,
+        projection: change_projection(selection)?,
     };
     if selection.filter.as_ref().is_some_and(Filter::contains_place_set) {
         if let Some(rows) = selection.literal_union() { return Ok(ChangeSelection::Rows(rows)); }

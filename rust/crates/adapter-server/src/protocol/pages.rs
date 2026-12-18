@@ -17,6 +17,7 @@ use {
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
+use rtdb_typed::interest::ChangeProjection;
 
 type SharedChange = InterestChange<Arc<Row>>;
 
@@ -133,7 +134,11 @@ async fn project_change_window<A>(
                 TableRead::Places(ranges) => ranges,
             }
         };
+        let columns = if keyed.is_some() { None } else {
+            read.interests.scan_columns(name, scope, &tables[name].def)?
+        };
         let request = AdapterChangesRequest {
+            columns,
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
         };
@@ -211,6 +216,7 @@ async fn project_change_window<A>(
             };
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let images = match &change {
+                _ if touch.masked_before => None,
                 HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
                 _ => None,
             };
@@ -225,7 +231,9 @@ async fn project_change_window<A>(
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
                     HostedChange::Row(change) => change.clone()
-                        .select_valid_with(selection, read.interests.valid(interest), touch.visible, time.0, Arc::as_ref).map(HostedChange::Row),
+                        .select_valid(selection, read.interests.valid(interest), touch.visible, time.0,
+                            Some(&def.def), touch.masked_before, std::convert::identity)
+                        .map_err(|_| incomplete())?.map(HostedChange::Row),
                     HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {
@@ -271,12 +279,13 @@ async fn project_change_window<A>(
         groups.retain(|at, _| *at <= last);
         through = last;
     }
+    let projection = |id| read.interests.get(id).map(|selection| &selection.projection);
     let mut limits = read.event_pages;
     loop {
         let (mut encoded, mut last, mut through_event, count) = match limits {
-            Some(limits) => bounded_groups(&mut groups, &tables, limits, MAX_GRPC_MESSAGE_BYTES, through)?,
+            Some(limits) => bounded_groups(&mut groups, &tables, limits, MAX_GRPC_MESSAGE_BYTES, through, projection)?,
             None => {
-                let groups = encode_groups(groups.iter().map(|(&at, events)| (Version(at), events.as_slice())), &tables)?;
+                let groups = encode_groups(groups.iter().map(|(&at, events)| (Version(at), events.as_slice())), &tables, projection)?;
                 (groups, through, None, 0)
             }
         };
@@ -300,7 +309,7 @@ async fn project_change_window<A>(
                 }
                 _ => None,
             });
-            encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables)?;
+            encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables, projection)?;
         }
         let time = times.get(&last).ok_or_else(incomplete)?;
         let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
@@ -333,10 +342,11 @@ async fn project_change_window<A>(
     }
 }
 
-fn encode_groups<'a>(
+fn encode_groups<'a, 'p>(
     groups: impl IntoIterator<Item = (Version, &'a [SharedChange])>, tables: &BTreeMap<TableName, Defined>,
+    projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
 ) -> Outcome<EncodedChanges> {
-    typed_wire::changes::to_wire(groups, tables).map_err(|_| Reason::Unavailable(proto::Empty {}))
+    typed_wire::changes::to_wire(groups, tables, projection).map_err(|_| Reason::Unavailable(proto::Empty {}))
 }
 
 fn delivery_position(event: &SharedChange) -> (&[u8], u64) {
@@ -347,9 +357,10 @@ fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
     delivery_position(left) == delivery_position(right)
 }
 
-fn bounded_groups(
+fn bounded_groups<'p>(
     groups: &mut BTreeMap<u64, Vec<SharedChange>>, tables: &BTreeMap<TableName, Defined>,
     limits: ChangeLimits, transport_bytes: usize, through: u64,
+    projection: impl Fn(u64) -> Option<&'p ChangeProjection> + Copy,
 ) -> Outcome<(EncodedChanges, u64, Option<proto::ChangeEventPosition>, usize)> {
     for events in groups.values_mut() {
         events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
@@ -370,7 +381,7 @@ fn bounded_groups(
             if end > 0 { prefix.push((Version(at), &events[..end])); }
         }
         let count = limit - remaining;
-        let wire = encode_groups(prefix.iter().copied(), tables)?;
+        let wire = encode_groups(prefix.iter().copied(), tables, projection)?;
         let bytes = wire.encoded_len();
         if bytes > limits.byte_limit().min(transport_bytes) {
             if count > 1 {
@@ -695,7 +706,7 @@ mod tests {
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: Default::default(),
             filter: None,
-            ids_only: false,
+            projection: rtdb_typed::interest::ChangeProjection::Full,
         }
     }
 
@@ -788,7 +799,7 @@ mod tests {
         let point = rtdb_value::place::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
         let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
         };
@@ -811,7 +822,7 @@ mod tests {
         assert!(matches!(point.event, Some(proto::row_event::Event::Erased(_))));
 
         let table = TableName::new("app", "items").unwrap();
-        let decoded = typed_wire::changes::from_wire(&page, &BTreeMap::new()).unwrap().remove(0);
+        let decoded = typed_wire::changes::from_wire(&page, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap().remove(0);
         assert_eq!(decoded.events[0].change, HostedChange::ErasedRange {
             table, place: place.to_vec(), id: Vec::new(), end,
         });
@@ -831,7 +842,7 @@ mod tests {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
             let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
-                admission: None,
+                masked_before: false, admission: None,
                 at: 1,
                 event_key: [id; 32],
                 key: rtdb_value::place::row_key(b"home", &[id]),
@@ -874,7 +885,7 @@ mod tests {
         let place = b"home";
         let id = b"one";
         let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
@@ -904,6 +915,124 @@ mod tests {
         }
         assert!(page.groups[0].events.iter().all(|event| event.event == Some(proto::row_event::Event::Put(0))));
         assert!(page.groups[1].events.iter().all(|event| event.before == [0]));
+    }
+
+    #[tokio::test]
+    async fn projected_interests_share_only_identical_images_and_keep_the_original_receipt() {
+        use rtdb_typed::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, Value}};
+        use rtdb_value::{ordered::StructFields, value::Value as Stored};
+        use proto::row_event::Event;
+
+        struct Products { width: usize, full: bool, masked: bool }
+
+        #[async_trait::async_trait]
+        impl TypedChangeSource for Products {
+            async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+                let mut def = Recording::default().definition(table).await?;
+                def.def.columns = ["body", "title", "notes"].map(|name| ColumnDef {
+                    name: name.into(), ty: ColumnType::Utf8, nullable: name == "title", backfill: None,
+                }).into();
+                Ok(def)
+            }
+
+            async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+                assert_eq!(request.columns, (!self.full).then(|| ["body".into(), "title".into()].into()));
+                let cells = StructFields::from([
+                    ("_place".into(), Stored::Binary(b"home".to_vec())),
+                    ("body".into(), Stored::Utf8("lamp".into())),
+                    ("notes".into(), Stored::Utf8("x".repeat(self.width))),
+                ]);
+                let mut after = cells.clone();
+                after.insert("title".into(), Stored::Utf8("desk".into()));
+                let touch = rtdb_database::feeds::AdapterTouch {
+                    at: 1, event_key: [7; 32], key: rtdb_value::place::row_key(b"home", b"id"),
+                    change: AdapterChange::Put { cells: after, valid: Interval::ALL },
+                    before: if self.masked { Vec::new() } else { vec![(Interval::ALL, cells)] },
+                    masked_before: self.masked, admission: None, visible: true, withheld: false, latest_erasure: None,
+                };
+                Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
+            }
+        }
+
+        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        let mut chosen = selection("products", &[b"home"]);
+        chosen.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()),
+        });
+        chosen.projection = ChangeProjection::Columns(["title".into()].into());
+        for id in [1, 2] { interests.register(id, chosen.clone(), 0, None).unwrap(); }
+        let database = DatabaseId([1; 16]);
+        let mut narrow = None;
+        for width in [1, 16384] {
+            let source = Products { width, full: false, masked: false };
+            let read = TypedChangesRead {
+                interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
+                event_pages: Some(ChangeLimits::default()),
+            };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read).await.unwrap()
+                else { panic!("projected change") };
+            assert_eq!(page.rows.len(), 1);
+            let images = typed_wire::changes::decode_images_untyped(&page.rows).unwrap();
+            let images = &images[&chosen.table];
+            assert_eq!(images.len(), 2);
+            assert!(images.iter().all(|image| image.projected));
+            assert_eq!(images[0].row.columns, BTreeMap::from([("title".into(), Value::Null)]));
+            assert_eq!(images[1].row.columns, BTreeMap::from([("title".into(), Value::Utf8("desk".into()))]));
+            assert!(page.groups[0].events.iter().all(|event| event.before == [0] && event.event == Some(Event::Put(1))));
+            if let Some(first) = &narrow { assert_eq!(first, &page); }
+            narrow = Some(page);
+        }
+        let narrow = narrow.unwrap();
+        let mut source = Products { width: 16384, full: false, masked: true };
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None,
+        };
+        assert!(matches!(project_typed_changes(&source, database, read).await, Err(Reason::IncompleteHistory(_))));
+
+        interests.register(3, selection("products", &[b"home"]), 0, None).unwrap();
+        source.full = true;
+        source.masked = false;
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
+            event_pages: Some(ChangeLimits::default()),
+        };
+        let RowChangeResponse::Page(mut page) = project_typed_changes(&source, database, read).await.unwrap()
+            else { panic!("mixed page") };
+        assert_eq!(page.rows.len(), 2);
+        let [first, second, full] = page.groups[0].events.as_slice() else { panic!("three deliveries") };
+        assert_eq!(first.before, second.before);
+        assert_ne!(first.before, full.before);
+        assert_eq!(first.writer_receipt, full.writer_receipt);
+        assert_eq!(first.writer_receipt, narrow.groups[0].events[0].writer_receipt);
+        let projection = |id| interests.get(id).map(|selection| &selection.projection);
+        let tables = BTreeMap::from([(chosen.table.clone(), source.definition(&chosen.table).await.unwrap())]);
+        let decoded = typed_wire::changes::from_wire(&page, &tables, projection).unwrap();
+        let HostedChange::Row(change) = &decoded[0].events[2].change else { panic!("full image") };
+        assert_eq!(change.before[0].columns["notes"], Value::Utf8("x".repeat(16384)));
+        assert!(!change.before[0].columns.contains_key("title"));
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
+            event_pages: Some(ChangeLimits { events: 2, ..Default::default() }),
+        };
+        let RowChangeResponse::Page(prefix) = project_typed_changes(&source, database, read).await.unwrap()
+            else { panic!("partial commit") };
+        assert_eq!(prefix.through_event.as_ref().unwrap().interest, 2);
+        assert_eq!(prefix.rows, narrow.rows);
+        assert_eq!(prefix.groups, narrow.groups);
+        let suffix = TypedChangesRead {
+            interests: &interests, after: 1, through: None, limit_groups: 0, after_event: prefix.through_event.as_ref(),
+            event_pages: Some(ChangeLimits::default()),
+        };
+        let RowChangeResponse::Page(suffix) = project_typed_changes(&source, database, suffix).await.unwrap()
+            else { panic!("resumed commit") };
+        assert_eq!(suffix.groups[0].events, [full.clone()]);
+        assert_eq!(suffix.rows.len(), 1);
+        assert!(!suffix.rows[0].projected);
+        assert!(suffix.through_event.is_none());
+
+        let wrong = full.before.clone();
+        page.groups[0].events[0].before = wrong;
+        assert!(typed_wire::changes::from_wire(&page, &tables, projection).is_err());
     }
 
     #[tokio::test]
@@ -968,19 +1097,19 @@ mod tests {
             }
         };
         let deliveries = vec![event(4, "left", 1, 2), event(4, "right", 2, 3), event(9, "next", 1, 2)];
-        let bytes = encode_groups([(Version(1), &deliveries[..2])], &tables).unwrap().encoded_len();
-        assert!(encode_groups([(Version(1), deliveries.as_slice())], &tables).unwrap().encoded_len() > bytes);
+        let bytes = encode_groups([(Version(1), &deliveries[..2])], &tables, |_| Some(&ChangeProjection::Full)).unwrap().encoded_len();
+        assert!(encode_groups([(Version(1), deliveries.as_slice())], &tables, |_| Some(&ChangeProjection::Full)).unwrap().encoded_len() > bytes);
 
         for (events, soft_bytes) in [(1, bytes), (2, bytes), (2, bytes - 1)] {
             let limits = ChangeLimits { groups: 0, events, bytes: soft_bytes.try_into().unwrap() };
             let mut groups = BTreeMap::from([(1, deliveries.clone())]);
-            let (encoded, at, next, count) = bounded_groups(&mut groups, &tables, limits, bytes, 1).unwrap();
+            let (encoded, at, next, count) = bounded_groups(&mut groups, &tables, limits, bytes, 1, |_| Some(&ChangeProjection::Full)).unwrap();
             assert_eq!(encoded.encoded_len(), bytes);
             assert_eq!(count, 1);
             assert_eq!(at, 1);
             assert_eq!(next, Some(proto::ChangeEventPosition { event_key: vec![2; 32].into(), interest: 4 }));
             let page = proto::RowChangePage { groups: encoded.groups, rows: encoded.rows, ..Default::default() };
-            let groups = typed_wire::changes::from_wire(&page, &tables).unwrap();
+            let groups = typed_wire::changes::from_wire(&page, &tables, |_| Some(&ChangeProjection::Full)).unwrap();
             let delivered = &groups[0].events;
             assert_eq!(delivered.len(), 2);
             assert!(delivered.iter().all(|event| event.interest == 4));
@@ -988,7 +1117,7 @@ mod tests {
 
         let receipt = deliveries[0].writer_receipt.clone().unwrap();
         let mut groups = BTreeMap::from([(1, deliveries)]);
-        let refusal = bounded_groups(&mut groups, &tables, ChangeLimits::default(), bytes - 1, 1)
+        let refusal = bounded_groups(&mut groups, &tables, ChangeLimits::default(), bytes - 1, 1, |_| Some(&ChangeProjection::Full))
             .err().expect("the full first delivery exceeds the hard maximum");
         let Reason::LimitExceeded(limit) = refusal else { panic!("expected a definite page-byte refusal") };
         assert_eq!(limit.kind(), proto::refusal::LimitKind::PageBytes);
@@ -1005,7 +1134,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }).collect();
@@ -1033,7 +1162,7 @@ mod tests {
         use rtdb_domain::tenant::TenantSelector;
 
         let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
         };
@@ -1085,7 +1214,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1108,7 +1237,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1199,7 +1328,7 @@ mod tests {
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
-            admission: None,
+            masked_before: false, admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(

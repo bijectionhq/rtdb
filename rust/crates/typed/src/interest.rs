@@ -7,7 +7,27 @@ use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
-use crate::{filter::{Filter, Predicate, ValidSelect, WitnessSelection}, model::{Defined, Row, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
+use crate::{filter::{Filter, Predicate, ValidSelect, WitnessSelection}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
+
+/// The same evidence is required on both sides of each matching edit.
+/// An empty column set still delivers the row envelope and valid-time slices.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum ChangeProjection {
+    Full,
+    Ids,
+    Columns(BTreeSet<String>),
+}
+
+impl ChangeProjection {
+    pub fn check(&self, def: &TableDef) -> Result<()> {
+        if let Self::Columns(columns) = self
+            && columns.iter().any(|name| def.column(name).is_none())
+        {
+            return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "A change projection names an undeclared column"));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Selection {
@@ -16,21 +36,21 @@ pub struct Selection {
     pub places: BTreeSet<Vec<u8>>,
     pub families: BTreeSet<Vec<u8>>,
     pub filter: Option<Filter>,
-    pub ids_only: bool,
+    pub projection: ChangeProjection,
 }
 
 /// A selection whose destinations are resolved at registration under the interest's authority.
 pub struct IndexedSelection {
     predicate: Predicate,
-    ids_only: bool,
+    projection: ChangeProjection,
 }
 
 impl IndexedSelection {
     pub fn new(selection: Selection) -> Option<Self> {
-        let Selection { table, places, families, filter, ids_only } = selection;
+        let Selection { table, places, families, filter, projection } = selection;
         let predicate = Predicate { table, places, families, filter, valid: ValidSelect::All };
         predicate.memberships().next()?;
-        Some(Self { predicate, ids_only })
+        Some(Self { predicate, projection })
     }
 
     pub fn predicate(&self) -> &Predicate { &self.predicate }
@@ -41,12 +61,13 @@ impl IndexedSelection {
     ) -> Result<WitnessInterest> {
         let predicate = self.predicate;
         let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
+        self.projection.check(&defined.def)?;
         predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget, None).await?;
         let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
         let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
         let rows = (positioned && !places.is_empty()).then(|| Selection {
-            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), ids_only: self.ids_only,
+            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), projection: self.projection.clone(),
         });
         Ok(WitnessInterest { evidence, rows })
     }
@@ -58,16 +79,17 @@ impl IndexedSelection {
     ) -> Result<RegistrySelection> {
         let predicate = &self.predicate;
         let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
+        self.projection.check(&defined.def)?;
         predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         let encoding = rtdb_index_witness::witness::witness_encoding();
         let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
         let invalid = <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid;
-        let identity = encoding.serialize(&(predicate, self.ids_only, scope.read_fingerprint())).map_err(|_| invalid())?;
+        let identity = encoding.serialize(&(predicate, &self.projection, scope.read_fingerprint())).map_err(|_| invalid())?;
         digest.update((identity.len() as u64).to_le_bytes());
         digest.update(identity);
         let (places, _) = read::resolve_place_set(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
         let rows = (!places.is_empty()).then(|| Selection {
-            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), ids_only: self.ids_only,
+            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), projection: self.projection.clone(),
         });
         Ok(RegistrySelection { digest: digest.finalize().into(), rows })
     }
@@ -162,13 +184,35 @@ impl IndexedChangeWindow {
 }
 
 impl Selection {
+    pub fn check_projection(&self, def: &TableDef) -> Result<()> {
+        self.projection.check(def)?;
+        if matches!(self.projection, ChangeProjection::Columns(_)) && let Some(filter) = &self.filter {
+            filter.check(def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+        }
+        Ok(())
+    }
+
+    /// Union the fields needed for matching and delivery within one table and reader scope.
+    /// System cells are retained separately by storage.
+    pub fn include_fields(&self, fields: &mut Option<BTreeSet<String>>) {
+        let Some(names) = fields else { return };
+        match &self.projection {
+            ChangeProjection::Full => { *fields = None; return; }
+            ChangeProjection::Ids => {}
+            ChangeProjection::Columns(columns) => names.extend(columns.iter().cloned()),
+        }
+        if let Some(filter) = &self.filter {
+            crate::filter::collect_filter_fields(filter, names);
+        }
+    }
+
     pub fn predicate(&self) -> Predicate {
         Predicate { table: self.table.clone(), places: self.places.clone(), families: self.families.clone(), valid: ValidSelect::All, filter: self.filter.clone() }
     }
 
     pub fn literal_union(&self) -> Option<Self> {
         let predicate = self.predicate().literal_union()?;
-        Some(Self { table: predicate.table, places: predicate.places, families: predicate.families, filter: predicate.filter, ids_only: self.ids_only })
+        Some(Self { table: predicate.table, places: predicate.places, families: predicate.families, filter: predicate.filter, projection: self.projection.clone() })
     }
 
     /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
@@ -193,7 +237,7 @@ impl PlaceFamilyRows {
             return None;
         }
         Some(Self(Selection {
-            table, places: BTreeSet::new(), families: BTreeSet::from([family]), filter: None, ids_only: false,
+            table, places: BTreeSet::new(), families: BTreeSet::from([family]), filter: None, projection: ChangeProjection::Full,
         }))
     }
 
@@ -230,7 +274,7 @@ impl WitnessInterest {
                 Some(places) => (places, BTreeSet::new()),
                 None => (selection.places.clone(), selection.families.clone()),
             };
-            Some(Selection { table: selection.table.clone(), places, families, filter, ids_only: false })
+            Some(Selection { table: selection.table.clone(), places, families, filter, projection: ChangeProjection::Full })
         }).flatten();
         Self { evidence, rows }
     }
