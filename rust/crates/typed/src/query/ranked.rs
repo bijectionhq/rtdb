@@ -487,28 +487,40 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(crate) fn add_version(
         &mut self, row: &Row, extra: &R, score: impl Into<Rank>, version: (Version, u64), budget: &mut impl Admission,
     ) -> Result<()> {
-        let score = score.into();
-        if !self.reaches(None, row, score, version) { return Ok(()); }
-        let page_bytes = checked_projected_hit_bytes(row, self.project).unwrap_or(u64::MAX);
+        let project = self.project;
+        self.add_hit(None, row, score.into(), version, || project.held_bytes(row) as u64,
+            || (project.copy(row), extra.clone()), budget)
+    }
+
+    /// Size a competitive hit and admit it before taking a copy.
+    #[allow(clippy::too_many_arguments)]
+    fn add_hit(
+        &mut self, table: Option<&TableName>, row: &Row, score: Rank, version: (Version, u64),
+        image_bytes: impl FnOnce() -> u64, copy: impl FnOnce() -> (Row, R), budget: &mut impl Admission,
+    ) -> Result<()> {
+        if !self.reaches(table, row, score, version) { return Ok(()); }
+        let image_bytes = image_bytes();
+        let page_bytes = image_bytes.saturating_add(RANKED_HIT_OVERHEAD_BYTES);
         if let Some(max_bytes) = self.max_page_bytes {
             let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
-            let cursor_bytes = checked_cursor_overhead_for_row(None, row).unwrap_or(u64::MAX);
+            let cursor_bytes = checked_cursor_overhead_for_row(table, row).unwrap_or(u64::MAX);
             let row_cap = max_bytes
                 .checked_sub(footprint_bytes)
                 .and_then(|rem| rem.checked_sub(cursor_bytes));
             if row_cap.is_none_or(|cap| page_bytes > cap) {
                 // Record only the lightweight position without copying the oversized row payload.
-                let position = self.position(None, row, score, version);
+                let position = self.position(table, row, score, version);
                 self.record_byte_cutoff(position, Some(budget));
                 return Ok(());
             }
         }
         // The heap at most triples its slots while it grows.
         let bytes = (3 * size_of::<Scored<(Row, R)>>()).saturating_add(row.id.len()).saturating_add(row.place.len())
-            .saturating_add(self.project.held_bytes(row)) as u64;
+            .saturating_add(table.map_or(0, |name| name.schema.len() + name.name.len())) as u64;
+        let bytes = bytes.saturating_add(image_bytes);
         budget.charge(bytes)?;
-        let position = self.position(None, row, score, version);
-        if let Some(evicted) = self.keep(Scored { bytes, page_bytes, order: self.order, position, row: (self.project.copy(row), extra.clone()) }) {
+        let position = self.position(table, row, score, version);
+        if let Some(evicted) = self.keep(Scored { bytes, page_bytes, order: self.order, position, row: copy() }) {
             budget.release(evicted.bytes);
             self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
         }
