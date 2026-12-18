@@ -305,25 +305,50 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             if let Some(bound) = &cutoff && rk >= *bound {
                 continue;
             }
+            if entries.len() == capacity {
+                if let Some((worst_rk, worst_row)) = entries.last_key_value() {
+                    if rk >= *worst_rk {
+                        complete = false;
+                        cutoff = Some(match cutoff.take() {
+                            Some(existing) => existing.min(rk),
+                            None => rk,
+                        });
+                        continue;
+                    }
+                    let size = entry_bytes(&measure_bytes, &key, &score, &row);
+                    let evicted_size = entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row);
+                    let projected = retained_bytes.saturating_sub(evicted_size).checked_add(size);
+                    if projected.is_none_or(|total| total > max_bytes) {
+                        return Err(RefillReason::MemoryBound);
+                    }
+                    if let Some((evicted_rk, _)) = entries.pop_last() {
+                        by_key.remove(&evicted_rk.key);
+                        retained_bytes = retained_bytes.saturating_sub(evicted_size);
+                        complete = false;
+                        cutoff = Some(match cutoff.take() {
+                            Some(existing) => existing.min(evicted_rk),
+                            None => evicted_rk,
+                        });
+                    }
+                    entries.insert(rk, row);
+                    by_key.insert(key, score);
+                    retained_bytes = retained_bytes.saturating_add(size);
+                } else {
+                    complete = false;
+                    cutoff = Some(match cutoff.take() {
+                        Some(existing) => existing.min(rk),
+                        None => rk,
+                    });
+                }
+                continue;
+            }
             let size = entry_bytes(&measure_bytes, &key, &score, &row);
+            if retained_bytes.checked_add(size).is_none_or(|total| total > max_bytes) {
+                return Err(RefillReason::MemoryBound);
+            }
             entries.insert(rk, row);
             by_key.insert(key, score);
             retained_bytes = retained_bytes.saturating_add(size);
-            if entries.len() > capacity
-                && let Some((evicted_rk, evicted_row)) = entries.pop_last()
-            {
-                let evicted_size = entry_bytes(&measure_bytes, &evicted_rk.key, &evicted_rk.score, &evicted_row);
-                by_key.remove(&evicted_rk.key);
-                retained_bytes = retained_bytes.saturating_sub(evicted_size);
-                complete = false;
-                cutoff = Some(match cutoff.take() {
-                    Some(existing) => existing.min(evicted_rk),
-                    None => evicted_rk,
-                });
-            }
-            if retained_bytes > max_bytes {
-                return Err(RefillReason::MemoryBound);
-            }
         }
 
         if !complete && entries.len() <= limit {
@@ -379,6 +404,22 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             .take(self.limit)
             .map(|(rk, row)| (rk.key.clone(), rk.score.clone(), row.clone()))
             .collect()
+    }
+
+    /// Exact byte estimate for the current top-`limit` snapshot. Zero if poisoned.
+    pub fn snapshot_bytes<F>(&self, measure_bytes: F) -> u64
+    where
+        F: Fn(&K, &S, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return 0;
+        }
+        self.entries
+            .iter()
+            .take(self.limit)
+            .fold(0u64, |acc, (rk, row)| {
+                acc.saturating_add(entry_bytes(&measure_bytes, &rk.key, &rk.score, row))
+            })
     }
 
     /// Immediately zero all retained entries and poison on erasure closure.
@@ -439,7 +480,10 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         let prev_truncated = self.truncated();
         let capacity = self.limit.saturating_add(self.lookahead);
         let mut dropped_below_cutoff = false;
+        let mut upserts: Vec<(RankedKey<S, K>, R)> = Vec::new();
 
+        // Phase 1: remove every retracted or replaced resident key first so freed bytes
+        // are visible to pre-insertion memory admission in Phase 2.
         for (key, next) in consolidated {
             let was_resident = if let Some(old_score) = self.by_key.remove(&key) {
                 let old_rk = RankedKey::new(self.order, old_score, key.clone());
@@ -455,7 +499,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             let Some((score, row)) = next else {
                 continue;
             };
-            let rk = RankedKey::new(self.order, score.clone(), key.clone());
+            let rk = RankedKey::new(self.order, score, key);
             if !self.complete
                 && let Some(bound) = &self.cutoff
                 && rk >= *bound
@@ -465,27 +509,67 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                 }
                 continue;
             }
-            let size = entry_bytes(&measure_bytes, &key, &score, &row);
+            upserts.push((rk, row));
+        }
+
+        // Phase 2: admit upserts in best-rank order so entries strictly worse than the
+        // surviving window tighten `cutoff` directly without allocating or triggering
+        // spurious `MemoryBound` refusals.
+        upserts.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (rk, row) in upserts {
+            if !self.complete
+                && let Some(bound) = &self.cutoff
+                && rk >= *bound
+            {
+                continue;
+            }
+            if self.entries.len() == capacity {
+                if let Some((worst_rk, worst_row)) = self.entries.last_key_value() {
+                    if rk >= *worst_rk {
+                        self.complete = false;
+                        self.cutoff = Some(match self.cutoff.take() {
+                            Some(existing) => existing.min(rk),
+                            None => rk,
+                        });
+                        continue;
+                    }
+                    let size = entry_bytes(&measure_bytes, &rk.key, &rk.score, &row);
+                    let evicted_size = entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row);
+                    let projected = self.retained_bytes.saturating_sub(evicted_size).checked_add(size);
+                    if projected.is_none_or(|total| total > self.max_bytes) {
+                        self.poison(RefillReason::MemoryBound);
+                        return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+                    }
+                    if let Some((evicted_rk, _)) = self.entries.pop_last() {
+                        self.by_key.remove(&evicted_rk.key);
+                        self.retained_bytes = self.retained_bytes.saturating_sub(evicted_size);
+                        self.complete = false;
+                        self.cutoff = Some(match self.cutoff.take() {
+                            Some(existing) => existing.min(evicted_rk),
+                            None => evicted_rk,
+                        });
+                    }
+                    self.by_key.insert(rk.key.clone(), rk.score.clone());
+                    self.entries.insert(rk, row);
+                    self.retained_bytes = self.retained_bytes.saturating_add(size);
+                } else {
+                    self.complete = false;
+                    self.cutoff = Some(match self.cutoff.take() {
+                        Some(existing) => existing.min(rk),
+                        None => rk,
+                    });
+                }
+                continue;
+            }
+            let size = entry_bytes(&measure_bytes, &rk.key, &rk.score, &row);
+            if self.retained_bytes.checked_add(size).is_none_or(|total| total > self.max_bytes) {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            }
+            self.by_key.insert(rk.key.clone(), rk.score.clone());
             self.entries.insert(rk, row);
-            self.by_key.insert(key, score);
             self.retained_bytes = self.retained_bytes.saturating_add(size);
-        }
-
-        while self.entries.len() > capacity {
-            let Some((evicted_rk, evicted_row)) = self.entries.pop_last() else { break };
-            let evicted_size = entry_bytes(&measure_bytes, &evicted_rk.key, &evicted_rk.score, &evicted_row);
-            self.by_key.remove(&evicted_rk.key);
-            self.retained_bytes = self.retained_bytes.saturating_sub(evicted_size);
-            self.complete = false;
-            self.cutoff = Some(match self.cutoff.take() {
-                Some(existing) => existing.min(evicted_rk),
-                None => evicted_rk,
-            });
-        }
-
-        if self.retained_bytes > self.max_bytes {
-            self.poison(RefillReason::MemoryBound);
-            return TopKStep::NeedsRefill(RefillReason::MemoryBound);
         }
 
         if !self.complete && self.entries.len() <= self.limit {
@@ -837,5 +921,49 @@ mod tests {
         );
         assert!(!top2.is_complete());
         assert_eq!(top2.cutoff(), Some((&F64(10.0), &"c".to_owned())));
+    }
+
+    #[test]
+    fn pre_insertion_memory_bound_refuses_wide_payloads_and_ignores_unretained_tail() {
+        let single_overhead = entry_bytes(&flat_bytes, &"a".to_owned(), &F64(1.0), &"x".to_owned());
+        let max_bytes = single_overhead * 3 + 32;
+
+        // Seed admits two small rows plus one lookahead row within max_bytes,
+        // and skips a huge unretained tail row past the window without failing MemoryBound.
+        let huge = "H".repeat(4096);
+        let seed = vec![
+            item("a", 1.0, "x"),
+            item("b", 2.0, "x"),
+            item("c", 3.0, "x"),
+            item("d", 4.0, &huge),
+        ];
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, max_bytes, seed, true, None, flat_bytes).unwrap();
+        assert_eq!(top.buffered_len(), 3);
+        assert!(top.retained_bytes() <= max_bytes);
+        assert!(top.snapshot_bytes(flat_bytes) > 0);
+        assert!(top.snapshot_bytes(flat_bytes) <= top.retained_bytes());
+
+        // Replacing a resident key with an oversized payload triggers MemoryBound and zeroes retained bytes.
+        let step = top.apply_batch(
+            [TopKChange::Upsert { key: "a".into(), score: F64(0.5), row: huge.clone() }],
+            flat_bytes,
+        );
+        assert_eq!(step, TopKStep::NeedsRefill(RefillReason::MemoryBound));
+        assert!(top.is_poisoned());
+        assert_eq!(top.retained_bytes(), 0);
+        assert_eq!(top.snapshot_bytes(flat_bytes), 0);
+
+        // Seed refuses an oversized winning row up front before inserting it.
+        let err = MaintainedTopK::seed(
+            TopKOrder::Ascending,
+            2,
+            1,
+            max_bytes,
+            vec![item("a", 1.0, &huge)],
+            true,
+            None,
+            flat_bytes,
+        );
+        assert!(matches!(err, Err(RefillReason::MemoryBound)));
     }
 }

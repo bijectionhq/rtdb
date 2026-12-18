@@ -210,6 +210,15 @@ impl Account {
     pub fn empty_hold(&self) -> Hold {
         Hold { node: Arc::clone(&self.node), bytes: 0 }
     }
+
+    /// An owned RAII [`Admission`] scoped to this account.
+    ///
+    /// Every byte admitted through the returned [`HoldAdmission`] is tracked by an owned [`Hold`] and released
+    /// exactly once on drop, error, refusal, retry or async cancellation.
+    /// Releasing through [`Admission::release`] never credits sibling holds on the same account or its parent.
+    pub fn scoped_admission(&self) -> HoldAdmission {
+        HoldAdmission { hold: self.empty_hold(), ceiling: None }
+    }
 }
 
 impl Default for Account {
@@ -243,12 +252,24 @@ impl Hold {
     /// Bytes currently held by this lease.
     pub fn bytes(&self) -> u64 { self.bytes }
 
+    /// Bytes still admissible against this lease's account and every ancestor limit.
+    pub fn remaining(&self) -> u64 { self.node.remaining() }
+
     /// Charges `more` bytes to this lease, leaving it unchanged on refusal.
     pub fn grow(&mut self, more: u64) -> Result<()> {
+        self.grow_under(more, None)
+    }
+
+    /// Charges `more` bytes to this lease subject to an optional ceiling on `self.bytes()`.
+    /// Leaves the lease and its account hierarchy unchanged on refusal.
+    pub fn grow_under(&mut self, more: u64, ceiling: Option<u64>) -> Result<()> {
         if more == 0 {
             return Ok(());
         }
         let next = self.bytes.checked_add(more).ok_or_else(exhausted)?;
+        if ceiling.is_some_and(|ceiling| next > ceiling) {
+            return Err(crate::optimizer::over_allowance());
+        }
         self.node.admit(more)?;
         self.bytes = next;
         Ok(())
@@ -295,6 +316,11 @@ impl Hold {
 
     /// Releases this lease explicitly.
     pub fn release(self) { drop(self); }
+
+    /// Converts this lease into a scoped RAII [`HoldAdmission`] with zero gap and zero re-charging.
+    pub fn into_admission(self) -> HoldAdmission {
+        HoldAdmission { hold: self, ceiling: None }
+    }
 }
 
 impl Drop for Hold {
@@ -303,6 +329,59 @@ impl Drop for Hold {
         if bytes > 0 {
             self.node.release(bytes);
         }
+    }
+}
+
+/// An owned RAII [`Admission`] backed by one [`Hold`].
+///
+/// Operators that take `&mut impl Admission` (such as [`crate::query::equijoin::JoinReduction`],
+/// [`crate::series_buckets::BucketFold`] and [`crate::series_frames::FrameWalk`]) can charge and release through
+/// `HoldAdmission` without manual teardown.
+/// Dropping the guard on early `?`, refusal, retry or async cancellation releases every remaining byte it admitted
+/// exactly once without affecting sibling holds on the same [`Account`].
+#[must_use = "A HoldAdmission releases its charged bytes when dropped"]
+#[derive(Debug)]
+pub struct HoldAdmission {
+    hold: Hold,
+    ceiling: Option<u64>,
+}
+
+impl HoldAdmission {
+    /// Borrows the underlying [`Hold`].
+    pub fn hold(&self) -> &Hold { &self.hold }
+
+    /// Mutably borrows the underlying [`Hold`] for direct resize, split or absorb transitions.
+    pub fn hold_mut(&mut self) -> &mut Hold { &mut self.hold }
+
+    /// Extracts the underlying [`Hold`] with zero release and zero uncharged gap.
+    pub fn into_hold(self) -> Hold { self.hold }
+
+    /// Bytes still admissible before hitting this guard's account limits, any ancestor limit, or an active ceiling.
+    pub fn remaining(&self) -> u64 {
+        let room = self.hold.remaining();
+        self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.hold.bytes())))
+    }
+}
+
+impl Admission for HoldAdmission {
+    fn admit(&mut self, bytes: u64) -> Result<()> {
+        self.hold.grow_under(bytes, self.ceiling)
+    }
+
+    fn charged(&self) -> u64 {
+        self.hold.bytes()
+    }
+
+    fn release(&mut self, bytes: u64) {
+        self.hold.shrink(bytes);
+    }
+
+    fn ceiling(&mut self) -> &mut Option<u64> {
+        &mut self.ceiling
+    }
+
+    fn headroom(&self) -> Option<u64> {
+        Some(self.remaining())
     }
 }
 
@@ -482,5 +561,53 @@ mod tests {
         assert_eq!((value.len(), retained.charged(), parent.charged()), (3, 90, 90));
         drop(hold);
         assert_eq!((retained.charged(), parent.charged()), (0, 0));
+    }
+
+    #[test]
+    fn hold_admission_releases_on_drop_respects_ceiling_and_isolates_siblings() {
+        let parent = Account::new(100);
+        let sibling = parent.hold(30).unwrap();
+        {
+            let mut scoped = parent.scoped_admission();
+            assert_eq!((scoped.charged(), scoped.remaining(), scoped.headroom()), (0, 70, Some(70)));
+            scoped.charge(25).unwrap();
+            assert_eq!((scoped.charged(), parent.charged(), parent.peak()), (25, 55, 55));
+
+            // Speculative ceiling refuses with over_allowance() without mutating held bytes.
+            *scoped.ceiling() = Some(35);
+            assert_eq!(scoped.headroom(), Some(10));
+            let err = scoped.charge(11).unwrap_err();
+            assert_eq!(err.code, crate::optimizer::SPECULATION_ALLOWANCE);
+            assert_eq!((scoped.charged(), parent.charged()), (25, 55));
+            scoped.charge(10).unwrap();
+            assert_eq!((scoped.charged(), parent.charged(), parent.peak()), (35, 65, 65));
+            *scoped.ceiling() = None;
+
+            // Scratch counts toward peak and is returned on refusal.
+            let scratch_err = with_scratch(&mut scoped, 30, |b| b.charge(6));
+            assert!(scratch_err.is_err());
+            assert_eq!((scoped.charged(), parent.charged(), parent.peak()), (35, 65, 95));
+
+            // Over-release through Admission::release clamps to scoped bytes and never credits sibling.
+            scoped.release(500);
+            assert_eq!((scoped.charged(), parent.charged(), sibling.bytes()), (0, 30, 30));
+
+            // Remaining charge releases automatically when scoped drops (error / cancel path).
+            scoped.charge(40).unwrap();
+            assert_eq!((scoped.charged(), parent.charged()), (40, 70));
+        }
+        assert_eq!((parent.charged(), sibling.bytes()), (30, 30));
+
+        // into_hold transfers ownership with zero uncharged gap.
+        let mut scoped = parent.scoped_admission();
+        scoped.charge(20).unwrap();
+        let transferred = scoped.into_hold();
+        assert_eq!((transferred.bytes(), parent.charged()), (20, 50));
+        let mut resumed = transferred.into_admission();
+        resumed.charge(10).unwrap();
+        assert_eq!((resumed.charged(), parent.charged()), (30, 60));
+        drop(resumed);
+        drop(sibling);
+        assert_eq!(parent.charged(), 0);
     }
 }
