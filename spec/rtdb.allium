@@ -1360,6 +1360,10 @@ guarantee BoundedResources {
 -- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
 -- A replacement stream can start at physical zero with an imported frontier of forty.
 -- HistoryA takes singleton genesis before two transaction packets ending at three and six.
+-- The signed predecessor names the lost source of the imported image at version forty and recorded time zero.
+-- Each physical slot opens at its own observation and belongs to exactly one writer packet.
+-- In particular the grants at versions forty-two and forty-five are interior to packets ending at physical three and six.
+-- A suffix starts at the fetched checkpoint chain and preserves the authenticated masking coordinate.
 -- All members catch up through the first transaction packet before trimming under its committed checkpoint.
 -- This keeper execution takes registration independently and omits the native writer flush traffic that would consume further log slots.
 -- Surviving read authority covers the second packet only, independent of the historical writer facts.

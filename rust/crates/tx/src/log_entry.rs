@@ -142,7 +142,7 @@ impl RecordLog for SegmentLog {
             }
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                if !imported_birth(birth) {
+                if !imported_at(birth, lsn, coordinates) {
                     return Err(invalid_genesis());
                 }
                 (Birth::Forked(birth), None, sections, None)
@@ -155,7 +155,6 @@ impl RecordLog for SegmentLog {
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
-        let is_imported = matches!(genesis, GenesisAppend::Imported);
         // A fork at an unfiltered point can start above its physical birth position.
         let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some_and(|point| point.filter.is_none()));
         let version = coordinates.version(lsn)?.0;
@@ -163,7 +162,6 @@ impl RecordLog for SegmentLog {
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
             || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
             || (is_empty_loss && lsn != Lsn(1))
-            || (is_imported && (lsn != Lsn(1) || version <= lsn.0))
             || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
             || !at_birth
         {
@@ -380,7 +378,7 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
     Ok(entry.clone())
 }
 
-pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<OpenedBody> {
+pub fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
     match header.birth() {
         Some(Birth::Created { .. }) => Ok(OpenedBody::Created(
             genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
@@ -388,10 +386,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
         Some(Birth::Forked(birth)) if birth.point().is_none() => Ok(OpenedBody::EmptyLoss(
             birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
         )),
-        Some(Birth::Forked(birth)) if imported_birth(birth) && !names_fork_catalog(bytes)? => Ok(OpenedBody::Imported(
-            birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
-        )),
-        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth),
+        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth, at, header.coordinates()?),
         None => {
             header.coordinates()?;
             match decode_continuing_body(bytes)? {
@@ -403,24 +398,27 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
     }
 }
 
-/// Whether `birth` is a regional replacement's: a loss succession at an unfiltered point of its source.
-fn imported_birth(birth: rtdb_history::lineage::ForkedBirth) -> bool {
-    matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss {
-        start: rtdb_history::lineage::LossStart::At(rtdb_history::lineage::ForkPoint { filter: None, .. }), ..
-    })
+/// A replacement starts at physical zero with the version of the signed predecessor.
+fn imported_at(birth: rtdb_history::lineage::ForkedBirth, at: Lsn, coordinates: FrameCoordinates) -> bool {
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+    let ForkOrigin::SucceedsLoss { lost, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
+        else { return false; };
+    at == Lsn(1) && lost.0 == cut.basis.database_id() && cut.basis.version().0 > 0
+        && FrameCoordinates::aligned_at(Lsn(0), cut.basis.version()).is_ok_and(|expected| coordinates == expected)
 }
 
-/// Whether a genesis body carries fork lineage sections beyond the genesis qualifiers: a fork genesis does, an imported
-/// one never does.
-fn names_fork_catalog(bytes: &[u8]) -> Result<bool> {
-    let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
-    Ok(entry.sections().iter().any(|section| !genesis_qualifier(section.family())))
-}
-
-fn decode_fork_body(bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth) -> Result<OpenedBody> {
+fn decode_fork_body(
+    bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth, at: Lsn, coordinates: FrameCoordinates,
+) -> Result<OpenedBody> {
     let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
         .partition(|section| genesis_qualifier(section.family()));
+    if lineage.is_empty() {
+        if !imported_at(birth, at, coordinates) {
+            return Err(invalid_genesis());
+        }
+        return Ok(OpenedBody::Imported(birth, genesis_qualifiers(&entry, false)?));
+    }
     let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
     let lineage = HistoryEntry::new(lineage)?;
     let (genesis, opening) = ForkGenesis::decode(birth, &lineage).map_err(|_| invalid_genesis())?;
@@ -478,9 +476,7 @@ pub fn agrees_with_header(
         (OpenedBody::Imported(body_birth, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
             body_birth == header_birth
                 && header_birth.child().0 == database.into_bytes()
-                && imported_birth(*header_birth)
-                && at == 1
-                && header.coordinates()?.version(Lsn(at))?.0 > 1,
+                && imported_at(*header_birth, Lsn(at), header.coordinates()?),
         ),
         (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
@@ -1030,6 +1026,20 @@ mod tests {
         let error = log.encode_genesis(Lsn(2), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, bad_birth.code, "an imported genesis past its first position");
         assert_eq!(error.message, bad_birth.message);
+        for offset in [39, 41] {
+            let coordinates = FrameCoordinates::aligned(offset);
+            let moved = FrameHeader::Genesis {
+                segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates, digest: [0; 32],
+            };
+            assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &moved, read, || [0; 32], |_| unreachable!())?);
+            assert_eq!(decode_body(&HistoryEntry::default().encode()?, &moved, Lsn(1)).unwrap_err().code, bad_birth.code);
+            let error = log.encode_genesis(Lsn(1), coordinates, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+            assert_eq!(error.code, bad_birth.code);
+        }
+        let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
+            lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
+        })?;
+        assert!(!imported_at(unrelated, Lsn(1), aligned));
         // At position one above the cut the birth is valid, and sealing requires an active writer.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::NO_WRITER);
