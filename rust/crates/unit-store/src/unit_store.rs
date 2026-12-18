@@ -126,7 +126,7 @@ struct Sealer<'a> {
 }
 
 impl Sealer<'_> {
-    async fn seal(&self, name: UnitName, pager: &'static dyn Paging, plaintext: &Bytes) -> Result<SealedUnit> {
+    async fn seal(&self, name: UnitName, pager: &dyn Paging, plaintext: &Bytes) -> Result<SealedUnit> {
         let key = name.key();
         let layout = pager.layout_bytes(plaintext).map_err(|error| malformed(key, error))?;
         let mut assigned = self.keys.assign(key).await?;
@@ -1013,7 +1013,7 @@ impl UnitStore {
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `pager` declares,
     /// sealed under this store's publication keyring.
     /// A pager can also serve the blocking file and scratch-file sealing jobs.
-    pub async fn put_unit(&self, name: &UnitName, pager: &'static dyn Paging, bytes: Bytes) -> Result<StoredUnit> {
+    pub async fn put_unit(&self, name: &UnitName, pager: &dyn Paging, bytes: Bytes) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal(name.clone(), pager, &bytes).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),

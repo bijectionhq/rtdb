@@ -20,7 +20,7 @@ use rtdb_catalog::{
         DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    io::{publish_derived_file, read_page, retire_derived},
+    io::{publish_derived_file, read_event_page, retire_derived},
 };
 use rtdb_format::{
     derived::{BuildId, DerivedOrigin, KindId, OwnerView},
@@ -336,7 +336,7 @@ async fn stage_owner_history(
         input.read(&mem, &token, |mut input| {
             let pages = (0..input.reader.page_count()).map(|page| {
                 if token.is_cancelled() { return Err(crate::closed()); }
-                Ok((u32::try_from(page).map_err(crate::invalid)?, read_page(&mut input.reader, page, &mem)?))
+                Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))
             });
             let file = tempfile::NamedTempFile::new().map_err(crate::invalid)?;
             let (mut file, receipt) = EntityHistoryBuilder.build(file, owner_digest, pages, &mem)?;
