@@ -366,6 +366,47 @@ impl FootprintIndex {
     }
 }
 
+/// Point and receipt histories only consume matching event headers. A range or
+/// seek can discover a new key and must inspect the entire staged table.
+enum EventSelection {
+    Entities(BTreeSet<Iid>),
+    Table,
+}
+
+impl EventSelection {
+    fn contains(&self, iid: Iid) -> bool {
+        match self {
+            Self::Entities(entities) => entities.contains(&iid),
+            Self::Table => true,
+        }
+    }
+}
+
+impl ReadSet {
+    fn event_selection(&self, touched: &BTreeSet<ReadKey>) -> BTreeMap<TableRef, EventSelection> {
+        let mut selected = BTreeMap::new();
+        for key in touched {
+            let (table, iid) = match key {
+                ReadKey::Point { table, iid } => (table.clone(), *iid),
+                ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => {
+                    selected.insert(table.clone(), EventSelection::Table);
+                    continue;
+                }
+                ReadKey::Receipt { anchor, namespace, key } => {
+                    let Some(receipt) = self.receipts.get(&(*anchor, *namespace, key.clone())) else { continue };
+                    (receipts_table(), receipt.iid)
+                }
+                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
+                | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => continue,
+            };
+            if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
+                ids.insert(iid);
+            }
+        }
+        selected
+    }
+}
+
 impl ReadSet {
     /// Returns true iff this read set carries at most the single receipt `(anchor, namespace, key)`.
     pub fn receipts_match_only(
@@ -597,14 +638,8 @@ impl ReadSet {
         if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {
             return Ok(touched);
         }
-        let named: BTreeSet<TableRef> = touched.iter().filter_map(|key| match key {
-            ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
-            ReadKey::Receipt { .. } => Some(receipts_table()),
-            ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
-            | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => None,
-        }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
-        for table in named {
+        for (table, selection) in self.event_selection(&touched) {
             let mut held = Some(Vec::new());
             for write in staged {
                 let Some(written) = write.tables().get(&table) else { continue };
@@ -612,7 +647,8 @@ impl ReadSet {
                     held = None;
                     break;
                 };
-                for row in 0..batch.len() {
+                for (row, header) in batch.headers().iter().enumerate() {
+                    if !selection.contains(header.iid) { continue; }
                     if let Some(event) = masked_stored_event(erasures, &table, batch.view().read_event_with_put_columns(row, None)?) {
                         kept.push(event);
                     }
@@ -760,4 +796,24 @@ pub(super) fn bring_forward_range(
     }
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn staged_event_selection_unions_points_and_receipts_and_widens_for_seeks() {
+    let table = receipts_table();
+    let anchor = rtdb_value::id::Place::Home;
+    let key = b"retry".to_vec();
+    let mut reads = ReadSet::new(Cut { basis: rtdb_value::coord::Cut::new([1; 16], 4), system_time: Timestamp(4) });
+    reads.receipts.insert((anchor, None, key.clone()), ReceiptRead { iid: Iid([1; 16]), events: vec![], at: Timestamp(4) });
+    let mut touched = BTreeSet::from([
+        ReadKey::Receipt { anchor, namespace: None, key },
+        ReadKey::Point { table: table.clone(), iid: Iid([2; 16]) },
+    ]);
+    let selected = reads.event_selection(&touched);
+    assert!(selected[&table].contains(Iid([1; 16])));
+    assert!(selected[&table].contains(Iid([2; 16])));
+    assert!(!selected[&table].contains(Iid([3; 16])));
+    touched.insert(ReadKey::Seek { table: table.clone(), lo: vec![], hi: vec![] });
+    assert!(reads.event_selection(&touched)[&table].contains(Iid([3; 16])));
 }

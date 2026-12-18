@@ -558,6 +558,8 @@ rule GroupCommitQueuedWrites {
     -- Preparation also reads the anchored retry key on the separate acknowledged prefix.
     -- A retry joining an in-flight key releases its prepared reads and waits for that key's settlement.
     -- A durable receipt comparison can use prepared evidence only for the same key, owner, generation and acknowledged cut.
+    -- Only matching staged entity headers need payload decoding for point and receipt histories.
+    -- A range or seek still considers every staged entity of its table.
     -- A contiguous retained history can update a prepared receipt through the acknowledged cut, excluding every later staged event.
     -- A gap above the acknowledged cut cannot invalidate the receipt interval, even when it prevents reuse at the speculative predecessor.
     -- A gap within the receipt interval, an invalidated generation or incomplete evidence requires a fresh read at the acknowledged prefix before fresh admission.
