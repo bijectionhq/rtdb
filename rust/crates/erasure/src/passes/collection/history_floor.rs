@@ -123,7 +123,7 @@ impl Reclamation<'_> {
         if records.retired_key_leases(db).await?.holds_unbounded(now) {
             return Ok(true);
         }
-        let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
+        let retirements = records.segment_retirements(db).await?;
         let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
         let Some(candidate) = certified_collection_version(
             Version(required), Version(history.collected_before), settled_lsn, archive_bound,

@@ -5068,7 +5068,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     let frontier = rtdb_reclaim_ledger::collection::segment_collection_frontier(
         Lsn(0),
         far_now,
-        retirements.into_iter().map(|(_, rec)| rec).collect(),
+        retirements,
     );
     assert_eq!(frontier, Lsn(1), "live frontier must hold honestly at Lsn(1) when S1 extent is unrecoverable");
 
@@ -5150,6 +5150,10 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     assert!(records.register_segment_lease(DATABASE, s1.id, s1.genesis.base, s1_end).await.is_err());
     assert!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments.is_empty());
 
+    records.record_outstanding_segment_drop(
+        DATABASE, uuid::Uuid::from_u128(s2.id.0), SegmentExtent::fenced(&s2.genesis, s3.genesis.predecessor_end()),
+    ).await.unwrap();
+
     // External out-of-order purge of S2 while K_{S1} is still live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
@@ -5172,7 +5176,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     }));
     // Before L_KEY expires, frontier stays at Lsn(1); after L_KEY lapses, frontier advances past S2!
     let now_before = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
-    let all_rows: Vec<_> = retirements.into_iter().map(|(_, rec)| rec).collect();
+    let all_rows: Vec<_> = retirements;
     assert_eq!(segment_collection_frontier(Lsn(0), now_before, all_rows.clone()), Lsn(1));
 
     log.set_time(1_000_000_000);
@@ -5211,7 +5215,7 @@ async fn parked_recovery_preserves_oldest_first_order_behind_older_unretired_pre
     records.record_outstanding_segment_drop(
         DATABASE,
         older_id,
-        SegmentExtent { base: 1, end: s2.genesis.base.0 - 1, begins_log: true },
+        SegmentExtent { base: 1, end: s2.genesis.base.0 - 1, begins_log: true, predecessor: None },
     ).await.unwrap();
 
     let woken = wake(&cell, &handle, sealed).await;

@@ -188,7 +188,7 @@ pub(crate) async fn walk_covered_predecessors(
                     }
                     SegmentRetirementProbe::Tombstoned { opened: None } => {
                         let barrier = Uuid::from_u128(pred_id.0);
-                        let barrier_extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                        let barrier_extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
                         records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
                         let _ = records.settle_observed_tombstone(log, pred_id, barrier_extent).await;
                         let retirements = records.segment_retirements(database).await?;
@@ -218,7 +218,7 @@ pub(crate) async fn walk_covered_predecessors(
                     }
                     SegmentRetirementProbe::Unresolved { .. } => {
                         has_unretired = true;
-                        let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                        let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
                         records.record_outstanding_segment_drop(database, Uuid::from_u128(pred_id.0), extent).await?;
                         break;
                     }
@@ -242,7 +242,7 @@ pub(crate) async fn walk_covered_predecessors(
                     }
                     SegmentRetirementProbe::Tombstoned { opened: None } => {
                         let barrier = Uuid::from_u128(parked_id.0);
-                        let barrier_extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                        let barrier_extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
                         records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
                         let _ = records.settle_observed_tombstone(log, parked_id, barrier_extent).await;
                         let retirements = records.segment_retirements(database).await?;
@@ -261,7 +261,7 @@ pub(crate) async fn walk_covered_predecessors(
                     }
                     SegmentRetirementProbe::Unresolved { .. } => {
                         has_unretired = true;
-                        let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                        let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
                         records.record_outstanding_segment_drop(database, Uuid::from_u128(parked_id.0), extent).await?;
                         break;
                     }

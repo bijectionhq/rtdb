@@ -37,11 +37,11 @@ impl<H> Standing<H> {
 }
 
 /// Judges the frames at or below `through` against the drop journal.
-pub(crate) fn frames_destroyed(through: u64, now: Witnessed, retirements: Vec<SegmentRetirement>) -> std::result::Result<(), FramesHeld> {
-    let reaches = |record: &&SegmentRetirement| record.extent.base <= through;
-    let held = if retirements.iter().filter(reaches).any(|record| record.state == SegmentRetirementState::Pending) {
+pub(crate) fn frames_destroyed(through: u64, now: Witnessed, retirements: Vec<(Uuid, SegmentRetirement)>) -> std::result::Result<(), FramesHeld> {
+    let reaches = |record: &&(Uuid, SegmentRetirement)| record.1.extent.base <= through;
+    let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state == SegmentRetirementState::Pending) {
         FramesHeld::KeyTombstone
-    } else if retirements.iter().filter(reaches).any(|record| {
+    } else if retirements.iter().filter(reaches).any(|(_, record)| {
         matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) != Verdict::Past)
     }) {
         FramesHeld::KeyLease
@@ -155,7 +155,7 @@ impl Collector {
                 LostLog::Unnamed => Err(FramesHeld::DeclaredLoss),
             });
         }
-        let retirements: Vec<_> = records.segment_retirements(member).await?.into_iter().map(|(_, record)| record).collect();
+        let retirements: Vec<_> = records.segment_retirements(member).await?;
         let closed = head.map(|head| &head.value).filter(|head| now.lower() > t_e && matches!(head, Head::Cold(..) | Head::End { .. }));
         let empty_ended = closed.is_some_and(|head| {
             matches!(

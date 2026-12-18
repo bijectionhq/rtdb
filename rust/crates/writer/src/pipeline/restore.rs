@@ -564,7 +564,7 @@ impl Forks<'_> {
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
                         base: header.base.0,
                         end: checkpoint.through.0,
-                        begins_log: false,
+                        begins_log: false, predecessor: None,
                     };
                     records.record_outstanding_segment_drop(log.database(), barrier, extent).await?;
                     let _ = records.settle_observed_tombstone(log, header.id(), extent).await?;
@@ -623,7 +623,7 @@ impl Forks<'_> {
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
                         base: header.base.0,
                         end: checkpoint.through.0,
-                        begins_log: false,
+                        begins_log: false, predecessor: None,
                     };
                     records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
                     return Err(log_anomaly(rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref())));

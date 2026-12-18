@@ -649,8 +649,9 @@ pub struct SegmentExtent {
     pub base: u64,
     pub end: u64,
     /// The segment's authenticated genesis starts this database's own log.
-    #[serde(default)]
     pub begins_log: bool,
+    /// The authenticated local link. Neither a beginning nor a link means unknown ancestry.
+    pub predecessor: Option<Uuid>,
 }
 
 impl SegmentExtent {
@@ -660,7 +661,12 @@ impl SegmentExtent {
         let begins_log = matches!(&genesis.predecessor, Predecessor::Empty | Predecessor::Root {
             basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
         });
-        Self { base: genesis.base.0, end: end.0, begins_log }
+        let predecessor = match &genesis.predecessor {
+            Predecessor::Segment { id, .. } => Some(Uuid::from_u128(id.0)),
+            Predecessor::Checkpoint(cp) if cp.db.same_database(&genesis.db) => Some(Uuid::from_u128(cp.genesis().id().0)),
+            _ => None,
+        };
+        Self { base: genesis.base.0, end: end.0, begins_log, predecessor }
     }
 }
 
@@ -725,17 +731,19 @@ enum SegmentDropRequest {
 
 pub type DropCoverage<'a> = (&'a Checkpoint, &'a dyn RootFetch);
 
+const SEGMENT_RETIREMENT_FORMAT: u8 = 2;
+
 impl SegmentRetirement {
     fn pending(extent: SegmentExtent) -> Result<Self> {
-        if extent.base == 0 || extent.end < extent.base - 1 {
+        if extent.base == 0 || extent.end < extent.base - 1 || (extent.begins_log && extent.predecessor.is_some()) {
             return Err(malformed_retirement());
         }
-        Ok(Self { format: COLLECTION_FORMAT, extent, state: SegmentRetirementState::Pending })
+        Ok(Self { format: SEGMENT_RETIREMENT_FORMAT, extent, state: SegmentRetirementState::Pending })
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
         let record: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if record.format != COLLECTION_FORMAT {
+        if record.format != SEGMENT_RETIREMENT_FORMAT {
             return Err(malformed_retirement());
         }
         Self::pending(record.extent)?;
@@ -753,6 +761,7 @@ fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
     stored.base == expected.base
         && stored.end == expected.end
         && (!stored.begins_log || expected.begins_log)
+        && (stored.predecessor.is_none() || stored.predecessor == expected.predecessor)
 }
 
 /// The first position without a gap-free covering set of settled, expired segment keys.
@@ -765,12 +774,12 @@ fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
 pub fn segment_collection_frontier(
     already_collected: logkeeper_contract::Lsn,
     now: rtdb_log::Witnessed,
-    mut retirements: Vec<SegmentRetirement>,
+    retirements: Vec<(Uuid, SegmentRetirement)>,
 ) -> logkeeper_contract::Lsn {
     let first_local_position = retirements
         .iter()
-        .filter(|record| record.extent.begins_log)
-        .map(|record| record.extent.base)
+        .filter(|(_, record)| record.extent.begins_log)
+        .map(|(_, record)| record.extent.base)
         .min();
     let start = match first_local_position {
         Some(first) => already_collected.0.max(first),
@@ -779,33 +788,26 @@ pub fn segment_collection_frontier(
     };
     let unsettled = retirements
         .iter()
-        .filter(|record| match record.state {
+        .filter(|(_, record)| match record.state {
             SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
             SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::Verdict::Past,
         })
-        .filter(|record| {
+        .filter(|(_, record)| {
             // An unsettled empty segment (`end == base - 1`) still holds an active or unexpired key
             // that can decrypt an uncommitted/rival frame at `base`, so it blocks at `base` too.
             record.extent.end >= start
                 || (record.extent.base > record.extent.end && record.extent.base >= start)
         })
-        .map(|record| record.extent.base)
+        .map(|(_, record)| record.extent.base)
         .min()
         .unwrap_or(u64::MAX);
-    retirements.sort_unstable_by_key(|record| record.extent.base);
     let mut through = start;
-    for record in retirements {
-        if !matches!(
-            record.state,
-            SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::Verdict::Past
-        ) {
-            continue;
-        }
-        if record.extent.base > through || through >= unsettled {
-            break;
-        }
-        if record.extent.base <= record.extent.end {
-            through = through.max(record.extent.end.saturating_add(1));
+    if let Some(chain) = linked_prefix(&retirements) {
+        for (_, record) in chain {
+            if !matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::Verdict::Past) {
+                break;
+            }
+            through = record.extent.end.saturating_add(1);
         }
     }
     logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
@@ -816,7 +818,7 @@ pub fn segment_collection_frontier(
 fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment) -> SegmentExtent {
     match candidate.opened() {
         Some(segment) => SegmentExtent::fenced(&segment.genesis, candidate.end()),
-        None => SegmentExtent { base: candidate.base().0, end: candidate.end().0, begins_log: false },
+        None => SegmentExtent { base: candidate.base().0, end: candidate.end().0, begins_log: false, predecessor: None },
     }
 }
 
@@ -877,6 +879,11 @@ pub fn predecessor_drop_admitted(
     db: &logkeeper_contract::DbRef,
     extent: SegmentExtent,
 ) -> bool {
+    if !segment.consistent() || !segment.db().same_database(db)
+        || extent != SegmentExtent::fenced(&segment.genesis, Lsn(extent.end))
+    {
+        return false;
+    }
     if extent.begins_log {
         return true;
     }
@@ -921,37 +928,45 @@ pub fn journal_tiles_predecessor_prefix(
     {
         return false;
     }
-    if barrier_row.extent.begins_log {
-        return true;
-    }
-    let prefix_end = barrier_base - 1;
-    let prefix = retirements.iter()
-        .filter(|(segment, record)| *segment != barrier && record.extent.end <= prefix_end)
-        .copied()
-        .collect();
-    tiled_log_deadline(prefix_end, prefix).is_some()
+    linked_prefix(retirements).is_some_and(|chain| {
+        chain.into_iter().take_while(|(_, row)| matches!(row.state, SegmentRetirementState::Settled(_)))
+            .any(|(id, _)| id == barrier)
+    })
 }
 
-/// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.
+/// Follow only authenticated links. Equal numeric spans cannot identify an empty predecessor.
+/// Removing each successor bounds the walk by the journal size, even on corrupt input.
+fn linked_prefix(rows: &[(Uuid, SegmentRetirement)]) -> Option<Vec<(Uuid, SegmentRetirement)>> {
+    let mut next = BTreeMap::new();
+    let mut ids = BTreeSet::new();
+    for &(id, row) in rows {
+        if !ids.insert(id) { return None; }
+        if !row.extent.begins_log && row.extent.predecessor.is_none() { continue; }
+        if next.insert(row.extent.predecessor, (id, row)).is_some() { return None; }
+    }
+    let mut chain = Vec::new();
+    let mut link = None;
+    let mut base = None;
+    while let Some((id, row)) = next.remove(&link) {
+        if base.is_some_and(|expected| row.extent.base != expected) { break; }
+        chain.push((id, row));
+        link = Some(id);
+        base = Some(row.extent.end.checked_add(1)?);
+    }
+    Some(chain)
+}
+
 fn tiled_log_deadline(
-    end: u64, mut retirements: Vec<(Uuid, SegmentRetirement)>,
+    end: u64, retirements: Vec<(Uuid, SegmentRetirement)>,
 ) -> Option<rtdb_log::WitnessedDeadline> {
-    retirements.sort_unstable_by_key(|(_, record)| (record.extent.base, record.extent.end, !record.extent.begins_log));
-    let first = retirements.first()?.1.extent;
-    if !first.begins_log || retirements.iter().skip(1).any(|(_, row)| row.extent.begins_log) {
-        return None;
+    let chain = linked_prefix(&retirements)?;
+    if chain.len() != retirements.len() || chain.last()?.1.extent.end != end { return None; }
+    let mut deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
+    for (_, row) in chain {
+        let SegmentRetirementState::Settled(until) = row.state else { return None };
+        deadline = deadline.max(until);
     }
-    let mut through = first.base.checked_sub(1)?;
-    let mut lease_deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
-    for (_, record) in retirements {
-        if record.extent.base != through.checked_add(1)? || record.extent.end > end || record.extent.end < through {
-            return None;
-        }
-        let SegmentRetirementState::Settled(until) = record.state else { return None };
-        through = record.extent.end;
-        lease_deadline = lease_deadline.max(until);
-    }
-    (through == end).then_some(lease_deadline)
+    Some(deadline)
 }
 
 fn segment_retirement_prefix(database: Uuid) -> String {
@@ -1246,11 +1261,11 @@ impl<'a> CollectionRecords<'a> {
             }
             let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
             let mut current = SegmentRetirement::decode(&bytes)?;
-            if current.extent.base != extent.base || current.extent.end != extent.end {
+            if !extent_matches(current.extent, extent) && !extent_matches(extent, current.extent) {
                 return Err(malformed_retirement());
             }
-            if !current.extent.begins_log && extent.begins_log {
-                current.extent.begins_log = true;
+            if current.extent != extent && extent_matches(current.extent, extent) {
+                current.extent = extent;
                 let updated_bytes = current.encode()?;
                 if matches!(self.store.replace(&key, &tag, updated_bytes.clone()).await?, ReplaceOutcome::Replaced(_)) {
                     return self.segment_retirement_state(database, segment, &updated_bytes).await;
@@ -1279,7 +1294,7 @@ impl<'a> CollectionRecords<'a> {
             if !extent_matches(current.extent, extent) {
                 return Err(malformed_retirement());
             }
-            let needs_upgrade = !current.extent.begins_log && extent.begins_log;
+            let needs_upgrade = current.extent != extent;
             let was_withdrawn = current.state == SegmentRetirementState::Withdrawn;
             if !needs_upgrade && !was_withdrawn {
                 return Ok((current, false));
@@ -1599,6 +1614,8 @@ impl<'a> CollectionRecords<'a> {
                 let effective = SegmentExtent::fenced(&described.genesis, Lsn(extent.end));
                 let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
                 if predecessor_drop_admitted(&retirements, &described, &log.db, effective) {
+                    self.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.0), effective)
+                        .await.map_err(DropCoveredError::Evidence)?;
                     return self.send_segment_drop(log, &described, effective, coverage, SegmentDropRequest::Retry).await;
                 }
             }
@@ -1710,7 +1727,7 @@ impl<'a> CollectionRecords<'a> {
             // A keeper can answer for a genesis on one pass and not on another. The journal keeps its first answer, and
             // an admitted extent outranks one known only by name.
             let extent = journalled.get(&id).copied()
-                .filter(|kept| candidate.opened().is_none() || (kept.base, kept.end) == (found.base, found.end)).unwrap_or(found);
+                .filter(|_| candidate.opened().is_none()).unwrap_or(found);
             let record = self.record_segment_drop(log.database(), id, extent).await?;
             if !matches!(record.state, SegmentRetirementState::Settled(_)) {
                 self.register_segment_drop_sender(log.database(), id, SegmentDropRequest::Terminal).await?;
@@ -2424,11 +2441,11 @@ mod tests {
         let until = rtdb_log::WitnessedDeadline::from_micros;
         let rows = |base| {
             let row = |id, extent| (Uuid::from_u128(id), SegmentRetirement {
-                format: COLLECTION_FORMAT, extent, state: SegmentRetirementState::Settled(until(5)),
+                format: SEGMENT_RETIREMENT_FORMAT, extent, state: SegmentRetirementState::Settled(until(5)),
             });
             vec![
-                row(1, SegmentExtent { base, end: 10, begins_log: false }),
-                row(2, SegmentExtent { base: 11, end: 20, begins_log: false }),
+                row(1, SegmentExtent { base, end: 10, begins_log: false, predecessor: None }),
+                row(2, SegmentExtent { base: 11, end: 20, begins_log: false, predecessor: None }),
             ]
         };
         let whole = LogKeysRetired { end: 20, lease_deadline: until(9) };
@@ -2452,7 +2469,7 @@ mod tests {
     fn a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles() {
         let until = rtdb_log::WitnessedDeadline::from_micros;
         let row = |base, end, begins_log, state| (Uuid::from_u128(u128::from(base)), SegmentRetirement {
-            format: COLLECTION_FORMAT, extent: SegmentExtent { base, end, begins_log }, state,
+            format: SEGMENT_RETIREMENT_FORMAT, extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(Uuid::from_u128(1)) }, state,
         });
         let sealed = || row(1, 10, true, SegmentRetirementState::Settled(until(5)));
         let lost = |state| row(11, 10, false, state);
@@ -2467,7 +2484,7 @@ mod tests {
         let row = |id: u128, base, end, begins_log, state| {
             (Uuid::from_u128(id), SegmentRetirement {
                 format: COLLECTION_FORMAT,
-                extent: SegmentExtent { base, end, begins_log },
+                extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(Uuid::from_u128(id - 1)) },
                 state,
             })
         };
@@ -2477,6 +2494,9 @@ mod tests {
         assert!(journal_tiles_predecessor_prefix(&[barrier, empty, initial], barrier.0, 1, 5));
         assert!(journal_tiles_predecessor_prefix(&[empty, initial], empty.0, 1, 0));
         assert_eq!(tiled_log_deadline(5, vec![empty, initial, barrier]), Some(until(20)));
+        assert!(!journal_tiles_predecessor_prefix(&[initial, barrier], barrier.0, 1, 5));
+        assert_eq!(tiled_log_deadline(5, vec![initial, barrier]), None);
+        assert_eq!(tiled_log_deadline(5, vec![initial, (Uuid::from_u128(9), empty.1), barrier]), None);
         assert!(!journal_tiles_predecessor_prefix(&[barrier, empty], barrier.0, 1, 5));
         let interrupted = row(2, 1, 0, false, SegmentRetirementState::Pending);
         assert!(!journal_tiles_predecessor_prefix(&[initial, interrupted, barrier], barrier.0, 1, 5));
@@ -2576,7 +2596,7 @@ mod tests {
             records.record_outstanding_segment_drop(
                 db,
                 Uuid::from_u128(i as u128),
-                SegmentExtent { base, end, begins_log: i == 1 },
+                SegmentExtent { base, end, begins_log: i == 1, predecessor: None },
             ).await.unwrap();
         }
         let pending = records.reconcile_segment_drops(&log).await.unwrap();
@@ -2685,7 +2705,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
-        let extent = SegmentExtent { base: 7, end: 15, begins_log: true };
+        let extent = SegmentExtent { base: 7, end: 15, begins_log: true, predecessor: None };
         let records = CollectionRecords::new(&store);
         let pending = records.record_segment_drop(db, segment, extent).await.unwrap();
         assert_eq!(pending.state, SegmentRetirementState::Pending);
@@ -2717,15 +2737,15 @@ mod tests {
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 15 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
 
-        records.record_segment_drop(db, beginnings, SegmentExtent { base: 7, end: 10, begins_log: true }).await.unwrap();
-        records.record_segment_drop(db, tail, SegmentExtent { base: 12, end: 15, begins_log: false }).await.unwrap();
+        records.record_segment_drop(db, beginnings, SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None }).await.unwrap();
+        records.record_segment_drop(db, tail, SegmentExtent { base: 12, end: 15, begins_log: false, predecessor: Some(middle) }).await.unwrap();
         let first = WitnessedDeadline::from_micros(20);
         let last = WitnessedDeadline::from_micros(40);
         records.settle_segment_drop(db, beginnings, first).await.unwrap();
         records.settle_segment_drop(db, tail, last).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
-        records.record_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
+        records.record_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false, predecessor: Some(beginnings) }).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         let SegmentDropSend::First(attempt) = records.register_segment_drop_sender(db, middle, SegmentDropRequest::Fresh).await.unwrap()
         else { panic!("the fresh attempt holds the sole sender") };
@@ -2758,7 +2778,7 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
-        let extent = SegmentExtent { base: 1, end: 1, begins_log: true };
+        let extent = SegmentExtent { base: 1, end: 1, begins_log: true, predecessor: None };
         records.record_segment_drop(db, segment, extent).await.unwrap();
         let SegmentDropSend::First(attempt) = records.register_segment_drop_sender(db, segment, SegmentDropRequest::Fresh).await.unwrap()
         else { panic!("the fresh attempt holds the sole sender") };
@@ -2779,8 +2799,8 @@ mod tests {
         let db = Uuid::from_u128(9);
         let older = Uuid::from_u128(0xff);
         let newer = Uuid::from_u128(0x01);
-        let unknown_origin = SegmentExtent { base: 1, end: 5, begins_log: false };
-        let authenticated = SegmentExtent { base: 1, end: 5, begins_log: true };
+        let unknown_origin = SegmentExtent { base: 1, end: 5, begins_log: false, predecessor: None };
+        let authenticated = SegmentExtent { base: 1, end: 5, begins_log: true, predecessor: None };
 
         let recorded = records.record_outstanding_segment_drop(db, older, unknown_origin).await.unwrap();
         assert_eq!(recorded.state, SegmentRetirementState::Pending);
@@ -2789,7 +2809,7 @@ mod tests {
         assert_eq!(records.segment_drop(db, older, authenticated).await.unwrap(), Some(SegmentRetirementState::Pending));
 
         // Recording a newer segment with a smaller UUID still lists oldest-first by extent base.
-        records.record_outstanding_segment_drop(db, newer, SegmentExtent { base: 6, end: 10, begins_log: false }).await.unwrap();
+        records.record_outstanding_segment_drop(db, newer, SegmentExtent { base: 6, end: 10, begins_log: false, predecessor: None }).await.unwrap();
         let ordered: Vec<_> = records.outstanding_segment_drops(db).await.unwrap().into_iter().map(|(id, _)| id).collect();
         assert_eq!(ordered, vec![older, newer]);
 
@@ -2797,7 +2817,7 @@ mod tests {
         let refined = records.record_segment_drop(db, older, authenticated).await.unwrap();
         assert!(refined.extent.begins_log);
         assert!(records.segment_drop(db, older, unknown_origin).await.is_err());
-        assert!(records.record_outstanding_segment_drop(db, older, SegmentExtent { base: 1, end: 6, begins_log: false }).await.is_err());
+        assert!(records.record_outstanding_segment_drop(db, older, SegmentExtent { base: 1, end: 6, begins_log: false, predecessor: None }).await.is_err());
 
         // Recording outstanding work on an already-settled row never resets its deadline or downgrades begins_log.
         let deadline = WitnessedDeadline::from_micros(50);
@@ -3305,7 +3325,7 @@ mod tests {
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 10 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
         let seg = Uuid::from_u128(20);
-        records.record_segment_drop(db, seg, SegmentExtent { base: 1, end: 10, begins_log: true }).await.unwrap();
+        records.record_segment_drop(db, seg, SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None }).await.unwrap();
         records.settle_segment_drop(db, seg, until(50)).await.unwrap();
 
         // First prepare records key lease 100.
@@ -3368,11 +3388,11 @@ mod tests {
         };
 
         let until = WitnessedDeadline::from_micros;
-        let row = |base, end, begins_log, state| SegmentRetirement {
+        let row = |base: u64, end, begins_log, state| (Uuid::from_u128(base.into()), SegmentRetirement {
             format: COLLECTION_FORMAT,
-            extent: SegmentExtent { base, end, begins_log },
+            extent: SegmentExtent { base, end, begins_log, predecessor: (base == 10).then_some(Uuid::from_u128(1)) },
             state,
-        };
+        });
 
         let w100 = witness_at(100).await;
         // Settled row at base=1 with begins_log=false MUST NOT fabricate a log start!
@@ -3409,9 +3429,9 @@ mod tests {
         let s2 = Uuid::from_u128(2);
         let rival_s2 = Uuid::from_u128(3);
         let overlapping = vec![
-            (s1, row(1, 9, true, SegmentRetirementState::Settled(until(50)))),
-            (s2, row(10, 15, false, SegmentRetirementState::Settled(until(50)))),
-            (rival_s2, row(10, 15, false, SegmentRetirementState::Pending)),
+            (s1, row(1, 9, true, SegmentRetirementState::Settled(until(50))).1),
+            (s2, row(10, 15, false, SegmentRetirementState::Settled(until(50))).1),
+            (rival_s2, row(10, 15, false, SegmentRetirementState::Pending).1),
         ];
         assert!(!journal_tiles_predecessor_prefix(&overlapping, s2, 10, 15));
     }

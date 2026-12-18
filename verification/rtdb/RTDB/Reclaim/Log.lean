@@ -259,4 +259,13 @@ theorem same_walk {pred : Nat → Option Nat} {parent head : Nat} {left right : 
 example : reaches (fun n => some (n - 1)) 1 3 [2, 1] := by simp [reaches]
 example : ¬ reaches (fun n => some (n - 1)) 1 3 [1] := by simp [reaches]
 
+/-- A settled journal path must contain each authenticated link even when no
+position distinguishes it from the next. The list excludes the head. -/
+theorem journal_cannot_skip {pred : Nat → Option Nat} {parent head : Nat}
+    {full journal : List Nat} (walk : reaches pred parent head full)
+    (tile : reaches pred parent head journal) {id : Nat} (needed : id ∈ full) :
+    id ∈ journal := by
+  rw [← same_walk walk tile]
+  exact needed
+
 end RTDB.Reclaim.Residual
