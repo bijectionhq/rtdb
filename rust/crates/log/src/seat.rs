@@ -1336,7 +1336,7 @@ pub mod test_support {
                     })))
                 }
                 AckRewrite::MismatchExpectation => {
-                    let wrong = AppendExpectation::plain_root(
+                    let wrong = AppendExpectation::for_plain_root(
                         pending.segment(),
                         pending.at(),
                         pending.last(),
