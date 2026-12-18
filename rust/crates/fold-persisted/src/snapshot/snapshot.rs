@@ -21,11 +21,35 @@ use rtdb_format::relation_types::absent_type;
 use rtdb_index::section::SectionKey;
 
 #[derive(Clone, Debug)]
+enum LayerSource {
+    /// A transaction's private overlay has no decided writes.
+    Private,
+    /// One or more contiguous decided writes coalesced into `rows`, kept in commit order for `index_overlays`.
+    Staged(Arc<[Arc<StagedWrite>]>),
+}
+
+#[derive(Clone, Debug)]
 struct LayeredTable {
     rows: Arc<LiveTable>,
-    /// A decided write carries the signed deltas it derived at its decision basis.
-    /// A transaction's private overlay does not yet have a decision.
-    write: Option<Arc<StagedWrite>>,
+    source: LayerSource,
+}
+
+impl LayeredTable {
+    fn index_overlays<'a>(
+        &'a self, key: &'a rtdb_index::section::SectionKey,
+    ) -> impl Iterator<Item = Option<&'a [rtdb_index::section::SignedEntry]>> + 'a {
+        let private = (matches!(self.source, LayerSource::Private) && self.rows.row_count() > 0).then_some(None);
+        let staged = match &self.source {
+            LayerSource::Private => &[][..],
+            LayerSource::Staged(writes) => writes.as_ref(),
+        };
+        private.into_iter().chain(
+            staged.iter().filter(move |write| {
+                write.tables().get(&key.table).is_some_and(|w| w.row_count() > 0)
+                    && !u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
+            }).map(move |write| write.index().get(key).map(Vec::as_slice)),
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -324,6 +348,11 @@ impl Snapshot {
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
 
+    /// Maximum number of staged/private layers stacked on any single table in this snapshot.
+    pub fn max_layers(&self) -> usize {
+        self.visible.layered.values().map(Vec::len).max().unwrap_or(0)
+    }
+
     pub(crate) fn overlay_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a LiveTable> {
         self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| segment.row_count() > 0)
     }
@@ -331,10 +360,7 @@ impl Snapshot {
     pub(crate) fn index_overlays<'a>(&'a self, key: &'a rtdb_index::section::SectionKey)
         -> impl Iterator<Item = Option<&'a [rtdb_index::section::SignedEntry]>> + 'a
     {
-        self.visible.layers(&key.table).filter(|layer| layer.rows.row_count() > 0 && !layer.write.as_ref().is_some_and(|write| {
-            u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
-        }))
-            .map(|layer| layer.write.as_ref().and_then(|write| write.index().get(key)).map(Vec::as_slice))
+        self.visible.layers(&key.table).flat_map(move |layer| layer.index_overlays(key))
     }
 
     pub(crate) fn admits_index_version(&self, at: u64, time: Timestamp) -> bool {
@@ -344,7 +370,7 @@ impl Snapshot {
     }
 
     pub(crate) fn private_write_basis(&self, table: &TableRef) -> Option<TransactionKey> {
-        self.visible.layers(table).next_back().filter(|layer| layer.write.is_none())?;
+        self.visible.layers(table).next_back().filter(|layer| matches!(layer.source, LayerSource::Private))?;
         self.visible.basis
     }
 
@@ -555,7 +581,7 @@ impl Snapshot {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             for (table, segment) in segments {
-                visible.layered.entry(table.clone()).or_default().push(LayeredTable { rows: Arc::clone(segment), write: None });
+                visible.layered.entry(table.clone()).or_default().push(LayeredTable { rows: Arc::clone(segment), source: LayerSource::Private });
             }
             if segments.keys().any(|table| visible.table_catalog.entry(table).is_none()) {
                 visible.table_catalog = Arc::new(visible.table_catalog.with_entries_for(segments.keys().cloned())?);
@@ -673,13 +699,16 @@ impl Snapshot {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
         next.mutate_visible(|visible| {
-            for write in staged {
+            if staged.len() == 1 {
+                let write = &staged[0];
                 if write.predecessor() != visible.basis {
                     return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
                 }
+                let source = LayerSource::Staged(Arc::from([Arc::clone(write)]));
                 for (table, segment) in write.staged_segments()? {
                     visible.layered.entry(table.clone()).or_default().push(LayeredTable {
-                        rows: Arc::clone(segment), write: Some(Arc::clone(write)),
+                        rows: Arc::clone(segment),
+                        source: source.clone(),
                     });
                 }
                 if write.registers_tables(&visible.table_catalog) {
@@ -689,8 +718,39 @@ impl Snapshot {
                 let position = u64::try_from(tx.tx_id.0)
                     .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
                 visible.staged_times.insert(position, tx.system_time);
-                visible.basis = Some(write.tx_key());
-                visible.system_time_cap = Some(write.tx_key().system_time);
+                visible.basis = Some(tx);
+                visible.system_time_cap = Some(tx.system_time);
+                return Ok(());
+            }
+            // Coalesce multi-write staged suffixes into one LiveTable per touched table,
+            // eliminating O(W) trie builds on publish and O(W) layer scans on prefetch.
+            let mut by_table: BTreeMap<&TableRef, (Vec<(&crate::live::TableWrite, Timestamp)>, Vec<Arc<StagedWrite>>)> = BTreeMap::new();
+            for write in staged {
+                if write.predecessor() != visible.basis {
+                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
+                }
+                let tx = write.tx_key();
+                let position = u64::try_from(tx.tx_id.0)
+                    .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
+                for (table, table_write) in write.tables() {
+                    let entry = by_table.entry(table).or_default();
+                    entry.0.push((table_write, tx.system_time));
+                    entry.1.push(Arc::clone(write));
+                }
+                if write.registers_tables(&visible.table_catalog) {
+                    visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
+                }
+                visible.staged_times.insert(position, tx.system_time);
+                visible.basis = Some(tx);
+                visible.system_time_cap = Some(tx.system_time);
+            }
+            for (table, (table_writes, source_writes)) in by_table {
+                let coalesced = LiveTable::new(table.clone(), rtdb_format::trie::TrieConfig::default())
+                    .append_group(&table_writes, false)?;
+                visible.layered.entry(table.clone()).or_default().push(LayeredTable {
+                    rows: Arc::new(coalesced),
+                    source: LayerSource::Staged(Arc::from(source_writes)),
+                });
             }
             Ok(())
         })?;
@@ -767,6 +827,67 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
+}
+
+#[cfg(test)]
+#[test]
+fn with_staged_coalesced_matches_sequential_staging() {
+    use crate::live::{IndexBatch, TableWrite};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_value::{id::Iid, logical::ScalarType, position::TxId, time::Interval, value::Value};
+
+    let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
+    let table = TableRef::new("app", "items");
+    let live = LiveIndex::new(None, rtdb_format::trie::TrieConfig::default());
+    let base = Snapshot::new(
+        Arc::new(TrieCatalog::default()),
+        Arc::new(TableCatalog::default()),
+        Arc::new(live),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let types = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::Binary))]);
+    let mut writes = Vec::new();
+    let mut prev = None;
+    for pos in 1..=6u64 {
+        let tx_key = TransactionKey { tx_id: TxId(pos as i64), system_time: Timestamp(pos as i64 * 10) };
+        let event = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([pos as u8; 16]),
+            system_from: tx_key.system_time,
+            valid_time: Interval::new(Timestamp(0), Timestamp(i64::MAX)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![pos as u8]))])),
+            recency: None,
+        };
+        let batch = IndexBatch::copy_events(&[event], &types, &memory).unwrap();
+        let mut tables = BTreeMap::new();
+        tables.insert(table.clone(), TableWrite::new(types.clone(), Some(batch)));
+        writes.push(Arc::new(StagedWrite::new(tx_key, prev, tables, BTreeMap::new(), Vec::new())));
+        prev = Some(tx_key);
+    }
+
+    let coalesced = base.with_staged(&writes).unwrap();
+    assert_eq!(coalesced.max_layers(), 1, "multi-write with_staged coalesces into one LiveTable layer");
+    let mut sequential = base.clone();
+    for w in &writes {
+        sequential = sequential.with_staged(std::slice::from_ref(w)).unwrap();
+    }
+    assert_eq!(sequential.max_layers(), 6);
+    assert_eq!(coalesced.tx_basis(), sequential.tx_basis());
+    assert_eq!(coalesced.relation_event_frontier(&table).unwrap(), sequential.relation_event_frontier(&table).unwrap());
+    for pos in 1..=6u8 {
+        let iid = Iid([pos; 16]);
+        let c_headers: Vec<_> = coalesced.iter_segments(&table)
+            .flat_map(|seg| seg.iid_headers(iid).unwrap().collect::<Vec<_>>())
+            .collect();
+        let s_headers: Vec<_> = sequential.iter_segments(&table)
+            .flat_map(|seg| seg.iid_headers(iid).unwrap().collect::<Vec<_>>())
+            .collect();
+        assert_eq!(c_headers, s_headers, "row visibility mismatch for iid {pos}");
+    }
 }
 
 fn project_masks(history: &DbHead, masks: Arc<LineageErasures>) -> Arc<LineageErasures> {

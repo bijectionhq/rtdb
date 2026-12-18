@@ -48,8 +48,8 @@ impl BinaryKeys {
 
         let Some(first) = batches.first() else { return Ok(true); };
         let memory = first.arrow_reservation().budget();
-        let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::new();
-        let mut pending_bytes = 0usize;
+        let total_rows: usize = batches.iter().map(|b| b.len()).sum();
+        let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::with_capacity(total_rows);
         for &batch in batches {
             let headers = batch.headers();
             // Fast path: directly index the put struct's BinaryArray `_id` column once per batch.
@@ -69,11 +69,7 @@ impl BinaryKeys {
                     let offset = union.value_offset(row);
                     if ids.is_null(offset) { return Ok(false); }
                     let bytes = ids.value(offset);
-                    let key = (Arc::<[u8]>::from(bytes), header.iid);
-                    if !self.entries.contains_key(&key) {
-                        pending_bytes = pending_bytes.saturating_add(bytes.len().saturating_add(128));
-                        pending_keys.push(key);
-                    }
+                    pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
                 }
                 continue;
             }
@@ -83,24 +79,24 @@ impl BinaryKeys {
                 let Some((field, array, offset)) = event.put_column("_id") else { continue; };
                 let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
                 let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
-                let key = (Arc::<[u8]>::from(bytes), header.iid);
-                if !self.entries.contains_key(&key) {
-                    pending_bytes = pending_bytes.saturating_add(bytes.len().saturating_add(128));
-                    pending_keys.push(key);
-                }
+                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
             }
         }
         if !pending_keys.is_empty() {
+            if self.entries.is_empty() && pending_keys.len() > 1 {
+                pending_keys.sort_unstable();
+            }
             let mut deduped_bytes = 0usize;
             let mut inserted = false;
             for key in pending_keys {
-                if self.entries.insert(key.clone(), ()).is_none() {
-                    deduped_bytes = deduped_bytes.saturating_add(key.0.len().saturating_add(128));
+                let key_len = key.0.len();
+                if self.entries.insert(key, ()).is_none() {
+                    deduped_bytes = deduped_bytes.saturating_add(key_len.saturating_add(128));
                     inserted = true;
                 }
             }
             if inserted {
-                let reserved = memory.reserve(deduped_bytes.min(pending_bytes))?;
+                let reserved = memory.reserve(deduped_bytes)?;
                 self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
                 self.reservations.push_back(reserved);
             }
@@ -405,7 +401,7 @@ impl LiveTable {
 
     /// Appends a contiguous group of writes to this table in one clone, one bulk trie insertion,
     /// one binary-key reservation, and one coalesced relation push.
-    pub(super) fn append_group(&self, writes: &[(&TableWrite, Timestamp)], pack: bool) -> Result<Self> {
+    pub(crate) fn append_group(&self, writes: &[(&TableWrite, Timestamp)], pack: bool) -> Result<Self> {
         let Some(&(first_write, first_time)) = writes.first() else {
             return Ok(self.clone());
         };
@@ -464,7 +460,10 @@ impl LiveTable {
         }
         next.relation.push_group(&incoming, pack);
         next.row_count = running_row;
-        next.trie = next.trie.add_range(&next, first_new_row, total_added)?;
+        let flat_chunks: Vec<(u32, &[EventHeader])> = next.relation.iter()
+            .map(|(start, batch)| (*start, batch.headers()))
+            .collect();
+        next.trie = next.trie.add_range(&FlatIids(&flat_chunks), first_new_row, total_added)?;
         next.lineage.append(next.row_count);
         Ok(next)
     }
@@ -631,6 +630,22 @@ impl IidReader for AppendIids<'_> {
             return self.batch.header(offset as usize).map(|header| header.iid);
         }
         self.table.iid(row)
+    }
+}
+
+/// Contiguous L1-friendly header directory used during bulk trie insertion to avoid repeated
+/// `imbl::Vector` radix-tree lookups on every leaf comparison and split.
+struct FlatIids<'a>(&'a [(u32, &'a [EventHeader])]);
+
+impl IidReader for FlatIids<'_> {
+    fn iid(&self, row: u32) -> Result<Iid> {
+        let idx = self.0.partition_point(|&(start, _)| start <= row)
+            .checked_sub(1)
+            .ok_or_else(|| invalid("Live table row has no owning batch"))?;
+        let (start, headers) = self.0[idx];
+        headers.get((row - start) as usize)
+            .map(|header| header.iid)
+            .ok_or_else(|| invalid("Live table row exceeds its owning batch"))
     }
 }
 

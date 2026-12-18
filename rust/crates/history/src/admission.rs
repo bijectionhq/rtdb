@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
+use std::sync::Arc;
 
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
@@ -140,8 +141,14 @@ impl TryFrom<proto::SchemaAdmitted> for SchemaAdmitted {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AdmittedSchemas(SchemaAdmitted);
+#[derive(Clone, Debug, Default, Eq)]
+pub struct AdmittedSchemas(Arc<SchemaAdmitted>);
+
+impl PartialEq for AdmittedSchemas {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
+    }
+}
 
 impl AdmittedSchemas {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
@@ -168,7 +175,7 @@ impl AdmittedSchemas {
 
     pub fn decode_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.is_empty() { return Ok(Self::default()); }
-        Ok(Self(SchemaAdmitted::try_decode(bytes)?))
+        Ok(Self(Arc::new(SchemaAdmitted::try_decode(bytes)?)))
     }
 
     pub fn require<S: Schema>(&self) -> Result<()> {
@@ -230,13 +237,13 @@ impl AdmittedSchemas {
     }
 
     /// The admitted schemas as their snapshot section.
-    pub fn section(&self) -> Result<Section> { Ok(Framed::encode(&self.0)?.into_untyped()) }
+    pub fn section(&self) -> Result<Section> { Ok(Framed::encode(self.0.as_ref())?.into_untyped()) }
 
     pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         inventory.require_reads(&self.0)?;
         inventory.require_reads(&admission)?;
         let mut admitted = self.clone();
-        admitted.0.0.extend(admission.0);
+        Arc::make_mut(&mut admitted.0).0.extend(admission.0);
         Ok(admitted)
     }
 }
@@ -254,7 +261,7 @@ impl Register<SchemaInventory> for AdmittedSchemas {
     fn restore(snapshot: &Section, inventory: &SchemaInventory) -> Result<Self> {
         let admitted = snapshot.decode()?;
         inventory.require_reads(&admitted)?;
-        Ok(Self(admitted))
+        Ok(Self(Arc::new(admitted)))
     }
 }
 

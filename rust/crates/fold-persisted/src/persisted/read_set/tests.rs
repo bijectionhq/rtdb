@@ -538,3 +538,73 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     any.any();
     assert_eq!(fold(&blocks, Some(StructFields::default())), any.entries(), "a block names no table, so every erase closes it");
 }
+
+#[test]
+fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness() {
+    use crate::live::{IndexBatch, StagedWrite, TableWrite};
+    use rtdb_value::position::{TransactionKey, TxId};
+
+    let memory = MemoryBudget::new(8 << 20);
+    let table = TableRef::new("app", "items");
+    let receipts = receipts_table();
+    let make_write = |pos: u64, row_iid: u8, rec_iid: u8, prev: Option<TransactionKey>| -> (ReadFootprint, StagedWrite) {
+        let tx_key = TransactionKey { tx_id: TxId(pos as i64), system_time: Timestamp(pos as i64 * 10) };
+        let data_event = put(row_iid, pos as i64 * 10, (0, i64::MAX), StructFields::from([
+            ("_id".into(), Value::Binary(vec![row_iid])),
+        ]));
+        let rec_event = put(rec_iid, pos as i64 * 10, (0, i64::MAX), StructFields::from([
+            ("_id".into(), Value::Binary(vec![rec_iid])),
+        ]));
+        let data_types = StructFields::from([("_id".into(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+        let data_batch = IndexBatch::copy_events(&[data_event], &data_types, &memory).unwrap();
+        let rec_batch = IndexBatch::copy_events(&[rec_event], &data_types, &memory).unwrap();
+        let mut tables = BTreeMap::new();
+        tables.insert(table.clone(), TableWrite::new(data_types.clone(), Some(data_batch)));
+        tables.insert(receipts.clone(), TableWrite::new(data_types, Some(rec_batch)));
+        let staged = StagedWrite::new(tx_key, prev, tables, BTreeMap::new(), Vec::new());
+        let fp = ReadFootprint::of(pos, &staged).unwrap();
+        (fp, staged)
+    };
+
+    let (fp1, w1) = make_write(1, 10, 100, None);
+    let (fp2, w2) = make_write(2, 20, 101, Some(w1.tx_key()));
+    let (fp3, w3) = make_write(3, 30, 102, Some(w2.tx_key()));
+    let mut index = FootprintIndex::default();
+    index.record(&fp1, &w1);
+    index.record(&fp2, &w2);
+    index.record(&fp3, &w3);
+    let written = [&fp2, &fp3];
+
+    // Disjoint point read + own receipt: both indexed and linear agree only receipt is touched.
+    let mut disjoint = read_at(1);
+    disjoint.points.insert((table.clone(), Iid([99; 16])), Vec::new());
+    disjoint.receipts.insert((rtdb_value::id::Place::Home, None, b"k-fresh".to_vec()), None);
+    assert_eq!(
+        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+        disjoint.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+    );
+    assert_eq!(
+        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+        Some(true),
+    );
+    assert!(index.reads_disjoint_after(&disjoint, 1, Some(Iid([199; 16]))));
+    assert!(!index.reads_disjoint_after(&disjoint, 1, Some(Iid([102; 16]))));
+
+    // Overlapping point read: both indexed and linear return None, and reads_disjoint_after is false.
+    let mut conflict = read_at(1);
+    conflict.points.insert((table.clone(), Iid([20; 16])), Vec::new());
+    assert_eq!(
+        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+        conflict.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+    );
+    assert_eq!(
+        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+        None,
+    );
+    assert!(!index.reads_disjoint_after(&conflict, 1, None));
+
+    // Pruning below position 2 preserves positions >= 2.
+    index.prune_before(2);
+    assert!(index.receipt_iid_touched_after(Iid([102; 16]), 1));
+    assert!(!index.reads_disjoint_after(&conflict, 1, None));
+}

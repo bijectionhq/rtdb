@@ -399,44 +399,47 @@ impl LiveIndex {
         // Track section coverage and accumulate per-section deltas across the group in exact apply order.
         let mut section_complete: BTreeMap<rtdb_index::section::SectionKey, bool> = BTreeMap::new();
         let mut section_deltas: BTreeMap<rtdb_index::section::SectionKey, Vec<rtdb_index::section::SignedEntry>> = BTreeMap::new();
-        let mut running_last_rows_at = self.active.last_rows_at.clone();
         let has_existing_sections = !self.active.sections.is_empty();
-        for (&staged, &at) in staged_writes.iter().zip(&positions) {
-            if has_existing_sections || !section_complete.is_empty() {
-                for (key, section) in self.active.sections.iter() {
-                    let is_complete = section_complete.get(key).copied().unwrap_or(section.complete);
-                    if is_complete
-                        && at >= key.generation
-                        && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
-                        && !staged.index.contains_key(key)
-                    {
-                        section_complete.insert(key.clone(), false);
+        let has_index_deltas = staged_writes.iter().any(|staged| !staged.index.is_empty());
+        if has_existing_sections || has_index_deltas {
+            let mut running_last_rows_at = self.active.last_rows_at.clone();
+            for (&staged, &at) in staged_writes.iter().zip(&positions) {
+                if has_existing_sections || !section_complete.is_empty() {
+                    for (key, section) in self.active.sections.iter() {
+                        let is_complete = section_complete.get(key).copied().unwrap_or(section.complete);
+                        if is_complete
+                            && at >= key.generation
+                            && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                            && !staged.index.contains_key(key)
+                        {
+                            section_complete.insert(key.clone(), false);
+                        }
+                    }
+                    for (key, complete) in section_complete.iter_mut() {
+                        if *complete
+                            && at >= key.generation
+                            && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                            && !staged.index.contains_key(key)
+                        {
+                            *complete = false;
+                        }
                     }
                 }
-                for (key, complete) in section_complete.iter_mut() {
-                    if *complete
-                        && at >= key.generation
-                        && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
-                        && !staged.index.contains_key(key)
-                    {
-                        *complete = false;
-                    }
+                for (key, delta) in &staged.index {
+                    let complete = match section_complete.get(key) {
+                        Some(&c) => c,
+                        None => match self.active.sections.get(key) {
+                            Some(section) => section.complete,
+                            None => !running_last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation),
+                        },
+                    };
+                    section_complete.insert(key.clone(), complete);
+                    section_deltas.entry(key.clone()).or_default().extend(delta.iter().cloned());
                 }
-            }
-            for (key, delta) in &staged.index {
-                let complete = match section_complete.get(key) {
-                    Some(&c) => c,
-                    None => match self.active.sections.get(key) {
-                        Some(section) => section.complete,
-                        None => !running_last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation),
-                    },
-                };
-                section_complete.insert(key.clone(), complete);
-                section_deltas.entry(key.clone()).or_default().extend(delta.iter().cloned());
-            }
-            for (table, write) in &staged.tables {
-                if write.row_count() > 0 {
-                    running_last_rows_at.insert(table.clone(), at);
+                for (table, write) in &staged.tables {
+                    if write.row_count() > 0 {
+                        running_last_rows_at.insert(table.clone(), at);
+                    }
                 }
             }
         }

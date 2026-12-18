@@ -35,6 +35,32 @@ impl ReadFootprint {
                 touch.whole = true;
                 continue;
             };
+            // Fast path: read BinaryArray `_id` column directly without allocating a cell map per row.
+            use arrow_array::Array as _;
+            let fast = batch.arrow().column_by_name("op")
+                .and_then(|col| col.as_any().downcast_ref::<arrow_array::UnionArray>())
+                .and_then(|union| {
+                    let arrow_schema::DataType::Union(fields, arrow_schema::UnionMode::Dense) = union.data_type() else { return None };
+                    let (tag, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
+                    let put = union.child(tag).as_any().downcast_ref::<arrow_array::StructArray>()?;
+                    let slot = put.fields().iter().position(|field| field.name() == "_id")?;
+                    let ids = put.column(slot).as_any().downcast_ref::<arrow_array::BinaryArray>()?;
+                    Some((union, tag, ids))
+                });
+            if let Some((union, put_tag, ids)) = fast {
+                let headers = batch.headers();
+                for (row, header) in headers.iter().enumerate() {
+                    let key = if header.op == EventOp::Put && union.type_id(row) == put_tag {
+                        let offset = union.value_offset(row);
+                        if ids.is_null(offset) { None } else { Some(ids.value(offset).to_vec()) }
+                    } else {
+                        None
+                    };
+                    let kept = touch.rows.entry(header.iid).or_default();
+                    if kept.is_none() { *kept = key; }
+                }
+                continue;
+            }
             for row in 0..batch.len() {
                 let event = batch.view().read_event_with_put_columns(row, Some(&identity))?;
                 let key = match &event.operation {
@@ -109,6 +135,317 @@ impl ReadFootprint {
             Some(None) => false,
             Some(Some(touch)) => touch.whole || touch.whole_ranges || !touch.rows.is_empty(),
         }
+    }
+}
+
+/// Monotonic O(1) conflict index over retained speculative decisions in a single generation.
+/// Records the newest position that touched each table, whole-table write, row `(table, iid)`,
+/// non-home placement, or receipt `iid`, turning `judge_preresolved` from O(N²) to O(N).
+#[derive(Default)]
+pub struct FootprintIndex {
+    everything_pos: u64,
+    non_home_pos: u64,
+    table_pos: std::collections::HashMap<TableRef, u64>,
+    whole_table_pos: std::collections::HashMap<TableRef, u64>,
+    row_pos: std::collections::HashMap<TableRef, std::collections::HashMap<Iid, u64>>,
+    row_entries: usize,
+    receipt_iid_pos: std::collections::HashMap<Iid, u64>,
+}
+
+impl FootprintIndex {
+    pub fn clear(&mut self) {
+        self.everything_pos = 0;
+        self.non_home_pos = 0;
+        self.table_pos.clear();
+        self.whole_table_pos.clear();
+        self.row_pos.clear();
+        self.row_entries = 0;
+        self.receipt_iid_pos.clear();
+    }
+
+    /// Reclaims row and receipt entries strictly older than `min_retained_pos` once the
+    /// maps grow beyond a small slack bound, keeping memory strictly bounded across long generations.
+    pub fn prune_before(&mut self, min_retained_pos: u64) {
+        const PRUNE_THRESHOLD: usize = 16_384;
+        if self.row_entries > PRUNE_THRESHOLD {
+            let mut kept = 0usize;
+            self.row_pos.retain(|_, rows| {
+                rows.retain(|_, pos| *pos >= min_retained_pos);
+                kept += rows.len();
+                !rows.is_empty()
+            });
+            self.row_entries = kept;
+        }
+        if self.receipt_iid_pos.len() > PRUNE_THRESHOLD {
+            self.receipt_iid_pos.retain(|_, pos| *pos >= min_retained_pos);
+        }
+    }
+
+    pub fn record(&mut self, footprint: &ReadFootprint, write: &crate::live::StagedWrite) {
+        let pos = footprint.position;
+        if write.tables().values().any(|tw| !tw.placement().is_home()) {
+            self.non_home_pos = self.non_home_pos.max(pos);
+        }
+        let receipts = receipts_table();
+        if let Some(ledger) = write.tables().get(&receipts) {
+            match ledger.batch() {
+                Some(batch) => {
+                    for header in batch.headers() {
+                        self.receipt_iid_pos.entry(header.iid)
+                            .and_modify(|p| *p = (*p).max(pos))
+                            .or_insert(pos);
+                    }
+                }
+                None => {
+                    self.everything_pos = self.everything_pos.max(pos);
+                }
+            }
+        }
+        let Some(tables) = &footprint.tables else {
+            self.everything_pos = self.everything_pos.max(pos);
+            return;
+        };
+        for (table, touch) in tables {
+            if touch.whole || touch.whole_ranges || !touch.rows.is_empty() {
+                if let Some(existing) = self.table_pos.get_mut(table) {
+                    *existing = (*existing).max(pos);
+                } else {
+                    self.table_pos.insert(table.clone(), pos);
+                }
+            }
+            if touch.whole {
+                if let Some(existing) = self.whole_table_pos.get_mut(table) {
+                    *existing = (*existing).max(pos);
+                } else {
+                    self.whole_table_pos.insert(table.clone(), pos);
+                }
+            }
+            if *table != receipts && !touch.rows.is_empty() {
+                let rows = if let Some(rows) = self.row_pos.get_mut(table) {
+                    rows
+                } else {
+                    self.row_pos.entry(table.clone()).or_default()
+                };
+                for &iid in touch.rows.keys() {
+                    match rows.entry(iid) {
+                        std::collections::hash_map::Entry::Occupied(mut slot) => {
+                            let p = slot.get_mut();
+                            *p = (*p).max(pos);
+                        }
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            slot.insert(pos);
+                            self.row_entries += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn has_non_home_after(&self, snapshot: u64) -> bool {
+        self.non_home_pos > snapshot
+    }
+
+    pub fn has_everything_after(&self, snapshot: u64) -> bool {
+        self.everything_pos > snapshot
+    }
+
+    pub fn receipt_iid_touched_after(&self, iid: Iid, snapshot: u64) -> bool {
+        self.everything_pos > snapshot
+            || self.receipt_iid_pos.get(&iid).is_some_and(|&pos| pos > snapshot)
+    }
+
+    /// Conservatively checks whether `self` overlaps any table or row in `other` after `snapshot`.
+    /// Used during deterministic parallel batch pre-flight to ensure every write in a parallel wave
+    /// is strictly disjoint from all earlier writes in the same wave.
+    pub fn record_at_position(&mut self, pos: u64, footprint: &ReadFootprint, write: &crate::live::StagedWrite) {
+        if write.tables().values().any(|tw| !tw.placement().is_home()) {
+            self.non_home_pos = self.non_home_pos.max(pos);
+        }
+        let receipts = receipts_table();
+        if let Some(ledger) = write.tables().get(&receipts) {
+            match ledger.batch() {
+                Some(batch) => {
+                    for header in batch.headers() {
+                        self.receipt_iid_pos.entry(header.iid)
+                            .and_modify(|p| *p = (*p).max(pos))
+                            .or_insert(pos);
+                    }
+                }
+                None => {
+                    self.everything_pos = self.everything_pos.max(pos);
+                }
+            }
+        }
+        let Some(tables) = &footprint.tables else {
+            self.everything_pos = self.everything_pos.max(pos);
+            return;
+        };
+        for (table, touch) in tables {
+            if touch.whole || touch.whole_ranges || !touch.rows.is_empty() {
+                if let Some(existing) = self.table_pos.get_mut(table) {
+                    *existing = (*existing).max(pos);
+                } else {
+                    self.table_pos.insert(table.clone(), pos);
+                }
+            }
+            if touch.whole {
+                if let Some(existing) = self.whole_table_pos.get_mut(table) {
+                    *existing = (*existing).max(pos);
+                } else {
+                    self.whole_table_pos.insert(table.clone(), pos);
+                }
+            }
+            if *table != receipts && !touch.rows.is_empty() {
+                let rows = if let Some(rows) = self.row_pos.get_mut(table) {
+                    rows
+                } else {
+                    self.row_pos.entry(table.clone()).or_default()
+                };
+                for &iid in touch.rows.keys() {
+                    match rows.entry(iid) {
+                        std::collections::hash_map::Entry::Occupied(mut slot) => {
+                            let p = slot.get_mut();
+                            *p = (*p).max(pos);
+                        }
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            slot.insert(pos);
+                            self.row_entries += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Checks whether every read in `reads` (except its own receipt) is untouched by any decision
+    /// recorded in `self` after `snapshot`. Returns `false` if any read overlaps (or if any range/seek
+    /// table was touched after `snapshot`), so the caller falls back to full per-decision verification.
+    pub fn reads_disjoint_after(&self, reads: &ReadSet, snapshot: u64, receipt_iid: Option<Iid>) -> bool {
+        if self.everything_pos > snapshot
+            || !reads.anchors.is_empty()
+            || !reads.markers.is_empty()
+            || !reads.binding_premises.is_empty()
+            || reads.batch_times.keys().any(|pos| *pos > snapshot)
+            || reads.cut_times.keys().any(|pos| *pos > snapshot)
+        {
+            return false;
+        }
+        if let Some(iid) = receipt_iid && self.receipt_iid_touched_after(iid, snapshot) {
+            return false;
+        }
+        if reads.counts.keys().chain(reads.clearance.keys()).chain(reads.clearance_seeds.keys())
+            .any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
+        {
+            return false;
+        }
+        if reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
+            return false;
+        }
+        if reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot)) {
+            return false;
+        }
+        if reads.ranges.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
+            return false;
+        }
+        if reads.seeks.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
+            return false;
+        }
+        true
+    }
+
+    fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
+        self.everything_pos > snapshot
+            || self.table_pos.get(table).is_some_and(|&pos| pos > snapshot)
+    }
+
+    fn row_touched_after(&self, table: &TableRef, iid: Iid, snapshot: u64) -> bool {
+        self.everything_pos > snapshot
+            || self.whole_table_pos.get(table).is_some_and(|&pos| pos > snapshot)
+            || self.row_pos.get(table).and_then(|rows| rows.get(&iid)).is_some_and(|&pos| pos > snapshot)
+    }
+}
+
+impl ReadSet {
+    /// Returns true iff this read set carries at most the single receipt `(anchor, namespace, key)`.
+    pub fn receipts_match_only(
+        &self,
+        anchor: rtdb_value::id::Place,
+        namespace: Option<[u8; 32]>,
+        key: &[u8],
+    ) -> bool {
+        match self.receipts.len() {
+            0 => true,
+            1 => {
+                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
+                *a == anchor && *ns == namespace && k.as_slice() == key
+            }
+            _ => false,
+        }
+    }
+
+    /// Indexed O(read_keys) variant of [`Self::only_receipt_touched`] for a single generation's
+    /// monotonically recorded [`FootprintIndex`], falling back to `written` only for ranges/seeks
+    /// whose table was actually written after `snapshot`.
+    pub fn only_receipt_touched_indexed<'a, I>(
+        &self,
+        snapshot: u64,
+        index: &FootprintIndex,
+        written: I,
+        anchor: rtdb_value::id::Place,
+        namespace: Option<[u8; 32]>,
+        key: &[u8],
+    ) -> Option<bool>
+    where
+        I: IntoIterator<Item = &'a ReadFootprint> + Clone,
+    {
+        if written.clone().into_iter().next().is_none() {
+            return Some(false);
+        }
+        if index.everything_pos > snapshot
+            || !self.anchors.is_empty()
+            || !self.markers.is_empty()
+            || !self.binding_premises.is_empty()
+            || self.batch_times.keys().any(|pos| *pos > snapshot)
+            || self.cut_times.keys().any(|pos| *pos > snapshot)
+        {
+            return None;
+        }
+        let receipt_touched = match self.receipts.len() {
+            0 => false,
+            1 => {
+                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
+                if *a != anchor || *ns != namespace || k.as_slice() != key {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
+            .any(|(table, range)| range.valid_at().is_none() || index.table_touched_after(table, snapshot))
+        {
+            return None;
+        }
+        if self.coverages.keys().any(|(table, _, _)| index.table_touched_after(table, snapshot)) {
+            return None;
+        }
+        if self.points.keys().any(|(table, iid)| index.row_touched_after(table, *iid, snapshot)) {
+            return None;
+        }
+        if self.ranges.iter().any(|((table, lo, hi), held)| {
+            index.table_touched_after(table, snapshot)
+                && written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
+        }) {
+            return None;
+        }
+        if self.seeks.iter().any(|((table, lo, hi), held)| {
+            index.table_touched_after(table, snapshot)
+                && written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
+        }) {
+            return None;
+        }
+        Some(receipt_touched)
     }
 }
 
