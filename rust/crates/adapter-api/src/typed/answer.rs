@@ -138,12 +138,10 @@ fn encode_answer<C, D>(
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
 
     let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>| {
-        let (rows, extras): (Vec<_>, Vec<_>) = rows
-            .iter()
-            .map(|(row, origin)| (row.clone(), read_extra(origin, None)))
-            .unzip();
+        let extras: Vec<_> = rows.iter().map(|(_, origin)| read_extra(origin, None)).collect();
         Ok::<_, Status>(Rows {
-            arrow_ipc: typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Rows(&extras)))?,
+            arrow_ipc: typed_rows::encode_columns(def.columns.iter(), rows.iter().map(|(row, _)| row),
+                Some(typed_rows::ReadExtras::Rows(&extras)))?,
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint: section_footprint.map(&footprint),
@@ -287,12 +285,9 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
 }
 
 fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>) -> Result<bytes::Bytes, Status> {
-    let (rows, extras): (Vec<_>, Vec<_>) = page
-        .rows
-        .iter()
-        .map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0))))
-        .unzip();
-    typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Ranked(&extras)))
+    let extras: Vec<_> = page.rows.iter().map(|((_, origin), score)| read_extra(origin, Some(score.0))).collect();
+    typed_rows::encode_columns(def.columns.iter(), page.rows.iter().map(|((row, _), _)| row),
+        Some(typed_rows::ReadExtras::Ranked(&extras)))
 }
 
 /// Decode one typed query reply under the table definition from its read page.

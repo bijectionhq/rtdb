@@ -994,7 +994,11 @@ It searches vectors exactly because it has no learned router.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
 The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes and SealedChanges.
+The Arrow encoder borrows the interned images and walks only the declared fields of that stream, without cloning schema defaults.
 The decoder concatenates streams in encounter order within each table and binds each page-relative index to the requested image shape, place and id.
+The owned group decoder counts references within that table, refuses unused images and transfers the decoded row on its last validated use.
+Earlier references still need independent owned copies.
+The untyped decoder hands those same distinct images to its caller, which owns reference validation and conversion.
 Full images retain sparse null semantics and stay separate from projections even when every column was requested.
 A hosted scan carries its table and scope's union of filter and requested fields through stored cell decoding.
 The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.

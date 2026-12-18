@@ -238,29 +238,38 @@ pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef 
 
 /// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
 pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> Result<Bytes, Status> {
-    let valid_from = rows.iter().map(|row| (row.valid != ValidTime::ALWAYS).then_some(row.valid.from));
-    encode_with_valid_from(def, rows, valid_from, extras)
+    encode_columns(def.columns.iter(), rows.iter(), extras)
 }
 
-fn encode_with_valid_from(
-    def: &TableDef, rows: &[Row], valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
+/// Feed the column builders directly from borrowed read hits or interned change images.
+pub(super) fn encode_columns<'d, 'r>(
+    declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
+    extras: Option<ReadExtras<'_>>,
+) -> Result<Bytes, Status> {
+    let valid_from = rows.clone().map(|row| (row.valid != ValidTime::ALWAYS).then_some(row.valid.from));
+    encode_with_valid_from(declared, rows, valid_from, extras)
+}
+
+fn encode_with_valid_from<'d, 'r>(
+    declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
+    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
 ) -> Result<Bytes, Status> {
     let mut fields = system_fields();
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + def.columns.len() + 3);
-    columns.push(Arc::new(rows.iter().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(rows.iter().map(|row| Some(row.place.as_slice())).collect::<BinaryArray>()));
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
+    columns.push(Arc::new(rows.clone().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
+    columns.push(Arc::new(rows.clone().map(|row| Some(row.place.as_slice())).collect::<BinaryArray>()));
     let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
-    for row in rows {
+    for row in rows.clone() {
         for unit in &row.units { units.values().append_value(unit); }
         units.append(true);
     }
     columns.push(Arc::new(units.finish()));
     columns.push(timestamps(valid_from));
-    columns.push(timestamps(rows.iter().map(|row| row.valid.to)));
-    columns.push(timestamps(rows.iter().map(|row| row.expires)));
+    columns.push(timestamps(rows.clone().map(|row| row.valid.to)));
+    columns.push(timestamps(rows.clone().map(|row| row.expires)));
     let null = Value::Null;
-    for column in &def.columns {
-        let values: Vec<&Value> = rows.iter().map(|row| row.columns.get(&column.name).unwrap_or(&null)).collect();
+    for column in declared {
+        let values: Vec<&Value> = rows.clone().map(|row| row.columns.get(&column.name).unwrap_or(&null)).collect();
         fields.push(field(&column.name, &column.ty, true));
         columns.push(build(&column.ty, &values)?);
     }
@@ -513,7 +522,7 @@ pub fn decode_submit_columnar(bytes: &[u8]) -> Result<ColumnarSubmitBatch, Statu
 
 pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
     let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
-    encode_with_valid_from(layout, &rows, valid_from.into_iter(), None)
+    encode_with_valid_from(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None)
 }
 
 /// Change streams have one canonical envelope and a distinct set of declared fields.

@@ -1107,6 +1107,7 @@ entity TypedChangeFeed {
     -- Full streams retain sparse null semantics and are distinct even from a projection naming all declared fields.
     -- Table-relative indices concatenate that table's streams in page order and must match the delivery's projection and address.
     -- The image stream contains only images referenced by the delivered prefix.
+    -- The owned group decoder refuses unreferenced images and validates each reference before copying or transferring the final use.
     -- Keys-only interests receive no images, row images carry no unit memberships, and erased versions leave no payload in any retained group.
     -- One live typed change feed: a persistent, server-side interest index per client stream and database, served
     -- where the database's writer applies. The client registers and unregisters one interest at a time and never
