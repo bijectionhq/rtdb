@@ -156,7 +156,7 @@ mod tests {
 
     fn shredded_in(evidence: &mut EraseEvidence, both: bool) {
         evidence.keyrings.insert(KeyringId { lineage: LineageId([9; 16]), keyring: [9; 16] });
-        if both { evidence.recovery_in_step.insert(evidence.keyrings_digest()); }
+        if both { evidence.recovery_in_step.insert(evidence.keyrings_digest(), 100); }
     }
 
     fn at<'a>(units: &'a BTreeSet<[u8; 32]>, evidence: &'a EraseEvidence) -> Position<'a> { Position { units, evidence } }

@@ -79,9 +79,14 @@ impl Collector {
         if evidence.audited_masks.is_empty() {
             return Ok(Standing::owed(ImagesHeld::Unaudited, entry.erase_by, now));
         }
+        if !evidence.reader_leases_expired(now.lower().0) {
+            return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
+        }
         match self.images_through(member, issuer, position, now).await? {
             Ok(through) => {
-                self.record(issuer, position, &EraseProgress::ImagesRetired { db: *member.as_bytes(), through }).await?;
+                self.record(issuer, position, &EraseProgress::ImagesRetired {
+                    db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0,
+                }).await?;
                 Ok(Standing::Settled)
             }
             Err(held) => Ok(Standing::owed(held, entry.erase_by, now)),

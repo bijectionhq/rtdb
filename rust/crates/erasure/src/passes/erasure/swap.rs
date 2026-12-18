@@ -79,7 +79,7 @@ impl PunctureIntent<'_> {
         let progress = EraseProgressRecords::new(self.marking, self.domain);
         let mut recorded = false;
         for ring in rings {
-            progress.write(self.issuer, self.position, &EraseProgress::Keyring { lineage: ring.lineage.0, keyring: ring.keyring }).await?;
+            progress.write(self.issuer, self.position, &EraseProgress::Keyring { attempt: rand_landing()?, lineage: ring.lineage.0, keyring: ring.keyring }).await?;
             recorded = true;
         }
         if recorded {

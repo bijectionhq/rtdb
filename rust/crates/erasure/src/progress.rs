@@ -51,10 +51,10 @@ pub enum EraseProgress {
     /// A pass is about to puncture leaves of the keyring `keyring` of the fork family `lineage`: recorded and
     /// published before its swap, so a pass that fails after the serving region took the swap and before the recovery
     /// region did still names the keyring.
-    Keyring { lineage: [u8; 16], keyring: [u8; 16] },
+    Keyring { attempt: [u8; 16], lineage: [u8; 16], keyring: [u8; 16] },
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
-    RecoveryInStep { keyrings: [u8; 32] },
+    RecoveryInStep { keyrings: [u8; 32], lease_until: i64 },
     /// The issuer confirmed a router's retirement after replacing its sections and purging its model.
     RouterRetired(RouterRetirement),
     /// Before rewriting, a pass records members whose reachable files may hold the erase's units.
@@ -82,7 +82,7 @@ pub enum EraseProgress {
     FramesHeld { db: [u8; 16], held: rtdb_typed::purge::FramesHeld, since_micros: i64 },
     /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
     /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
-    ImagesRetired { db: [u8; 16], through: u64 },
+    ImagesRetired { db: [u8; 16], through: u64, keyrings: [u8; 32], lower: i64 },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
@@ -112,8 +112,10 @@ pub struct EraseEvidence {
     pub judged: BTreeSet<String>,
     /// Every keyring a pass of the erase punctured or was about to: the key-home objects with a copy in each region.
     pub keyrings: BTreeSet<KeyringId>,
+    /// Even a second puncture on the same ring invalidates its old confirmation.
+    pub attempts: BTreeSet<[u8; 16]>,
     /// The keyring sets, by [`Self::keyrings_digest`], whose recovery-region copies a pass found in step.
-    pub recovery_in_step: BTreeSet<[u8; 32]>,
+    pub recovery_in_step: BTreeMap<[u8; 32], i64>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
     pub router_retirements: BTreeSet<RouterRetirement>,
     /// The owners each pass claimed to rewrite, by the pass.
@@ -133,7 +135,7 @@ pub struct EraseEvidence {
     /// What the newest review to change its finding found holding each database's frames, with that review's time.
     pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_typed::purge::FramesHeld)>,
     /// The databases that store nothing from before the erase outside their data files, with the oldest root each keeps.
-    pub retired_images: BTreeMap<[u8; 16], u64>,
+    pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// Whether any audit of the erase failed, whatever a later one found.
     pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
@@ -171,7 +173,13 @@ impl EraseEvidence {
 
     /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.
     pub fn images_retired(&self, database: Uuid) -> bool {
-        self.retired_images.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
+        self.disposed.contains_key(database.as_bytes()) || self.retired_images
+            .get(&(*database.as_bytes(), self.keyrings_digest()))
+            .is_some_and(|lower| self.reader_leases_expired(*lower))
+    }
+
+    pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
+        self.keyrings.is_empty() || self.recovery_in_step.get(&self.keyrings_digest()).is_some_and(|until| lower >= *until)
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -216,10 +224,16 @@ impl EraseEvidence {
         self.landed.is_subset(&self.judged)
     }
 
-    /// The SHA-256 digest of [`Self::keyrings`], in order: what a pass confirms the recovery region holds.
+    /// The SHA-256 digest of rings, pre-swap intents and completed puncturing passes: what a pass confirms the recovery region holds.
     pub fn keyrings_digest(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.erase.keyrings.v1");
+        hash.update(b"rtdb.erase.keyrings.v2");
+        hash.update((self.attempts.len() as u64).to_be_bytes());
+        for attempt in &self.attempts { hash.update(attempt); }
+        hash.update((self.swept_by_pass.values().filter(|work| work.punctured > 0).count() as u64).to_be_bytes());
+        for (pass, work) in &self.swept_by_pass {
+            if work.punctured > 0 { hash.update(pass); }
+        }
         hash.update((self.keyrings.len() as u64).to_be_bytes());
         for ring in &self.keyrings {
             hash.update(ring.lineage.0);
@@ -232,7 +246,7 @@ impl EraseEvidence {
     /// recovery copy of every keyring recorded so far in step. A keyring a later pass records reopens it until a pass
     /// confirms the larger set.
     pub fn recovery_settled(&self) -> bool {
-        self.keyrings.is_empty() || self.recovery_in_step.contains(&self.keyrings_digest())
+        self.keyrings.is_empty() || self.recovery_in_step.contains_key(&self.keyrings_digest())
     }
 }
 
@@ -370,8 +384,13 @@ impl<'a> EraseProgressRecords<'a> {
                     out.settled = out.settled.max(at_micros);
                     out.audited_masks.extend(family_mask_digest);
                 }
-                EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
-                EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
+                EraseProgress::Keyring { attempt, lineage, keyring } => {
+                    out.attempts.insert(attempt);
+                    out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring });
+                }
+                EraseProgress::RecoveryInStep { keyrings, lease_until } => {
+                    out.recovery_in_step.entry(keyrings).and_modify(|old| *old = (*old).max(lease_until)).or_insert(lease_until);
+                }
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
                 EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
                     out.rewrite_claims.entry(pass).or_default().extend(owners);
@@ -385,7 +404,9 @@ impl<'a> EraseProgressRecords<'a> {
                     let found = out.held_frames.entry(db).or_insert((since_micros, held));
                     *found = (*found).max((since_micros, held));
                 }
-                EraseProgress::ImagesRetired { db, through } => { out.retired_images.insert(db, through); }
+                EraseProgress::ImagesRetired { db, through: _, keyrings, lower } => {
+                    out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
+                }
                 EraseProgress::AuditFailed { .. } => out.audit_failed = true,
             }
         }
@@ -526,12 +547,12 @@ mod tests {
 
         evidence.keyrings.insert(ring(1));
         assert!(!evidence.recovery_settled(), "a punctured keyring's recovery copy is owed");
-        evidence.recovery_in_step.insert(evidence.keyrings_digest());
+        evidence.recovery_in_step.insert(evidence.keyrings_digest(), 100);
         assert!(evidence.recovery_settled());
 
         evidence.keyrings.insert(ring(2));
         assert!(!evidence.recovery_settled(), "a keyring a later pass records reopens the recovery region");
-        evidence.recovery_in_step.insert(evidence.keyrings_digest());
+        evidence.recovery_in_step.insert(evidence.keyrings_digest(), 100);
         assert!(evidence.recovery_settled());
     }
 
@@ -648,7 +669,7 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l1".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l2".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Judged { landing: "l1".into() }).await.unwrap();
-        writer.write(issuer, 7, &EraseProgress::Keyring { lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [9; 16], lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
         keys.publish().await.unwrap();
 
         let reader = EraseProgressRecords::new(units.as_ref(), "test");
@@ -663,9 +684,25 @@ mod tests {
 
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         EraseProgressRecords::new(sealing.as_ref(), "test")
-            .write(issuer, 7, &EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest() }).await.unwrap();
+            .write(issuer, 7, &EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest(), lease_until: 100 }).await.unwrap();
         keys.publish().await.unwrap();
-        assert!(reader.evidence(issuer, 7).await.unwrap().recovery_settled());
+        let recovered = reader.evidence(issuer, 7).await.unwrap();
+        assert!(recovered.recovery_settled());
+        assert!(!recovered.reader_leases_expired(99));
+        assert!(recovered.reader_leases_expired(100));
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::ImagesRetired {
+            db: *issuer.as_bytes(), through: 7, keyrings: recovered.keyrings_digest(), lower: 100,
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(reader.evidence(issuer, 7).await.unwrap().images_retired(issuer));
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [10; 16], lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        keys.publish().await.unwrap();
+        let reopened = reader.evidence(issuer, 7).await.unwrap();
+        assert!(!reopened.recovery_settled());
+        assert!(!reopened.images_retired(issuer));
     }
 
     #[tokio::test]

@@ -1089,3 +1089,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The interval between that witness and the conditional write must fit inside the margin.
 -- Audit and retry follow the previous data identity through each metadata replacement and preserve outside-subtree readers.
 -- Missing key evidence cannot stand for a positively punctured object.
+-- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with an upper-bound-plus-L_KEY deadline sampled after regional agreement.
+-- ImagesRetired for a live member covers exactly that digest and a witnessed lower bound reaching every recorded deadline for it.
+-- A later intent even on the same ring reopens this physical surface.
+-- Purged can report pending surfaces until these reviews complete and cannot then be archived as settled.

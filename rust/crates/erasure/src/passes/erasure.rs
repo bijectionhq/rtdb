@@ -1004,7 +1004,10 @@ impl Collector {
             }
         }
         crate::progress::EraseProgressRecords::new(marking, domain)
-            .write(issuer, position, &crate::progress::EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest() }).await?;
+            .write(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
+                keyrings: evidence.keyrings_digest(),
+                lease_until: rtdb_log::WitnessedDeadline::after(self.time.witness_scope().await?, rtdb_unit_store::keyrings::L_KEY)?.as_micros(),
+            }).await?;
         Ok(true)
     }
 }
