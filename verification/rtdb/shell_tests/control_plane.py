@@ -2362,7 +2362,7 @@ class ControlPlaneShellTests(ShellCase):
             shell, "the staging timer is durable before admission and the write precedes its completion",
             admission, ("\n        ".join(reversed(admission.splitlines())),),
         )
-        completion = "let staged = write(writing.clone()).await?;\n        writing.finish().await?;"
+        completion = "Ok(staged) => {\n                writing.finish().await?;"
         self.check_rejected_replacements(
             shell, "the staging timer is durable before admission and the write precedes its completion",
             completion, ("\n        ".join(reversed(completion.splitlines())),),
@@ -2387,7 +2387,7 @@ class ControlPlaneShellTests(ShellCase):
             return Err(staging_error(error));
         }
     };"""
-        transfer = "let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"
+        transfer = "let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"
         self.check_rejected_replacements(
             shell, "the upload is recorded before the provider may receive its bytes",
             f"{admission}\n    {allocation}", (f"{allocation}\n    {admission}",),
@@ -2411,7 +2411,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a drain preserves each attached upload with an unproved outcome",
-            "UploadOutcome::Pending => {}", ("UploadOutcome::Pending => self.resolve(attempt, &upload).await?,",),
+            "CancelObligation::LogicallyClosedPhysicalOwed => {}", ("CancelObligation::LogicallyClosedPhysicalOwed => self.resolve(attempt, &upload).await?,",),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
@@ -2425,7 +2425,19 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "only an open attempt may reuse an immutable unit",
-            "fork.ensure_open().await.map_err(staging_error)?;", ("",),
+            "fork.ensure_open().await.map_err(staging_error)?;", ("",), occurrences=2,
+        )
+        self.check_rejected_replacements(
+            shell, "a transfer receipt binds the handle and exact bytes after terminal evidence",
+            "&self.token == token && ", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "a drain preserves each attached upload with an unproved outcome",
+            "cursor.is_none_or(|last| **id > last)", ("true",),
+        )
+        self.check_rejected_replacements(
+            shell, "due recovery closes admission on a signed lower bound before draining",
+            "if observed.value.has_physical_obligations() {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",

@@ -1237,6 +1237,11 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
+    fn segment_key_retired<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<bool>> {
+        self.inner.segment_key_retired(db, segment)
+    }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
         self.inner.predecessor(segment)
     }
@@ -1320,6 +1325,11 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     }
     fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
         self.inner.read_sealed(segment, sealed, from, max)
+    }
+    fn segment_key_retired<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<bool>> {
+        self.inner.segment_key_retired(db, segment)
     }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
         self.inner.predecessor(segment)

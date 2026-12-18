@@ -485,6 +485,9 @@ impl HeadReads for Hooked {
 }
 
 impl SegmentReads for Hooked {
+    fn segment_key_retired<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: SegmentId) -> BoxFuture<'a, ReadResult<bool>> {
+        SegmentReads::segment_key_retired(&*self.inner, db, segment)
+    }
     fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::Stamps>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
