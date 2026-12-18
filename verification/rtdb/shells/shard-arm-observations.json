@@ -2,10 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/model.rs"
+      ],
+      "require": {
+        "selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)": "Self::Selection => None,\\s*Self::Arm\\(branch\\) => Some\\(branch\\),\\s*\\};\\s*submit\\.selection_guards\\(\\)\\.filter\\(move \\|_\\| arm\\.is_none\\(\\)\\)\\s*\\.chain\\(arm\\.into_iter\\(\\)\\.flat_map\\(move \\|branch\\| submit\\.arm_observations\\(branch\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)": "Self::Selection => None,\\s*Self::Arm\\(branch\\) => Some\\(branch\\),\\s*\\};\\s*submit\\.selection_guards\\(\\)\\.filter\\(move \\|_\\| arm\\.is_none\\(\\)\\)\\s*\\.chain\\(arm\\.into_iter\\(\\)\\.flat_map\\(move \\|branch\\| submit\\.arm_observations\\(branch\\)\\)\\)",
         "lazy opening of a round does not redeem a seal from either unused guard scope (SHARD-v2 R42)": "let guards = submit\\.selection_guards\\(\\)\\.filter\\(\\|_\\| round\\.is_none_or\\(\\|round\\| round == GuardRound::Selection\\)\\)\\s*\\.chain\\(\\[Branch::Primary, Branch::Alternative\\]\\.into_iter\\(\\)\\s*\\.filter\\(\\|branch\\| round\\.is_none_or\\(\\|round\\| round == GuardRound::Arm\\(\\*branch\\)\\)\\)\\s*\\.flat_map\\(move \\|branch\\| submit\\.arm_observations\\(branch\\)\\)\\);"
       }
     },

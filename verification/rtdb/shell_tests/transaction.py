@@ -972,7 +972,7 @@ class TransactionShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;",
+            "let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(
@@ -1618,8 +1618,8 @@ class TransactionShellTests(ShellCase):
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
-             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_time = None;",
-             "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_time = None;"),
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut clock = GroupClock::default();",
+             "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut clock = GroupClock::default();"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
              "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("a record closes the units whose marker rows it puts into the marker table",
@@ -3250,7 +3250,7 @@ class TransactionShellTests(ShellCase):
              'debit.group == group && debit.disposition == BoundDisposition::Refuse',
              ('debit.group == group', 'debit.disposition == BoundDisposition::Refuse')),
             ('capacity denials round trip through the ordered submit frame',
-             'Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
+             'Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
              'Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),',
              ('Some(original) if original == intent => return Ok(None),',)),
@@ -3316,8 +3316,8 @@ class TransactionShellTests(ShellCase):
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
              "predecessor.read_bound_rows(view, keys)?;", ("return Err(invalid_record());",)),
             ('a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)',
-             'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),',
-             ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(true),')),
+             'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(disclosure.full),',
+             ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(true),')),
             ('a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)',
              'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),',
              ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(true),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: Vec::new(),\n                full: Some(disclosure.full),')),

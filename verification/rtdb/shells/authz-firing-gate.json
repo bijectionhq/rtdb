@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
         "the retirement refusal is the recorded re-evaluate conflict": "rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"

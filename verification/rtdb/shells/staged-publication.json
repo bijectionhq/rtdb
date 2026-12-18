@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
+        "rust/crates/tx/src/adapter/fingerprint.rs"
       ],
       "require": {
         "publication fingerprints commit to the manifest and ordered submission": "Some\\(manifest\\) => Sha256::new_with_prefix\\(b\"rtdb.data.v1/publish/fingerprint\\\\0\"\\)\\s*\\.chain_update\\(manifest\\).chain_update\\(submit\\)",

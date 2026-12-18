@@ -27,7 +27,7 @@
       ],
       "require": {
         "a submit frame's time may tie its predecessor's, never fall below it": "\\|\\|\\s*previous\\.is_some_and\\(\\|last\\|\\s*time\\.0\\s*<\\s*last\\)",
-        "a refused frame must reproduce its assigned time": "let assignment = crate::transact::GrantedTime \\{\\s*request, lead: frame\\.system_time_lead, predecessor: frame\\.ordering_predecessor_time\\.map\\(Timestamp\\),\\s*\\};\\s*if assignment\\.predecessor < predecessor\\.time \\|\\| assignment\\.assigned\\(\\) != Ok\\(time\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);[\\s\\S]*?if time_assignment\\.is_none\\(\\) && expected != Ok\\(time\\.0\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);"
+        "a refused frame must reproduce its assigned time": "let assignment = crate::model::GrantedTime \\{\\s*request, lead: frame\\.system_time_lead, predecessor: frame\\.ordering_predecessor_time\\.map\\(Timestamp\\),\\s*\\};\\s*if assignment\\.predecessor < predecessor\\.time \\|\\| assignment\\.assigned\\(\\) != Ok\\(time\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);[\\s\\S]*?if time_assignment\\.is_none\\(\\) && expected != Ok\\(time\\.0\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);"
       },
       "forbid": {
         "no decoder requires a frame's time to advance strictly past its predecessor's": "system_time::advances\\("
@@ -84,10 +84,17 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/record_effect.rs"
+      ],
+      "require": {
+        "a positioned row change is after a SQL claim only by version": "position\\.map_or\\(time > cut\\.system_time, \\|position\\| position > cut\\.basis\\.position\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a positioned row change is after a SQL claim only by version": "position\\.map_or\\(time > cut\\.system_time, \\|position\\| position > cut\\.basis\\.position\\(\\)\\)",
         "the SQL claim tests an erase by its recorded version too": "matches!\\(event\\.operation, StoredOperation::Erase\\) && written_after\\(event_version\\(event\\), event\\.system_from, at\\)"
       }
     },
@@ -105,15 +112,15 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::transact::db_writer::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), committed,"
+        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::record_effect::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), committed,"
       }
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/db_writer.rs"
+        "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
-        "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: Cut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"
+        "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: TimedCut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"
       }
     },
     {

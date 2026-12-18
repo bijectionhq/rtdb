@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
         "a table every branch writes with a range constraint, and a grouped bound no equality narrows, is the whole table, which the writer must clear (SHARD-v2 R45)": "if !definition\\.constraints\\.is_empty\\(\\) && visibility\\.require\\(governed, None\\)\\.is_err\\(\\) \\{",
@@ -282,7 +282,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
         "an unticketed dedicated submit reaches the same ordering check": "pub fn turn\\(&self\\) -> Option<&rtdb_typed::reservation::Turn> \\{\\s*self\\.adapter\\.as_ref\\(\\)\\.map\\(\\|adapter\\| &adapter\\.turn\\)\\s*\\}"
@@ -424,7 +424,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
         "only the keyed order conversion makes an undone reservation indeterminate (F1)": "fn reservation_order_refusal\\(error: Anomaly\\) -> Anomaly \\{\\s*if error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::CutUndone\\)\\) \\{\\s*error\\.with_prior_use_unknown\\(\\)\\s*\\} else \\{\\s*error\\s*\\}\\s*\\}"

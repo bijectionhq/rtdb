@@ -64,10 +64,17 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
-        "a request's fence lineage is its bound actor's lineage of the submitted name": "pub fn fence_namespace\\(&self\\) -> Option<rtdb_typed::fence::FenceNamespace> \\{\\s*let adapter = self\\.adapter\\.as_ref\\(\\)\\?;\\s*adapter\\.submit\\.fence_namespace\\(adapter\\.fence_actor\\?\\)",
+        "a request's fence lineage is its bound actor's lineage of the submitted name": "pub fn fence_namespace\\(&self\\) -> Option<FenceNamespace> \\{\\s*let adapter = self\\.adapter\\.as_ref\\(\\)\\?;\\s*adapter\\.submit\\.fence_namespace\\(adapter\\.fence_actor\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/family/request.rs"
+      ],
+      "require": {
         "a named lineage never orders without its authenticated actor": "Some\\(\\(Some\\(actor\\), name\\)\\) => bind_fence_lineage\\(payload, actor, name\\),\\s*Some\\(\\(None, _\\)\\) => return Err\\(",
         "a decoded request restores the actor that travelled beside its lineage name": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name;\\s*submission\\.fence_actor = actor;",
         "the canonical request carries the whole actor beside the lineage name": "\\[FENCE_LINEAGE_CANONICAL, &actor\\.digest\\(\\), &\\[name\\.len\\(\\) as u8\\], name, &payload\\]\\.concat\\(\\)[\\s\\S]*?let \\(actor, named\\) = named\\.split_first_chunk::<32>\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;"
@@ -96,6 +103,8 @@
         "rust/crates/adapter-server/src/protocol/fences.rs",
         "rust/crates/writer/src/pipeline/fences.rs",
         "rust/crates/tx/src/transact.rs",
+        "rust/crates/tx/src/model.rs",
+        "rust/crates/tx/src/family/request.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],

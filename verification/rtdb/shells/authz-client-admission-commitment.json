@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx/src/model.rs"
       ],
       "require": {
-        "the canonical request commits the versioned payload as a digest": "(?s)Self::Payload\\(tag\\) => tag\\.commitment\\(\\),.*?match self\\.client_admission_digest\\(\\) \\{\\s*Some\\(tag\\) => \\[CLIENT_ADMISSION_CANONICAL, &tag, &payload\\]\\.concat\\(\\)"
+        "a live client admission payload hashes to its commitment digest": "Self::Payload\\(tag\\) => tag\\.commitment\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/family/request.rs"
+      ],
+      "require": {
+        "the canonical request commits the versioned payload as a digest": "match self\\.client_admission_digest\\(\\) \\{\\s*Some\\(tag\\) => \\[CLIENT_ADMISSION_CANONICAL, &tag, &payload\\]\\.concat\\(\\)"
       }
     },
     {

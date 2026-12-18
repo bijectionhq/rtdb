@@ -597,7 +597,7 @@ class HistoryShellTests(ShellCase):
              "Some(through) => committed_prefix(positions, issuer, through, retired)?,",
              ("Some(_) => positions,",)),
             ("the cell's purge takes the same masking register as hosted admission",
-             ".with_masking_marks(opener.masking_marks().cloned())", ("",)),
+             ".with_masking_marks(floor.masking_marks().cloned())", ("",)),
             ("the purge keeps a due while a prepared suffix awaits publication",
              "Ok(_) if prepared => return Err", ("Ok(_) if false => return Err",)),
         ):
@@ -1476,7 +1476,7 @@ class HistoryShellTests(ShellCase):
              "let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event_after(event, basis));",
              "let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event.system_from > after);"),
             ("a typed witness emits commits after its cut by version",
-             "let committed = |event: &StoredEvent| crate::transact::db_writer::event_after(event, after);",
+             "let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);",
              "let committed = |event: &StoredEvent| event.system_from > after.system_time;"),
             ("positioned guard events use the transaction version in the cut comparison",
              "written_after(event_version(event), event.system_from, cut)\n}",

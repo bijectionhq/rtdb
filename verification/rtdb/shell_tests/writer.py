@@ -963,7 +963,7 @@ class WriterShellTests(ShellCase):
             (drive, "flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))",
              "flight.front().map(|batch| (batch.writer_epoch.epoch, batch.through))"),
             (drive, "let claimed = submitted(&flight);", "let claimed = None;"),
-            (drive, "FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);", ""),
+            (drive, "FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());", ""),
             (drive, "FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));", ""),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "FrontierEvent::Unknown.report(database, claimed);", "FrontierEvent::Rewound.report(database, None);"),
@@ -1159,7 +1159,7 @@ class WriterShellTests(ShellCase):
              "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => true,",
              "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => false,"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
-             "prepared.durable.cut() != self.database.durable_transactions().cut()", "false"),
+             "prepared.durable.cut() != durable_cut", "false"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
              "decisions.push(GroupDecision::Missed(None));", "break;"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
@@ -1197,7 +1197,7 @@ class WriterShellTests(ShellCase):
              "let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;",
              "let mut stale = touched;"),
             ("the same contiguous decisions provide their footprints and events, across acknowledgement",
-             "self.retained_interval(mark, self.predecessor().basis.position())", "self.retained_interval(mark, self.durable.cut().basis.position())"),
+             "self.conflicts.retained_interval(mark, self.predecessor().basis.position())", "self.conflicts.retained_interval(mark, self.durable.cut().basis.position())"),
             ("replacing the representation of the acknowledged prefix preserves the snapshot generation",
              "self.durable.rebase(head)", "self.next_generation(); self.durable.rebase(head)"),
             ("a new range or seek identity needs the retained snapshot point history",
@@ -1213,7 +1213,7 @@ class WriterShellTests(ShellCase):
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
              "if !positions.eq((mark.position..through).map(|previous| previous + 1)) {", "if false {"),
             ("every staged decision records what it wrote",
-             "        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });\n", ""),
+             "        self.written.push_back(WrittenDecision { footprint, write, bytes });\n", ""),
             ("the installed candidate follows every decided position and fits the available staging room",
              "if write.retained_batch_bytes() > staging_room { return Ok(None); }", ""),
             ("the installed candidate follows every decided position and fits the available staging room",
@@ -1225,8 +1225,8 @@ class WriterShellTests(ShellCase):
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "self.end_generation_and_withdraw_from(0)",
              "Vec::new()"),
-            ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
-             "incarnation: uuid::Uuid::new_v4().into_bytes(), generation: 0", "incarnation: [0; 16], generation: 0"),
+            ("a fresh conflict window starts at generation zero in a fresh random incarnation",
+             "incarnation: uuid::Uuid::new_v4().into_bytes(),\n                generation: 0,", "incarnation: [0; 16],\n                generation: 0,"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
              "if range.valid_at().is_none() || written.iter()", "if written.iter()"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
@@ -1562,7 +1562,7 @@ class WriterShellTests(ShellCase):
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
              "entry.position >= position) {\n            let entry = self.in_flight.pop_back()", "entry.position > position) {\n            let entry = self.in_flight.pop_back()"),
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "self.deciding.remove(&entry.key);\n            dropped.push(entry.key);", "dropped.push(entry.key);"),
+             "self.conflicts.retire_deciding(&entry.key);\n            dropped.push(entry.key);", "dropped.push(entry.key);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1827,7 +1827,7 @@ class WriterShellTests(ShellCase):
     def test_followed_runtime_services_do_not_expose_type_erasure(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
-            "pub struct FollowedServices {", ("pub struct FollowedServices { pub writer: Box<dyn std::any::Any>,",),
+            "pub use crate::pipeline::FollowedServices;", ("pub use crate::pipeline::FollowedServices;\npub struct Leak(Box<dyn std::any::Any>);",),
         )
 
     def test_database_runtime_authentication_and_fork_dispatch(self):

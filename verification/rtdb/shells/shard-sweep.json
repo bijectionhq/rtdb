@@ -14,7 +14,15 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)": "derive_write\\(&write,\\s*cut\\.basis\\.position\\(\\),\\s*histories,\\s*base,\\s*&mut\\s+meta,\\s*text_erase,\\s*publication,\\s*Some\\(&mut automatic_expiries\\)\\)\\?;"
+        "every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)": "settle_write\\(&write,\\s*cut\\.basis\\.position\\(\\),\\s*histories,\\s*base,\\s*&mut\\s+meta,\\s*text_erase,\\s*publication,\\s*Some\\(&mut automatic_expiries\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/index_settlement.rs"
+      ],
+      "require": {
+        "index settlement forwards automatic-expiry derivation to typed_derive::derive_write (SHARD-v2 R69)": "typed_derive::derive_write\\(\\s*write,\\s*at,\\s*histories,\\s*base,\\s*meta,\\s*&routers,\\s*text_erase,\\s*text_publication,\\s*automatic_expiries,?\\s*\\)\\?;"
       }
     },
     {

@@ -41,7 +41,7 @@
         "rust/crates/tx/src/adapter/frame.rs"
       ],
       "require": {
-        "capacity denials round trip through the ordered submit frame": "Outcome::CapacityRefused\\(crate::transact::adapter_refusal\\(cause\\)\\?\\)"
+        "capacity denials round trip through the ordered submit frame": "Outcome::CapacityRefused\\(crate::family::refusal::adapter_refusal\\(cause\\)\\?\\)"
       }
     },
     {
