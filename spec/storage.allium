@@ -259,6 +259,7 @@ entity PublicationReceipt {
 -- The descendant gate measures lease age and idle expiry on its injected monotonic clock.
 -- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
 -- A family or collection register CAS retry waits with bounded jitter before rereading.
+-- A shared cache hit checks the clock under the read lock and preserves the original lease deadline.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- Wrapped generation data keys and local domain-key ciphertexts use Record envelopes bound to their exact contexts.
 -- An unwrapped generation master key may be cached for at most L_KEY from before the bucket read.

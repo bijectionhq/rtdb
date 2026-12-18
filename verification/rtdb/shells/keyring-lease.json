@@ -21,7 +21,7 @@
       ],
       "require": {
         "the lease cache rejects replies at or after their original deadline": "(?s)fn store.*?let now = self\\.cache\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);\\s*if now >= until \\{\\s*return false;\\s*\\}",
-        "a cache hit keeps the original unexpired deadline": "\\(now < \\*until\\)\\.then\\(\\|\\| \\(value\\.clone\\(\\), \\*until\\)\\)"
+        "a cache hit keeps the original unexpired deadline": "let\\s+state\\s+=\\s+self\\.state\\.read\\(\\);\\s+let\\s+\\(value,\\s+until\\)\\s+=\\s+state\\.entries\\.get\\(key\\)\\?\\.lease\\.as_ref\\(\\)\\?;\\s+\\(self\\.now\\(\\)\\s+<\\s+\\*until\\)\\.then\\(\\|\\|\\s+\\(value\\.clone\\(\\),\\s+\\*until\\)\\)"
       }
     },
     {
@@ -58,7 +58,7 @@
         "rust/crates/keys/src/keyrings/leases.rs"
       ],
       "require": {
-        "a lease slot refuses to store a lease that has already expired": "pub\\(crate\\) fn store\\(&self, value: V, until: Duration\\) -> bool \\{\\s*let mut state = self\\.cache\\.state\\.lock\\(\\);\\s*let now = self\\.cache\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);\\s*if now >= until \\{\\s*return false;\\s*\\}"
+        "a lease slot refuses to store a lease that has already expired": "pub\\(crate\\) fn store\\(&self, value: V, until: Duration\\) -> bool \\{\\s*let mut state = self\\.cache\\.state\\.write\\(\\);\\s*let now = self\\.cache\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);\\s*if now >= until \\{\\s*return false;\\s*\\}"
       }
     }
   ]

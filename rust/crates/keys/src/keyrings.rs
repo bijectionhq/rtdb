@@ -218,6 +218,9 @@ impl UnitKeyrings {
     }
 
     pub async fn range_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
+        if let Some((held, until)) = self.leases.live_cached(&seal.ring()) {
+            return Ok(held.open(&self.clock, until));
+        }
         let slot = self.leases.slot(seal.ring());
         if let Some((held, until)) = slot.live() {
             return Ok(held.open(&self.clock, until));

@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use parking_lot::Mutex;
+use parking_lot::RwLock;
 use tokio::{
     sync::{Mutex as Gate, MutexGuard, Notify},
     task::AbortHandle,
@@ -50,19 +50,19 @@ impl<K: Ord, V> State<K, V> {
 }
 
 pub(crate) struct Leases<K, V> {
-    state: Arc<Mutex<State<K, V>>>,
+    state: Arc<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
 }
 
 impl<K, V> Leases<K, V>
 where
-    K: Clone + Ord + Send + 'static,
-    V: Clone + Send + 'static,
+    K: Clone + Ord + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
 {
     pub(crate) fn new(clock: Arc<dyn LeaseClock>) -> Self {
         Self {
-            state: Arc::new(Mutex::new(State {
+            state: Arc::new(RwLock::new(State {
                 entries: BTreeMap::new(),
                 deadlines: BTreeSet::new(),
                 worker: None,
@@ -72,8 +72,16 @@ where
         }
     }
 
+    /// Read-shared fast path for an active cached lease without allocating a `Slot`, bumping user
+    /// refcounts, or taking a write lock across concurrent shards and encode workers.
+    pub(crate) fn live_cached(&self, key: &K) -> Option<(V, Duration)> {
+        let state = self.state.read();
+        let (value, until) = state.entries.get(key)?.lease.as_ref()?;
+        (self.now() < *until).then(|| (value.clone(), *until))
+    }
+
     pub(crate) fn slot(&self, key: K) -> Slot<'_, K, V> {
-        let mut state = self.state.lock();
+        let mut state = self.state.write();
         state.evict_expired(self.now());
         let entry = state.entries.entry(key.clone()).or_insert_with(|| Entry {
             gate: Arc::new(Gate::new(())),
@@ -95,7 +103,7 @@ where
 
 impl<K, V> Drop for Leases<K, V> {
     fn drop(&mut self) {
-        if let Some(worker) = self.state.lock().worker.take() {
+        if let Some(worker) = self.state.write().worker.take() {
             worker.abort();
         }
     }
@@ -109,8 +117,8 @@ pub(crate) struct Slot<'a, K: Ord, V> {
 
 impl<K, V> Slot<'_, K, V>
 where
-    K: Clone + Ord + Send + 'static,
-    V: Clone + Send + 'static,
+    K: Clone + Ord + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
 {
     pub(crate) async fn lock(&self) -> MutexGuard<'_, ()> {
         self.gate.lock().await
@@ -118,14 +126,11 @@ where
 
     /// The caller holds the slot's gate while reading or changing the lease.
     pub(crate) fn live(&self) -> Option<(V, Duration)> {
-        let state = self.cache.state.lock();
-        let (value, until) = state.entries[&self.key].lease.as_ref()?;
-        let now = self.cache.now();
-        (now < *until).then(|| (value.clone(), *until))
+        self.cache.live_cached(&self.key)
     }
 
     pub(crate) fn store(&self, value: V, until: Duration) -> bool {
-        let mut state = self.cache.state.lock();
+        let mut state = self.cache.state.write();
         let now = self.cache.now();
         state.evict_expired(now);
         if now >= until {
@@ -153,7 +158,7 @@ where
     }
 
     pub(crate) fn clear(&self) {
-        let mut state = self.cache.state.lock();
+        let mut state = self.cache.state.write();
         let entry = state.entries.get_mut(&self.key).expect("slot is held");
         if let Some((_, until)) = entry.lease.take() {
             state.deadlines.remove(&(until, self.key.clone()));
@@ -164,7 +169,7 @@ where
 
 impl<K: Ord, V> Drop for Slot<'_, K, V> {
     fn drop(&mut self) {
-        let mut state = self.cache.state.lock();
+        let mut state = self.cache.state.write();
         let entry = state.entries.get_mut(&self.key).expect("slot is held");
         entry.users -= 1;
         if entry.users == 0 && entry.lease.is_none() {
@@ -174,17 +179,17 @@ impl<K: Ord, V> Drop for Slot<'_, K, V> {
 }
 
 async fn expire<K, V>(
-    state: Weak<Mutex<State<K, V>>>,
+    state: Weak<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
 ) where
-    K: Clone + Ord + Send + 'static,
-    V: Send + 'static,
+    K: Clone + Ord + Send + Sync + 'static,
+    V: Send + Sync + 'static,
 {
     loop {
         let delay = {
             let Some(state) = state.upgrade() else { return };
-            let mut state = state.lock();
+            let mut state = state.write();
             let now = clock.now();
             state.evict_expired(now);
             let Some((until, _)) = state.deadlines.first() else {
@@ -224,12 +229,17 @@ mod tests {
             let _guard = slot.lock().await;
             assert!(slot.store(key, L_KEY + Duration::from_secs(key as u64)));
         }
-        assert_eq!(leases.state.lock().entries.len(), MAX_CACHED_KEYS);
-        assert!(!leases.state.lock().entries.contains_key(&0));
+        assert_eq!(leases.state.read().entries.len(), MAX_CACHED_KEYS);
+        assert!(!leases.state.read().entries.contains_key(&0));
+        assert_eq!(leases.live_cached(&1).map(|(v, _)| v), Some(1));
+        clock.0.store(L_KEY.as_secs() + 1, Ordering::Relaxed);
+        assert!(leases.live_cached(&1).is_none());
+        assert_eq!(leases.live_cached(&2), Some((2, L_KEY + Duration::from_secs(2))));
         clock.0.store(L_KEY.as_secs() + MAX_CACHED_KEYS as u64 + 1, Ordering::Relaxed);
+        assert!(leases.live_cached(&1).is_none());
         let slot = leases.slot(0);
         let _guard = slot.lock().await;
         assert!(slot.live().is_none());
-        assert_eq!(leases.state.lock().entries.len(), 1);
+        assert_eq!(leases.state.read().entries.len(), 1);
     }
 }
