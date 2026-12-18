@@ -75,6 +75,9 @@ impl CellLogs {
         self.keepers.replace_keepers(micros);
     }
 
+    #[cfg(test)]
+    pub(crate) fn keepers(&self) -> &KeeperCell { &self.keepers }
+
     pub fn storage(&self) -> &DatabaseOpener {
         &self.storage
     }

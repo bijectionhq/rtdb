@@ -65,8 +65,20 @@ pub(in crate::pipeline) struct Authority {
     pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
 }
 
+/// Keep the physical writer and its revocation state through the Log → Apply handoff.
+/// An epoch alone cannot identify the capability that received the answer.
+pub(in crate::pipeline) struct Accepted {
+    pub(super) batch: Acknowledged<Append>,
+    pub(super) writer: Arc<rtdb_log::seat::Seat>,
+    pub(super) stand: Arc<rtdb_log::seat::Stand>,
+}
+
+impl Accepted {
+    pub(super) fn writes(&self) -> &[Append] { self.batch.writes() }
+}
+
 pub(in crate::pipeline) struct Appended {
-    pub(super) accepted: Acknowledged<Append>,
+    pub(super) accepted: Accepted,
     pub(super) frame_digests: Vec<[u8; 32]>,
     pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
@@ -425,6 +437,11 @@ impl Authority {
         } else {
             None
         };
+        let Some(seat) = self.db_log.seat() else {
+            if let Some(ticket) = ticket { ticket.unsent(); }
+            return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
+        };
+        let sending = seat.clone();
         if batch.row_deadlines.is_some() {
             let Some(writer) = self.deadline_writer() else {
                 if let Some(ticket) = ticket { ticket.unsent(); }
@@ -435,7 +452,7 @@ impl Authority {
                 match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
                     Ok(head) => {
                         drop(ticket);
-                        batch.acknowledge(head)
+                        batch.acknowledge(head, &sending)
                     }
                     Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
                         if let Some(ticket) = ticket { ticket.unsent(); }
@@ -474,10 +491,9 @@ impl Authority {
             AppendKind::Submits => {
                 let database = self.db_log.database;
                 let through = pending.last().0;
-                let sent_seat = self.db_log.seat().map(|seat| (Arc::clone(&seat.writer), seat.stand()));
+                let mut cancel_guard = CancelUnknownGuard { stand: Some(pending.sending_stand()) };
                 let task = drive_claim(pending.complete());
                 futures::future::Either::Right(async move {
-                    let mut cancel_guard = CancelUnknownGuard { seat: sent_seat };
                     let completed = match task.await {
                         Ok(completed) => {
                             cancel_guard.settle();
@@ -502,7 +518,9 @@ impl Authority {
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),
             };
-            batch.acknowledge(observed.head)
+            sending.require_settlement(observed.authority)
+                .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
+            batch.acknowledge(observed.head, &sending)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
     }
@@ -510,21 +528,20 @@ impl Authority {
 
 /// Synchronously marks the sending stand unknown if a driven submit claim is dropped before completion,
 /// without waiting for the aborted child task to unwind asynchronously.
-struct CancelUnknownGuard {
-    seat: Option<(Arc<rtdb_log::seat::Seat>, Arc<rtdb_log::seat::Stand>)>,
+pub(super) struct CancelUnknownGuard {
+    pub(super) stand: Option<Arc<rtdb_log::seat::Stand>>,
 }
 
 impl CancelUnknownGuard {
-    fn settle(&mut self) {
-        self.seat = None;
+    pub(super) fn settle(&mut self) {
+        self.stand = None;
     }
 }
 
 impl Drop for CancelUnknownGuard {
     fn drop(&mut self) {
-        if let Some((writer, sent_stand)) = self.seat.take() {
-            sent_stand.mark_unknown();
-            writer.stand().mark_unknown();
+        if let Some(stand) = self.stand.take() {
+            stand.mark_unknown();
         }
     }
 }
@@ -555,11 +572,12 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
-    fn acknowledge(self, head: Lsn) -> std::result::Result<Appended, AppendFailed> {
+    fn acknowledge(self, head: Lsn, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
         let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
         })?;
+        let accepted = Accepted { batch: accepted, writer: Arc::clone(&seat.writer), stand: seat.stand() };
         Ok(Appended { accepted, frame_digests, restore_opening })
     }
 }
@@ -622,7 +640,7 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn publish_staged(
         &mut self,
         writer_epoch: AppendAuthority,
-        accepted: Acknowledged<Append>,
+        accepted: Accepted,
         frame_digests: Vec<[u8; 32]>,
     ) -> Result<Vec<Receipt>> {
         self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, false)
@@ -648,7 +666,7 @@ impl Writes<'_> {
     async fn publish_staged_with_evidence(
         &mut self,
         writer_epoch: AppendAuthority,
-        accepted: Acknowledged<Append>,
+        accepted: Accepted,
         frame_digests: Vec<[u8; 32]>,
         defer_full_evidence: bool,
     ) -> Result<(Vec<Receipt>, Option<super::super::cut_evidence::FullEvidenceWork>)> {
@@ -657,7 +675,21 @@ impl Writes<'_> {
         let now = || clock.as_ref().map(|clock| clock.now());
         let started = now();
         self.database.require_quarantine_clear().await?;
-        let (cut, mut writes, charges, tail) = accepted.into_parts();
+        self.database.require_live_append(writer_epoch)?;
+        let Accepted { batch, writer: sending, stand } = accepted;
+        let (cut, mut writes, charges, tail) = batch.into_parts();
+        let still_owned = |database: &WriterCore| -> Result<()> {
+            let seat = database.db_log.seat().ok_or_else(no_writer)?;
+            let current = seat.stand();
+            if !Arc::ptr_eq(&sending, &seat.writer) || !stand.is_current_authority()
+                || !(current.same_opening(&stand)
+                    || current.rolled_end(stand.segment.id).is_some_and(|end| end.0 >= cut.through))
+            {
+                return Err(no_writer());
+            }
+            database.require_live_seat()
+        };
+        still_owned(self.database)?;
         if frame_digests.len() != writes.len() {
             return Err(order_error("The acknowledged group does not index every frame"));
         }
@@ -748,6 +780,10 @@ impl Writes<'_> {
                 state.index_frame(at, exact);
             }
         }
+        if let Err(error) = still_owned(self.database) {
+            if let Some(occupant) = occupant { occupant.withdraw(); }
+            return Err(error);
+        }
         let installing = now();
         self.database.install_committed(state);
         self.database.seat.phase.reoccupy(occupant);
@@ -774,6 +810,7 @@ impl Writes<'_> {
         } else {
             None
         };
+        still_owned(self.database)?;
         let acknowledging = now();
         let state = self.database.state();
         let stream = state.stream;
@@ -1128,6 +1165,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn revoked_after_acknowledgement_preserves_the_log_but_withholds_publication() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let before = writer.state().head;
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let at = write.at;
+        let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.unwrap();
+        let seat = writer.db_log.seat().unwrap().clone();
+        drop(seat.writer.withdraw().await);
+        assert!(writer.writes().publish_staged(epoch, accepted, frame_digests).await.is_err());
+        assert_eq!(writer.state().head, before);
+        assert_eq!(cell.committed(DATABASE).await, at);
+    }
+
+    #[tokio::test]
     async fn refresh_published_advances_next_without_dropping_authority() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
@@ -1292,8 +1347,9 @@ mod tests {
         let seat = db.db_log.seat().unwrap().clone();
         assert!(!seat.stand().unknown_seen());
 
-        // Drop `Sent` synchronously (without polling to completion or yielding): the drop guard marks stand unknown immediately.
+        let actual = seat.stand();
         drop(sent);
+        assert!(actual.unknown_seen());
         assert!(seat.stand().unknown_seen());
         assert_eq!(
             seat.writer.roll(seat.segment().id, None).await,

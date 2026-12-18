@@ -207,13 +207,21 @@ impl Origin {
     /// seal it asked for, an Exact seal being the original seal of the batch holding its own frame.
     async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
         match self {
-            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(result)),
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
+                drop(reply.send(result.and_then(|receipt| {
+                    database.require_live_seat().map_err(interrupted)?;
+                    Ok(receipt)
+                })));
+            }
             Self::Typed { seal, reply, .. } => {
                 let sealed = match result {
                     Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
                     Err(error) => Err(error),
                 };
-                drop(reply.send(sealed));
+                drop(reply.send(sealed.and_then(|answer| {
+                    database.require_live_seat().map_err(interrupted)?;
+                    Ok(answer)
+                })));
             }
         }
     }
@@ -1381,6 +1389,7 @@ pub fn record_min_census_moment(
 }
 
 /// The append attempt failure that the deadline port shares with its caller.
+#[derive(Debug)]
 pub enum AttemptError {
     BeforeAppend(Anomaly),
     Local(Anomaly),

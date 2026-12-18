@@ -84,8 +84,8 @@ impl DecisionInput<'_> {
 
 /// Only an ordered challenge issued after intake closed may cover later members.
 /// A prepared challenge belongs exclusively to the request that joined it.
-#[derive(Clone, Copy)]
 struct GroupTime {
+    stand: Arc<rtdb_log::seat::Stand>,
     epoch: WriterEpoch,
     ordered: Option<rtdb_log::Witnessed>,
     census_moment: Timestamp,
@@ -96,9 +96,15 @@ impl GroupTime {
         sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
         prepared: Option<&mut Prefetched>,
     ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
-        if let Some(time) = *sample {
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        database.require_live_seat()?;
+        let stand = seat.stand();
+        if let Some(time) = sample.as_ref() {
             if time.epoch != epoch { return Err(no_writer()); }
-            if let Some(witnessed) = time.ordered {
+            if let Some(witnessed) = time.ordered
+                && stand.same_opening(&time.stand)
+                && witnessed.policy_floor().covers(seat.log.policy_floor())
+            {
                 return Ok((witnessed, time.census_moment));
             }
         }
@@ -119,12 +125,16 @@ impl GroupTime {
                 (witnessed, Some(witnessed))
             }
         };
-        let census_moment = match *sample {
+        let census_moment = match sample.as_ref() {
             Some(time) => time.census_moment.max(witnessed.upper()),
             None => database.census_moment_at(witnessed.upper()).await?,
         };
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
-        *sample = Some(Self { epoch, ordered, census_moment });
+        database.require_live_seat()?;
+        if !seat.stand().same_opening(&stand) || !witnessed.policy_floor().covers(seat.log.policy_floor()) {
+            return Err(no_writer());
+        }
+        *sample = Some(Self { stand, epoch, ordered, census_moment });
         Ok((witnessed, census_moment))
     }
 }
@@ -405,6 +415,7 @@ impl Writes<'_> {
         }
 
         let buffers = Arc::clone(&self.database.buffers);
+        let opening = self.database.db_log.seat().map(|seat| seat.stand());
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let write = if needs_erasure_admit(request) {
@@ -486,6 +497,13 @@ impl Writes<'_> {
         } else {
             self.database.census_moment_at(witnessed.upper()).await?
         };
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        self.database.require_live_seat()?;
+        if opening.is_none_or(|stand| !seat.stand().same_opening(&stand))
+            || !witnessed.policy_floor().covers(seat.log.policy_floor())
+        {
+            return Err(no_writer());
+        }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();
@@ -1192,6 +1210,9 @@ impl WriterCore {
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
             resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?.into_receipt();
         }
+        if !request.validates_only() && !resolved.receipt.replayed {
+            self.require_live_seat().map_err(interrupted)?;
+        }
         Ok(resolved)
     }
 
@@ -1431,6 +1452,13 @@ mod tests {
         assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1), None).await.is_err());
         let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch, None).await.unwrap();
         assert!(next.0.lower() > first.0.upper());
+        let seat = writer.db_log.seat().unwrap();
+        let wider = logkeeper_contract::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
+        seat.log.widen_policy_floor(wider);
+        let fresh = GroupTime::acquire(&mut group, &writer, &put(5, 5, "wider"), epoch, None).await.unwrap();
+        assert!(fresh.0.policy_floor().covers(wider));
+        seat.stand().mark_fenced();
+        assert!(GroupTime::acquire(&mut group, &writer, &put(6, 6, "revoked"), epoch, None).await.is_err());
     }
 
     #[tokio::test]

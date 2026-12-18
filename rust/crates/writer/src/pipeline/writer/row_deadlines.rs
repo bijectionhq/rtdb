@@ -613,9 +613,6 @@ pub struct DeadlineWriter {
     reporter: Option<Arc<dyn DueReporter>>,
 }
 
-impl DeadlineWriter {
-}
-
 impl Authority {
     pub(super) fn deadline_writer(&self) -> Option<DeadlineWriter> {
         Some(DeadlineWriter {
@@ -652,19 +649,6 @@ impl DeadlineAppendFailure {
     }
 }
 
-struct PrefixCancelGuard<'a> {
-    seat: &'a SeatedLog,
-    armed: bool,
-}
-
-impl Drop for PrefixCancelGuard<'_> {
-    fn drop(&mut self) {
-        if self.armed {
-            self.seat.stand().mark_unknown();
-        }
-    }
-}
-
 impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
@@ -674,30 +658,31 @@ impl DeadlineWriter {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
         let mut landed = None;
-        let mut cancel_guard = PrefixCancelGuard { seat: &self.seat, armed: false };
+        let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
             let frames = &records[group];
-            let at = match self.append_group(frame_edits, frames, kind, max_wall_us).await {
+            let at = match self.append_group(frame_edits, frames, kind, max_wall_us, &mut cancel_guard).await {
                 Ok(at) => at,
                 Err(error) => {
-                    cancel_guard.armed = false;
+                    cancel_guard.settle();
                     return Err(if landed.is_some() { error.after_prefix() } else { error });
                 }
             };
             landed = Some(at);
-            cancel_guard.armed = true;
         }
-        cancel_guard.armed = false;
+        cancel_guard.settle();
         landed.ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
     }
 
     async fn append_group(
         &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
+        cancel_guard: &mut super::append::CancelUnknownGuard,
     ) -> std::result::Result<Lsn, DeadlineAppendFailure> {
         loop {
             self.seat.writer.ready().await;
-            let segment = self.seat.segment().id;
+            let stand = self.seat.stand();
+            let segment = stand.segment.id;
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
@@ -707,17 +692,14 @@ impl DeadlineWriter {
             };
             match outcome {
                 Ok(observation) => {
+                    cancel_guard.stand = Some(stand);
                     let observed = observation.observe();
-                    if observed.authority == rtdb_log::segment_log::ObservedAuthority::HistoricalOnly {
-                        let cause = if self.seat.stand().fence_seen() || self.seat.writer.is_withdrawn() {
-                            SegmentLogError::Fenced
-                        } else {
-                            SegmentLogError::Unavailable
-                        };
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(cause)));
-                    }
+                    let current = || self.seat.require_settlement(observed.authority)
+                        .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
+                    current()?;
                     if let Some(reserved) = reserved {
-                        reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
+                        reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
+                        current()?;
                     }
                     return Ok(observed.end);
                 }
@@ -1001,8 +983,9 @@ impl ReservedRowDeadlines {
     }
 
     /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.
-    async fn settle(self) -> Result<()> {
-        settle_reservation(&self.log, Some(self.append)).await?;
+    async fn settle(self, seat: &SeatedLog) -> Result<()> {
+        settle_reservation(&self.log, Some((seat, self.append))).await?;
+        seat.require_current().map_err(super::super::segment_log_error)?;
         if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
             && let Err(error) = reporter.row_deadlines_ended(self.reported.0, &self.ended).await
         {
@@ -1017,16 +1000,23 @@ pub async fn settle(log: &DatabaseLog) -> Result<()> {
     settle_reservation(log, None).await
 }
 
-async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<RowDeadlineAppend>) -> Result<()> {
+async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog, RowDeadlineAppend)>) -> Result<()> {
     for _ in 0..8 {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        if matches!(head.value, Head::End { .. }) { return Ok(()); }
         let settled = match acknowledged {
-            Some(append) => log.settle_acknowledged_row_deadline_append(head, append).await,
+            Some((seat, append)) => {
+                seat.require_current().map_err(super::super::segment_log_error)?;
+                if head.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {
+                    return Err(rtdb_log::no_writer());
+                }
+                log.settle_acknowledged_row_deadline_append(head, append).await
+            }
+            None if matches!(head.value, Head::End { .. }) => return Ok(()),
             None => log.settle_row_deadline_append(head).await,
         };
         match settled {
-            Ok(_) | Err(WriteError::Definite(Refusal::Ended { .. })) => return Ok(()),
+            Ok(_) => return Ok(()),
+            Err(WriteError::Definite(Refusal::Ended { .. })) if acknowledged.is_none() => return Ok(()),
             Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {}
             Err(error) => return Err(rtdb_log::write_error(error)),
         }

@@ -124,7 +124,27 @@ pub struct Stand {
     acknowledged_send: Arc<Mutex<Option<Duration>>>,
 }
 
+/// Identity of one physical capability, independent of the retained read tail.
+/// A weak reference pins the allocation identity without retaining retired segments.
+#[derive(Clone)]
+pub(crate) struct Opening {
+    segment: SegmentId,
+    fence: std::sync::Weak<AtomicBool>,
+}
+
 impl Stand {
+    pub fn same_opening(&self, other: &Self) -> bool {
+        self.segment.id == other.segment.id && Arc::ptr_eq(&self.fence_seen, &other.fence_seen)
+    }
+
+    pub(crate) fn opening(&self) -> Opening {
+        Opening { segment: self.segment.id, fence: Arc::downgrade(&self.fence_seen) }
+    }
+
+    pub(crate) fn matches_opening(&self, opening: &Opening) -> bool {
+        self.segment.id == opening.segment && opening.fence.ptr_eq(&Arc::downgrade(&self.fence_seen))
+    }
+
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
     fn seated(
         segment: SegmentRef, installed_head: Option<Versioned<Head>>, tail: Vec<SegmentRef>, installed: std::time::Instant,
@@ -706,6 +726,8 @@ impl Seat {
         if let Some(authority) = &authority {
             observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite))?;
         }
+        if stand.fence_seen() || self.is_withdrawn() { return Err(Refusal::Fenced.into()); }
+        if stand.unknown_seen() { return Err(WriteError::unknown(UnknownCause::Append)); }
         let submits = match kind {
             AppendKind::Submits => NonZeroUsize::new(records.len()),
             AppendKind::Other => None,
@@ -1349,9 +1371,13 @@ pub mod test_support {
                     let _ = outcome.await?;
                     Ok(replacement)
                 }))),
-                AckRewrite::Hold(release) => Ok(pending.map_outcome(|outcome| Box::pin(async move {
+                AckRewrite::Hold(release) => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
+                    let result = outcome.await;
+                    if let Ok(appended) = &result {
+                        lock(&captured).push(appended.clone());
+                    }
                     let _ = release.await;
-                    outcome.await
+                    result
                 }))),
             }
         }

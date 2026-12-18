@@ -405,13 +405,19 @@ impl Writes<'_> {
         };
         let mut machine = SeatRecoveryMachine::new(cause, stand_flags);
         let mut step = machine.start();
+        let mut installed = None;
         let mut pending_roll_error: Option<logkeeper_contract::WriteError> = None;
         let head = loop {
             match step {
                 SeatRecoveryStep::RecoverAppend => {
                     let seat = seat.as_ref().expect("RecoverAppend requires a seat");
                     let from = from.expect("RecoverAppend requires a segment id");
-                    seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+                    let end = seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await
+                        .map_err(rtdb_log::write_error)?.ok_or_else(no_writer)?;
+                    if seat.stand().rolled_end(from) != Some(end) {
+                        return Err(no_writer());
+                    }
+                    installed = Some(end);
                     step = machine.advance(StepOutcome::AppendRecovered);
                 }
                 SeatRecoveryStep::CheckUnfenced => {
@@ -464,6 +470,11 @@ impl Writes<'_> {
                 }
             }
         };
+        let protected = installed.map_or(acknowledged, |end| end.max(acknowledged));
+        if head < protected {
+            self.withdraw_writer();
+            return Err(rtdb_log::segment_log::log_head_regressed(head, protected));
+        }
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
         if let Some(seat) = self.database.db_log.seat() {
@@ -474,11 +485,6 @@ impl Writes<'_> {
         self.database.open_automatic_expiry().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
-        if head < acknowledged {
-            // The writer acknowledged commits the log no longer holds.
-            self.withdraw_writer();
-            return Err(rtdb_log::segment_log::log_head_regressed(head, acknowledged));
-        }
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
         if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
@@ -499,6 +505,7 @@ impl Writes<'_> {
         // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
         let pipeline = self.database.write_view().new_pipeline()?;
         let (decided, next_lsn) = resume_position(stream, head, Version(pipeline.decided_through()))?;
+        self.database.require_live_append(writer_epoch)?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         writer.pipeline = pipeline;
         writer.acknowledged = head;
@@ -905,7 +912,27 @@ mod tests {
         use crate::pipeline::tests::put;
         use crate::test_support::{Cell, DATABASE};
 
-        for group2_committed in [false, true] {
+        use logkeeper_contract::KeeperId;
+
+        async fn decide(db: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<Append> {
+            let mut writes = Vec::new();
+            for request in requests {
+                let Planned::Append(mut write) = db.writes().decide_one(
+                    request, TransactionOrder::Local, &VerifiedClaims::default(), None,
+                    rtdb_tx::adapter::FreshPremises::NONE,
+                ).await.unwrap() else { panic!("expected a fresh decision") };
+                write.materialize_entry().unwrap();
+                writes.push(write);
+            }
+            writes
+        }
+
+        let (k1, k2, k3) = (KeeperId(1), KeeperId(2), KeeperId(3));
+        for (holders, fence, installed) in [
+            (vec![k1], vec![k2, k3], false),
+            (vec![k1], vec![k1, k2], true),
+            (vec![k1, k2], vec![k2, k3], true),
+        ] {
             let cell = Cell::new();
             cell.create(DATABASE).await;
             let log_a = PoolLog::over(
@@ -941,116 +968,67 @@ mod tests {
                 .unwrap();
             let epoch_a = db_a.authority().unwrap();
 
-            // Writer A sends Group 1 containing two transactions (interior position + end position).
-            let req1_interior = put(1, 1, "g1-interior");
-            let req1_end = put(2, 2, "g1-end");
-            let Planned::Append(mut w1_interior) = db_a
-                .writes()
-                .decide_one(
-                    &req1_interior,
-                    TransactionOrder::Local,
-                    &VerifiedClaims::default(),
-                    None,
-                    rtdb_tx::adapter::FreshPremises::NONE,
-                )
-                .await
-                .unwrap()
-            else {
-                panic!("expected fresh interior decision");
-            };
-            let Planned::Append(mut w1_end) = db_a
-                .writes()
-                .decide_one(
-                    &req1_end,
-                    TransactionOrder::Local,
-                    &VerifiedClaims::default(),
-                    None,
-                    rtdb_tx::adapter::FreshPremises::NONE,
-                )
-                .await
-                .unwrap()
-            else {
-                panic!("expected fresh end decision");
-            };
-            w1_interior.materialize_entry().unwrap();
-            w1_end.materialize_entry().unwrap();
-            let group1_receipts = db_a
-                .writes()
-                .commit_group(epoch_a, vec![w1_interior, w1_end])
-                .await
-                .unwrap();
-            assert_eq!(group1_receipts.len(), 2);
-            let interior_pos = group1_receipts[0].basis.position();
-            let end1_pos = group1_receipts[1].basis.position();
-            assert_eq!(end1_pos, interior_pos + 1);
-
-            // Group 2 is submitted by Writer A with an unknown answer (either absent or actually committed on keepers).
-            let req2 = put(3, 3, "g2-uncertain");
-            if group2_committed {
+            let first = [put(1, 1, "one"), put(2, 2, "two"), put(3, 3, "three")];
+            let second = [put(4, 4, "four"), put(5, 5, "five"), put(6, 6, "six")];
+            let writes = decide(&mut db_a, &first).await;
+            let receipts = db_a.writes().commit_group(epoch_a, writes).await.unwrap();
+            let two = receipts[1].basis.position();
+            let writes = decide(&mut db_a, &second).await;
+            let start = writes[0].at;
+            let origin = db_a.db_log.seat().unwrap().segment();
+            let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
+            let prepared = authority.prepare(writes, 0).await.unwrap();
+            let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
+            let expectation = logkeeper_contract::AppendExpectation::for_records(
+                origin.id, start, &packet, prepared.witness_ceiling,
+            ).unwrap();
+            if holders.len() == 2 {
                 script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
-                let err = db_a.apply_transaction(&req2).await.unwrap_err();
-                assert_eq!(err.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
-                assert_eq!(err.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
-                assert!(db_a.db_log.seat().unwrap().stand().unknown_seen());
-            } else {
-                let Planned::Append(w2) = db_a
-                    .writes()
-                    .decide_one(
-                        &req2,
-                        TransactionOrder::Local,
-                        &VerifiedClaims::default(),
-                        None,
-                        rtdb_tx::adapter::FreshPremises::NONE,
-                    )
-                    .await
-                    .unwrap()
-                else {
-                    panic!("expected fresh group 2 decision");
-                };
-                let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
-                let _prepared = authority.prepare(vec![w2], 0).await.unwrap();
-                let _ = db_a.writes().begin_write_recovery(AttemptError::MayHold(SegmentLogError::Unavailable));
             }
+            cell.logs.keepers().partition_segment(origin.id, start, holders, fence);
+            let Sending::Sent(sent) = authority.send(prepared, AppendKind::Submits).await else { panic!("claim") };
+            let Err(AppendFailed::Unknown(failed)) = sent.await else { panic!("lost suffix reply") };
+            let error = db_a.writes().append_failed(failed).await;
+            assert_eq!(error.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+            assert!(db_a.db_log.seat().unwrap().stand().unknown_seen());
             assert!(db_a.seat.phase.recovering());
 
-            // Writer B on node 2 takes over with a strictly higher epoch.
             let mut db_b = cell.writer(DATABASE, 2).await;
             let epoch_b = db_b.authority().unwrap();
             assert!(epoch_b.epoch.0 > epoch_a.epoch.0);
-
-            // Stale Writer A can no longer recover or serve under epoch A.
-            assert!(db_a.writes().recover_writer().await.is_err());
-
-            // Writer B preserves Group 1's interior and end receipts identically.
-            let b_interior = db_b.writes().tx_status(&req1_interior.key).await.unwrap();
-            let b_end = db_b.writes().tx_status(&req1_end.key).await.unwrap();
-            assert_eq!(b_interior.basis.position(), interior_pos);
-            assert_eq!(b_end.basis.position(), end1_pos);
-
-            // Group 2 settles cleanly without double apply or double settlement.
-            if group2_committed {
-                let replayed = db_b.apply_transaction(&req2).await.unwrap();
-                assert!(replayed.replayed, "committed group 2 must replay its exact receipt on B");
-                assert_eq!(replayed.basis.position(), end1_pos + 1);
-            } else {
-                assert!(db_b.writes().tx_status(&req2.key).await.is_err());
-                let fresh = db_b.apply_transaction(&req2).await.unwrap();
-                assert!(!fresh.replayed, "absent group 2 commits freshly on B");
-                assert_eq!(fresh.basis.position(), end1_pos + 1);
+            let observer = cell.logs.handle(0);
+            let recovered = expectation.recover_append(&observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
+            match recovered {
+                logkeeper_contract::AppendRecovery::Included(batch) => {
+                    assert!(installed);
+                    assert_eq!(batch.commits[1], packet[1].plain_commit);
+                    assert!(batch.path(Lsn(start.0 + 1)).is_some());
+                }
+                logkeeper_contract::AppendRecovery::Excluded { through } => {
+                    assert!(!installed);
+                    assert_eq!(through.0 + 1, start.0);
+                }
+                logkeeper_contract::AppendRecovery::Lost => panic!("no loss declared"),
             }
-
-            // A retained reader independently verifies both Group 1 interior position and Group 2.
+            assert!(db_a.writes().recover_writer().await.is_err());
+            assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
+            for (offset, request) in second.iter().enumerate() {
+                let status = db_b.writes().tx_status(&request.key).await;
+                assert_eq!(status.is_ok(), installed);
+                let receipt = db_b.apply_transaction(request).await.unwrap();
+                assert_eq!(receipt.replayed, installed);
+                assert_eq!(receipt.basis.position(), two + 2 + offset as u64);
+            }
+            let conflict = db_b.apply_transaction(&put(5, 5, "changed")).await.unwrap_err();
+            assert_eq!(conflict.code.name, "rtdb/idempotency-key");
+            db_b.flush_writer().flush().await.unwrap();
             let mut reader = cell.reader(DATABASE).await;
-            assert_eq!(reader.writes().tx_status(&req1_interior.key).await.unwrap().basis.position(), interior_pos);
-            assert_eq!(reader.writes().tx_status(&req1_end.key).await.unwrap().basis.position(), end1_pos);
-            assert_eq!(reader.writes().tx_status(&req2.key).await.unwrap().basis.position(), end1_pos + 1);
-
-            // Writer A returns on the SAME node 1 later with a strictly higher epoch (`A -> B -> A`).
-            let mut db_a2 = cell.writer(DATABASE, 1).await;
-            let epoch_a2 = db_a2.authority().unwrap();
-            assert!(epoch_a2.epoch.0 > epoch_b.epoch.0);
-            let after_return = db_a2.apply_transaction(&put(4, 4, "a-returned")).await.unwrap();
-            assert_eq!(after_return.basis.position(), end1_pos + 2);
+            assert_eq!(reader.writes().tx_status(&second[1].key).await.unwrap().basis.position(), two + 3);
+            let mut returned = cell.writer(DATABASE, 1).await;
+            assert!(returned.authority().unwrap().epoch.0 > epoch_b.epoch.0);
+            let replay = returned.apply_transaction(&second[1]).await.unwrap();
+            assert!(replay.replayed);
+            assert_eq!(replay.basis.position(), two + 3);
         }
     }
 

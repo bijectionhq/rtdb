@@ -89,7 +89,9 @@
 -- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
 -- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
 -- That round is sent after the grant's request arrived, so a caller that submits a windowed request only after an earlier commit was acknowledged or read back may use the new commit's instant as an upper bound, in keeper time, on when the earlier commit became durable.
--- The bound fails only when every keeper clock in the round runs behind, and a commit's instant never bounds that commit's own durability.
+-- Under X-7 the online bound uses the verified round and the active per-answer policy floor.
+-- A grant strictly below a cutoff therefore bounds the earlier observed sync strictly below that cutoff.
+-- Equality does not suffice, and a commit's instant never bounds that commit's own durability.
 -- A grant without a seed round gives no such bound: a successor can recover a frame that one slow keeper stored under its ceiling and that no second clock accepted.
 -- A decision takes its time floor from its grant and the committed predecessor.
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
@@ -197,6 +199,13 @@ rule ReleaseAbandonedPublication {
 -- If an attempted lease decision first reaches the deadline, an ordered time record establishes lapse while leaving the root and stock held.
 -- A keeper observation alone cannot establish lapse.
 -- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.
+-- Before returning to service the recovered head must cover both the installed predecessor end and the acknowledged prefix.
+-- Replay installs the authenticated frames and compares the full receipt namespace, key and body before admitting a fresh decision on a proven miss.
+-- Repair implies neither a reply nor a clock sample from the original append.
+-- A verified stale group still folds its contiguous historical witness, but grants no right to settle a reservation or publish a receipt.
+-- A claim dropped before the first poll revokes the actual sending opening synchronously.
+-- Publication binds the acknowledgement to the sending seat through application and evidence persistence.
+-- After asynchronous settlement, projection or sealing the writer withholds a success on local revocation and preserves the durable outcome for retry.
 -- A definite fence or authorization refusal withdraws the writer and returns its typed refusal without marking the outcome unknown.
 -- A refusal is definite only when the log holds none of the batch.
 -- A fence, authorization, cutoff, expiry, capacity, rejected, wrong-end or unbound outcome of a later group after an earlier verified group leaves the batch possibly held: only the contiguous verified prefix folds, no later verified group can fill an unresolved hole, carried pending witnesses on the unverified suffix stay preserved, and the writer withdraws or recovers while answering every write of the batch unknown (MAY_HAVE_APPLIED, resolve first) with the failure as its cause.

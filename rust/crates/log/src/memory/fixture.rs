@@ -26,6 +26,14 @@ pub struct KeeperCell {
     shared: Arc<CellShared>,
 }
 
+struct Partition {
+    at: logkeeper_contract::Lsn,
+    append: Vec<KeeperId>,
+    fence: Vec<KeeperId>,
+}
+
+type Partitions = Arc<Mutex<HashMap<logkeeper_contract::SegmentId, Partition>>>;
+
 struct CellShared {
     keepers: KeeperSet,
     ports: KeeperPorts,
@@ -37,6 +45,7 @@ struct CellShared {
     clocks: Mutex<CellClocks>,
     registers: Arc<logkeeper::MemoryRegisters>,
     segment_keys: Arc<dyn SegmentKeys>,
+    partitions: Partitions,
     /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
     silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
 }
@@ -123,6 +132,7 @@ impl KeeperCell {
                 clocks: Mutex::new(CellClocks { lower: 0, upper: 0, keepers: clocks }),
                 registers: Arc::new(logkeeper::MemoryRegisters::new()),
                 segment_keys,
+                partitions: Arc::default(),
                 silenced: Arc::default(),
             }),
         })
@@ -177,6 +187,7 @@ impl KeeperCell {
             };
         let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
             inner: port,
+            partitions: Arc::clone(&self.shared.partitions),
             silenced: Arc::clone(&self.shared.silenced),
         });
         let config = logkeeper::LogConfig::new(self.shared.quiet);
@@ -197,6 +208,14 @@ impl KeeperCell {
             let micros = wall.load(std::sync::atomic::Ordering::SeqCst);
             WallTime::from_micros(micros).to_system_time().expect("keeper cell time fits the system clock")
         })
+    }
+
+    /// Route one atomic append and the subsequent fence independently.
+    pub fn partition_segment(
+        &self, segment: logkeeper_contract::SegmentId, at: logkeeper_contract::Lsn,
+        append: Vec<KeeperId>, fence: Vec<KeeperId>,
+    ) {
+        self.shared.partitions.lock().insert(segment, Partition { at, append, fence });
     }
 
     /// Stops `writer`'s calls on `segment` reaching the keepers, and waits until the keepers judge it silent, so any
@@ -289,12 +308,21 @@ impl KeeperCell {
 /// One node's keeper port, refusing that node's calls on the segments the cell silenced for its key.
 struct Silenceable {
     inner: Arc<dyn KeeperPort>,
+    partitions: Partitions,
     silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
 }
 
 impl Silenceable {
-    fn silences(&self, request: &SegRequest) -> bool {
-        request.segment().is_some_and(|segment| self.silenced.lock().get(&segment) == Some(&self.inner.key()))
+    fn silences(&self, keeper: KeeperId, request: &SegRequest) -> bool {
+        let Some(segment) = request.segment() else { return false };
+        if self.silenced.lock().get(&segment) == Some(&self.inner.key()) { return true; }
+        let partitions = self.partitions.lock();
+        let Some(partition) = partitions.get(&segment) else { return false };
+        match request {
+            SegRequest::Append { at, .. } if *at == partition.at => !partition.append.contains(&keeper),
+            SegRequest::Fence { .. } => !partition.fence.contains(&keeper),
+            _ => false,
+        }
     }
 }
 
@@ -314,14 +342,14 @@ impl KeeperPort for Silenceable {
     }
 
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        if self.silences(&request) {
+        if self.silences(keeper, &request) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.inner.call(keeper, request)
     }
 
     fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        if self.silences(&request) {
+        if self.silences(member.keeper, &request) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.inner.call_member(member, request)

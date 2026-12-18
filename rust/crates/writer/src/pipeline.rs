@@ -841,6 +841,17 @@ impl WriterCore {
         Err(no_writer())
     }
 
+    /// Recovery may still need a revoked capability to fence its suffix. Publication
+    /// and client answers additionally require the local opening to remain live.
+    fn require_live_seat(&self) -> Result<()> {
+        self.db_log.seat().ok_or_else(no_writer)?.require_current().map_err(segment_log_error)
+    }
+
+    fn require_live_append(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        self.require_authority(writer_epoch)?;
+        self.require_live_seat()
+    }
+
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
     fn require_authority(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if self.seat.phase.writer().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {

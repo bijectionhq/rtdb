@@ -229,6 +229,27 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
+    /// Local settlement gate. A verified historical observation stays historical even
+    /// if recovery has since installed a live capability on this seat.
+    pub fn require_current(&self) -> SegmentLogResult<()> {
+        let stand = self.stand();
+        if self.writer.is_withdrawn() || stand.fence_seen() || stand.segment.db() != &self.log.db {
+            Err(SegmentLogError::Fenced)
+        } else if stand.unknown_seen() {
+            Err(SegmentLogError::Unavailable)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn require_settlement(&self, observed: ObservedAuthority) -> SegmentLogResult<()> {
+        self.require_current()?;
+        match observed {
+            ObservedAuthority::HistoricalOnly => Err(SegmentLogError::Unavailable),
+            ObservedAuthority::CurrentActive | ObservedAuthority::RolledPredecessor => Ok(()),
+        }
+    }
+
     /// Whether this writer holds its head lease against the cell's quiet window and actual `ClockBounds::max_rate_ppm`
     /// ([`crate::seat::Seat::has_head_lease_with_rate`]).
     pub fn has_head_lease(&self) -> bool {
@@ -438,6 +459,7 @@ pub struct IdleBeaconProjection {
 /// authenticated [`VerifiedClockRound`](logkeeper_contract::VerifiedClockRound)
 /// and an optional strict-advancement guard enforced before sealing.
 pub struct IdleTimeSample {
+    opening: crate::seat::Opening,
     database: uuid::Uuid,
     stamps: Stamps,
     round: logkeeper_contract::VerifiedClockRound,
@@ -894,9 +916,10 @@ impl SegmentLog {
     /// feeding fleet signed bounds back into the skew policy floor.
     pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        let segment = seat.segment();
+        let stand = seat.stand();
+        let segment = &stand.segment;
         let timer = crate::time::RoundTimer::start();
-        let stamps = seat.log.fresh_stamps(&segment).await?;
+        let stamps = seat.log.fresh_stamps(segment).await?;
         let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
@@ -927,7 +950,9 @@ impl SegmentLog {
         }
         seat.log.observe_clock_bounds(round.signed_bounds());
         let round = round.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
-        Ok(IdleTimeSample { database: self.database, stamps, round, min_strict_floor: None })
+        seat.require_current().map_err(segment_log_error)?;
+        if !seat.stand().same_opening(&stand) { return Err(crate::no_writer()); }
+        Ok(IdleTimeSample { opening: stand.opening(), database: self.database, stamps, round, min_strict_floor: None })
     }
 
     /// Projects the exact durable idle Beacon lower and upper bounds that
@@ -937,7 +962,10 @@ impl SegmentLog {
     pub fn project_idle_beacon(&self, sample: &IdleTimeSample) -> Result<IdleBeaconProjection> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let stand = seat.stand();
-        if sample.database != self.database || sample.stamps.segment != stand.segment.id {
+        seat.require_current().map_err(segment_log_error)?;
+        if sample.database != self.database || sample.stamps.segment != stand.segment.id
+            || !stand.matches_opening(&sample.opening)
+        {
             return Err(crate::no_writer());
         }
         let policy_floor = sample
@@ -982,7 +1010,10 @@ impl SegmentLog {
     ) -> Result<PreparedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let stand = seat.stand();
-        if sample.database != self.database || sample.stamps.segment != stand.segment.id {
+        seat.require_current().map_err(segment_log_error)?;
+        if sample.database != self.database || sample.stamps.segment != stand.segment.id
+            || !stand.matches_opening(&sample.opening)
+        {
             return Err(crate::no_writer());
         }
         let pending = seat.witnessed.peek_unfolded_rounds();
@@ -1227,10 +1258,12 @@ impl SegmentLog {
     }
 
     /// The one append path with nothing in flight: [`Self::send`], waiting for room while the seat is full, then the
-    /// batch's outcome. An error may leave a committed prefix: the caller reads the head, then resends the identical
-    /// remainder or withdraws.
+    /// batch's outcome. After a possibly held prefix the caller recovers the installed cut
+    /// and replays its receipts before deciding any missing request anew.
     pub async fn append(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Lsn> {
-        self.append_witnessed(records).await.map(|observed| observed.head)
+        let observed = self.append_witnessed(records).await?;
+        self.seated_on()?.require_settlement(observed.authority)?;
+        Ok(observed.head)
     }
 
     /// As `append`, with the observed head, signed positions, and authority status of its final group.
@@ -1309,7 +1342,6 @@ impl SegmentLog {
             .first()
             .map(|(_, _, pending)| Arc::clone(pending.stand()))
             .unwrap_or_else(|| seat.stand());
-        let writer = Arc::clone(&seat.writer);
         let completed_stand = Arc::clone(&sent_stand);
         let outcome = async move {
             let mut landed = Landed::open(first_at);
@@ -1391,7 +1423,6 @@ impl SegmentLog {
         Ok(Claim::Sent(SegmentPending {
             last,
             holds,
-            writer,
             sent_stand,
             outcome: Box::pin(outcome),
             finished: false,
@@ -1413,13 +1444,15 @@ pub enum Claim {
 pub struct SegmentPending {
     last: Lsn,
     holds: bool,
-    writer: Arc<crate::seat::Seat>,
     sent_stand: Arc<crate::seat::Stand>,
     outcome: std::pin::Pin<Box<dyn Future<Output = CompletedAppend> + Send>>,
     finished: bool,
 }
 
 impl SegmentPending {
+    /// Capture the first actual claim before a separate task begins driving it.
+    pub fn sending_stand(&self) -> Arc<crate::seat::Stand> { Arc::clone(&self.sent_stand) }
+
     /// The batch's last position.
     pub fn last(&self) -> Lsn { self.last }
 
@@ -1439,7 +1472,6 @@ impl Drop for SegmentPending {
     fn drop(&mut self) {
         if !self.finished {
             self.sent_stand.mark_unknown();
-            self.writer.stand().mark_unknown();
         }
     }
 }
@@ -1559,15 +1591,17 @@ impl AppendOrigin {
             && self.log.db == other.log.db
     }
 
-    fn authority(&self) -> ObservedAuthority {
+    fn authority(&self, end: Lsn) -> ObservedAuthority {
         let current = self.writer.stand();
-        if self.writer.is_withdrawn() || !current.is_current_authority() {
+        if self.writer.is_withdrawn() || !current.is_current_authority()
+            || !self.sent_stand.is_current_authority() || current.segment.db() != &self.log.db
+        {
             return ObservedAuthority::HistoricalOnly;
         }
-        if Arc::ptr_eq(&current, &self.sent_stand) {
+        if current.same_opening(&self.sent_stand) {
             return ObservedAuthority::CurrentActive;
         }
-        if current.rolled_end(self.sent_stand.segment.id).is_some() {
+        if current.rolled_end(self.sent_stand.segment.id).is_some_and(|cut| end <= cut) {
             return ObservedAuthority::RolledPredecessor;
         }
         ObservedAuthority::HistoricalOnly
@@ -1618,12 +1652,12 @@ impl VerifiedGroupObservation {
 
     pub const fn end(&self) -> Lsn { self.verified.end() }
 
-    pub fn authority(&self) -> ObservedAuthority { self.origin.authority() }
+    pub fn authority(&self) -> ObservedAuthority { self.origin.authority(self.end()) }
 
     /// Folds this verified append group into its bound sending seat's observed clock bounds
     /// and pending witness state without granting current authority if rolled or fenced.
     pub fn observe(self) -> ObservedGroup {
-        let authority = self.origin.authority();
+        let authority = self.origin.authority(self.end());
         let segment = self.verified.segment();
         let at = self.verified.at();
         let end = self.verified.end();
@@ -1731,7 +1765,11 @@ impl Drop for CompletedAppend {
             && !landed.is_definite_initial_refusal()
         {
             self.sent_stand.mark_unknown();
-            self.writer.stand().mark_unknown();
+            if let Landed::Open { prefix, .. } | Landed::Stopped { prefix, .. } = landed
+                && let Some(last) = prefix.last
+            {
+                last.origin.sent_stand.mark_unknown();
+            }
         }
     }
 }
@@ -2719,6 +2757,19 @@ mod tests {
         assert_eq!(fixture.witnessed.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 
+    #[test]
+    fn keeper_limits_split_at_the_fourth_record_only_when_the_first_three_fill_the_packet() {
+        let small = KeeperRecord::plain(Bytes::from_static(b"x"), [1; 32]);
+        let mut records: Vec<_> = (1..=6).map(|p| (Lsn(p), small.clone())).collect();
+        assert_eq!(append_group_ranges(&records).unwrap(), [0..6]);
+        records[0].1 = KeeperRecord::plain(Bytes::from(vec![0; APPEND_BYTES - 2]), [2; 32]);
+        assert_eq!(append_group_ranges(&records).unwrap(), [0..3, 3..6]);
+        records[0].1 = KeeperRecord::plain(Bytes::from(vec![0; APPEND_BYTES + 1]), [2; 32]);
+        assert!(matches!(append_group_ranges(&records), Err(SegmentLogError::TooLarge { .. })));
+        let many: Vec<_> = (0..=APPEND_RECORDS).map(|i| (Lsn(i as u64 + 1), small.clone())).collect();
+        assert_eq!(append_group_ranges(&many).unwrap(), [0..APPEND_RECORDS, APPEND_RECORDS..many.len()]);
+    }
+
     #[tokio::test]
     async fn delayed_verified_completion_on_rolled_predecessor_observes_cleanly_after_in_place_roll() {
         use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
@@ -2759,6 +2810,25 @@ mod tests {
         assert!(observed.stamps.is_some());
         assert_eq!(observed.authority, ObservedAuthority::RolledPredecessor);
         assert_eq!(witnessed.unfolded(Lsn(s1.genesis.base.0 + 1)).iter().map(|w| w.through).collect::<Vec<_>>(), [s1.genesis.base]);
+
+        let seat = segment_log.seat().unwrap();
+        let s2 = seat.segment();
+        let Claim::Sent(pending) = segment_log.send(
+            vec![(s2.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [2; 32]))],
+            AppendKind::Other,
+        ).await.unwrap() else { panic!("expected idle seat") };
+        let completed = pending.complete().await;
+        let before = seat.stand();
+        seat_writer.forget(&[s1.id]);
+        assert!(!Arc::ptr_eq(&before, &seat.stand()));
+        let observed = completed.observe().unwrap();
+        assert_eq!(observed.authority, ObservedAuthority::CurrentActive);
+        seat.require_settlement(observed.authority).unwrap();
+        before.mark_unknown();
+        assert_eq!(seat.require_settlement(observed.authority), Err(SegmentLogError::Unavailable));
+        drop(seat_writer.withdraw().await);
+        assert!(before.fence_seen());
+        assert_eq!(seat.require_settlement(observed.authority), Err(SegmentLogError::Fenced));
     }
 
     #[tokio::test]

@@ -49,7 +49,13 @@
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
 -- Failure after any verified prefix leaves the batch outcome unknown.
 -- Pending witnesses track every carrying log position across retries; uncarried frames remove only their own position, and recovery settles pending witnesses only against positions independently confirmed folded by committed entries (including every carried round in idle beacons) while preserving unconfirmed witnesses.
--- A prepared interval is single-use and bound to the exact live writer stand that requested it.
+-- An opening identifies one physical capability, its database and segment, and its shared fence and uncertainty cells.
+-- Forgetting a covered tail prefix preserves this opening and all observations of revocation across metadata snapshots.
+-- An in-place roll changes the physical opening while keeping the seat.
+-- An earlier verified group can settle on this seat only through its retained owned successor's certified end and while neither opening is revoked.
+-- A prepared interval is single-use and bound to the live physical opening that requested it.
+-- Neither a roll nor a cold or same-node reopening transfers a prepared sample or an idle Beacon to the new capability.
+-- The live clock policy must still be covered at ordered consumption, including reuse within closed intake.
 -- An idle stand starts a challenge immediately for the first caller alone.
 -- Callers arriving during a challenge wait for the next round on that stand.
 -- Before sending its challenge the next leader closes membership and counts the waiting callers.

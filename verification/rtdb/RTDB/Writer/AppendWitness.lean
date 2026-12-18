@@ -1,47 +1,143 @@
-import Std
+import Logkeeper.DurableTime
+import Logkeeper.FreshRounds
+import RTDB.Writer.Window
 
 namespace RTDB.Writer.AppendWitness
 
-structure Witness where
-  through : Nat
-  upper : Int
+/-- The opening names a capability allocation. The retained tail is metadata.
+Revocation reads the shared cells at consumption, even for an older snapshot. -/
+structure Origin where
+  database : Nat
+  seat : Nat
+  opening : Nat
+  segment : Nat
+  deriving DecidableEq
 
-def ownWitness (folded : List Witness) (original : Nat) : Option Witness :=
-  folded.find? fun witness => decide (original ≤ witness.through)
+structure Live where
+  owner : Origin
+  tail : List Nat
+  withdrawn : Bool
+  fenced : Nat → Bool
+  unknown : Nat → Bool
+  rolledEnd : Nat → Option Nat
 
-theorem first_witness_covering_the_original_supplies_its_clock
-    (prior later : List Witness) (own : Witness) (original : Nat)
-    (earlier : ∀ witness ∈ prior, witness.through < original) (covers : original ≤ own.through) :
-    ownWitness (prior ++ own :: later) original = some own := by
-  induction prior with
-  | nil => simp [ownWitness, covers]
-  | cons witness rest ih =>
-    have before := earlier witness (by simp)
-    have remaining := ih (fun next member => earlier next (List.mem_cons_of_mem _ member))
-    simp only [ownWitness] at remaining
-    simp [ownWitness, Nat.not_le_of_lt before, remaining]
+def usable (now : Live) (sent : Origin) : Bool :=
+  !now.withdrawn && !now.fenced sent.opening && !now.unknown sent.opening &&
+  !now.fenced now.owner.opening && !now.unknown now.owner.opening &&
+  decide (sent.database = now.owner.database ∧ sent.seat = now.owner.seat)
 
-def writerSettles (appendUpper : Option Int) (receiptTime cutoff : Int)
-    (terminal reserved : Nat) : Bool :=
-  appendUpper.any (fun upper => decide (upper < cutoff)) &&
-    decide (receiptTime < cutoff ∧ terminal = reserved)
+def consume (now : Live) (sent : Origin) : Bool :=
+  usable now sent && decide (sent = now.owner)
 
-def replaySettles (orderedSettle : Bool) (folded : List Witness) (original : Nat) (cutoff : Int) : Bool :=
-  orderedSettle && (ownWitness folded original).any (fun witness => decide (witness.upper < cutoff))
+inductive Authority where
+  | current | rolled | historical
+  deriving DecidableEq
 
-theorem replay_agrees_with_the_writer_on_its_own_witness
-    (folded : List Witness) (original : Nat) (own : Witness) (receiptTime cutoff : Int)
-    (terminal reserved : Nat) (recorded : ownWitness folded original = some own) :
-    replaySettles (writerSettles (some own.upper) receiptTime cutoff terminal reserved) folded original cutoff =
-      writerSettles (some own.upper) receiptTime cutoff terminal reserved := by
-  by_cases timely : own.upper < cutoff <;> simp [replaySettles, writerSettles, recorded, timely]
+def classify (now : Live) (sent : Origin) (last : Nat) : Authority :=
+  if usable now sent then
+    if sent = now.owner then .current
+    else if sent.segment ≠ now.owner.segment ∧
+        (now.rolledEnd sent.segment).any (fun cut => decide (last ≤ cut)) = true
+      then .rolled else .historical
+  else .historical
 
-theorem an_equal_upper_bound_refuses (receiptTime cutoff : Int) (terminal reserved : Nat) :
-    writerSettles (some cutoff) receiptTime cutoff terminal reserved = false := by
-  simp [writerSettles]
+def settle (observed : Authority) (now : Live) (sent : Origin) (last : Nat) : Bool :=
+  decide (observed ≠ .historical ∧ classify now sent last ≠ .historical)
 
-theorem replay_refuses_without_a_witness (folded : List Witness) (original : Nat) (cutoff : Int)
-    (unknown : ownWitness folded original = none) : replaySettles true folded original cutoff = false := by
-  simp [replaySettles, unknown]
+theorem trim_preserves_current (now : Live) (drop last : Nat)
+    (live : usable now now.owner = true) :
+    let trimmed := { now with tail := now.tail.drop drop }
+    classify trimmed now.owner last = .current ∧ consume trimmed now.owner = true := by
+  change classify now now.owner last = .current ∧ consume now now.owner = true
+  simp [classify, consume, live]
+
+theorem withdrawal_withholds_reply (now : Live) (sent : Origin) (last : Nat) (prior : Authority) :
+    settle prior { now with withdrawn := true } sent last = false ∧
+    consume { now with withdrawn := true } sent = false := by
+  simp [settle, classify, usable, consume]
+
+theorem historical_stays_withheld (now : Live) (sent : Origin) (last : Nat) :
+    settle .historical now sent last = false := by simp [settle]
+
+theorem rolled_requires_coverage (now : Live) (sent : Origin) (last : Nat)
+    (accepted : classify now sent last = .rolled) :
+    sent.seat = now.owner.seat ∧ consume now sent = false ∧
+    ∃ cut, now.rolledEnd sent.segment = some cut ∧ last ≤ cut := by
+  unfold classify at accepted
+  split at accepted
+  · rename_i live
+    split at accepted
+    · contradiction
+    · rename_i different
+      split at accepted
+      · rename_i covered
+        have same : sent.seat = now.owner.seat := by
+          exact (of_decide_eq_true (Bool.and_eq_true_iff.mp live).2).2
+        refine ⟨same, by simp [consume, different], ?_⟩
+        cases h : now.rolledEnd sent.segment with
+        | none => simp [h] at covered
+        | some cut =>
+          refine ⟨cut, rfl, ?_⟩
+          simpa [h] using covered.2
+      · contradiction
+  · contradiction
+
+private def second : Live :=
+  ⟨⟨1, 7, 12, 2⟩, [1], false, fun _ => false, fun _ => false,
+   fun s => if s = 1 then some 6 else none⟩
+
+example : classify second ⟨1, 7, 11, 1⟩ 6 = .rolled := by decide
+example : classify second ⟨1, 7, 11, 1⟩ 7 = .historical := by decide
+example : classify second ⟨1, 8, 12, 2⟩ 6 = .historical := by decide
+example : classify second ⟨1, 7, 11, 2⟩ 6 = .historical := by decide
+example : settle .current { second with unknown := fun _ => true } second.owner 6 = false := by decide
+
+/-- Install the authenticated replay row without manufacturing any acknowledgement
+or clock. The key includes the receipt namespace. -/
+def replay (s : Window.State Nat Nat) (key : Nat) (row : Window.Receipt Nat) :
+    Window.State Nat Nat :=
+  { s with durable := Window.update s.durable key (some row), staged := fun _ => none }
+
+theorem repaired_retry (s : Window.State Nat Nat) (req : Window.Request Nat Nat)
+    (row : Window.Receipt Nat) (w : Window.Witness) :
+    Window.step (replay s req.key row) req w =
+      (if row.body = req.body then .answered row else .conflict, replay s req.key row) := by
+  by_cases same : row.body = req.body <;>
+    simp [Window.step, Window.decideRequest, replay, Window.update, same]
+
+theorem repaired_interior_keeps_prefix (s : Window.State Nat Nat)
+    (two five : Window.Receipt Nat) (w : Window.Witness) :
+    let installed := replay (replay s 2 two) 5 five
+    Window.decideRequest installed ⟨2, two.body, ⟨none, none⟩⟩ w = .answered two ∧
+    Window.decideRequest installed ⟨5, five.body, ⟨none, none⟩⟩ w = .answered five := by
+  simp [Window.decideRequest, replay, Window.update]
+
+open _root_.Logkeeper.FreshRounds
+open _root_.Logkeeper.DurableTime
+
+/-- Only the earlier operation gets this bound. The selected clock members
+may differ from the storage quorum. The invocation follows observation of
+that quorum, and registration on the unsent round precedes its challenge. -/
+theorem earlier_sync_before_cutoff
+    {key taken sent finished call : Nat} {r : Logkeeper.FreshRounds.Round} {last : Option Logkeeper.FreshRounds.Round}
+    (before : Run key 0 none taken (some r))
+    (after : Run key (taken + 1) (step key taken (some r) key (.take r.id)) finished last)
+    (send : taken ≤ sent) (complete : sent ≤ finished)
+    (answered : call ∈ r.replies ++ late r.id last)
+    (clock : Nat → Int) (ordered : ∀ i j, i ≤ j → clock i ≤ clock j)
+    {storage members : List Nat} {synced : Nat → Option Int} {q : Nat}
+    {acked bad : Nat → Bool} {known hi cutoff : Int}
+    (ack : Acknowledged storage synced q acked known) (seen : known ≤ clock call)
+    {answers : List Answer} {nonce f : Nat} {signedAt : Answer → Int} {policy : ClockBounds}
+    (sel : SelectedAnswers members answers nonce f)
+    (round : BoundedRound members answers nonce signedAt bad f (clock sent) (clock finished))
+    (computed : roundLatestBegin? answers f policy = some hi)
+    (prior : Option Int) (early : Window.assign prior hi < cutoff) :
+    ∃ t, t < cutoff ∧ DurableAt storage synced q t := by
+  have registration := (answer_after_call before after send complete answered).1
+  have causal := ordered call sent (Nat.le_of_lt registration)
+  have bound := (roundLatestBegin_sound sel round computed).2.1
+  have grant := Window.assign_ge_hi prior hi
+  exact ⟨known, by omega, ack.durable⟩
 
 end RTDB.Writer.AppendWitness

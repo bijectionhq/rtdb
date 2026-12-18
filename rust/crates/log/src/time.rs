@@ -222,7 +222,7 @@ pub enum Due {
 /// An old segment cannot keep a writer alive or authorize its successor, and a stricter
 /// clock policy floor installed before consumption is applied before releasing bounds.
 pub struct PreparedWitness {
-    stand: Weak<Stand>,
+    opening: crate::seat::Opening,
     round: VerifiedClockRound,
 }
 
@@ -237,7 +237,7 @@ impl Iterator for PreparedCohort {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.remaining = self.remaining.checked_sub(1)?;
-        Some(PreparedWitness { stand: self.sample.stand.clone(), round: self.sample.round.clone() })
+        Some(PreparedWitness { opening: self.sample.opening.clone(), round: self.sample.round.clone() })
     }
 }
 
@@ -327,6 +327,9 @@ impl crate::segment_log::SeatedLog {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
+        if stand.segment.db() != &self.log.db {
+            return Err(unwitnessed("the stamp segment belongs to another database"));
+        }
         let timer = RoundTimer::start();
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
         let round_duration_us = timer.elapsed_us();
@@ -346,7 +349,7 @@ impl crate::segment_log::SeatedLog {
 
 impl PreparedWitness {
     fn new(stand: &Arc<Stand>, round: VerifiedClockRound) -> Self {
-        Self { stand: Arc::downgrade(stand), round }
+        Self { opening: stand.opening(), round }
     }
 }
 
@@ -431,7 +434,8 @@ impl KeeperTime {
     pub fn consume(&self, sample: PreparedWitness) -> Option<Witnessed> {
         let seat = self.seat.as_ref()?;
         let stand = seat.stand();
-        if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?)
+        if !stand.matches_opening(&sample.opening)
+            || stand.segment.db() != &self.log.db
             || !stand.is_current_authority()
             || seat.writer.is_withdrawn()
         {
@@ -444,8 +448,10 @@ impl KeeperTime {
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
-        let round = seat.stamp_round(&seat.stand(), 1).await?;
-        self.advance_online(round.online_bounds())
+        let stand = seat.stand();
+        let round = seat.stamp_round(&stand, 1).await?;
+        self.consume(PreparedWitness::new(&stand, round))
+            .ok_or_else(|| unwitnessed("the stamp round no longer covers this opening and policy"))
     }
 
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
@@ -724,11 +730,23 @@ mod tests {
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
 
+        let segment = seat.segment();
+        let stamps = log.fresh_stamps(&segment).await.unwrap();
+        let mut wrong = stamps.nonce.unwrap();
+        wrong[0] ^= 1;
+        assert!(stamps.verify_online_round(
+            &segment.genesis.header(), &wrong, log.verifier.as_ref(), 0, log.policy_floor(),
+        ).is_err());
         let sample_before = seat.prepare_witness().await.unwrap();
         let baseline = KeeperTime::seated(&seat).consume(sample_before).unwrap();
         assert_eq!(baseline.clock_bounds(), ClockBounds::DEFAULT);
 
+        let previous = seat.prepare_witness().await.unwrap();
+        let first = seat.segment().id;
+        seat_writer.roll(first, None).await.unwrap();
+        assert!(KeeperTime::seated(&seat).consume(previous).is_none());
         let prepared_before_tightening = seat.prepare_witness().await.unwrap();
+        seat_writer.forget(&[first]);
         let stricter = ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
         log.widen_policy_floor(stricter);
         let consumed = KeeperTime::seated(&seat).consume(prepared_before_tightening).unwrap();
@@ -742,8 +760,16 @@ mod tests {
         assert_eq!(WitnessedDeadline::from_micros(consumed.upper().0 + 1).judge(consumed), Verdict::NotYet);
 
         let after_withdraw = seat.prepare_witness().await.unwrap();
-        let _ = seat_writer.withdraw().await;
+        let other_opening = seat.prepare_witness().await.unwrap();
+        let held = seat_writer.withdraw().await.unwrap();
         assert!(KeeperTime::seated(&seat).consume(after_withdraw).is_none());
+        let reopened = crate::segment_log::SeatedLog {
+            writer: Arc::new(crate::seat::Seat::new(held, Vec::new(), std::time::Instant::now)),
+            ..seat.clone()
+        };
+        assert_eq!(seat.segment().id, reopened.segment().id);
+        assert!(KeeperTime::seated(&reopened).consume(other_opening).is_none());
+        assert!(KeeperTime::seated(&reopened).consume(reopened.prepare_witness().await.unwrap()).is_some());
     }
 
     #[test]
