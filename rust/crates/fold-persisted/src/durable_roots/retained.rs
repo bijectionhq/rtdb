@@ -238,6 +238,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fork_cannot_rebind_its_pinned_checkpoint_to_the_child_or_a_raised_marker() {
+        use crate::durable_roots::tests::births::certified_image;
+
+        let parent = Uuid::from_u128(1);
+        let child = Uuid::from_u128(2);
+        let root_publish = rtdb_catalog::publish::RootPublish {
+            frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
+            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let image = certified_image(parent, RootRef {
+            root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
+        }).await;
+        let checkpoint = image.basis.checkpoint().unwrap();
+        let registered = RegisteredRetainedRoot { database: parent, through: Lsn(7), digest: [3; 32], reference: None };
+        let pinned = registered.at_checkpoint(checkpoint).unwrap();
+        assert!(pinned.bind(&image).is_ok());
+        let other = RegisteredRetainedRoot { database: child, ..registered };
+        assert_eq!(other.at_checkpoint(checkpoint).unwrap_err().code, crate::errors::BASIS_RETIRED);
+        let mut raised = checkpoint.clone();
+        raised.last_masking = Lsn(1);
+        assert_eq!(pinned.at_checkpoint(&raised).unwrap_err().code, crate::errors::BASIS_RETIRED);
+        let mut changed = image;
+        changed.basis = RootBasis::Checkpoint(Box::new(raised));
+        changed.last_masking = Lsn(1);
+        assert!(changed.decode().is_err());
+        assert!(pinned.bind(&changed).is_err());
+    }
+
+    #[tokio::test]
     async fn a_pending_root_is_retained_but_no_loss_inherits_it() {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);

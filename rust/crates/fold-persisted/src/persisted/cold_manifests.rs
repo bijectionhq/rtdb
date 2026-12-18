@@ -249,6 +249,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_live_manifest_with_the_same_bounds_cannot_replace_the_selected_descriptor() {
+        let table = TableRef::new("public", "orders");
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(4 << 20);
+        let key = ObjectKey::new("~objects/cold/selected.rcm").unwrap();
+        let entry = cold_entry(2, 20, 300, 400, 350, 450);
+        let selected = ColdManifest::new(vec![entry.clone()]).unwrap().summary(key.clone()).unwrap();
+        let changed = ColdRunEntry { meta_sha256: Some([9; 32]), ..entry };
+        let other = ColdManifest::new(vec![changed]).unwrap();
+        let live = put_cold_manifest(&store, key, &other).await.unwrap();
+        assert_ne!(selected.manifest_sha256, live.manifest_sha256);
+        assert_eq!(selected, rtdb_catalog::ColdManifestSummary { manifest_sha256: selected.manifest_sha256, ..live });
+
+        let mut archive = ColdArchiveRoot::default();
+        archive.push_summary(selected.clone()).unwrap();
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default().with_cold_archive(table.clone(), archive).unwrap()),
+            Arc::new(TableCatalog::default().with_entries_for([table.clone()]).unwrap()),
+            Arc::new(LiveIndex::new(None, TrieConfig::default())),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let pool = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
+        let window = ColdReadWindow::AsOf { as_of: Timestamp(375) };
+        let refused = load_cold_tries(&snapshot, &pool, &memory, &table, window, None, None).await.err().unwrap();
+        assert_eq!(refused.code, rtdb_catalog::errors::COLD_MANIFEST);
+        assert_eq!(snapshot.cold_archive(&table).unwrap().manifests.as_slice(), std::slice::from_ref(&selected));
+    }
+
+    #[tokio::test]
     async fn historical_as_of_and_range_reads_load_only_overlapping_cold_manifests() {
         let table = TableRef::new("public", "orders");
         let store = rtdb_unit_store::memory::writer();

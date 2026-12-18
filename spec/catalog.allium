@@ -188,6 +188,8 @@ rule SupersedeTries {
 -- The predecessor must still match each original input and its erase frontier.
 -- A root covering the decision carries the summary and retirement together.
 -- A selected historical run requires the matching manifest and its lineage-scoped successor chain.
+-- A different manifest at the selected key cannot change a descriptor, even if every pruning bound matches.
+-- The reader refuses that access and keeps the selected catalog intact.
 -- Full metadata reads verify the selected object's sealed digest and length before decoding or caching.
 -- Missing metadata, patches or keys block dependent reads and never select an alternative upload.
 rule PublishColdReplacement {
