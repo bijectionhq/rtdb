@@ -655,7 +655,7 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     );
     // Once K_S is positively tombstoned, the probe reports Tombstoned (with best-effort opened
     // genesis when keepers still hold it, and opened: None when keepers purged or lost genesis).
-    handle.segment_keys.delete(&checkpoint.genesis().db, checkpoint.genesis().id()).await.unwrap();
+    logkeeper_contract::SegmentKeys::delete(log.roles().0.as_ref(), &checkpoint.genesis().db, checkpoint.genesis().id()).await.unwrap();
     assert!(matches!(
         handle.probe_parked_retirement(checkpoint).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: Some(_) }),
@@ -679,7 +679,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     let mut flaky = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
-    flaky.segments = Arc::clone(&faults);
+    flaky.segments = faults.clone();
 
     let mut woken = wake(&cell, &flaky, sealed).await;
     assert!(log.holds_key(parked_id));
@@ -1907,12 +1907,12 @@ async fn a_roll_whose_fence_check_is_unanswered_keeps_the_writer() {
     assert!(writer.seat_lifecycle().roll().await.is_err(), "an unanswered check is no fence");
     assert_eq!(faults.pending(LogCall::Query), 0);
     assert_eq!(segment(&handle).await.id, degraded.id);
-    assert_eq!(writer.authority().unwrap(), epoch, "the writer keeps its tenure");
+    assert_eq!(writer.authority().unwrap().epoch, epoch.epoch, "the writer keeps its tenure");
     writer.apply_transaction(&put(2, 2, "between the rolls")).await.unwrap();
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
     assert_ne!(segment(&handle).await.id, degraded.id);
-    assert_eq!(writer.authority().unwrap(), epoch);
+    assert_eq!(writer.authority().unwrap().epoch, epoch.epoch);
     assert_eq!(super::visible_docs(&writer).await, 2);
 }
 
@@ -2618,7 +2618,7 @@ async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_success
     // The keepers' clocks fall back; the successor's appends cannot take back what the log already folded.
     log.set_time(500);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000));
+    assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.safe_lower_us()), Some(1_000));
     assert_eq!(witnessed_lower(&second).await, rtdb_value::timestamp::Timestamp(1_000));
 }
 
@@ -2651,7 +2651,7 @@ async fn an_applied_before_t_write_is_backed_by_its_folded_witness_through_repla
     log.set_time(1_000);
     first.apply_transaction(&before(1, 1, 1_500)).await.unwrap();
     assert_eq!(super::visible_docs(&first).await, 1);
-    assert!(first.state().witnessed.as_ref().is_some_and(|witness| witness.hi < 1_500), "the terminal folded the original's witness");
+    assert!(first.state().witnessed.as_ref().is_some_and(|witness| witness.safe_upper_us().is_some_and(|hi| hi < 1_500)), "the terminal folded the original's witness");
 
     log.set_time(5_000);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;
@@ -4211,7 +4211,7 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
             assert!(second.flush_cut.unrooted.is_none(), "the successor ran the jobs its predecessor owed");
         } else {
             writer.options.reclaim = jobs;
-            writer.reclaim_keys().await.unwrap();
+            writer.erasure_work().reclaim_keys().await.unwrap();
             assert!(writer.seat.withheld_roots.is_empty());
         }
         let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
@@ -4266,7 +4266,7 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         assert_eq!(second.withheld_root().is_none(), rooted, "a root over files a job may have missed is not published");
 
         second.options.reclaim = jobs;
-        second.reclaim_keys().await.unwrap();
+        second.erasure_work().reclaim_keys().await.unwrap();
         assert!(second.withheld_root().is_none());
         assert_eq!(still_holding_subject(&cell, &holding).await, Vec::<String>::new());
         assert_eq!(super::visible_docs(&second).await, 2, "the rows no erase hides are kept");
@@ -4295,17 +4295,17 @@ async fn an_idle_database_replaces_a_withheld_root() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    writer.reclaim_keys().await.unwrap();
+    writer.erasure_work().reclaim_keys().await.unwrap();
     let root = |writer: &WriterCore| {
         let newest = writer.state().newest_root().unwrap();
         (newest.root_publish.through.0, newest.root_publish.root)
     };
     let held = root(&writer);
-    writer.reclaim_keys().await.unwrap();
+    writer.erasure_work().reclaim_keys().await.unwrap();
     assert_eq!(root(&writer), held);
 
     writer.seat.withheld_roots.push(held);
-    writer.reclaim_keys().await.unwrap();
+    writer.erasure_work().reclaim_keys().await.unwrap();
     assert!(root(&writer).0 > held.0);
     assert!(writer.seat.withheld_roots.is_empty());
 }
@@ -4948,7 +4948,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // Hold drops behind a suspension `drop_limit` fence while publishing root R3 covering S1..=S3.
     let w3_epoch = w3.authority().unwrap();
     w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: rtdb_store::register::ScopeRef {
+        scope: crate::ScopeRef {
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },
@@ -5128,7 +5128,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     // Hold live drops via suspension while publishing covering root R3.
     let w3_epoch = w3.authority().unwrap();
     w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: rtdb_store::register::ScopeRef {
+        scope: crate::ScopeRef {
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },
@@ -5158,7 +5158,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
 
     // Release suspension hold and park: pre-barrier retirement retires K_{S1}, settles authentic S1
     // (`begins_log: true`) + S2, tiles the predecessor prefix honestly, drops S3, and parks cleanly.
-    w3.seat.admission.suspension = crate::WriterAdmission::Open;
+    w3.seat.admission.suspension = crate::WriterAdmission::Serving { retired_through: 0 };
     let parked = w3.seat_lifecycle().park_cold().await.unwrap();
     let sealed = w3.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));

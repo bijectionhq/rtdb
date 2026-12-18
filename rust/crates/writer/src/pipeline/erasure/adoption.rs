@@ -193,7 +193,7 @@ mod tests {
 
     fn unread(bindings: Vec<BindingRef>) -> Receipt {
         Receipt {
-            key: b"adopt".to_vec(),
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([0xad; 16]).unwrap(),
             basis: Cut::new([4; 16], 1),
             system_time: Timestamp(10),
             outcome: Outcome::Then,

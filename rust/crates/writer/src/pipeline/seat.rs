@@ -1597,7 +1597,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     // Superseded writer A cannot retire staged payload keys, cannot park, and emits zero due reports once withdrawn.
     assert!(writer_a.retire_staged_payload_keys().await.is_err());
     assert!(writer_a.seat_lifecycle().park_cold().await.is_err());
-    assert!(writer_a.flush_writer().report_collection().await.is_err());
+    assert!(writer_a.flush_read().report_collection().await.is_err());
     let before = reporter.0.load(Ordering::Relaxed);
     writer_a.erasure().report_due().await;
     assert_eq!(reporter.0.load(Ordering::Relaxed), before, "withdrawn/superseded writer must emit zero due reports");

@@ -1264,9 +1264,8 @@ mod tests {
             original_at: None,
             cursor_started: None,
         };
-        let pin_section = rtdb_value::schema::Framed::encode(&pin).unwrap().into_untyped();
         let mut pin_write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        pin_write.entry.sections = rtdb_history::Entry::single(&pin_section).unwrap();
+        pin_write.entry.sections = rtdb_history::Entry::single(&pin).unwrap();
         let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![pin_write], 0).await else {
             panic!("append pin")
         };
@@ -1297,9 +1296,9 @@ mod tests {
         use std::sync::Mutex;
 
         use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteError};
+        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{
             PoolLog,
-            cold_image::ColdImage,
             seat::test_support::{AckRewrite, InterceptAck},
         };
 
@@ -1340,7 +1339,7 @@ mod tests {
         let epoch = db.authority().unwrap();
         let write = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
-        let prepared = authority.prepare(vec![write], 0).await.unwrap();
+        let prepared = authority.prepare(vec![write], 0).await.unwrap_or_else(|_| panic!("prepare append"));
         let Sending::Sent(sent) = authority.send(prepared, AppendKind::Submits).await else {
             panic!("expected sent submit claim");
         };

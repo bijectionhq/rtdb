@@ -522,7 +522,7 @@ mod tests {
         let faults = Arc::new(FaultLog::new(inner));
         let keys = Arc::new(ScriptedSegmentKeys::new(world.lock().unwrap().segment_keys()));
         let log = PoolLog::over(
-            Arc::clone(&faults), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+            Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
@@ -585,7 +585,7 @@ mod tests {
         // and K_{S1} is still Live -> walks past S2, keeps tail empty/contiguous, records S1 Pending.
         let store_ooo = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_ooo.as_ref(), db, &birth, None).await.unwrap();
-        log.segment_keys.delete(&log.db, s2.id).await.unwrap();
+        logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &log.db, s2.id).await.unwrap();
         let (root, tail) = walk(&log, store_ooo.as_ref(), &s3).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -616,7 +616,7 @@ mod tests {
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
-            handle_p, Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, Arc::clone(&verifier),
+            handle_p, Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, verifier.clone(),
             CellLimits::TEST_DEFAULT, scope_p,
         ).database(db);
         let log_q = PoolLog::over(
@@ -698,7 +698,7 @@ mod tests {
         let handle_b = Arc::new(MemoryLog::handle(
             &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
-        let log_a = PoolLog::over(handle_a, world.lock().unwrap().segment_keys(), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
+        let log_a = PoolLog::over(handle_a, world.lock().unwrap().segment_keys(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
         let log_b = PoolLog::over(handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();

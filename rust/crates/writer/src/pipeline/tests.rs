@@ -386,6 +386,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
         DATABASE,
+        writer.flush_read().upload_lease_expires().await,
     );
     let uploaded = upload.upload().await.unwrap();
     let [record] = uploaded.publications.as_slice() else {
@@ -3077,7 +3078,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
     assert_eq!(writer.head().cut(), before);
     let mut prepare = create.clone();
-    prepare.key = b"prepare-body-search".to_vec();
+    prepare.key = rtdb_value::retry_identity::RetryIdentity::perpetual([0x91; 16]).unwrap();
     prepare.then.rows.clear();
     let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
     side.prepare = Some(rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
@@ -5042,7 +5043,7 @@ async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_for
     refused(&mut child, &first).await;
     drop(child);
 
-    writer.forks().restore_to(cut, None).await.unwrap();
+    writer.forks().restore_to(cut).await.unwrap();
     refused(&mut writer, &first).await;
     drop(writer);
     let mut reopened = cell.writer(DATABASE, 1).await;

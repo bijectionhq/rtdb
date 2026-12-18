@@ -1346,7 +1346,7 @@ mod tests {
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
         let folded = applied.head().clone();
         let mut wrong = receipts.clone();
-        wrong[1].key[0] ^= 1;
+        wrong[1].key = wrong[0].key.clone();
         assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let later = folded.clone().with_applied_version(Version(3));

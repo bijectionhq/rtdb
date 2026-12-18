@@ -1683,7 +1683,7 @@ mod tests {
         let records: Vec<_> = (1..=count)
             .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"d"), [(i & 0xff) as u8; 32])))
             .collect();
-        let batch = DeadlineBatch(vec![None; records.len()]);
+        let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());
         {
             let append_fut = deadline_writer.append(&batch, &records, AppendKind::Submits, None);
             futures::pin_mut!(append_fut);
@@ -1753,7 +1753,7 @@ mod tests {
         let records: Vec<_> = (1..=count)
             .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"h"), [(i & 0xff) as u8; 32])))
             .collect();
-        let batch = DeadlineBatch(vec![None; records.len()]);
+        let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());
         let seat_for_fence = Arc::clone(&seat_writer);
         let fencer = tokio::spawn(async move {
             tokio::task::yield_now().await;

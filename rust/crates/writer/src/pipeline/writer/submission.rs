@@ -2678,10 +2678,10 @@ mod tests {
         assert_eq!(batch[0].prefetched.as_ref().unwrap().durable.cut(), durable_cut);
         assert_eq!(batch[1].prefetched.as_ref().unwrap().durable.cut(), durable_cut);
         let fresh_receipt = batch[0].prefetched.as_ref().unwrap().durable
-            .receipt(fresh_req.anchor, None, &fresh_req.key).unwrap();
+            .receipt(fresh_req.anchor, None, fresh_req.key.as_bytes()).unwrap();
         assert!(fresh_receipt.is_none());
         let retry_receipt = batch[1].prefetched.as_ref().unwrap().durable
-            .receipt(retry_req.anchor, None, &retry_req.key).unwrap();
+            .receipt(retry_req.anchor, None, retry_req.key.as_bytes()).unwrap();
         assert!(retry_receipt.is_some());
     }
 

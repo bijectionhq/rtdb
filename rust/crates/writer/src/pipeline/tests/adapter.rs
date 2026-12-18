@@ -1805,12 +1805,12 @@ async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
 
     let choose = submission(&cell, &writer, 3, vec![], vec![put_value(b"choose", b"v")]);
     submit(&mut writer, epoch, choose).await;
-    request.retry_key = vec![4; 16];
+    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
     let conflict = submit(&mut writer, epoch, request.clone()).await;
     assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2 })));
     assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
 
-    request.retry_key = vec![5; 16];
+    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
     request.ops[0] = Mutation::Observe(adapter::Guard::Witnessed { sealed: vec![0] });
     request.alternative.as_mut().unwrap().on_false[0] = Mutation::Observe(absent(b"free"));
     let fallback = submit(&mut writer, epoch, request).await;
@@ -2419,7 +2419,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let turn = Turn { attempt: Some(ticket.clone()) };
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
-    let publication = |key| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
+    let publication = |key: u8| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
     let id = publication(81);
     let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
     let register = b"publish-once";
@@ -2762,7 +2762,7 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_a
     let mut reopened = cell.writer(DATABASE, 2).await;
     let reopened_epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
     cell.at(3_000);
-    request.retry_key = vec![3; 16];
+    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap();
     let decided = reopened.writes().adapter_submit(reopened_epoch, PRINCIPAL, request, read_scope()).await.unwrap();
     assert!(matches!(decided.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
 }
@@ -5288,7 +5288,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     let writer = WriterHandle::new(core);
     let binding = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None };
-    let stage = async |retry, ops| {
+    let stage = async |retry: u8, ops| {
         let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
         let part = Part::new(Vec::new(), ops, None).unwrap();

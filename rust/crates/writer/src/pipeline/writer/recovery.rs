@@ -877,7 +877,7 @@ mod tests {
             &req2, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
         ).await.unwrap() else { panic!("expected fresh decision") };
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
-        let _prepared = authority.prepare(vec![write2], 0).await.unwrap();
+        let _prepared = authority.prepare(vec![write2], 0).await.unwrap_or_else(|_| panic!("prepare append"));
         // Prepared carried W0 onto `seed_lsn + 1`, but that entry never committed.
         let _ = db.writes().begin_write_recovery(AttemptError::MayHold(SegmentLogError::Corrupted));
         assert!(db.seat.phase.recovering());
@@ -904,9 +904,9 @@ mod tests {
         use std::sync::Mutex;
 
         use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed};
+        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{
             PoolLog,
-            cold_image::ColdImage,
             seat::test_support::{AckRewrite, InterceptAck},
         };
         use crate::pipeline::tests::put;
@@ -977,7 +977,7 @@ mod tests {
             let start = writes[0].at;
             let origin = db_a.db_log.seat().unwrap().segment();
             let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
-            let prepared = authority.prepare(writes, 0).await.unwrap();
+            let prepared = authority.prepare(writes, 0).await.unwrap_or_else(|_| panic!("prepare append"));
             let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
             let expectation = logkeeper_contract::AppendExpectation::for_records(
                 origin.id, start, &packet, prepared.witness_ceiling,
@@ -1051,7 +1051,7 @@ mod tests {
         assert_eq!(lost.successor(), successor);
 
         // Opening a writer on the declared-loss database fails explicitly (`Gone`) rather than fabricating history.
-        let reopen_err = cell.logs.writer(DATABASE, 2).await.unwrap_err();
-        assert!(reopen_err.is(&rtdb_value::error::Kind::Gone));
+        let reopen_err = cell.logs.writer(DATABASE, 2).await.err().expect("lost database cannot reopen");
+        assert!(reopen_err.is_gone());
     }
 }

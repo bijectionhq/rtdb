@@ -223,7 +223,7 @@ mod tests {
                 fork: None,
                 sections: Default::default(),
                 witnessed: Vec::new(),
-                coordinates: FrameCoordinates::aligned(at),
+                coordinates: FrameCoordinates::aligned(i64::try_from(at).unwrap()),
             },
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
