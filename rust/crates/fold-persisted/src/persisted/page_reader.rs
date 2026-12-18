@@ -1273,7 +1273,7 @@ pub async fn erased_pages_of(
 ) -> Result<ErasedPages> {
     use rtdb_fold_core::erasure::Slot;
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
-    let unreadable = |error: &rtdb_value::error::Anomaly| error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+    let unreadable = |error: &rtdb_value::error::Anomaly| error.code == rtdb_blob::error::UNIT_UNREADABLE;
     let reader = PageReader::for_trie(storage, trie)?;
     let parquet = match reader.is_parquet_data(memory).await {
         Ok(value) => value,
@@ -1361,7 +1361,6 @@ pub async fn held_versions_of(
     table: &rtdb_value::id::TableRef, units: &[[u8; 32]],
 ) -> Result<HeldVersions> {
     use rtdb_fold_core::erasure::EraseMark;
-    use rtdb_value::error::{FaultKind, Kind};
 
     let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() };
     if units.is_empty() { return Ok(found); }
@@ -1370,7 +1369,7 @@ pub async fn held_versions_of(
     let mut file = PageReader::for_trie(storage, trie)?;
     let parquet = match file.is_parquet_data(memory).await {
         Ok(value) => value,
-        Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
+        Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => return Ok(found),
         Err(error) => return Err(error),
     };
     let mut cold = if parquet { Some(file.open_event_file(memory).await?) } else { None };
@@ -1378,7 +1377,7 @@ pub async fn held_versions_of(
         events.page_count()
     } else { match file.open(memory).await {
         Ok(opened) => opened.layout.decoder.page_count(),
-        Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
+        Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => return Ok(found),
         Err(error) => return Err(error),
     } };
     for page in 0..count {
@@ -1392,7 +1391,7 @@ pub async fn held_versions_of(
             events.read_event_page_reserved(page, &columns, memory)?
         } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&columns), true).await {
             Ok(decoded) => decoded,
-            Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => continue,
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
             Err(error) => return Err(error),
         } };
         let events = EventBatch::new(batch)?;

@@ -12,7 +12,7 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::PublicationKeys;
-use {rtdb_budget::memory::MemoryBudget, rtdb_keys::names::UnitSeal, rtdb_value::{error::Result, id::TableRef}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, id::TableRef}};
 use uuid::Uuid;
 
 use super::{
@@ -394,12 +394,14 @@ impl<'a> ErasureAudit<'a> {
     /// successor recorded on the first page of its metadata and of each metadata a patch put in its place, in any scope
     /// and read fresh, each metadata object such a patch replaced and each derived object in the catalog built over the
     /// replaced [`OwnerView`] (X8''', X8'''').
-    async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<BTreeSet<ObjectKey>> {
+    pub(super) async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<BTreeSet<ObjectKey>> {
         let mut replaced = BTreeSet::new();
         let base_metadata = sealed_object(file.metadata.as_ref())?.map(|(key, _, _)| key);
-        let mut pending: Vec<(ObjectKey, UnitSeal)> = sealed_object(file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)).into_iter().collect();
+        let base_data = sealed_object(file.data.as_ref())?.map(|(key, _, _)| key);
+        let mut pending: Vec<_> = sealed_object(file.metadata.as_ref())?
+            .map(|(key, seal, _)| (key, seal, base_data)).into_iter().collect();
         let mut seen = BTreeSet::new();
-        while let Some((metadata, seal)) = pending.pop() {
+        while let Some((metadata, seal, data)) = pending.pop() {
             if !seen.insert(metadata.clone()) { continue; }
             if seen.len() > SUCCESSOR_CHAIN * SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
@@ -411,7 +413,11 @@ impl<'a> ErasureAudit<'a> {
             };
             for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
+                let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
                 if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
+                    if next.is_some() {
+                        replaced.insert(data.clone().ok_or_else(|| corrupt("A Parquet successor has no prior data"))?);
+                    }
                     replaced.insert(metadata.clone());
                     if replaced_view == OwnerView::Stored {
                         for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {
@@ -424,7 +430,7 @@ impl<'a> ErasureAudit<'a> {
                         }
                     }
                 }
-                pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));
+                pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()))));
             }
         }
         Ok(replaced)

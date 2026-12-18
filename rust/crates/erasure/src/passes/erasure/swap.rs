@@ -113,15 +113,11 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         Ok(loop {
-            let lease_until = match self.time.witness_scope().await {
-                Ok(now) => u64::try_from(WitnessedDeadline::after(now, ERASE_ATTEMPT_LEASE)?.as_micros()).unwrap_or(0),
-                Err(_) => 0,
-            };
-            let uploads = if lease_until > 0 {
-                UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until)
-            } else {
-                UploadTag::erase_job(Arc::clone(self.storage.store()), erased.issuer, erased.position)
-            };
+            let now = self.time.witness_scope().await?;
+            let lease_until = u64::try_from(WitnessedDeadline::after(now, ERASE_ATTEMPT_LEASE)?.as_micros())
+                .ok().filter(|deadline| *deadline > 0)
+                .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
+            let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
             let mut attempt = Attempt { uploads, swapped: false };
             let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
             if done.is_err() && !attempt.swapped && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await {
@@ -362,6 +358,19 @@ impl<'a> EraseSwap<'a> {
                     let tries = catalog.erasure_tries(table).await?;
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
                     let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
+                    for original in originals.files() {
+                        for object in super::audit::ErasureAudit::over(self.storage).replaced_by(issuer, &original.descriptor).await? {
+                            if !scope.may_puncture(&object) || edits.contains_key(&object) { continue; }
+                            match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
+                                Ok(_) => {
+                                    let seal = self.storage.units().seal_of(&object).await?;
+                                    add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole));
+                                }
+                                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
+                    }
                     for file in tries.files() {
                         let descriptor = &file.descriptor;
                         if let Some(original) = stored.get(&file.meta.object.name) {
@@ -460,15 +469,13 @@ impl<'a> EraseSwap<'a> {
         let mut landed = BTreeSet::new();
         let mut ambiguous = BTreeSet::new();
         for (ring, edits) in &ring_edits {
-            if attempt.uploads.lease_expires() > 0
-                && let Ok(now) = self.time.witness_scope().await
-            {
-                let min_needed = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
-                if i64::try_from(attempt.uploads.lease_expires()).ok().is_some_and(|exp| min_needed >= exp) {
-                    let error = Anomaly::from_code(
-                        rtdb_log::errors::LOG_UNAVAILABLE,
-                        "The erase attempt lease is too close to expiry to start a keyring swap",
-                    );
+            let expires = attempt.uploads.lease_expires();
+            if expires > 0 {
+                let admission = self.time.witness_scope().await.and_then(|now| {
+                    let minimum = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
+                    admit_swap(expires, minimum)
+                });
+                if let Err(error) = admission {
                     self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
                     return Err(error);
                 }
@@ -672,4 +679,17 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
         assert!(retained.contains(&ObjectKey::new(name(sequence).to_string()).unwrap()));
     }
     assert!(!retained.contains(&ObjectKey::new(name(4).to_string()).unwrap()));
+}
+
+fn admit_swap(expires: u64, minimum: i64) -> Result<()> {
+    if i64::try_from(expires).is_ok_and(|deadline| minimum < deadline) { return Ok(()); }
+    Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap"))
+}
+
+#[test]
+fn swap_needs_a_strict_remaining_upload_margin() {
+    assert!(admit_swap(101, 100).is_ok());
+    assert!(admit_swap(100, 100).is_err());
+    assert!(admit_swap(99, 100).is_err());
+    assert!(admit_swap(u64::MAX, 100).is_err());
 }

@@ -1219,6 +1219,12 @@ mod tests {
 
     #[tokio::test]
     async fn domain_jobs_graduates_aged_warm_runs_to_cold_parquet_and_offloads_cold_manifest() -> Result<()> {
+        exercise_cold_ownership(false).await?;
+        exercise_cold_ownership(true).await
+    }
+
+    async fn exercise_cold_ownership(mixed: bool) -> Result<()> {
+        use rtdb_value::unit_digest::{UNITS, UnitDigest};
         use std::collections::BTreeMap;
         use std::io::BufWriter;
         use rtdb_blob::key::ObjectKey;
@@ -1265,14 +1271,20 @@ mod tests {
         let now = Timestamp(100 * DAY);
 
         // Build a warm historical r<date> Arrow IPC file with a run_index (simulating an aged warm run).
-        let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
-        let row = StoredEvent {
+        let units = |id| Value::list(vec![Value::Binary(vec![id])]);
+        let fields = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+            (UNITS.into(), units(1).logical_type()),
+        ]);
+        let row = |id: u8, unit| StoredEvent {
             admission: None, position: None, origin: None, entity_key: None,
-            iid: Iid([9; 16]), system_from: Timestamp(50), commit_position: 0,
+            iid: Iid([id; 16]), system_from: Timestamp(50), commit_position: 0,
             valid_time: Interval::ALL, recency: Some(old_recency),
-            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(42))])),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(i64::from(id))), (UNITS.into(), units(unit)),
+            ])),
         };
-        let batch = build_event_batch(&[row], Some(fields), Some(RunEndWidth::I32))?;
+        let batch = build_event_batch(&[row(9, 1), row(10, if mixed { 2 } else { 1 })], Some(fields), Some(RunEndWidth::I32))?;
         let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch))?;
         let dir = PageDirectory::capture(&mut std::io::Cursor::new(&arrow_bytes), &memory)?;
         let mut meta_builder = MetadataBuilder::new(true, true, seed);
@@ -1366,6 +1378,11 @@ mod tests {
         assert!(cold_file.run_index.is_none(), "cold Parquet output clears warm run_index");
         let cold_data_name: ObjectName = cold_file.data.as_ref().unwrap().name.clone().unwrap().try_into()?;
         let cold_data_key = ObjectKey::new(published_object_key(cold_data_name)?)?;
+        let owner = (!mixed).then_some(UnitDigest::of(&[1]));
+        assert_eq!(cold_file.cold_compartment()?, owner);
+        let mut forged = cold_file.clone();
+        forged.cold_unit = Some(UnitDigest::of(&[2]).0.to_vec());
+        assert!(forged.cold_compartment().is_err());
         let cold_bytes = store.read_object(&cold_data_key, ObjectRead::Whole).await?;
         assert_eq!(DataFormat::from_magic(&cold_bytes), Some(DataFormat::Parquet));
 
@@ -1398,6 +1415,7 @@ mod tests {
         let manifest = read_cold_manifest(&store, &cold.summary.manifest_key, &memory).await?;
         assert_eq!(manifest.entries.len(), 1);
         assert_eq!(manifest.entries[0].data_key, cold_data_key);
+        assert_eq!(manifest.entries[0].compartment_unit, owner);
 
         use rtdb_fold_persisted::sections::CatalogPublish;
         use rtdb_value::schema::Schema as _;
@@ -1438,6 +1456,9 @@ mod tests {
         let reopened = jobs.root_head(database, &opened).await?;
         assert_eq!(reopened.cold_archive(&archive_table), after.cold_archive(&archive_table));
         assert!(reopened.catalog().tries(&archive_table).await?.files().is_empty());
+        let custody = reopened.catalog().erasure_tries(&archive_table).await?;
+        assert_eq!(custody.files().len(), 1);
+        assert_eq!(custody.files()[0].descriptor.cold_compartment()?, owner);
 
         // Disabling cold tier policy suppresses both graduation and offload planning.
         let disabled = jobs.with_cold_tier_policy(None);
