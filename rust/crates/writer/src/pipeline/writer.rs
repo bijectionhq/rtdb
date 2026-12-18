@@ -397,7 +397,7 @@ impl Work {
             self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
         });
         let stamp = async {
-            let seat = seat.filter(|_| !append_witness && self.can_prepare_time(&durable))?;
+            let seat = seat.filter(|_| !self.force_stamped && !append_witness && self.can_prepare_time(&durable))?;
             let witness = seat.prepare_witness().await.ok();
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness

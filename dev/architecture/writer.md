@@ -319,6 +319,10 @@ A group whose later appends wait for a segment roll also holds later sends.
 After a failure the burst drains every later batch in flight before deciding whether it can retry.
 A wholly definite suffix containing `WallAhead` increments `one_rtt_wall_ahead_retries` and raises the seat offset.
 The writer ends the generation, drops all affected seals and admissions, restores the sequencer at the acknowledged prefix and discards the append authority.
+After renewal, the writer prepares the rewound requests against a single new snapshot using the shared speculative memory budget.
+The number of simultaneous read futures is bounded by available processors.
+The writer acquires the ordered stamp after preparation and resolves any missing evidence in place.
+Retry staging contributes elapsed time without charging another intake slot.
 Logkeeper marks the refusing capability broken, so the writer rolls in place and completes the owed boundary before re-deciding the requests in order.
 Each affected request keeps its original authority and basis checks, drops its stale reads and requires a fresh Stamp even on subsequent attempts.
 Other wholly definite failures allow one resend of the prepared suffix per burst.

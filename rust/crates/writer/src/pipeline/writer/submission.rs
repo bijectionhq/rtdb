@@ -695,7 +695,7 @@ async fn drive(
                         let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
                         // Drop every seal and admission before reserving room again, in original order.
-                        let retry = again.into_iter().chain(unclaimed.drain(..))
+                        let mut retry = again.into_iter().chain(unclaimed.drain(..))
                             .flat_map(|(waiters, _)| waiters)
                             .chain(pending_waiters)
                             .chain(staged.drain(..).map(|item| item.work))
@@ -712,7 +712,10 @@ async fn drive(
                             return;
                         }
                         status.publish(database);
+                        let retry_start = clock.now();
+                        prepare_rewound(database, &mut retry).await;
                         stage_batch(database, &mut staged, &mut joined, retry, &mut side).await;
+                        time.stage(clock.now() - retry_start, 0);
                         publish_decided(database, status, &mut staged);
                         FrontierEvent::Decided.report(database, None);
                         continue;
@@ -851,6 +854,28 @@ async fn abandon(
         joined.fail(work, withdrawn());
     }
     withdraw_unclaimed(joined, unclaimed);
+}
+
+/// A definite WallAhead breaks the old stand. Rebuild only the read evidence,
+/// after the rewind, on one immutable snapshot. The ordering pass acquires
+/// the new stamp and decides the original sequence, including any read miss.
+async fn prepare_rewound(database: &WriterCore, retry: &mut [Work]) {
+    let Some(writer) = database.seat.phase.serving() else { return };
+    let Ok(snapshot) = writer.pipeline.decision_snapshot() else { return };
+    let seat = database.db_log.seat();
+    let features = database.write_view().write_features();
+    let memory = &database.write_state.prefetch_memory;
+    let width = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    for chunk in retry.chunks_mut(width) {
+        let reads = futures::future::join_all(chunk.iter().map(|work| {
+            work.prepare(&snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
+        })).await;
+        for (work, result) in chunk.iter_mut().zip(reads) {
+            work.prefetched = result.ok();
+        }
+    }
+    tracing::debug!(target: "rtdb::writer::burst", rewound_writes = retry.len(),
+        rewound_prepared = retry.iter().filter(|work| work.prefetched.is_some()).count());
 }
 
 fn decision_window(database: &WriterCore, slots: usize) -> usize {
@@ -1439,6 +1464,32 @@ mod tests {
             reply,
         };
         (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Pinned }, result)
+    }
+
+    #[tokio::test]
+    async fn rewound_reads_keep_order_and_leave_the_new_stamp_to_the_writer() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let epoch = db.writes().adapter_writer().await.unwrap().epoch;
+        let basis = db.seat.phase.serving().unwrap().pipeline.generation();
+        let mut retry: Vec<_> = (1..=4).map(|id| {
+            let (mut work, _) = work(put(id, id.into(), "retry"), epoch, basis);
+            work.force_stamped = true;
+            work
+        }).collect();
+        let keys: Vec<_> = retry.iter().map(Work::key).collect();
+        let seat = db.db_log.seat().unwrap();
+        let rounds = seat.stamp_rounds();
+        prepare_rewound(&db, &mut retry).await;
+        assert_eq!(rounds, seat.stamp_rounds());
+        assert_eq!(retry.iter().map(Work::key).collect::<Vec<_>>(), keys);
+        for work in retry {
+            let prepared = work.prefetched.unwrap();
+            assert_eq!(prepared.mark.generation, basis);
+            assert!(prepared.witness.is_none());
+            assert!(work.force_stamped);
+        }
     }
 
     #[tokio::test]
