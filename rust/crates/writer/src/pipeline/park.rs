@@ -268,10 +268,9 @@ impl SeatLifecycle<'_> {
             )
         });
         let has_untiled_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            self.database.flush_cut.cleared_purged_barrier != Some(pred_id)
-                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
-                )
+            !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+            )
         });
         if !has_tail && !has_outstanding && !has_untiled_barrier {
             return Ok(());
@@ -296,10 +295,9 @@ impl SeatLifecycle<'_> {
             None => (false, None),
         };
         let still_untiled_barrier = after_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            self.database.flush_cut.cleared_purged_barrier != Some(pred_id)
-                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &after, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
-                )
+            !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &after, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+            )
         });
         if still_outstanding || still_has_tail || still_untiled_barrier {
             return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,

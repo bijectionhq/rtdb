@@ -26,9 +26,10 @@ pub mod time;
 
 pub use database_scope::{
     DatabaseLog, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
-    LiveSegmentReachability, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS, MAX_TERMINAL_KEY_DELETES_PER_PASS,
-    PoolLog, PreBarrierRetirement, QuorumFenced, SegmentKeyState, SegmentRetirementProbe, fenced_end,
-    fork_child,
+    LiveSegmentReachability, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+    MAX_TERMINAL_KEY_DELETES_PER_PASS, PoolLog, PreBarrierAuthorization, PreBarrierRetirement,
+    PurgedBarrier, QuorumFenced, SegmentKeyState, SegmentRetirementProbe, TerminalKeySweepPage,
+    UnretiredSegmentPage, fenced_end, fork_child,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};

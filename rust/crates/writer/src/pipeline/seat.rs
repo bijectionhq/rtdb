@@ -1095,8 +1095,21 @@ impl SeatLifecycle<'_> {
             };
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             match parked {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
+                None => {}
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                    let header = checkpoint.genesis();
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
+                        base: header.base.0,
+                        end: checkpoint.through.0,
+                        begins_log: false,
+                    };
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
+                    let _ = records.settle_observed_tombstone(&log, header.id(), extent).await;
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                    let _ = records.settle_observed_tombstone(&log, segment.id, extent).await;
                     crate::recovery::walk_covered_predecessors(&log, self.database.store.as_ref(), &segment, None).await?;
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {

@@ -119,7 +119,10 @@ impl Collector {
             return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
         }
         // The complete key listing of an ended log proves every frame it ever held destroyed.
-        if let Some(whole) = records.log_keys_retired(member).await? {
+        // Guard against any non-terminal head so terminal finality can never discharge a live log.
+        if head.is_none_or(|h| matches!(h.value, Head::End { .. }))
+            && let Some(whole) = records.log_keys_retired(member).await?
+        {
             return Ok(if whole.lease_deadline.judge(now) == Verdict::Past { Ok(whole.end) } else { Err(FramesHeld::KeyLease) });
         }
         // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
@@ -177,7 +180,9 @@ impl Collector {
         let Some(covered) = covered else { return Ok(Err(FramesHeld::Unrewritten)) };
         let through = through.max(covered);
         let undestroyed = segment_collection_frontier(Lsn(0), now, retirements.clone());
+        let holds_unbounded_key_lease = records.retired_key_leases(member).await?.holds_unbounded(now);
         Ok(match frames_destroyed(through, now, retirements) {
+            Ok(()) if holds_unbounded_key_lease => Err(FramesHeld::KeyLease),
             Ok(()) => Ok(through),
             Err(FramesHeld::Undropped) => Err(match head {
                 Some(head) => match log.held_segment(&head.value, undestroyed).await.map_err(rtdb_log::log_error)? {

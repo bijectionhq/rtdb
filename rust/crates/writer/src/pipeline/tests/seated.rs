@@ -4911,9 +4911,28 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     w3.flush_writer().flush().await.unwrap().expect("publishes covering root R3 under suspension hold");
     assert!(log.holds_key(s1.id) && log.holds_key(s2.id), "drop_limit holds S1 and S2 live");
 
-    // Simulate C12-14: out-of-order regional tombstone + keeper purge of S2 while K_{S1} stays live.
+    // RTDB-level prevention: `drop_journalled_segment(&s2, ...)` MUST refuse `StillNeeded` while
+    // predecessor `S1` is unjournalled, leaving both `K_{S1}` and `K_{S2}` live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
+    let roots = cell.storage.parent_roots();
+    let s2_end = s3.genesis.predecessor_end();
+    assert!(matches!(
+        super::super::cut_evidence::drop_journalled_segment(
+            cell.store.as_ref(),
+            &handle,
+            &s2,
+            s2_end,
+            published_cp.checkpoint(),
+            roots.as_ref(),
+            || async { Ok(()) },
+        )
+        .await,
+        Ok(rtdb_log::segment_log::DropDisposition::StillNeeded)
+    ));
+    assert!(log.holds_key(s1.id) && log.holds_key(s2.id), "RTDB refuses out-of-order S2 drop while S1 is untiled");
+
+    // Simulate external/out-of-order Logkeeper drop of S2 while S1 was never journalled.
     handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
     assert!(log.holds_key(s1.id), "S1 remains live behind purged S2");
     assert!(!log.holds_key(s2.id), "S2 is regionally tombstoned and purged on keepers");
@@ -4968,20 +4987,154 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert_eq!(stale_err.code, rtdb_log::errors::NO_WRITER);
     assert!(log.holds_key(s1.id), "stale writer must never retire K_{{S1}}");
 
-    // Positive C12-14 follow-through: active successor w5 parks, retiring K_{S1} behind purged S2
-    // while keeping reachable S3/S4/S5 intact until their own covered drops run.
-    let parked = w5.seat_lifecycle().park_cold().await.unwrap();
-    let sealed = w5.seat_lifecycle().seal_parked(parked).await.unwrap();
-    assert!(!log.holds_key(s1.id), "K_{{S1}} behind purged S2 is retired durably before Cold seal");
+    // Honest unrecoverable-gap handling (F06-09): active successor w5 retires `K_{S1}` behind
+    // externally purged S2, records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases`, settles
+    // S2 with `begins_log: false` (never fabricating `begins_log: true`), keeps reachable S3/S4/S5
+    // intact, keeps `segment_collection_frontier` honestly at `Lsn(1)`, and refuses `park_cold`
+    // with `PARK_TAIL_RETAINED` rather than severing the untiled barrier via ephemeral RAM state.
+    let w5_epoch = w5.authority().unwrap();
+    w5.flush_writer().flush().await.unwrap();
+    w5.flush_writer().drop_covered_segments(w5_epoch).await.unwrap();
+    assert!(!log.holds_key(s1.id), "K_{{S1}} behind purged S2 is retired durably");
     assert!(!log.holds_key(s2.id));
-    assert!(!log.holds_key(s3.id));
-    assert!(!log.holds_key(s4.id));
-    assert!(log.holds_key(s5.id), "parked segment S5 stays live until wake drops it");
-    assert!(CollectionRecords::new(cell.store.as_ref()).outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
+    assert!(log.holds_key(s3.id), "S3 stays intact behind an untiled unrecoverable barrier");
+    assert!(log.holds_key(s4.id));
+    assert!(log.holds_key(s5.id));
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let retirements = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(
+        retirements.iter().any(|(id, rec)| {
+            *id == uuid::Uuid::from_u128(s2.id.0)
+                && !rec.extent.begins_log
+                && matches!(rec.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_))
+        }),
+        "purged S2 settles with begins_log=false, never fabricated true"
+    );
+    let key_leases = records.retired_key_leases(DATABASE).await.unwrap();
+    assert!(
+        key_leases.entries.iter().any(|entry| entry.scope == rtdb_reclaim_ledger::collection::LeaseScope::Unbounded),
+        "retiring unjournalled K_{{S1}} records an Unbounded L_KEY lease deadline"
+    );
+    log.set_time(1_000_000_000);
+    let far_now = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
+    let frontier = rtdb_reclaim_ledger::collection::segment_collection_frontier(
+        Lsn(0),
+        far_now,
+        retirements.into_iter().map(|(_, rec)| rec).collect(),
+    );
+    assert_eq!(frontier, Lsn(1), "live frontier must hold honestly at Lsn(1) when S1 extent is unrecoverable");
+
+    let park_err = w5.seat_lifecycle().park_cold().await.unwrap_err();
+    assert_eq!(park_err.code, crate::errors::PARK_TAIL_RETAINED);
+
+    // Terminal discharge: explicitly ending the log and running two-region `retire_terminal_segments`
+    // writes `LogKeysRetired` after a clean two-region sweep, discharging the unrecoverable gap cleanly.
+    let head5 = handle.head().await.unwrap();
+    let (end, _) = rtdb_log::fenced_end(
+        handle.verifier.as_ref(),
+        &s5,
+        handle.maintenance.fence(&s5).await.unwrap(),
+    )
+    .unwrap();
+    handle
+        .heads
+        .seal(logkeeper_contract::SealEnvelope::new(
+            &handle.db,
+            head5.version,
+            rtdb_log::terminal::drop_seal(end),
+        ))
+        .await
+        .unwrap();
+    records
+        .write_tombstone(DATABASE, None, rtdb_reclaim_ledger::collection::DisposalEnd::Dropped { end: end.0 })
+        .await
+        .unwrap();
+    let ending = records.tombstones(DATABASE).await.unwrap().pop().unwrap();
+    records.retire_terminal_segments(&handle, &ending).await.unwrap();
+    assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
+    assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());
+    drop(w3);
+}
+
+#[tokio::test]
+async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_frontier_after_lease_lapse() {
+    use rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint;
+    use rtdb_reclaim_ledger::collection::{
+        CollectionRecords, SegmentExtent, SegmentRetirementState, segment_collection_frontier,
+    };
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+
+    let mut w1 = wake(&cell, &handle, cold).await;
+    w1.apply_transaction(&put(1, 1, "on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut w2, _) = resealed(&cell, &log, &handle, w1).await;
+    w2.apply_transaction(&put(2, 2, "on S2")).await.unwrap();
+    let s2 = segment(&handle).await;
+    let (mut w3, _) = resealed(&cell, &log, &handle, w2).await;
+    w3.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
+    let s3 = segment(&handle).await;
+
+    // Hold live drops via suspension while publishing covering root R3.
+    let w3_epoch = w3.authority().unwrap();
+    w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
+        scope: rtdb_store::register::ScopeRef {
+            database_id: rtdb_store::register::Db(DATABASE),
+            writer_epoch: w3_epoch.epoch.0,
+        },
+        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        retired_through: 0,
+    };
+    w3.flush_writer().flush().await.unwrap().expect("publishes covering root R3 under suspension hold");
+
+    // Persist authentic S1 extent (`begins_log: true`) BEFORE S2 disappears externally.
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let s1_end = s2.genesis.predecessor_end();
+    let s1_extent = SegmentExtent::fenced(&s1.genesis, s1_end);
+    assert!(s1_extent.begins_log);
+    records
+        .record_outstanding_segment_drop(DATABASE, uuid::Uuid::from_u128(s1.id.0), s1_extent)
+        .await
+        .unwrap();
+
+    // External out-of-order purge of S2 while K_{S1} is still live.
+    let publish = w3.state().newest_root().unwrap().root_publish.clone();
+    let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
+    handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
+    assert!(log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
+
+    // Release suspension hold and park: pre-barrier retirement retires K_{S1}, settles authentic S1
+    // (`begins_log: true`) + S2, tiles the predecessor prefix honestly, drops S3, and parks cleanly.
+    w3.seat.admission.suspension = crate::WriterAdmission::Open;
+    let parked = w3.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = w3.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
+    assert!(records.outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
+
+    let retirements = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(retirements.iter().any(|(id, rec)| {
+        *id == uuid::Uuid::from_u128(s1.id.0)
+            && rec.extent.begins_log
+            && matches!(rec.state, SegmentRetirementState::Settled(_))
+    }));
+    // Before L_KEY expires, frontier stays at Lsn(1); after L_KEY lapses, frontier advances past S2!
+    let now_before = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
+    let all_rows: Vec<_> = retirements.into_iter().map(|(_, rec)| rec).collect();
+    assert_eq!(segment_collection_frontier(Lsn(0), now_before, all_rows.clone()), Lsn(1));
+
+    log.set_time(1_000_000_000);
+    let now_after = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
+    let s2_end = s3.genesis.predecessor_end();
+    assert!(
+        segment_collection_frontier(Lsn(0), now_after, all_rows).0 > s2_end.0,
+        "journalled authentic S1 discharges the live collection frontier once L_KEY lapses"
+    );
 
     let woken = wake(&cell, &handle, sealed).await;
     assert_eq!(super::visible_docs(&woken).await, 3);
-    drop(w3);
 }
 
 #[tokio::test]

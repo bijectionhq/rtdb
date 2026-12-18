@@ -437,6 +437,10 @@ where
         }
         Some(SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn) | None => {}
     }
+    let retirements = records.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
+    if !rtdb_reclaim_ledger::collection::predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
+        return Ok(DropDisposition::StillNeeded);
+    }
     let admission = logkeeper_contract::admit_drop(
         log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,
     ).await;

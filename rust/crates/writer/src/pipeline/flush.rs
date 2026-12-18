@@ -72,9 +72,6 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
-    /// Immediate predecessor segment id below the active stand whose untiled purged-barrier check
-    /// already completed cleanly (zero residual pre-barrier keys remaining) during this writer tenure.
-    pub(super) cleared_purged_barrier: Option<logkeeper_contract::SegmentId>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -111,7 +108,6 @@ impl FlushCut {
     pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
         Self {
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
-            cleared_purged_barrier: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1620,6 +1616,9 @@ impl FlushWriter<'_> {
                                         && described.db().same_database(&log.db)
                                         && described.genesis.base.0 == record.extent.base =>
                                 {
+                                    crate::recovery::walk_covered_predecessors(
+                                        log, database.store.as_ref(), &described, None,
+                                    ).await?;
                                     super::cut_evidence::drop_journalled_segment(
                                         database.store.as_ref(), log, &described, parked_checkpoint.through,
                                         parked_checkpoint, roots,
@@ -1674,13 +1673,16 @@ impl FlushWriter<'_> {
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let records = CollectionRecords::new(self.database.store.as_ref());
         let root_register = records.read_root_register(self.database.options.database).await?;
+        let published_root_entries: Vec<(u64, [u8; 32])> = root_register
+            .as_ref()
+            .map(|register| register.root_published().collect())
+            .unwrap_or_default();
         let coverage_published = coverage_from_parked_predecessor
-            || root_register
-                .as_ref()
-                .is_some_and(|register| register.root_published().any(|entry| entry == (coverage.through.0, coverage.root)));
-        let protected_bases: BTreeSet<_> = root_register
-            .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
-            .map(|(through, _)| Lsn(through)).collect();
+            || published_root_entries.contains(&(coverage.through.0, coverage.root));
+        let protected_bases: BTreeSet<_> = published_root_entries
+            .iter()
+            .map(|(through, _)| Lsn(*through))
+            .collect();
         // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
         let through = if coverage_from_parked_predecessor {
             None
@@ -1709,14 +1711,12 @@ impl FlushWriter<'_> {
                     && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                         &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
                     )
-                    && (self.database.flush_cut.cleared_purged_barrier != Some(pred_id) || has_extra_outstanding)
             });
         if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
             return resumed;
         }
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
-        let mut cleared_barrier = None;
         let result: std::result::Result<(), DropCoveredError> = {
             let database = &*self.database;
             let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
@@ -1724,36 +1724,51 @@ impl FlushWriter<'_> {
             let mut blocked_tail = false;
             let mut sweep_result = Ok(());
             let mut opened_below: BTreeMap<logkeeper_contract::SegmentId, logkeeper_contract::SegmentRef> = BTreeMap::new();
-            let mut pre_barrier_clear = false;
             // Boundedly retire strictly pre-barrier residual keys only behind a positively
-            // regionally tombstoned and keeper-purged barrier covered by a published root within
-            // `drop_limit`, after verifying fresh seated writer ownership. Never delete behind
-            // unread, live, unsettled, or inaccessible history.
+            // regionally tombstoned and keeper-purged barrier authorized by sealed
+            // `PreBarrierAuthorization` (covering published root, verified checkpoint, `drop_limit`,
+            // fresh `Hot` head ownership, and automatic birth/restore/held protections).
+            // Never manufacture `begins_log` or drop newer segments across an untiled unrecoverable gap.
             if check_purged_barrier {
                 use logkeeper_contract::{Predecessor, SegmentId};
-                use rtdb_log::{LiveSegmentReachability, SegmentRetirementProbe};
-                use rtdb_reclaim_ledger::collection::{SegmentExtent, SegmentRetirementState};
+                use rtdb_log::SegmentRetirementProbe;
+                use rtdb_reclaim_ledger::collection::{
+                    COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, LeaseScope, RetiredKeyLease,
+                    SegmentExtent, SegmentRetirementState,
+                };
 
-                let mut walked = stand.tail.clone();
-                walked.push(stand.segment.clone());
+                let mut walked_live = stand.tail.clone();
+                walked_live.push(stand.segment.clone());
+                let mut walked_tombstoned = Vec::new();
                 let mut cursor = stand.tail.first().unwrap_or(&stand.segment).clone();
                 let mut barrier: Option<(SegmentId, Lsn, Lsn)> = None;
-                let mut reached_chain_start = false;
+                let mut barrier_parent: Option<logkeeper_contract::SegmentRef> = None;
                 loop {
                     match &cursor.genesis.predecessor {
                         Predecessor::Segment { id, base, end, .. } => {
                             let (pred_id, pred_base, pred_end) = (*id, *base, *end);
                             match log.probe_predecessor_retirement(&cursor).await.map_err(rtdb_log::log_error)? {
                                 Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
-                                    walked.push(older.clone());
+                                    let extent = SegmentExtent::fenced(&older.genesis, pred_end);
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
+                                    ).await?;
+                                    let _ = records.settle_observed_tombstone(log, older.id, extent).await?;
+                                    walked_tombstoned.push(older.clone());
                                     cursor = older;
                                 }
                                 Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                                    let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(pred_id.0), extent,
+                                    ).await?;
+                                    let _ = records.settle_observed_tombstone(log, pred_id, extent).await?;
                                     barrier = Some((pred_id, pred_base, pred_end));
+                                    barrier_parent = Some(cursor.clone());
                                     break;
                                 }
                                 Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
-                                    walked.push(older.clone());
+                                    walked_live.push(older.clone());
                                     opened_below.insert(older.id, older.clone());
                                     let extent = SegmentExtent::fenced(&older.genesis, pred_end);
                                     records.record_outstanding_segment_drop(
@@ -1766,6 +1781,7 @@ impl FlushWriter<'_> {
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(pred_id.0), extent,
                                     ).await?;
+                                    blocked_tail = true;
                                     break;
                                 }
                                 None => break,
@@ -1776,15 +1792,26 @@ impl FlushWriter<'_> {
                             let (parked_id, parked_base, parked_end) = (header.id(), header.base, cp.through);
                             match log.probe_parked_retirement(cp).await.map_err(rtdb_log::log_error)? {
                                 Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
-                                    walked.push(older.clone());
+                                    let extent = SegmentExtent::fenced(&older.genesis, parked_end);
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
+                                    ).await?;
+                                    let _ = records.settle_observed_tombstone(log, older.id, extent).await?;
+                                    walked_tombstoned.push(older.clone());
                                     cursor = older;
                                 }
                                 Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                                    let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(parked_id.0), extent,
+                                    ).await?;
+                                    let _ = records.settle_observed_tombstone(log, parked_id, extent).await?;
                                     barrier = Some((parked_id, parked_base, parked_end));
+                                    barrier_parent = Some(cursor.clone());
                                     break;
                                 }
                                 Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
-                                    walked.push(older.clone());
+                                    walked_live.push(older.clone());
                                     opened_below.insert(older.id, older.clone());
                                     let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                                     records.record_outstanding_segment_drop(
@@ -1797,21 +1824,21 @@ impl FlushWriter<'_> {
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(parked_id.0), extent,
                                     ).await?;
+                                    blocked_tail = true;
                                     break;
                                 }
                                 None => break,
                             }
                         }
-                        _ => {
-                            reached_chain_start = true;
-                            break;
-                        }
+                        _ => break,
                     }
                 }
-                if reached_chain_start {
-                    pre_barrier_clear = true;
-                } else if let Some((barrier_id, barrier_base, barrier_end)) = barrier {
-                    if barrier_end <= drop_limit && checkpoint.verify(log.verifier.as_ref(), roots).is_ok() {
+                if let (Some((barrier_id, barrier_base, barrier_end)), Some(parent)) = (barrier, barrier_parent) {
+                    let barrier_uuid = uuid::Uuid::from_u128(barrier_id.0);
+                    let retirements = records.segment_retirements(database.options.database).await?;
+                    if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                        &retirements, barrier_uuid, barrier_base.0, barrier_end.0,
+                    ) {
                         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                         let seat = database.db_log.seat().ok_or_else(no_writer)?;
                         if seat.epoch != writer_epoch.epoch
@@ -1821,22 +1848,60 @@ impl FlushWriter<'_> {
                             seat.stand().mark_fenced();
                             return Err(no_writer());
                         }
-                        let mut extra_protected = Vec::new();
-                        if let Some(birth) = observed.birth(&log.db).map_err(rtdb_log::log_error)? {
-                            extra_protected.push(birth.witness.genesis.id());
-                        }
-                        if let Some(restore) = observed.last_restore(&log.db).map_err(rtdb_log::log_error)? {
-                            extra_protected.push(restore.witness.genesis.id());
-                        }
-                        for (segment_uuid, rec) in &retirements {
-                            if Lsn(rec.extent.end) > drop_limit || Lsn(rec.extent.base) >= barrier_base {
-                                extra_protected.push(SegmentId(segment_uuid.as_u128()));
-                            }
-                        }
-                        if let Some(reachability) = LiveSegmentReachability::from_walked(&observed.head, &walked, extra_protected) {
-                            let retired = log
-                                .retire_pre_barrier_keys(&reachability, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
-                                .await?;
+                        let held_segments: Vec<SegmentId> = retirements
+                            .iter()
+                            .filter(|(_, rec)| {
+                                Lsn(rec.extent.end) > drop_limit || Lsn(rec.extent.base) >= barrier_base
+                            })
+                            .map(|(segment_uuid, _)| SegmentId(segment_uuid.as_u128()))
+                            .collect();
+                        if let Some(auth) = log
+                            .authorize_pre_barrier_retirement(
+                                &observed,
+                                checkpoint,
+                                roots,
+                                &published_root_entries,
+                                drop_limit,
+                                &walked_live,
+                                &walked_tombstoned,
+                                &parent,
+                                held_segments,
+                            )
+                            .await?
+                        {
+                            let scope = KeySweepScope::LivePreBarrier {
+                                barrier: barrier_uuid,
+                                head_segment: uuid::Uuid::from_u128(auth.head_segment().0),
+                                head_version: auth.head_version().0,
+                                barrier_base: barrier_base.0,
+                                barrier_end: barrier_end.0,
+                            };
+                            let saved = records
+                                .key_sweep_cursor(database.options.database)
+                                .await?
+                                .filter(|entry| entry.scope == scope);
+                            let after = saved
+                                .as_ref()
+                                .and_then(|entry| entry.after)
+                                .map(|id| SegmentId(id.as_u128()));
+                            let prior_work = saved.as_ref().is_some_and(|entry| entry.saw_work);
+                            let retired = match log
+                                .retire_pre_barrier_keys(
+                                    &auth,
+                                    after,
+                                    rtdb_log::MAX_KEY_DISCOVERY_PAGE,
+                                    rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+                                )
+                                .await
+                            {
+                                Ok(retired) => retired,
+                                Err(error) if error.code == rtdb_log::errors::NO_WRITER => {
+                                    seat.stand().mark_fenced();
+                                    return Err(error);
+                                }
+                                Err(error) => return Err(error),
+                            };
+                            let mut unjournalled_retired = false;
                             for retired_id in &retired.retired {
                                 let retired_uuid = uuid::Uuid::from_u128(retired_id.0);
                                 if let Some((_, rec)) = retirements.iter().find(|(seg, rec)| {
@@ -1846,11 +1911,42 @@ impl FlushWriter<'_> {
                                         && Lsn(rec.extent.base) < barrier_base
                                 }) {
                                     let _ = records.settle_pre_barrier_drop(log, *retired_id, rec.extent).await?;
+                                } else if !retirements.iter().any(|(seg, _)| *seg == retired_uuid) {
+                                    unjournalled_retired = true;
                                 }
                             }
-                            if retired.more_remaining {
+                            if unjournalled_retired
+                                && let Some(lease_deadline) = retired.lease_deadline
+                            {
+                                records
+                                    .record_retired_key_leases(
+                                        database.options.database,
+                                        &[RetiredKeyLease {
+                                            scope: LeaseScope::Unbounded,
+                                            lease_deadline,
+                                        }],
+                                        None,
+                                    )
+                                    .await?;
+                            }
+                            if retired.more_remaining
+                                || !retired.reconciliation_complete
+                                || retired.next_after.is_some()
+                            {
+                                records
+                                    .save_key_sweep_cursor(
+                                        database.options.database,
+                                        KeySweepCursor {
+                                            format: COLLECTION_FORMAT,
+                                            scope,
+                                            after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
+                                            saw_work: prior_work || !retired.retired.is_empty(),
+                                        },
+                                    )
+                                    .await?;
                                 blocked_tail = true;
                             } else {
+                                records.clear_key_sweep_cursor(database.options.database).await?;
                                 for (seg_uuid, rec) in &retirements {
                                     if matches!(rec.state, SegmentRetirementState::Settled(_))
                                         || Lsn(rec.extent.end) >= barrier_base
@@ -1858,33 +1954,36 @@ impl FlushWriter<'_> {
                                     {
                                         continue;
                                     }
-                                    if records.settle_pre_barrier_drop(log, SegmentId(seg_uuid.as_u128()), rec.extent).await?
+                                    if records
+                                        .settle_pre_barrier_drop(log, SegmentId(seg_uuid.as_u128()), rec.extent)
+                                        .await?
                                         != DropDisposition::Dropped
                                     {
                                         blocked_tail = true;
                                     }
                                 }
-                                if !blocked_tail {
-                                    let barrier_uuid = uuid::Uuid::from_u128(barrier_id.0);
-                                    if let Some((_, barrier_rec)) = retirements.iter().find(|(seg, rec)| {
-                                        *seg == barrier_uuid && !matches!(rec.state, SegmentRetirementState::Settled(_))
-                                    }) {
-                                        if records.settle_pre_barrier_drop(log, barrier_id, barrier_rec.extent).await?
-                                            != DropDisposition::Dropped
-                                        {
-                                            blocked_tail = true;
-                                        }
-                                    }
+                                let barrier_extent = SegmentExtent {
+                                    base: barrier_base.0,
+                                    end: barrier_end.0,
+                                    begins_log: false,
+                                };
+                                if records.settle_observed_tombstone(log, barrier_id, barrier_extent).await?
+                                    != DropDisposition::Dropped
+                                {
+                                    blocked_tail = true;
                                 }
-                                if !blocked_tail {
-                                    pre_barrier_clear = true;
+                                let updated = records.segment_retirements(database.options.database).await?;
+                                if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                                    &updated, barrier_uuid, barrier_base.0, barrier_end.0,
+                                ) {
+                                    // Unrecoverable missing extent (for example unjournalled S1 behind an
+                                    // externally purged S2): keep the honest hold rather than severing the barrier.
+                                    blocked_tail = true;
                                 }
                             }
                         } else {
                             blocked_tail = true;
                         }
-                    } else {
-                        blocked_tail = true;
                     }
                 }
             }
@@ -1906,7 +2005,6 @@ impl FlushWriter<'_> {
             };
             // Sweep any durable outstanding drops recorded outside `stand.tail` oldest-first
             // before advancing drops on `stand.tail`, preserving oldest-first monotone retirement.
-            let mut dropped_extra = BTreeSet::new();
             if let Some(head) = head.as_ref() {
                 for (segment_uuid, record) in extra_outstanding {
                     let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
@@ -1938,9 +2036,7 @@ impl FlushWriter<'_> {
                             .map_err(DropCoveredError::Evidence),
                     };
                     match outcome {
-                        Ok(DropDisposition::Dropped) => {
-                            dropped_extra.insert(id);
-                        }
+                        Ok(DropDisposition::Dropped) => {}
                         Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
                             blocked_tail = true;
                             break;
@@ -1951,14 +2047,6 @@ impl FlushWriter<'_> {
                         }
                     }
                 }
-            }
-            if sweep_result.is_ok()
-                && !blocked_tail
-                && pre_barrier_clear
-                && opened_below.keys().all(|id| dropped_extra.contains(id))
-                && let Some((pred_id, _, _)) = immediate_pred
-            {
-                cleared_barrier = Some(pred_id);
             }
             match sweep_result {
                 Err(error) => Err(error),
@@ -1975,9 +2063,6 @@ impl FlushWriter<'_> {
                 },
             }
         };
-        if let Some(barrier_id) = cleared_barrier {
-            self.database.flush_cut.cleared_purged_barrier = Some(barrier_id);
-        }
         match result {
             Ok(()) => {}
             Err(DropCoveredError::Evidence(error)) => return Err(error),

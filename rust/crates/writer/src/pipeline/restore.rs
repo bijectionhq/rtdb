@@ -557,9 +557,43 @@ impl Forks<'_> {
         if let Some(checkpoint) = base.value.checkpoint() {
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             match log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
+                None => {}
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                    let header = checkpoint.genesis();
+                    let barrier = Uuid::from_u128(header.id().0);
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
+                        base: header.base.0,
+                        end: checkpoint.through.0,
+                        begins_log: false,
+                    };
+                    records.record_outstanding_segment_drop(log.database(), barrier, extent).await?;
+                    let _ = records.settle_observed_tombstone(log, header.id(), extent).await?;
+                    let retirements = records.segment_retirements(log.database()).await?;
+                    if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                        &retirements, barrier, header.base.0, checkpoint.through.0,
+                    ) {
+                        return Err(Anomaly::from_code(
+                            crate::errors::PARK_TAIL_RETAINED,
+                            "The purged parked restore segment lacks a tiled predecessor prefix",
+                        ));
+                    }
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
-                    crate::recovery::walk_covered_predecessors(log, self.database.store.as_ref(), &segment, None).await?;
+                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                    let _ = records.settle_observed_tombstone(log, segment.id, extent).await?;
+                    let has_unretired = crate::recovery::walk_covered_predecessors(
+                        log, self.database.store.as_ref(), &segment, None,
+                    ).await?;
+                    let retirements = records.segment_retirements(log.database()).await?;
+                    if has_unretired || !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                        &retirements, Uuid::from_u128(segment.id.0), segment.genesis.base.0, checkpoint.through.0,
+                    ) {
+                        return Err(Anomaly::from_code(
+                            crate::errors::PARK_TAIL_RETAINED,
+                            "An older segment predecessor is still unretired ahead of the tombstoned parked restore segment",
+                        ));
+                    }
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
                     let walked_unretired = crate::recovery::walk_covered_predecessors(

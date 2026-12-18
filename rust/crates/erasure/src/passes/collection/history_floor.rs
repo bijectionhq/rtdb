@@ -58,7 +58,9 @@ impl ByReachability {
                 }
             }
         }
-        Ok(!CollectionRecords::new(store).outstanding_segment_drops(db).await?.is_empty())
+        let records = CollectionRecords::new(store);
+        Ok(!records.outstanding_segment_drops(db).await?.is_empty()
+            || records.key_sweep_cursor(db).await?.is_some())
     }
 }
 
@@ -117,6 +119,9 @@ impl Reclamation<'_> {
             }
         }
         let now = self.time.witness_scope().await?;
+        if records.retired_key_leases(db).await?.holds_unbounded(now) {
+            return Ok(true);
+        }
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
         let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
         let Some(candidate) = certified_collection_version(

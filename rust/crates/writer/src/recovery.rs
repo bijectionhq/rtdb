@@ -180,12 +180,18 @@ pub(crate) async fn walk_covered_predecessors(
                             Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
                                 .with_context("reason", format!("{reason:?}").into())
                         })?;
+                        let extent = SegmentExtent::fenced(&older.genesis, pred_end);
+                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
+                        let _ = records.settle_observed_tombstone(log, older.id, extent).await;
                         tail_stopped = true;
                         above = older;
                     }
                     SegmentRetirementProbe::Tombstoned { opened: None } => {
-                        let retirements = records.segment_retirements(database).await?;
                         let barrier = Uuid::from_u128(pred_id.0);
+                        let barrier_extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                        records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
+                        let _ = records.settle_observed_tombstone(log, pred_id, barrier_extent).await;
+                        let retirements = records.segment_retirements(database).await?;
                         if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                             &retirements, barrier, pred_base.0, pred_end.0,
                         ) {
@@ -229,11 +235,17 @@ pub(crate) async fn walk_covered_predecessors(
                 };
                 match probe {
                     SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
+                        let extent = SegmentExtent::fenced(&older.genesis, parked_end);
+                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
+                        let _ = records.settle_observed_tombstone(log, older.id, extent).await;
                         above = older;
                     }
                     SegmentRetirementProbe::Tombstoned { opened: None } => {
-                        let retirements = records.segment_retirements(database).await?;
                         let barrier = Uuid::from_u128(parked_id.0);
+                        let barrier_extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                        records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
+                        let _ = records.settle_observed_tombstone(log, parked_id, barrier_extent).await;
+                        let retirements = records.segment_retirements(database).await?;
                         if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                             &retirements, barrier, parked_base.0, parked_end.0,
                         ) {
