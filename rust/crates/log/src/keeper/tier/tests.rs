@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper::{Objects, LogConfig, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
-    RootBasis, RootFetch, Scope, Sealed, WriteError, root_digest,
+    RootFetch, Scope, Sealed, WriteError, root_digest,
 };
 use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
@@ -434,9 +434,10 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
         let fence = log.maintenance.fence(&segment).await.unwrap();
         let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
         let root = Bytes::from(format!("root {cycle}"));
-        roots.publish(FetchedRoot { bytes: root.clone(), db: log.db.clone(), through, chain, basis: RootBasis::Empty });
         let park = Next::Park { root, through, chain, last_masking: Lsn(0) };
         let parked = log.seal_parked(hot.version, park, RecordedCut::default()).await.unwrap();
+        let logkeeper_contract::Head::Cold(image) = &parked.value else { panic!("expected a parked root"); };
+        roots.publish(FetchedRoot { bytes: image.root.clone(), db: log.db.clone(), through, chain, basis: image.basis.clone() });
         assert_eq!(registers.preparation_counts(&log.db).await, (hot.version.0, 1));
 
         let cold = log.observe_head().await.unwrap();
