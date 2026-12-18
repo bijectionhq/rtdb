@@ -1,0 +1,1709 @@
+//! Passive partitioned window execution (`deduplicate` and competition `rank`)
+//! over admitted relational tuples.
+//!
+//! Captures Bijection's exact public window semantics without inventing a shadow
+//! SQL window dialect:
+//! - **Partition equality & ordering:** exact relation-IR value equality via
+//!   [`compare_values`] with `NULLS LAST` (all `Null` partition keys group
+//!   together and sort after non-nulls; cross-scale decimals compare equal;
+//!   `Float64` follows binary64 total order `-0 < +0 < +inf < NaN`; text follows
+//!   Unicode scalar value order).
+//! - **Intra-partition ordering & tie-breaking (`ties: complete_row`):** sorts by
+//!   declared `order` terms with `NULLS LAST` in **both** ascending and descending
+//!   directions, breaking ties by every column of the window's input row sorted
+//!   lexicographically by logical column name, ascending, `NULLS LAST`. When two
+//!   rows are `compare_values`-equal yet differ in raw decimal representation
+//!   (e.g. `12.5` vs `12.50`), selects the canonically smallest raw representation
+//!   deterministically independent of scan order.
+//! - **Competition `RANK()` & `deduplicate`:** distinct complete rows `(row_i, copies_i)`
+//!   within each partition receive 1-based `Int64` rank `1 + sum_{j < i} copies_j`.
+//!   `Rank { per_partition_limit: Some(k) }` keeps every copy of every distinct row
+//!   with `rank <= k` and evicts dominated rows immediately in `O(k)` state per
+//!   partition. `Deduplicate` retains at most 1 canonical representative per partition
+//!   (`O(1)` state per partition) and emits `copies = 1`.
+//! - **Memory admission:** every partition key, order key, and complete row charges
+//!   [`Admission`] with checked arithmetic **before** allocation, releases freed
+//!   bytes immediately on replacement or eviction, and releases 100% of operator
+//!   bytes on bound refusal or abort.
+use super::{
+    equijoin::Fold,
+    resumable::SeekColumn,
+    tuple_expr::{ScalarError, ScalarExpr, compare_values},
+};
+use crate::{
+    errors::{INVALID_PREDICATE, SCALAR_OVERFLOW},
+    model::Value,
+    planning::{
+        PhysicalStrategy, PlanChoice, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason,
+        SelectionBasis,
+    },
+    read::Admission,
+    workspace::{checked_add_bytes, entry_bytes},
+};
+use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    mem::size_of,
+};
+
+/// Maximum partition expressions one partitioned window may declare.
+pub const MAX_WINDOW_PARTITIONS: usize = 8;
+
+/// Maximum intra-partition ordering terms one partitioned window may declare.
+pub const MAX_WINDOW_ORDERS: usize = 16;
+
+fn invalid(detail: &'static str) -> Anomaly {
+    Anomaly::from_code(INVALID_PREDICATE, detail)
+}
+
+fn overflow(detail: &'static str) -> Anomaly {
+    Anomaly::from_code(SCALAR_OVERFLOW, detail)
+}
+
+fn checked_values_bytes(values: &[Value]) -> Result<u64> {
+    let mut bytes = size_of::<Vec<Value>>() as u64;
+    for value in values {
+        bytes = checked_add_bytes(bytes, value.held_bytes() as u64)?;
+    }
+    Ok(bytes)
+}
+
+fn checked_ordered_values_bytes(values: &[OrderedValue]) -> Result<u64> {
+    let mut bytes = size_of::<Vec<OrderedValue>>() as u64;
+    for value in values {
+        let extra = size_of::<OrderedValue>().saturating_sub(size_of::<Value>()) as u64;
+        bytes = checked_add_bytes(bytes, value.value().held_bytes() as u64)?;
+        bytes = checked_add_bytes(bytes, extra)?;
+    }
+    Ok(bytes)
+}
+
+fn checked_ordered_as_values_bytes(values: &[OrderedValue]) -> Result<u64> {
+    let mut bytes = size_of::<Vec<Value>>() as u64;
+    for value in values {
+        bytes = checked_add_bytes(bytes, value.value().held_bytes() as u64)?;
+    }
+    Ok(bytes)
+}
+
+/// Relation-IR value comparison placing `Null` strictly after every non-null
+/// value in **both** ascending and descending directions.
+///
+/// Non-null pairs delegate exclusively to [`compare_values`] (cross-scale
+/// decimal equality, binary64 total order `-0 < +0 < +inf < NaN`, UTF-8 order).
+pub fn window_nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
+    match (a.is_null(), b.is_null()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) if descending => compare_values(b, a),
+        (false, false) => compare_values(a, b),
+    }
+}
+
+/// Compare two equal-length keys componentwise in ascending `NULLS LAST` order
+/// using [`window_nulls_last`].
+pub fn compare_window_keys(a: &[Value], b: &[Value]) -> Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(left, right)| window_nulls_last(left, right, false))
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
+}
+
+/// Deterministic raw tie-break for `compare_values`-equal values that differ
+/// only in wire/decimal representation (for example `Decimal(12.5)` vs
+/// `Decimal(12.50)`), ensuring canonical representative selection never depends
+/// on physical scan order.
+fn compare_raw_representation(a: &[Value], b: &[Value]) -> Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(left, right)| left.cmp(right))
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
+}
+
+/// Window operation capturing Bijection's exact public semantics (`ties: complete_row`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowOp {
+    /// Emit exactly one canonical representative (`copies = 1`) per non-empty partition.
+    Deduplicate,
+    /// Compute 1-based competition `RANK()` within each partition (`ties: complete_row`).
+    /// When `per_partition_limit` is `Some(k)` (`k >= 1`), retain every copy of every
+    /// distinct complete row with `rank <= k`.
+    Rank { per_partition_limit: Option<u32> },
+}
+
+/// One intra-partition ordering term of a partitioned window.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowOrder<C> {
+    pub expr: ScalarExpr<C>,
+    pub descending: bool,
+}
+
+/// Complete specification of a partitioned window evaluation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowSpec<C> {
+    /// Partition key expressions (`0..=MAX_WINDOW_PARTITIONS`). Empty means one global partition.
+    pub partition: Vec<ScalarExpr<C>>,
+    /// Intra-partition ordering expressions (`0..=MAX_WINDOW_ORDERS`).
+    pub order: Vec<WindowOrder<C>>,
+    /// Logical column names of the window's input row in wire/output order.
+    /// Complete-row tie-breaking sorts column indices lexicographically by logical name
+    /// (ascending, `NULLS LAST`), guaranteeing projection-timing independence from wire order.
+    pub output_names: Vec<String>,
+    pub op: WindowOp,
+    /// Maximum total emitted rows (sum of `copies` across all surviving entries). Must be `>= 1`.
+    pub max_output_rows: usize,
+}
+
+impl<C> WindowSpec<C> {
+    /// Validate arity caps, scalar expressions, column names, and positive row bounds.
+    pub fn check(&self) -> Result<()> {
+        if self.partition.len() > MAX_WINDOW_PARTITIONS {
+            return Err(invalid("A partitioned window names at most 8 partition keys"));
+        }
+        if self.order.len() > MAX_WINDOW_ORDERS {
+            return Err(invalid("A partitioned window names at most 16 order terms"));
+        }
+        if self.output_names.is_empty() {
+            return Err(invalid("A partitioned window requires at least one input column"));
+        }
+        if self.max_output_rows == 0 {
+            return Err(invalid("A partitioned window requires a positive output row bound"));
+        }
+        if let WindowOp::Rank { per_partition_limit: Some(0) } = self.op {
+            return Err(invalid("A partitioned rank limit must be at least 1"));
+        }
+        let mut seen = BTreeSet::new();
+        for name in &self.output_names {
+            if name.is_empty() || !seen.insert(name.as_str()) {
+                return Err(invalid("Window input column names must be non-empty and unique"));
+            }
+        }
+        for expr in &self.partition {
+            expr.check().map_err(ScalarError::into_anomaly)?;
+        }
+        for term in &self.order {
+            term.expr.check().map_err(ScalarError::into_anomaly)?;
+        }
+        Ok(())
+    }
+
+    fn tie_break_order(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.output_names.len()).collect();
+        indices.sort_by(|&a, &b| self.output_names[a].cmp(&self.output_names[b]));
+        indices
+    }
+}
+
+/// Partition key ordered componentwise under [`compare_window_keys`] (`NULLS LAST`).
+#[derive(Clone, Debug)]
+struct PartitionKey(Vec<Value>);
+
+impl PartialEq for PartitionKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for PartitionKey {}
+
+impl PartialOrd for PartitionKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PartitionKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_window_keys(&self.0, &other.0)
+    }
+}
+
+/// One intra-partition order value tagged with its direction so [`RankKey`]
+/// implements [`Ord`] without duplicating direction metadata per entry.
+#[derive(Clone, Debug)]
+enum OrderedValue {
+    Asc(Value),
+    Desc(Value),
+}
+
+impl OrderedValue {
+    fn new(value: Value, descending: bool) -> Self {
+        if descending { Self::Desc(value) } else { Self::Asc(value) }
+    }
+
+    fn value(&self) -> &Value {
+        match self {
+            Self::Asc(value) | Self::Desc(value) => value,
+        }
+    }
+
+    fn into_value(self) -> Value {
+        match self {
+            Self::Asc(value) | Self::Desc(value) => value,
+        }
+    }
+
+    fn is_descending(&self) -> bool {
+        matches!(self, Self::Desc(_))
+    }
+}
+
+impl PartialEq for OrderedValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for OrderedValue {}
+
+impl PartialOrd for OrderedValue {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for OrderedValue {
+    fn cmp(&self, other: &Self) -> Ordering {
+        window_nulls_last(self.value(), other.value(), self.is_descending())
+    }
+}
+
+/// Intra-partition sort key: declared `order` values followed by the complete
+/// input row already permuted into lexicographical column-name order
+/// (`tie_break_order`), avoiding duplicate storage of row values.
+#[derive(Clone, Debug)]
+struct RankKey {
+    order: Vec<OrderedValue>,
+    tie_row: Vec<Value>,
+}
+
+impl RankKey {
+    fn checked_bytes(&self) -> Result<u64> {
+        let base = size_of::<Self>() as u64;
+        let order_bytes = checked_ordered_values_bytes(&self.order)?;
+        let row_bytes = checked_values_bytes(&self.tie_row)?;
+        checked_add_bytes(checked_add_bytes(base, order_bytes)?, row_bytes)
+    }
+}
+
+impl PartialEq for RankKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RankKey {}
+
+impl PartialOrd for RankKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RankKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.order
+            .iter()
+            .zip(&other.order)
+            .map(|(a, b)| a.cmp(b))
+            .find(|ordering| ordering.is_ne())
+            .unwrap_or_else(|| {
+                self.order
+                    .len()
+                    .cmp(&other.order.len())
+                    .then_with(|| compare_window_keys(&self.tie_row, &other.tie_row))
+            })
+    }
+}
+
+#[derive(Clone, Debug)]
+struct RankedSlot {
+    copies: u64,
+    entry_bytes: u64,
+}
+
+#[derive(Debug)]
+enum PartitionBucket {
+    /// At most one canonical representative for `WindowOp::Deduplicate`.
+    Deduplicate { best: RankKey, best_bytes: u64 },
+    /// Ordered distinct complete rows for `WindowOp::Rank`, with exact running
+    /// multiplicity sum across all currently kept entries in this partition.
+    Rank { entries: BTreeMap<RankKey, RankedSlot>, kept_copies: u64 },
+}
+
+/// One finished distinct output entry emitted by [`PartitionWindow`] / [`WindowedRows`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowEntry {
+    /// Partition key values in declared partition order.
+    pub partition_key: Vec<Value>,
+    /// Intra-partition order values in declared order-term order.
+    pub order_key: Vec<Value>,
+    /// Output row column values in `spec.output_names` order.
+    pub row: Vec<Value>,
+    /// Exact multiplicity (`1` for `Deduplicate`; `>= 1` for `Rank`).
+    pub copies: u64,
+    /// 1-based competition rank within `partition_key` (`1` for `Deduplicate`).
+    pub rank: i64,
+}
+
+impl WindowEntry {
+    /// Canonical keyset position uniquely identifying this entry inside [`WindowedRows`].
+    pub fn cursor(&self) -> WindowCursor {
+        WindowCursor {
+            partition_key: self.partition_key.clone(),
+            order_key: self.order_key.clone(),
+            row: self.row.clone(),
+        }
+    }
+
+    /// Exact checked in-memory byte footprint of this entry.
+    pub fn checked_bytes(&self) -> Result<u64> {
+        let base = size_of::<Self>() as u64;
+        let p = checked_values_bytes(&self.partition_key)?;
+        let o = checked_values_bytes(&self.order_key)?;
+        let r = checked_values_bytes(&self.row)?;
+        checked_add_bytes(checked_add_bytes(checked_add_bytes(base, p)?, o)?, r)
+    }
+}
+
+/// Canonical keyset position uniquely identifying one emitted [`WindowEntry`]
+/// even when multiple distinct rows share the same intra-partition order values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowCursor {
+    pub partition_key: Vec<Value>,
+    pub order_key: Vec<Value>,
+    pub row: Vec<Value>,
+}
+
+/// One borrowed page slice of [`WindowedRows`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowSlice<'a> {
+    pub entries: &'a [WindowEntry],
+    /// Keyset cursor of the last emitted entry while later entries remain.
+    pub resume: Option<WindowCursor>,
+}
+
+/// Immutable, validated, canonically ordered result of folding one partition
+/// or all partitions through [`PartitionWindow`].
+///
+/// Order: `partition_key` asc (`NULLS LAST`), then `window.order` (`NULLS LAST`
+/// in both directions), then complete input row in lexicographical logical
+/// column-name order asc (`NULLS LAST`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowedRows {
+    entries: Vec<WindowEntry>,
+    partition_arity: usize,
+    order_descending: Vec<bool>,
+    tie_break_order: Vec<usize>,
+    total_rows: u64,
+    retained_bytes: u64,
+}
+
+impl WindowedRows {
+    pub fn entries(&self) -> &[WindowEntry] {
+        &self.entries
+    }
+
+    pub fn into_entries(self) -> Vec<WindowEntry> {
+        self.entries
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Exact total logical rows (`sum(entry.copies)`) represented by this answer.
+    pub fn total_rows(&self) -> u64 {
+        self.total_rows
+    }
+
+    /// Exact checked heap footprint of this immutable answer, for [`Admission`] accounting.
+    pub fn retained_bytes(&self) -> u64 {
+        self.retained_bytes
+    }
+
+    fn compare_entry_to_cursor(&self, entry: &WindowEntry, cursor: &WindowCursor) -> Ordering {
+        compare_window_keys(&entry.partition_key, &cursor.partition_key)
+            .then_with(|| {
+                entry
+                    .order_key
+                    .iter()
+                    .zip(&cursor.order_key)
+                    .zip(&self.order_descending)
+                    .map(|((a, b), &desc)| window_nulls_last(a, b, desc))
+                    .find(|ordering| ordering.is_ne())
+                    .unwrap_or_else(|| entry.order_key.len().cmp(&cursor.order_key.len()))
+            })
+            .then_with(|| {
+                self.tie_break_order
+                    .iter()
+                    .map(|&idx| window_nulls_last(&entry.row[idx], &cursor.row[idx], false))
+                    .find(|ordering| ordering.is_ne())
+                    .unwrap_or(Ordering::Equal)
+            })
+    }
+
+    /// Slice up to `size` distinct entries strictly after `after` (or from the
+    /// start when `after` is `None`). An `after` cursor absent from the ordered
+    /// entries refuses cleanly as a stale continuation.
+    pub fn page(&self, after: Option<&WindowCursor>, size: usize) -> Result<WindowSlice<'_>> {
+        if size == 0 {
+            return Err(invalid("A window page holds at least one entry"));
+        }
+        let start = match after {
+            None => 0,
+            Some(cursor) => {
+                if cursor.partition_key.len() != self.partition_arity
+                    || cursor.order_key.len() != self.order_descending.len()
+                    || cursor.row.len() != self.tie_break_order.len()
+                {
+                    return Err(invalid("Stale window continuation"));
+                }
+                let idx = self
+                    .entries
+                    .binary_search_by(|entry| self.compare_entry_to_cursor(entry, cursor))
+                    .map_err(|_| invalid("Stale window continuation"))?;
+                idx + 1
+            },
+        };
+        if start >= self.entries.len() {
+            return Ok(WindowSlice { entries: &[], resume: None });
+        }
+        let end = self.entries.len().min(start.saturating_add(size));
+        let resume = (end < self.entries.len()).then(|| self.entries[end - 1].cursor());
+        Ok(WindowSlice { entries: &self.entries[start..end], resume })
+    }
+}
+
+/// Bounded stateful operator executing partitioned `Deduplicate`, bounded
+/// `Rank { per_partition_limit: Some(k) }`, or full `Rank { per_partition_limit: None }`
+/// over admitted tuples.
+///
+/// Every allocation charges [`Admission`] via checked arithmetic **before**
+/// storing data, immediately releases bytes freed by representative replacement
+/// or rank-`k` eviction, and leaves zero leaked charges on refusal, abort, or reset.
+#[derive(Debug)]
+pub struct PartitionWindow<C> {
+    spec: WindowSpec<C>,
+    tie_break_order: Vec<usize>,
+    partitions: BTreeMap<PartitionKey, PartitionBucket>,
+    /// Running total rows for monotonic unbounded `Rank` bound checks.
+    unbounded_total_rows: u64,
+    /// Exact bytes currently charged to the caller's [`Admission`].
+    held: u64,
+}
+
+impl<C> PartitionWindow<C> {
+    pub fn new(spec: WindowSpec<C>) -> Result<Self> {
+        spec.check()?;
+        let tie_break_order = spec.tie_break_order();
+        Ok(Self {
+            spec,
+            tie_break_order,
+            partitions: BTreeMap::new(),
+            unbounded_total_rows: 0,
+            held: 0,
+        })
+    }
+
+    pub fn spec(&self) -> &WindowSpec<C> {
+        &self.spec
+    }
+
+    /// Bytes currently charged by this operator to [`Admission`].
+    pub fn held_bytes(&self) -> u64 {
+        self.held
+    }
+
+    /// Distinct partitions currently held in memory.
+    pub fn partition_count(&self) -> usize {
+        self.partitions.len()
+    }
+
+    /// Release all retained partition state and return 100% of charged bytes
+    /// to `admission` so this operator can be reused for the next streamed partition.
+    pub fn reset(&mut self, admission: &mut impl Admission) {
+        self.partitions.clear();
+        self.unbounded_total_rows = 0;
+        let held = self.held;
+        self.held = 0;
+        if held > 0 {
+            admission.release(held);
+        }
+    }
+
+    /// Explicitly abort and release 100% of held bytes on `admission`.
+    pub fn abort(mut self, admission: &mut impl Admission) {
+        self.reset(admission);
+    }
+
+    fn charge_delta(&mut self, admission: &mut impl Admission, delta: u64) -> Result<()> {
+        if delta > 0 {
+            let next = checked_add_bytes(self.held, delta)?;
+            admission.charge(delta)?;
+            self.held = next;
+        }
+        Ok(())
+    }
+
+    fn release_delta(&mut self, admission: &mut impl Admission, delta: u64) {
+        let actual = delta.min(self.held);
+        if actual > 0 {
+            self.held -= actual;
+            admission.release(actual);
+        }
+    }
+
+    /// Fold one admitted input row (with multiplicity `copies`, where `copies == 0`
+    /// is a no-op) into its partition.
+    ///
+    /// Returns `Ok(Fold::OverBound)` without charging past the bound whenever the
+    /// final emitted row count is provably guaranteed to exceed `spec.max_output_rows`.
+    /// Returns `Err` on scalar evaluation failure or [`Admission`] exhaustion without
+    /// leaking any failed byte charge.
+    pub fn push<F>(
+        &mut self,
+        row_values: Vec<Value>,
+        copies: u64,
+        eval_scalar: F,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>>
+    where
+        F: Fn(&ScalarExpr<C>) -> std::result::Result<Value, ScalarError>,
+    {
+        if row_values.len() != self.spec.output_names.len() {
+            return Err(invalid("Window input row does not match declared column width"));
+        }
+        if copies == 0 {
+            return Ok(Fold::Folded(()));
+        }
+
+        // Evaluate partition and order expressions before mutating state or charging.
+        let mut partition_values = Vec::with_capacity(self.spec.partition.len());
+        for expr in &self.spec.partition {
+            partition_values.push(eval_scalar(expr).map_err(ScalarError::into_anomaly)?);
+        }
+        let mut order_values = Vec::with_capacity(self.spec.order.len());
+        for term in &self.spec.order {
+            let value = eval_scalar(&term.expr).map_err(ScalarError::into_anomaly)?;
+            order_values.push(OrderedValue::new(value, term.descending));
+        }
+
+        // Permute input row into lexicographical logical column-name order once
+        // (zero row duplication inside `RankKey`).
+        let mut slots: Vec<Option<Value>> = row_values.into_iter().map(Some).collect();
+        let mut tie_row = Vec::with_capacity(self.tie_break_order.len());
+        for &idx in &self.tie_break_order {
+            tie_row.push(slots[idx].take().unwrap_or(Value::Null));
+        }
+        let partition_key = PartitionKey(partition_values);
+        let rank_key = RankKey { order: order_values, tie_row };
+
+        match self.spec.op {
+            WindowOp::Deduplicate => self.push_deduplicate(partition_key, rank_key, admission),
+            WindowOp::Rank { per_partition_limit } => {
+                self.push_rank(partition_key, rank_key, copies, per_partition_limit, admission)
+            },
+        }
+    }
+
+    fn push_deduplicate(
+        &mut self,
+        partition_key: PartitionKey,
+        rank_key: RankKey,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        if let Some(PartitionBucket::Deduplicate { best, best_bytes }) =
+            self.partitions.get_mut(&partition_key)
+        {
+            let should_replace = match rank_key.cmp(best) {
+                Ordering::Less => true,
+                Ordering::Equal => {
+                    compare_raw_representation(&rank_key.tie_row, &best.tie_row) == Ordering::Less
+                },
+                Ordering::Greater => false,
+            };
+            if !should_replace {
+                return Ok(Fold::Folded(()));
+            }
+            let new_bytes = rank_key.checked_bytes()?;
+            let old_bytes = *best_bytes;
+            if new_bytes > old_bytes {
+                let delta = new_bytes - old_bytes;
+                let next_held = checked_add_bytes(self.held, delta)?;
+                admission.charge(delta)?;
+                self.held = next_held;
+            }
+            *best = rank_key;
+            *best_bytes = new_bytes;
+            if new_bytes < old_bytes {
+                self.release_delta(admission, old_bytes - new_bytes);
+            }
+            return Ok(Fold::Folded(()));
+        }
+
+        // New partition: each non-empty partition emits exactly 1 row.
+        if self.partitions.len() >= self.spec.max_output_rows {
+            return Ok(Fold::OverBound);
+        }
+        let best_bytes = rank_key.checked_bytes()?;
+        let partition_bytes = checked_add_bytes(
+            entry_bytes::<PartitionKey, PartitionBucket>() as u64,
+            checked_values_bytes(&partition_key.0)?,
+        )?;
+        let total_charge = checked_add_bytes(partition_bytes, best_bytes)?;
+        self.charge_delta(admission, total_charge)?;
+        self.partitions.insert(
+            partition_key,
+            PartitionBucket::Deduplicate { best: rank_key, best_bytes },
+        );
+        Ok(Fold::Folded(()))
+    }
+
+    fn push_rank(
+        &mut self,
+        partition_key: PartitionKey,
+        rank_key: RankKey,
+        copies: u64,
+        per_partition_limit: Option<u32>,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        // For unbounded Rank, total emitted rows grows monotonically on every push.
+        if per_partition_limit.is_none() {
+            let next_total = self
+                .unbounded_total_rows
+                .checked_add(copies)
+                .ok_or_else(|| overflow("Window output row count overflowed"))?;
+            if next_total > self.spec.max_output_rows as u64 {
+                return Ok(Fold::OverBound);
+            }
+        }
+
+        if !self.partitions.contains_key(&partition_key) {
+            // Every non-empty partition emits at least 1 row (for both unbounded Rank and
+            // `per_partition_limit >= 1`), so exceeding `max_output_rows` partitions is
+            // provably guaranteed to exceed `max_output_rows` total rows.
+            if self.partitions.len() >= self.spec.max_output_rows {
+                return Ok(Fold::OverBound);
+            }
+            let key_bytes = rank_key.checked_bytes()?;
+            let slot_bytes = checked_add_bytes(
+                entry_bytes::<RankKey, RankedSlot>() as u64,
+                key_bytes,
+            )?;
+            let partition_bytes = checked_add_bytes(
+                entry_bytes::<PartitionKey, PartitionBucket>() as u64,
+                checked_values_bytes(&partition_key.0)?,
+            )?;
+            let total_charge = checked_add_bytes(partition_bytes, slot_bytes)?;
+            self.charge_delta(admission, total_charge)?;
+            let mut entries = BTreeMap::new();
+            entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
+            self.partitions.insert(
+                partition_key,
+                PartitionBucket::Rank { entries, kept_copies: copies },
+            );
+            if per_partition_limit.is_none() {
+                self.unbounded_total_rows += copies;
+            }
+            return Ok(Fold::Folded(()));
+        }
+
+        let Some(PartitionBucket::Rank { entries, kept_copies }) =
+            self.partitions.get_mut(&partition_key)
+        else {
+            return Err(invalid("Corrupt partition bucket variant"));
+        };
+
+        // Fast O(log k) discard for bounded top-k when incoming row is strictly
+        // dominated by an already-full top-k prefix (zero allocation, zero charge).
+        if let Some(limit) = per_partition_limit {
+            let limit_u64 = u64::from(limit);
+            if *kept_copies >= limit_u64
+                && let Some((last_key, _)) = entries.last_key_value()
+                && rank_key.cmp(last_key) == Ordering::Greater
+            {
+                return Ok(Fold::Folded(()));
+            }
+        }
+
+        let mut freed_bytes = 0u64;
+        if let Some((existing_key, existing_slot)) = entries.get_key_value(&rank_key) {
+            let next_copies = existing_slot
+                .copies
+                .checked_add(copies)
+                .ok_or_else(|| overflow("Window peer multiplicity overflowed"))?;
+            let next_kept = kept_copies
+                .checked_add(copies)
+                .ok_or_else(|| overflow("Window partition row count overflowed"))?;
+            let prefer_incoming =
+                compare_raw_representation(&rank_key.tie_row, &existing_key.tie_row)
+                    == Ordering::Less;
+            if prefer_incoming {
+                let new_slot_bytes = checked_add_bytes(
+                    entry_bytes::<RankKey, RankedSlot>() as u64,
+                    rank_key.checked_bytes()?,
+                )?;
+                let old_slot_bytes = existing_slot.entry_bytes;
+                if new_slot_bytes > old_slot_bytes {
+                    let delta = new_slot_bytes - old_slot_bytes;
+                    let next_held = checked_add_bytes(self.held, delta)?;
+                    admission.charge(delta)?;
+                    self.held = next_held;
+                } else {
+                    freed_bytes = checked_add_bytes(freed_bytes, old_slot_bytes - new_slot_bytes)?;
+                }
+                entries.remove(&rank_key);
+                entries.insert(
+                    rank_key,
+                    RankedSlot { copies: next_copies, entry_bytes: new_slot_bytes },
+                );
+            } else if let Some(slot) = entries.get_mut(&rank_key) {
+                slot.copies = next_copies;
+            }
+            *kept_copies = next_kept;
+        } else {
+            let next_kept = kept_copies
+                .checked_add(copies)
+                .ok_or_else(|| overflow("Window partition row count overflowed"))?;
+            let slot_bytes = checked_add_bytes(
+                entry_bytes::<RankKey, RankedSlot>() as u64,
+                rank_key.checked_bytes()?,
+            )?;
+            let next_held = checked_add_bytes(self.held, slot_bytes)?;
+            admission.charge(slot_bytes)?;
+            self.held = next_held;
+            entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
+            *kept_copies = next_kept;
+        }
+
+        // Evict every trailing distinct entry whose strict predecessor multiplicity
+        // is already >= k: its final competition rank is provably >= k + 1.
+        if let Some(limit) = per_partition_limit {
+            let limit_u64 = u64::from(limit);
+            while let Some((_, last_slot)) = entries.last_key_value() {
+                let prefix_before_last = kept_copies.saturating_sub(last_slot.copies);
+                if prefix_before_last >= limit_u64 {
+                    if let Some((_, evicted)) = entries.pop_last() {
+                        *kept_copies -= evicted.copies;
+                        freed_bytes = freed_bytes.saturating_add(evicted.entry_bytes);
+                    }
+                } else {
+                    break;
+                }
+            }
+        } else {
+            self.unbounded_total_rows += copies;
+        }
+
+        if freed_bytes > 0 {
+            self.release_delta(admission, freed_bytes);
+        }
+        Ok(Fold::Folded(()))
+    }
+
+    /// Finalize all partitions in canonical total order, verify `total_rows <= max_output_rows`,
+    /// and settle `admission` to exact `windowed.retained_bytes()`.
+    ///
+    /// On `Fold::OverBound` or any refusal, releases 100% of bytes held by this operator.
+    pub fn finish(mut self, admission: &mut impl Admission) -> Result<Fold<WindowedRows>> {
+        let mut total_rows = 0u64;
+        let mut entry_count = 0usize;
+        for bucket in self.partitions.values() {
+            let add_rows = match bucket {
+                PartitionBucket::Deduplicate { .. } => {
+                    entry_count += 1;
+                    1u64
+                },
+                PartitionBucket::Rank { entries, kept_copies } => {
+                    entry_count += entries.len();
+                    *kept_copies
+                },
+            };
+            match total_rows.checked_add(add_rows) {
+                Some(next) => total_rows = next,
+                None => {
+                    self.reset(admission);
+                    return Err(overflow("Window output row count overflowed"));
+                },
+            }
+            if total_rows > self.spec.max_output_rows as u64 {
+                self.reset(admission);
+                return Ok(Fold::OverBound);
+            }
+        }
+        if i64::try_from(total_rows).is_err() {
+            self.reset(admission);
+            return Err(overflow("Competition rank overflowed Int64"));
+        }
+
+        // Pre-compute exact final `WindowedRows` bytes before allocating output Vec.
+        let partition_arity = self.spec.partition.len();
+        let order_descending: Vec<bool> = self.spec.order.iter().map(|t| t.descending).collect();
+        let mut final_bytes = if entry_count == 0 {
+            0u64
+        } else {
+            match checked_add_bytes(
+                size_of::<WindowedRows>() as u64,
+                checked_add_bytes(
+                    (order_descending.len() * size_of::<bool>()) as u64,
+                    (self.tie_break_order.len() * size_of::<usize>()) as u64,
+                )
+                .unwrap_or(u64::MAX),
+            ) {
+                Ok(bytes) => bytes,
+                Err(err) => {
+                    self.reset(admission);
+                    return Err(err);
+                },
+            }
+        };
+        for (partition_key, bucket) in &self.partitions {
+            let p_bytes = match checked_values_bytes(&partition_key.0) {
+                Ok(b) => b,
+                Err(err) => {
+                    self.reset(admission);
+                    return Err(err);
+                },
+            };
+            match bucket {
+                PartitionBucket::Deduplicate { best, .. } => {
+                    let entry_size = (|| -> Result<u64> {
+                        let row_bytes = checked_values_bytes(&best.tie_row)?;
+                        let ord_bytes = checked_ordered_as_values_bytes(&best.order)?;
+                        checked_add_bytes(
+                            checked_add_bytes(size_of::<WindowEntry>() as u64, p_bytes)?,
+                            checked_add_bytes(ord_bytes, row_bytes)?,
+                        )
+                    })();
+                    match entry_size.and_then(|s| checked_add_bytes(final_bytes, s)) {
+                        Ok(next) => final_bytes = next,
+                        Err(err) => {
+                            self.reset(admission);
+                            return Err(err);
+                        },
+                    }
+                },
+                PartitionBucket::Rank { entries, .. } => {
+                    for key in entries.keys() {
+                        let entry_size = (|| -> Result<u64> {
+                            let row_bytes = checked_values_bytes(&key.tie_row)?;
+                            let ord_bytes = checked_ordered_as_values_bytes(&key.order)?;
+                            checked_add_bytes(
+                                checked_add_bytes(size_of::<WindowEntry>() as u64, p_bytes)?,
+                                checked_add_bytes(ord_bytes, row_bytes)?,
+                            )
+                        })();
+                        match entry_size.and_then(|s| checked_add_bytes(final_bytes, s)) {
+                            Ok(next) => final_bytes = next,
+                            Err(err) => {
+                                self.reset(admission);
+                                return Err(err);
+                            },
+                        }
+                    }
+                },
+            }
+        }
+
+        if final_bytes > self.held {
+            let delta = final_bytes - self.held;
+            if let Err(err) = self.charge_delta(admission, delta) {
+                self.reset(admission);
+                return Err(err);
+            }
+        }
+
+        let width = self.spec.output_names.len();
+        let tie_break_order = self.tie_break_order;
+        let mut out = Vec::with_capacity(entry_count);
+
+        for (partition_key, bucket) in std::mem::take(&mut self.partitions) {
+            match bucket {
+                PartitionBucket::Deduplicate { best, .. } => {
+                    let row = unpermute_row(best.tie_row, &tie_break_order, width);
+                    let order_key = best.order.into_iter().map(OrderedValue::into_value).collect();
+                    out.push(WindowEntry {
+                        partition_key: partition_key.0,
+                        order_key,
+                        row,
+                        copies: 1,
+                        rank: 1,
+                    });
+                },
+                PartitionBucket::Rank { entries, .. } => {
+                    let mut seen_in_partition = 0u64;
+                    let total_in_partition = entries.len();
+                    let mut pk = Some(partition_key.0);
+                    for (idx, (key, slot)) in entries.into_iter().enumerate() {
+                        let rank_i64 = i64::try_from(seen_in_partition)
+                            .ok()
+                            .and_then(|s| s.checked_add(1))
+                            .ok_or_else(|| overflow("Competition rank overflowed Int64"))?;
+                        seen_in_partition = seen_in_partition
+                            .checked_add(slot.copies)
+                            .ok_or_else(|| overflow("Partition row count overflowed"))?;
+                        let row = unpermute_row(key.tie_row, &tie_break_order, width);
+                        let order_key =
+                            key.order.into_iter().map(OrderedValue::into_value).collect();
+                        let entry_pk = if idx + 1 == total_in_partition {
+                            pk.take().unwrap_or_default()
+                        } else {
+                            pk.as_ref().cloned().unwrap_or_default()
+                        };
+                        out.push(WindowEntry {
+                            partition_key: entry_pk,
+                            order_key,
+                            row,
+                            copies: slot.copies,
+                            rank: rank_i64,
+                        });
+                    }
+                },
+            }
+        }
+
+        if self.held > final_bytes {
+            let excess = self.held - final_bytes;
+            self.held = final_bytes;
+            admission.release(excess);
+        }
+
+        Ok(Fold::Folded(WindowedRows {
+            entries: out,
+            partition_arity,
+            order_descending,
+            tie_break_order,
+            total_rows,
+            retained_bytes: final_bytes,
+        }))
+    }
+}
+
+fn unpermute_row(tie_row: Vec<Value>, tie_break_order: &[usize], width: usize) -> Vec<Value> {
+    let mut row = vec![Value::Null; width];
+    for (&out_idx, value) in tie_break_order.iter().zip(tie_row) {
+        row[out_idx] = value;
+    }
+    row
+}
+
+/// Declarative inputs for choosing between partition-streaming index walks,
+/// bounded per-partition top-k/deduplicate folding, and full materialized sorting.
+#[derive(Clone, Copy, Debug)]
+pub struct WindowSeekInputs<'a> {
+    /// Leading free base index column(s) after fixed equality prefix.
+    pub index_fields: &'a [SeekColumn],
+    /// Direct raw column name on base relation 0 if `partition[0]` is a bare base
+    /// column reference; `None` if `partition` is empty, computed, or from a joined/intermediate side.
+    pub lead_partition_field: Option<&'a str>,
+    pub op: WindowOp,
+    pub has_any_of: bool,
+    pub lead_excludes_null: bool,
+    /// True iff caller semantics require checking `total_rows <= limit` before returning page 1.
+    pub require_eager_bound_check: bool,
+    /// True iff query algebra admits stateless ordered seeking (`can_use_ordered_seek().is_ok()`).
+    pub ordered_seek_allowed: bool,
+}
+
+/// Physical execution strategy selected for a partitioned window.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WindowSeekPlan {
+    /// Stream base relation 0 partition by partition over its leading free index
+    /// column `field`, resetting [`PartitionWindow`] at every partition boundary
+    /// (`SeekPhase::NonNull` then `SeekPhase::Null` when `null_phase_after`).
+    StreamingIndex { field: String, null_phase_after: bool },
+    /// Fold all partitions using bounded per-partition state (`Deduplicate` O(1)
+    /// per partition, or `Rank { per_partition_limit: Some(k) }` O(k) per partition).
+    TopKPerPartition,
+    /// Fold all partitions with full bounded materialization (`Rank { per_partition_limit: None }`).
+    MaterializedSort,
+}
+
+/// Choose the physical strategy for a partitioned window purely from declarations,
+/// returning both the chosen [`WindowSeekPlan`] and its closed disclosure-safe
+/// [`PlanReceipt`] under [`PlanDomain::Window`].
+pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<WindowSeekPlan> {
+    let (fallback_plan, fallback_strategy) = match inputs.op {
+        WindowOp::Deduplicate | WindowOp::Rank { per_partition_limit: Some(_) } => {
+            (WindowSeekPlan::TopKPerPartition, PhysicalStrategy::WindowTopKPerPartition)
+        },
+        WindowOp::Rank { per_partition_limit: None } => {
+            (WindowSeekPlan::MaterializedSort, PhysicalStrategy::WindowMaterializedSort)
+        },
+    };
+
+    let fallback = |reason: RejectionReason| PlanChoice {
+        plan: fallback_plan.clone(),
+        receipt: PlanReceipt::with_rejected(
+            PlanDomain::Window,
+            fallback_strategy,
+            SelectionBasis::OnlyLegalCandidate,
+            [RejectedCandidate::new(PhysicalStrategy::WindowStreamingIndex, reason)],
+        ),
+    };
+
+    if !inputs.ordered_seek_allowed {
+        return fallback(RejectionReason::DisallowedByDisclosure);
+    }
+    let Some(lead_partition_field) = inputs.lead_partition_field else {
+        return fallback(RejectionReason::UnsupportedShape);
+    };
+    if inputs.has_any_of {
+        return fallback(RejectionReason::UnsupportedShape);
+    }
+    if inputs.require_eager_bound_check {
+        return fallback(RejectionReason::EagerBoundCheckRequired);
+    }
+    let Some(lead) = inputs.index_fields.first() else {
+        return fallback(RejectionReason::MissingIndex);
+    };
+    if !lead.order_preserving || lead.field != lead_partition_field {
+        return fallback(RejectionReason::OrderNotSatisfied);
+    }
+
+    PlanChoice {
+        plan: WindowSeekPlan::StreamingIndex {
+            field: lead.field.clone(),
+            null_phase_after: lead.nullable && !inputs.lead_excludes_null,
+        },
+        receipt: PlanReceipt::with_rejected(
+            PlanDomain::Window,
+            PhysicalStrategy::WindowStreamingIndex,
+            SelectionBasis::DeclarativePreference,
+            [RejectedCandidate::new(fallback_strategy, RejectionReason::HigherEstimatedCost)],
+        ),
+    }
+}
+
+/// Choose the physical strategy for a partitioned window purely from declarations.
+pub fn plan_window(inputs: WindowSeekInputs<'_>) -> WindowSeekPlan {
+    plan_window_with_receipt(inputs).plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        model::F64,
+        query::tuple_expr::ScalarOp,
+        workspace::Workspace,
+    };
+    use rtdb_value::error::{BusyKind, Kind};
+
+    fn col(index: usize) -> ScalarExpr<usize> {
+        ScalarExpr::Column(index)
+    }
+
+    fn lit(value: Value) -> ScalarExpr<usize> {
+        ScalarExpr::Literal(value)
+    }
+
+    fn apply(op: ScalarOp, args: Vec<ScalarExpr<usize>>) -> ScalarExpr<usize> {
+        ScalarExpr::Apply { op, args }
+    }
+
+    fn text(s: &str) -> Value {
+        Value::Utf8(s.to_owned())
+    }
+
+    fn fold_rows(
+        spec: WindowSpec<usize>,
+        rows: Vec<(Vec<Value>, u64)>,
+        workspace: &mut Workspace,
+    ) -> Result<Fold<WindowedRows>> {
+        let mut op = PartitionWindow::new(spec)?;
+        for (row, copies) in rows {
+            let eval_ref = row.clone();
+            let eval = |expr: &ScalarExpr<usize>| expr.eval(&|idx: &usize| &eval_ref[*idx]);
+            match op.push(row, copies, eval, workspace)? {
+                Fold::Folded(()) => {},
+                Fold::OverBound => {
+                    op.abort(workspace);
+                    return Ok(Fold::OverBound);
+                },
+            }
+        }
+        op.finish(workspace)
+    }
+
+    #[test]
+    fn rank_peers_matches_conformance_vector_and_complete_row_ties() {
+        // Mirrors `rank-peers.json`: (red, 1), (red, 1), (red, 2), (red, null) -> ranks 1, 1, 3, 4.
+        let spec = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "score".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 16,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(done) = fold_rows(
+            spec,
+            vec![
+                (vec![text("red"), Value::Null], 1),
+                (vec![text("red"), Value::Int64(1)], 1),
+                (vec![text("red"), Value::Int64(2)], 1),
+                (vec![text("red"), Value::Int64(1)], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(done.total_rows(), 4);
+        assert_eq!(done.entries().len(), 3);
+        assert_eq!(done.entries()[0].row, vec![text("red"), Value::Int64(1)]);
+        assert_eq!((done.entries()[0].copies, done.entries()[0].rank), (2, 1));
+        assert_eq!(done.entries()[1].row, vec![text("red"), Value::Int64(2)]);
+        assert_eq!((done.entries()[1].copies, done.entries()[1].rank), (1, 3));
+        assert_eq!(done.entries()[2].row, vec![text("red"), Value::Null]);
+        assert_eq!((done.entries()[2].copies, done.entries()[2].rank), (1, 4));
+        ws.release(done.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn rank_top_k_preserves_peers_at_boundary_and_evicts_dominated_rows() {
+        // Partition "red": two identical copies of (red, 1) get rank 1 (both kept for k=1 and k=2);
+        // (red, 2) gets rank 3 (evicted when k=2!).
+        // Distinct rows tying on score break ties by complete row (`id` asc): ranks 1, 2, NOT both 1.
+        let spec_peers = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "score".into()],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+            max_output_rows: 16,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(done) = fold_rows(
+            spec_peers,
+            vec![
+                (vec![text("red"), Value::Int64(5)], 1),
+                (vec![text("red"), Value::Int64(2)], 1),
+                (vec![text("red"), Value::Int64(1)], 1),
+                (vec![text("red"), Value::Int64(1)], 1),
+                (vec![text("red"), Value::Int64(3)], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(done.total_rows(), 2);
+        assert_eq!(done.entries().len(), 1);
+        assert_eq!((done.entries()[0].copies, done.entries()[0].rank), (2, 1));
+        ws.release(done.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+
+        // Distinct complete rows tying on `score` break ties by lexicographical column name (`id`).
+        // Notice `output_names` puts `score` before `id` — tie-break MUST still order by `id` asc!
+        let spec_tie = WindowSpec {
+            partition: vec![col(1)],
+            order: vec![WindowOrder { expr: col(0), descending: true }],
+            output_names: vec!["score".into(), "team".into(), "id".into()],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+            max_output_rows: 16,
+        };
+        let Fold::Folded(tied) = fold_rows(
+            spec_tie,
+            vec![
+                (vec![Value::Int64(10), text("red"), text("c")], 1),
+                (vec![Value::Int64(10), text("red"), text("a")], 1),
+                (vec![Value::Int64(10), text("red"), text("b")], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(tied.entries().len(), 2);
+        assert_eq!((&tied.entries()[0].row[2], tied.entries()[0].rank), (&text("a"), 1));
+        assert_eq!((&tied.entries()[1].row[2], tied.entries()[1].rank), (&text("b"), 2));
+        ws.release(tied.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn nulls_last_in_both_directions_and_null_partition_keys_group_together() {
+        let make_spec = |descending: bool| WindowSpec {
+            partition: vec![col(0), col(1)],
+            order: vec![WindowOrder { expr: col(2), descending }],
+            output_names: vec!["p1".into(), "p2".into(), "score".into(), "id".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 32,
+        };
+        let input = vec![
+            (vec![Value::Null, text("a"), Value::Null, text("n1")], 1),
+            (vec![Value::Null, text("a"), Value::Int64(1), text("n2")], 1),
+            (vec![Value::Null, text("a"), Value::Int64(2), text("n3")], 1),
+            (vec![Value::Null, Value::Null, Value::Int64(9), text("nn")], 1),
+            (vec![text("x"), text("a"), Value::Int64(5), text("x1")], 1),
+        ];
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(asc) = fold_rows(make_spec(false), input.clone(), &mut ws).unwrap() else {
+            panic!("expected Folded");
+        };
+        // Partition ("x","a") first (non-null), then (Null,"a"), then (Null,Null) last.
+        let ids_asc: Vec<(&Value, i64)> =
+            asc.entries().iter().map(|e| (&e.row[3], e.rank)).collect();
+        assert_eq!(
+            ids_asc,
+            vec![
+                (&text("x1"), 1),
+                (&text("n2"), 1),
+                (&text("n3"), 2),
+                (&text("n1"), 3), // NULLS LAST in ascending
+                (&text("nn"), 1),
+            ]
+        );
+        ws.release(asc.retained_bytes());
+
+        let Fold::Folded(desc) = fold_rows(make_spec(true), input, &mut ws).unwrap() else {
+            panic!("expected Folded");
+        };
+        let ids_desc: Vec<(&Value, i64)> =
+            desc.entries().iter().map(|e| (&e.row[3], e.rank)).collect();
+        assert_eq!(
+            ids_desc,
+            vec![
+                (&text("x1"), 1),
+                (&text("n3"), 1),
+                (&text("n2"), 2),
+                (&text("n1"), 3), // NULLS LAST in descending too!
+                (&text("nn"), 1),
+            ]
+        );
+        ws.release(desc.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn cross_scale_decimals_group_together_and_select_scan_order_independent_representative() {
+        let d_short = Value::Decimal { scale: 1, unscaled: 125 }; // 12.5
+        let d_wide = Value::Decimal { scale: 2, unscaled: 1250 }; // 12.50
+        let spec = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["bucket".into(), "amount".into()],
+            op: WindowOp::Deduplicate,
+            max_output_rows: 16,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        // Forward order: wide then short
+        let Fold::Folded(fwd) = fold_rows(
+            spec.clone(),
+            vec![
+                (vec![d_wide.clone(), d_wide.clone()], 1),
+                (vec![d_short.clone(), d_short.clone()], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        // Reverse order: short then wide
+        let Fold::Folded(rev) = fold_rows(
+            spec,
+            vec![
+                (vec![d_short.clone(), d_short.clone()], 1),
+                (vec![d_wide.clone(), d_wide.clone()], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        // Exactly 1 partition, 1 copy, identical canonical representative regardless of scan order!
+        assert_eq!(fwd.entries().len(), 1);
+        assert_eq!(rev.entries().len(), 1);
+        assert_eq!(fwd.entries()[0].copies, 1);
+        assert_eq!(fwd.entries()[0].row, rev.entries()[0].row);
+        assert_eq!(fwd.entries()[0].row[1], d_short);
+        ws.release(fwd.retained_bytes());
+        ws.release(rev.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn binary64_total_order_and_supplementary_unicode_match_ir_rules() {
+        let spec_float = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "score".into(), "id".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 16,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(asc) = fold_rows(
+            spec_float,
+            vec![
+                (vec![text("r"), Value::Float64(F64(f64::NAN)), text("nan")], 1),
+                (vec![text("r"), Value::Null, text("null")], 1),
+                (vec![text("r"), Value::Float64(F64(0.0)), text("+0")], 1),
+                (vec![text("r"), Value::Float64(F64(f64::INFINITY)), text("+inf")], 1),
+                (vec![text("r"), Value::Float64(F64(-0.0)), text("-0")], 1),
+                (vec![text("r"), Value::Float64(F64(-1.0)), text("-1")], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        let ids: Vec<&Value> = asc.entries().iter().map(|e| &e.row[2]).collect();
+        assert_eq!(
+            ids,
+            vec![&text("-1"), &text("-0"), &text("+0"), &text("+inf"), &text("nan"), &text("null")]
+        );
+        ws.release(asc.retained_bytes());
+
+        // -0.0 and +0.0 are distinct partition keys; both NaNs share one partition.
+        let spec_part = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["key".into(), "id".into()],
+            op: WindowOp::Deduplicate,
+            max_output_rows: 16,
+        };
+        let Fold::Folded(parts) = fold_rows(
+            spec_part,
+            vec![
+                (vec![Value::Float64(F64(-0.0)), text("neg")], 1),
+                (vec![Value::Float64(F64(0.0)), text("pos")], 1),
+                (vec![Value::Float64(F64(f64::NAN)), text("n2")], 1),
+                (vec![Value::Float64(F64(f64::NAN)), text("n1")], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(parts.entries().len(), 3);
+        assert_eq!(parts.entries()[0].row[1], text("neg"));
+        assert_eq!(parts.entries()[1].row[1], text("pos"));
+        assert_eq!(parts.entries()[2].row[1], text("n1"));
+        ws.release(parts.retained_bytes());
+
+        // Unicode supplementary plane codepoint order: \u{10000} > \u{e000}.
+        let prefix = "\u{10000}";
+        let spec_uni = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "id".into()],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+            max_output_rows: 16,
+        };
+        let Fold::Folded(uni) = fold_rows(
+            spec_uni,
+            vec![
+                (vec![text("red"), text(&format!("{prefix}\u{10000}"))], 1),
+                (vec![text("red"), text(prefix)], 1),
+                (vec![text("red"), text(&format!("{prefix}\u{e000}"))], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(uni.entries()[0].row[1], text(prefix));
+        assert_eq!(uni.entries()[1].row[1], text(&format!("{prefix}\u{e000}")));
+        ws.release(uni.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn computed_partition_and_order_expressions_and_scalar_overflow_release_budget() {
+        // Computed partition: coalesce(team, "none"); computed order: price * qty desc.
+        let spec = WindowSpec {
+            partition: vec![apply(ScalarOp::Coalesce, vec![col(0), lit(text("none"))])],
+            order: vec![WindowOrder {
+                expr: apply(ScalarOp::Multiply, vec![col(1), col(2)]),
+                descending: true,
+            }],
+            output_names: vec!["team".into(), "price".into(), "qty".into()],
+            op: WindowOp::Deduplicate,
+            max_output_rows: 16,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(done) = fold_rows(
+            spec.clone(),
+            vec![
+                (vec![Value::Null, Value::Int64(10), Value::Int64(2)], 1),
+                (vec![text("none"), Value::Int64(5), Value::Int64(10)], 1),
+                (vec![text("red"), Value::Int64(7), Value::Int64(3)], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(done.entries().len(), 2);
+        // Partition "none" picks (none, 5, 10) -> product 50 over (Null, 10, 2) -> product 20.
+        assert_eq!(done.entries()[0].row, vec![text("none"), Value::Int64(5), Value::Int64(10)]);
+        assert_eq!(done.entries()[1].row, vec![text("red"), Value::Int64(7), Value::Int64(3)]);
+        ws.release(done.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+
+        // Adverse: overflow on second row refuses SCALAR_OVERFLOW and releases prior partition bytes on abort.
+        let mut op = PartitionWindow::new(spec).unwrap();
+        let ok_row = vec![text("red"), Value::Int64(2), Value::Int64(3)];
+        let r1 = ok_row.clone();
+        op.push(ok_row, 1, |e| e.eval(&|i| &r1[*i]), &mut ws).unwrap();
+        assert!(ws.charged() > 0);
+        let bad_row = vec![text("blue"), Value::Int64(i64::MAX), Value::Int64(2)];
+        let r2 = bad_row.clone();
+        let err = op.push(bad_row, 1, |e| e.eval(&|i| &r2[*i]), &mut ws).unwrap_err();
+        assert_eq!(err.code, SCALAR_OVERFLOW);
+        op.abort(&mut ws);
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn skewed_partition_deduplicate_and_top_k_stay_bounded_while_unbounded_refuses_cleanly() {
+        // 500 rows in ONE skewed partition under a tight 4 KB budget:
+        // Deduplicate keeps O(1) state and succeeds; bounded top-2 keeps O(2) state and succeeds;
+        // unbounded Rank refuses ResourceExhausted cleanly with zero leak.
+        let skewed: Vec<(Vec<Value>, u64)> = (0..500i64)
+            .map(|i| (vec![text("skew"), Value::Int64(500 - i), text(&format!("payload-{i:04}-xxxxxxxx"))], 1))
+            .collect();
+
+        let spec_dedup = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["p".into(), "k".into(), "v".into()],
+            op: WindowOp::Deduplicate,
+            max_output_rows: 1000,
+        };
+        let mut tight = Workspace::new(4096);
+        let Fold::Folded(dedup) = fold_rows(spec_dedup, skewed.clone(), &mut tight).unwrap() else {
+            panic!("expected deduplicate to succeed in O(1) memory");
+        };
+        assert_eq!(dedup.entries().len(), 1);
+        assert_eq!(dedup.entries()[0].row[1], Value::Int64(1));
+        tight.release(dedup.retained_bytes());
+        assert_eq!(tight.charged(), 0);
+
+        let spec_top2 = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["p".into(), "k".into(), "v".into()],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+            max_output_rows: 1000,
+        };
+        let Fold::Folded(top2) = fold_rows(spec_top2, skewed.clone(), &mut tight).unwrap() else {
+            panic!("expected top-2 per partition to succeed in O(k) memory");
+        };
+        assert_eq!(top2.entries().len(), 2);
+        assert_eq!(top2.entries()[0].row[1], Value::Int64(1));
+        assert_eq!(top2.entries()[1].row[1], Value::Int64(2));
+        tight.release(top2.retained_bytes());
+        assert_eq!(tight.charged(), 0);
+
+        // Unbounded Rank over the same 500 rows under 4 KB budget MUST refuse ResourceExhausted.
+        let spec_all = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["p".into(), "k".into(), "v".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 1000,
+        };
+        let mut op = PartitionWindow::new(spec_all).unwrap();
+        let mut refused = None;
+        for (row, copies) in skewed {
+            let r = row.clone();
+            if let Err(err) = op.push(row, copies, |e| e.eval(&|i| &r[*i]), &mut tight) {
+                refused = Some(err);
+                break;
+            }
+        }
+        let err = refused.expect("expected ResourceExhausted on skewed unbounded rank");
+        assert!(err.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        op.abort(&mut tight);
+        assert_eq!(tight.charged(), 0);
+    }
+
+    #[test]
+    fn bounded_rank_eviction_does_not_spuriously_trigger_over_bound() {
+        // max_output_rows = 2, per_partition_limit = 2.
+        // First push (red, 10) with copies = 5 (temporarily 5 > 2!), then push (red, 1) with copies = 2
+        // which evicts (red, 10) completely so final output is 2 <= 2!
+        let spec = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "score".into()],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+            max_output_rows: 2,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(done) = fold_rows(
+            spec,
+            vec![
+                (vec![text("red"), Value::Int64(10)], 5),
+                (vec![text("red"), Value::Int64(1)], 2),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("eviction should settle total_rows to 2 <= max_output_rows");
+        };
+        assert_eq!(done.total_rows(), 2);
+        assert_eq!(done.entries()[0].row[1], Value::Int64(1));
+        ws.release(done.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn keyset_pagination_handles_ties_across_page_boundaries_and_refuses_stale_cursor() {
+        let spec = WindowSpec {
+            partition: vec![col(0)],
+            order: vec![WindowOrder { expr: col(1), descending: false }],
+            output_names: vec!["team".into(), "score".into(), "id".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 32,
+        };
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(done) = fold_rows(
+            spec,
+            vec![
+                (vec![text("a"), Value::Int64(10), text("id-2")], 1),
+                (vec![text("a"), Value::Int64(10), text("id-1")], 1),
+                (vec![text("a"), Value::Int64(10), text("id-3")], 1),
+                (vec![text("b"), Value::Int64(1), text("id-4")], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+
+        // Page with size = 1 right through the middle of the 3-way tied `score = 10` run!
+        let mut collected = Vec::new();
+        let mut cursor = None;
+        loop {
+            let slice = done.page(cursor.as_ref(), 1).unwrap();
+            collected.extend(slice.entries.iter().map(|e| (e.row[2].clone(), e.rank)));
+            match slice.resume {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(
+            collected,
+            vec![
+                (text("id-1"), 1),
+                (text("id-2"), 2),
+                (text("id-3"), 3),
+                (text("id-4"), 1),
+            ]
+        );
+
+        // Stale / absent cursor refuses cleanly.
+        let bogus = WindowCursor {
+            partition_key: vec![text("a")],
+            order_key: vec![Value::Int64(10)],
+            row: vec![text("a"), Value::Int64(10), text("missing")],
+        };
+        assert!(done.page(Some(&bogus), 2).is_err());
+        ws.release(done.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+
+    #[test]
+    fn plan_window_selects_streaming_top_k_or_materialized_with_honest_receipts() {
+        let idx = [SeekColumn { field: "team".into(), order_preserving: true, nullable: true }];
+
+        // Aligned nullable base index -> StreamingIndex with null_phase_after = true.
+        let streaming = plan_window_with_receipt(WindowSeekInputs {
+            index_fields: &idx,
+            lead_partition_field: Some("team"),
+            op: WindowOp::Deduplicate,
+            has_any_of: false,
+            lead_excludes_null: false,
+            require_eager_bound_check: false,
+            ordered_seek_allowed: true,
+        });
+        assert_eq!(
+            streaming.plan,
+            WindowSeekPlan::StreamingIndex { field: "team".into(), null_phase_after: true }
+        );
+        assert_eq!(streaming.receipt.domain, PlanDomain::Window);
+        assert_eq!(streaming.receipt.chosen, PhysicalStrategy::WindowStreamingIndex);
+        assert_eq!(streaming.receipt.rejected.len(), 1);
+        assert_eq!(streaming.receipt.rejected[0].strategy, PhysicalStrategy::WindowTopKPerPartition);
+
+        // Computed partition key (lead_partition_field = None) -> TopKPerPartition.
+        let computed = plan_window_with_receipt(WindowSeekInputs {
+            index_fields: &idx,
+            lead_partition_field: None,
+            op: WindowOp::Rank { per_partition_limit: Some(3) },
+            has_any_of: false,
+            lead_excludes_null: false,
+            require_eager_bound_check: false,
+            ordered_seek_allowed: true,
+        });
+        assert_eq!(computed.plan, WindowSeekPlan::TopKPerPartition);
+        assert_eq!(computed.receipt.chosen, PhysicalStrategy::WindowTopKPerPartition);
+        assert_eq!(computed.receipt.rejected[0].reason, RejectionReason::UnsupportedShape);
+
+        // Disclosure blocks ordered seek on unbounded Rank -> MaterializedSort.
+        let protected = plan_window_with_receipt(WindowSeekInputs {
+            index_fields: &idx,
+            lead_partition_field: Some("team"),
+            op: WindowOp::Rank { per_partition_limit: None },
+            has_any_of: false,
+            lead_excludes_null: false,
+            require_eager_bound_check: false,
+            ordered_seek_allowed: false,
+        });
+        assert_eq!(protected.plan, WindowSeekPlan::MaterializedSort);
+        assert_eq!(protected.receipt.chosen, PhysicalStrategy::WindowMaterializedSort);
+        assert_eq!(protected.receipt.rejected[0].reason, RejectionReason::DisallowedByDisclosure);
+    }
+
+    #[test]
+    fn empty_input_and_global_unpartitioned_window_charge_and_order_cleanly() {
+        let spec = WindowSpec {
+            partition: vec![],
+            order: vec![WindowOrder { expr: col(1), descending: true }],
+            output_names: vec!["id".into(), "score".into()],
+            op: WindowOp::Deduplicate,
+            max_output_rows: 8,
+        };
+        let mut zero_ws = Workspace::new(0);
+        let Fold::Folded(empty) = fold_rows(spec.clone(), vec![], &mut zero_ws).unwrap() else {
+            panic!("empty input should fold with zero bytes");
+        };
+        assert!(empty.is_empty());
+        assert_eq!(empty.total_rows(), 0);
+        assert_eq!(empty.retained_bytes(), 0);
+        assert_eq!(zero_ws.charged(), 0);
+
+        let mut ws = Workspace::new(1 << 20);
+        let Fold::Folded(global) = fold_rows(
+            spec,
+            vec![
+                (vec![text("a"), Value::Int64(5)], 2),
+                (vec![text("b"), Value::Int64(9)], 3),
+                (vec![text("c"), Value::Null], 1),
+            ],
+            &mut ws,
+        )
+        .unwrap() else {
+            panic!("expected Folded");
+        };
+        assert_eq!(global.entries().len(), 1);
+        assert_eq!(global.entries()[0].row, vec![text("b"), Value::Int64(9)]);
+        assert_eq!((global.entries()[0].copies, global.entries()[0].rank), (1, 1));
+        ws.release(global.retained_bytes());
+        assert_eq!(ws.charged(), 0);
+    }
+}

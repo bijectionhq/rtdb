@@ -35,6 +35,7 @@ pub enum PlanDomain {
     JoinOrder,
     Group,
     Rank,
+    Window,
 }
 
 impl PlanDomain {
@@ -46,6 +47,7 @@ impl PlanDomain {
             Self::JoinOrder => "join_order",
             Self::Group => "group",
             Self::Rank => "rank",
+            Self::Window => "window",
         }
     }
 }
@@ -88,6 +90,10 @@ pub enum PhysicalStrategy {
     RankSpatialDistance,
     RankTextBm25,
     RankFused,
+    // Partitioned windows
+    WindowStreamingIndex,
+    WindowTopKPerPartition,
+    WindowMaterializedSort,
 }
 
 impl PhysicalStrategy {
@@ -123,6 +129,9 @@ impl PhysicalStrategy {
             Self::RankSpatialDistance => "rank_spatial_distance",
             Self::RankTextBm25 => "rank_text_bm25",
             Self::RankFused => "rank_fused",
+            Self::WindowStreamingIndex => "window_streaming_index",
+            Self::WindowTopKPerPartition => "window_top_k_per_partition",
+            Self::WindowMaterializedSort => "window_materialized_sort",
         }
     }
 

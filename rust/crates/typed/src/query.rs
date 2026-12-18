@@ -28,6 +28,7 @@ mod staged;
 pub mod tuple_expr;
 pub mod tuple_predicate;
 mod vector;
+pub mod window;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{Nearness, Rank, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};

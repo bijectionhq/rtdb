@@ -1119,6 +1119,97 @@ pub fn compose_expand_copies(
     })
 }
 
+/// Specification of a partitioned window (`deduplicate` or competition `rank`)
+/// over a weight-aware relational input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowAlgebraSpec {
+    /// True for keyed `deduplicate` (emits exactly 1 canonical representative per
+    /// non-empty partition); false for competition `rank` (`ties: complete_row`).
+    pub is_deduplicate: bool,
+    /// True when the window has one or more partition expressions; false for a
+    /// single global partition.
+    pub partitioned: bool,
+    /// True when `Rank` emits distinct complete rows paired with an explicit `copies`
+    /// multiplicity column (`Multiplicity::CountedBag`).
+    pub counted_output: bool,
+    /// True when base index order matches the leading partition expression so
+    /// partitions stream via stateless ordered seeks.
+    pub streaming_index: bool,
+    pub paged: bool,
+    pub clear_fields: bool,
+    pub pending_erasure: bool,
+    pub logical_limit: Option<u64>,
+}
+
+/// Compose a partitioned window (`deduplicate` or competition `rank`) over an input.
+///
+/// Enforces exactness and clear-field disclosure, preserves or collapses multiplicity
+/// truthfully (`Unique` for `deduplicate`, `CountedBag` or `Bag` for `rank`), forbids
+/// incremental delta maintenance (`Maintenance::SnapshotOnly`), and reports honest
+/// pagination (`OrderedSeek` only for streaming index walks; `RecomputesPerPage` for
+/// bounded materialized/top-k folds; `Forbidden` under pending erasure).
+pub fn compose_window(
+    input: &Properties,
+    spec: WindowAlgebraSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_fields {
+        return Err(CompositionRefusal::DisclosureUnsatisfied);
+    }
+    input.satisfies(Requirements {
+        multiplicity: MultiplicityNeed::WeightAware,
+        requires_exact: true,
+        requires_clear_fields: true,
+        ..Requirements::default()
+    })?;
+    let multiplicity = if spec.is_deduplicate {
+        if spec.partitioned {
+            Multiplicity::Unique
+        } else {
+            Multiplicity::AtMostOne
+        }
+    } else if spec.counted_output {
+        Multiplicity::CountedBag
+    } else {
+        match input.multiplicity {
+            Multiplicity::AtMostOne => Multiplicity::AtMostOne,
+            Multiplicity::Unique => Multiplicity::Unique,
+            Multiplicity::Bag | Multiplicity::CountedBag => Multiplicity::Bag,
+        }
+    };
+    let continuation = if !spec.paged {
+        Continuation::None
+    } else if spec.pending_erasure {
+        Continuation::Forbidden
+    } else if spec.streaming_index {
+        Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true }
+    } else {
+        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
+    };
+    let mut dependency = Dependency::snapshot(
+        input.dependency.clock_bound
+            || input.valid_time.requires_clock_invalidation()
+            || input.disclosure.expiry_enforced,
+        input.dependency.erasure_bound || input.disclosure.erasure_unit_sensitive,
+    );
+    dependency.maintenance = Maintenance::SnapshotOnly;
+    Ok(Properties {
+        order: Order::GroupKey { terms: Vec::new(), key_tie_broken: true },
+        identity: Identity::Anonymous,
+        multiplicity,
+        valid_time: input.valid_time,
+        disclosure: input.disclosure,
+        dependency,
+        approximation: input.approximation,
+        continuation,
+        bounds: Bounds {
+            logical_limit: spec.logical_limit,
+            work_charged: true,
+            workspace_charged: true,
+            reply_byte_split: !spec.pending_erasure && !matches!(continuation, Continuation::Forbidden),
+        },
+    })
+}
+
 /// Specification of an ordering and optional top-`n` limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderLimitSpec {
@@ -2657,6 +2748,146 @@ mod tests {
         assert_eq!(
             protected_joined.can_use_ranked_top_k_maintenance(),
             Err(FastPathRefusal::PerRowAdmitted)
+        );
+    }
+
+    #[test]
+    fn compose_window_enforces_disclosure_exactness_multiplicity_and_honest_continuation() {
+        let base = Properties::index_scan(
+            vec!["team".into()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure::PUBLIC,
+            false,
+            None,
+        );
+        // Keyed deduplicate collapses to Unique and supports OrderedSeek when index-aligned.
+        let dedup = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: true,
+                partitioned: true,
+                counted_output: false,
+                streaming_index: true,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(64),
+            },
+        )
+        .unwrap();
+        assert_eq!(dedup.multiplicity, Multiplicity::Unique);
+        assert_eq!(dedup.dependency.maintenance, Maintenance::SnapshotOnly);
+        assert!(matches!(
+            dedup.continuation,
+            Continuation::OrderedSeek { tie_broken: true, .. }
+        ));
+        assert!(dedup.can_use_ordered_seek().is_ok());
+
+        // Global deduplicate yields AtMostOne.
+        let global_dedup = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: true,
+                partitioned: false,
+                counted_output: false,
+                streaming_index: false,
+                paged: false,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(global_dedup.multiplicity, Multiplicity::AtMostOne);
+        assert_eq!(global_dedup.continuation, Continuation::None);
+
+        // Counted rank over a CountedBag preserves CountedBag and reports RecomputesPerPage.
+        let counted_input = compose_counted_bag(
+            &base,
+            vec!["team".into(), "score".into()],
+            true,
+            false,
+            Some(128),
+            Continuation::None,
+        )
+        .unwrap();
+        let ranked = compose_window(
+            &counted_input,
+            WindowAlgebraSpec {
+                is_deduplicate: false,
+                partitioned: true,
+                counted_output: true,
+                streaming_index: false,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(128),
+            },
+        )
+        .unwrap();
+        assert_eq!(ranked.multiplicity, Multiplicity::CountedBag);
+        assert!(matches!(ranked.continuation, Continuation::RecomputesPerPage { .. }));
+
+        // Pending erasure forbids continuation.
+        let erased = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: false,
+                partitioned: true,
+                counted_output: true,
+                streaming_index: true,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: true,
+                logical_limit: Some(64),
+            },
+        )
+        .unwrap();
+        assert_eq!(erased.continuation, Continuation::Forbidden);
+
+        // Unclear fields refuse DisclosureUnsatisfied.
+        assert_eq!(
+            compose_window(
+                &base,
+                WindowAlgebraSpec {
+                    is_deduplicate: true,
+                    partitioned: true,
+                    counted_output: false,
+                    streaming_index: false,
+                    paged: false,
+                    clear_fields: false,
+                    pending_erasure: false,
+                    logical_limit: Some(64),
+                },
+            ),
+            Err(CompositionRefusal::DisclosureUnsatisfied),
+        );
+
+        // Approximate input refuses ApproximateNotAllowed.
+        let approx = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            Disclosure::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+        assert_eq!(
+            compose_window(
+                &approx,
+                WindowAlgebraSpec {
+                    is_deduplicate: true,
+                    partitioned: true,
+                    counted_output: false,
+                    streaming_index: false,
+                    paged: false,
+                    clear_fields: true,
+                    pending_erasure: false,
+                    logical_limit: Some(16),
+                },
+            ),
+            Err(CompositionRefusal::ApproximateNotAllowed),
         );
     }
 }
