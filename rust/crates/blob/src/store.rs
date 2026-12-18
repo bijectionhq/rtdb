@@ -12,7 +12,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
-        ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
 };
@@ -119,15 +119,17 @@ pub trait BlobStore: Send + Sync {
         Err(Error::Unsupported("This provider offers no fork upload allocation".into()))
     }
 
+    /// The native leaf binds every successful transfer, cancel and completion reply to
+    /// the request it served. Decorators forward that binding intact, including misses.
     /// Transfers and completes the payload using the exact handle attached to the fork register.
     async fn transfer_fork(
         &self, _token: &ForkUploadToken, _payload: StagePayload, _expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         Err(Error::Unsupported("This provider offers no fork upload transfer".into()))
     }
 
     /// Cancels the exact attached handle and reports the strength of the resulting fence.
-    async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         Err(Error::Unsupported("This provider offers no fork upload cancellation".into()))
     }
 
@@ -136,7 +138,7 @@ pub trait BlobStore: Send + Sync {
     /// object, returning its verified metadata if so.
     async fn completed_fork(
         &self, _token: &ForkUploadToken, _expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         Err(Error::Unsupported("This provider offers no fork upload completion check".into()))
     }
 }
@@ -217,17 +219,17 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         (**self).transfer_fork(token, payload, expected).await
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         (**self).cancel_fork(token).await
     }
 
     async fn completed_fork(
         &self, token: &ForkUploadToken, expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         (**self).completed_fork(token, expected).await
     }
 }

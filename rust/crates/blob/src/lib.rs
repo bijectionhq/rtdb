@@ -29,7 +29,7 @@ pub use namespace::NamespaceId;
 pub use logkeeper_proto::{ForkCancellation, Tag, TaggedObject};
 pub use object::{
     AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome,
-    DeleteOutcome, EraseOutcome, ExpectedObject, ForkUploadId, ForkUploadToken,
+    DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken,
     ListContinuation, ListPage, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY,
     UploadOperationId, UploadToken, crc32c_base64, digest_mismatch, file_sha256, reader_sha256,
     sha256, strong_entity_tag, wrong_size,
@@ -198,7 +198,7 @@ mod tests {
 
         fn sends(&self) -> usize { self.sends.load(std::sync::atomic::Ordering::Relaxed) }
 
-        async fn answer(&self, key: &ObjectKey, write: impl Future<Output = Result<CreateOutcome>>) -> Result<CreateOutcome> {
+        async fn answer<T>(&self, key: &ObjectKey, write: impl Future<Output = Result<T>>) -> Result<T> {
             self.sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let fate = self.script.lock().unwrap().pop_front();
             match fate {
@@ -241,16 +241,16 @@ mod tests {
         }
         async fn transfer_fork(
             &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-        ) -> Result<CreateOutcome> {
+        ) -> Result<ForkReply<CreateOutcome>> {
             self.answer(token.key(), self.inner.transfer_fork(token, payload, expected)).await
         }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
             let _ = self.inner.cancel_fork(token).await?;
-            Ok(ForkCancellation::Unconfirmed)
+            Ok(token.reply((), ForkCancellation::Unconfirmed))
         }
         async fn completed_fork(
             &self, token: &ForkUploadToken, expected: ExpectedObject,
-        ) -> Result<Option<BlobMeta>> {
+        ) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
     }

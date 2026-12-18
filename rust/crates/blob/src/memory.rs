@@ -24,7 +24,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
-        DeleteOutcome, EraseOutcome, ExpectedObject, ForkUploadId,
+        DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId,
         ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
         UploadOperationId, UploadToken, sha256,
     },
@@ -512,7 +512,7 @@ impl BlobStore for MemoryBlobStore {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         token.verify_namespace(&self.namespace)?;
         let allocation = Uuid::from_slice(token.opaque())
             .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
@@ -524,7 +524,7 @@ impl BlobStore for MemoryBlobStore {
         }
         state.fork_allocations.remove(&allocation);
         if state.objects.contains_key(key) {
-            return Ok(CreateOutcome::Occupied);
+            return Ok(token.reply(expected, CreateOutcome::Occupied));
         }
         let (tag, version_id) = self.mint_tag(&bytes);
         state.objects.insert(
@@ -537,10 +537,10 @@ impl BlobStore for MemoryBlobStore {
                 creator: Some(Creator::Fork(token.clone())),
             },
         );
-        Ok(CreateOutcome::Created(tag))
+        Ok(token.reply(expected, CreateOutcome::Created(tag)))
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         token.verify_namespace(&self.namespace)?;
         let allocation = Uuid::from_slice(token.opaque())
             .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
@@ -549,27 +549,28 @@ impl BlobStore for MemoryBlobStore {
             if recorded != token { return Err(Error::InvalidKey(token.key().to_string())); }
             state.fork_allocations.remove(&allocation);
         }
-        Ok(ForkCancellation::Fenced)
+        Ok(token.reply((), ForkCancellation::Fenced))
     }
 
     async fn completed_fork(
         &self,
         token: &ForkUploadToken,
         expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         token.verify_namespace(&self.namespace)?;
         let _ = Uuid::from_slice(token.opaque())
             .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
         let op = Creator::Fork(token.clone());
         let state = self.state.lock();
-        Ok(state
+        let observed = state
             .objects
             .get(token.key())
             .filter(|entry| {
                 entry.creator == Some(op)
                     && expected.check(token.key(), sha256(&entry.bytes), entry.bytes.len() as u64).is_ok()
             })
-            .map(|entry| self.meta_of(token.key(), entry)))
+            .map(|entry| self.meta_of(token.key(), entry));
+        Ok(token.reply(expected, observed))
     }
 }
 

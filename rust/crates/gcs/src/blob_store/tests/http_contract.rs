@@ -610,11 +610,11 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         let fork_id: ForkUploadId =
             serde_json::from_str("\"00000000-0000-0000-0000-00000000002a\"").unwrap();
         let fork_token = store.allocate_fork(&key, fork_id, 3).await.unwrap();
-        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap().open(&fork_token, ()).unwrap(), ForkCancellation::Unconfirmed);
         assert!(matches!(store.cancel_fork(&fork_token).await, Err(Error::Remote { .. })));
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
-        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
-        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Fenced);
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap().open(&fork_token, ()).unwrap(), ForkCancellation::Unconfirmed);
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap().open(&fork_token, ()).unwrap(), ForkCancellation::Fenced);
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();

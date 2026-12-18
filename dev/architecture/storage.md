@@ -13,6 +13,12 @@ Sealed units carry a lineage, keyring and object locator followed by an RTDBF fr
 The unit provides the frame's page and column keys and binds the locator and logical object name into chunk authentication.
 The same frame codec seals and opens process-local scratch blocks.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and publish/settle due-armed fork-staged uploads.
+The native leaf binds a `ForkReply` to the namespace, qualified key, operation and opaque allocation token, plus the content request on transfer and completion.
+Decorators forward that reply unchanged.
+`UnitSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.
+The leaf remains responsible for attributing provider metadata to the creating operation and verifying bytes under the observed tag.
+S3, Azure and GCS rely on single-use operation identifiers, filesystem storage on the stage generation, and memory on its stored creator token.
+A reply for another handle cannot supply a fence, a successful transfer or even a negative observation for this one.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
 The shared `CacheBudget` also funds process-local decoded Arrow batches, which never enter the disk or peer tiers.
 A [pool observation](../../rust/crates/unit-store/src/cache.rs) attributes transfers, file routes, decoded page visits and event materialization to that view alone.

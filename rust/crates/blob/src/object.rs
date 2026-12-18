@@ -286,7 +286,33 @@ pub struct ForkUploadToken {
     native: UploadToken,
 }
 
+/// One provider reply, bound at the native leaf before crossing any decorator.
+/// Transfers and completion probes include the expected content, even on a miss.
+/// Cancellation addresses only the native handle.
+#[derive(Debug)]
+pub struct ForkReply<T, Request = ExpectedObject> {
+    token: ForkUploadToken,
+    request: Request,
+    outcome: T,
+}
+
+impl<T, Request: PartialEq> ForkReply<T, Request> {
+    pub fn open(self, token: &ForkUploadToken, request: Request) -> Result<T> {
+        if &self.token != token || self.request != request {
+            return Err(Error::CorruptUnit {
+                key: token.key().to_string(),
+                reason: "provider reply belongs to a different fork upload".into(),
+            });
+        }
+        Ok(self.outcome)
+    }
+}
+
 impl ForkUploadToken {
+    pub fn reply<T, Request>(&self, request: Request, outcome: T) -> ForkReply<T, Request> {
+        ForkReply { token: self.clone(), request, outcome }
+    }
+
     pub fn mint(id: ForkUploadId, namespace: NamespaceId, key: ObjectKey, opaque: Vec<u8>) -> Self {
         Self { id, native: UploadToken::mint(namespace, key, opaque) }
     }

@@ -483,6 +483,10 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 
 ForkStaging::drain reserves one of at most 64 ids before UnitSpace::settle_attached races cancellation against an exact lookup.
 Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and indefinite_sibling a permanently ambiguous last handle.
+BlobStore leaves bind transfer and completion replies to the native token and expected content, and cancellation to the token.
+UnitSpace opens ForkReply before using the outcome.
+Fork.foreign_native_unpaid and completion_needs_request cover cross-operation replies, while attached_discharge_is_exact consumes Logkeeper.MutationSettlement.authorized_discharge.
+Only an unsent allocation can rely on allocation release alone.
 ForkUpload::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.
 Fork.resolve_turn, exact_removal and readback_payment require that receipt, provider evidence, a matching current slot and actual CAS landing.
 Fork.foreign_or_stale, sibling_survives and restart_payment separate interruption before replacement from loss of the reply after replacement.

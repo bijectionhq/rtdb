@@ -258,10 +258,10 @@ impl UnitSpace {
     ) -> Result<ForkTransfer> {
         self.check_fork_token(key, id, token)?;
         let expected = ExpectedObject { sha256: digest, length: Some(size) };
-        let published = match self.0.store.transfer_fork(token, payload, expected).await? {
+        let published = match self.0.store.transfer_fork(token, payload, expected).await?.open(token, expected)? {
             CreateOutcome::Created(tag) => Published { digest, size, tag, version: None },
             CreateOutcome::Occupied => {
-                if !self.0.store.cancel_fork(token).await?.fences_transfer() {
+                if !self.cancel_fork(key, id, token).await?.fences_transfer() {
                     return Err(Error::Closed("fork upload could not be fenced after a concurrent write".into()));
                 }
                 verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await?
@@ -272,7 +272,7 @@ impl UnitSpace {
 
     pub async fn cancel_fork(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<ForkCancellation> {
         self.check_fork_token(key, id, token)?;
-        self.0.store.cancel_fork(token).await
+        self.0.store.cancel_fork(token).await?.open(token, ())
     }
 
     pub async fn completed_fork(
@@ -283,7 +283,7 @@ impl UnitSpace {
         expected: ExpectedObject,
     ) -> Result<Option<BlobMeta>> {
         self.check_fork_token(key, id, token)?;
-        let Some(meta) = self.0.store.completed_fork(token, expected).await? else {
+        let Some(meta) = self.0.store.completed_fork(token, expected).await?.open(token, expected)? else {
             return Ok(None);
         };
         if &meta.key != token.key() || expected.length.is_some_and(|length| length != meta.size)

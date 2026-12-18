@@ -21,7 +21,7 @@ use parking_lot::Mutex;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,
-    ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage, LocalFile,
+    ForkReply, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage, LocalFile,
     LocalFiles, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext,
     ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, UploadToken,
     Versioning,
@@ -784,7 +784,7 @@ impl BlobStore for FsBlobStore {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         let stage_id = fork_stage_id(token, &self.namespace)?;
         let root = self.root.clone();
         let key = token.key().clone();
@@ -805,10 +805,10 @@ impl BlobStore for FsBlobStore {
             let created = link_create_only(&root, staged.path(), &root.join(key.as_str()), apple_sync)?;
             abort_stage(&root, stage_id, apple_sync)?;
             Ok(if created { CreateOutcome::Created(object_metadata::tag(stage_id)) } else { CreateOutcome::Occupied })
-        }).await
+        }).await.map(|outcome| token.reply(expected, outcome))
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         let stage_id = fork_stage_id(token, &self.namespace)?;
         let root = self.root.clone();
         let lock = self.cas_lock.clone();
@@ -817,14 +817,14 @@ impl BlobStore for FsBlobStore {
             let _guard = lock.lock();
             abort_stage(&root, stage_id, apple_sync)
         }).await?;
-        Ok(ForkCancellation::Fenced)
+        Ok(token.reply((), ForkCancellation::Fenced))
     }
 
     async fn completed_fork(
         &self,
         token: &ForkUploadToken,
         expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         let stage_id = fork_stage_id(token, &self.namespace)?;
         let root = self.root.clone();
         let key = token.key().clone();
@@ -853,7 +853,7 @@ impl BlobStore for FsBlobStore {
                 }
                 Ok(Some(meta))
             })
-            .await
+            .await.map(|observed| token.reply(expected, observed))
     }
 }
 

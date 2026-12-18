@@ -128,6 +128,10 @@
 -- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.
 -- For Attached, AllocationReleased and Unconfirmed both leave a racing write possible.
 -- ForkUpload::settle binds allocation release or Logkeeper CancelSettlement to the full reserved slot in a single-use UploadReceipt.
+-- Each native leaf binds transfer, cancellation and completion replies to the exact token before any decorator forwards them.
+-- Transfer and completion also bind the supplied digest and length even when the lookup misses or the provider reports no digest.
+-- UnitSpace checks the reply before using any outcome, including the cancellation needed to converge on an occupied object.
+-- A substituted reply cannot settle the requested slot even if an adjacent operation wrote identical bytes to the same physical key.
 -- UnitSpace refuses contradictory completion keys, lengths or supplied digests before treating a provider lookup as owned.
 -- Fenced Conflict pays the handle without accepting rival content.
 -- Only verified exact completion or a true cancellation fence with read-back pays Attached.

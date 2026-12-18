@@ -38,7 +38,7 @@ use logkeeper_proto::TaggedObject;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, Durability, EndedUploadObservation, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
+    ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UPLOAD_OPERATION_METADATA_KEY, UploadOperationId, UploadToken, VersionEntry,
@@ -1106,7 +1106,7 @@ impl BlobStore for S3BlobStore {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();
         let key = token.key().clone();
         let operation_id = UploadOperationId::from_uuid(token.id().0);
@@ -1121,15 +1121,16 @@ impl BlobStore for S3BlobStore {
             let completion = complete_multipart(&client, &bucket, &physical, &key, &upload_id, parts).await?;
             Ok((completion, digest, size))
         }).await?;
-        match completion {
+        let outcome = match completion {
             MultipartCompletion::Outcome(outcome) => Ok(outcome),
             MultipartCompletion::Ended(message) => {
                 self.settle_ended_upload(token.key(), operation_id, digest, size, &message).await
             }
-        }
+        }?;
+        Ok(token.reply(expected, outcome))
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();
         let key = token.key().clone();
         let physical = self.physical_key(&key)?;
@@ -1142,14 +1143,14 @@ impl BlobStore for S3BlobStore {
         }).await?;
         // An abort reply (even after ListParts confirms NoSuchUpload) cannot rule out an
         // already-executing CompleteMultipartUpload finishing concurrently on S3.
-        Ok(ForkCancellation::AllocationReleased)
+        Ok(token.reply((), ForkCancellation::AllocationReleased))
     }
 
     async fn completed_fork(
         &self,
         token: &ForkUploadToken,
         expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         let _ = fork_multipart_id(token, &self.namespace)?;
         let Some(expected_size) = expected.length else {
             return Err(fork_multipart_error(
@@ -1163,7 +1164,7 @@ impl BlobStore for S3BlobStore {
             expected.sha256,
             expected_size,
         )
-        .await
+        .await.map(|observed| token.reply(expected, observed))
     }
 }
 
@@ -2020,7 +2021,7 @@ mod tests {
             assert_eq!(parts.load(Ordering::SeqCst), 0);
             assert_eq!(token.opaque(), b"fixture-upload");
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
-            let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
+            let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap().open(&token, expected).unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(parts.load(Ordering::SeqCst), 1);
             assert!(matches!(store.list_page(Some(&key), None, 1, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
@@ -2590,8 +2591,8 @@ mod tests {
             let key = ObjectKey::new("staged/item").unwrap();
             let empty = ForkUploadToken::mint(ForkUploadId(UploadOperationId::mint().0), store.namespace().clone(),
                 key.clone(), b"empty".to_vec());
-            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
-            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
+            assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
+            assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
             let payload = S3UploadTokenPayload {
                 operation_id: op,
                 upload_id: "u1".into(),
@@ -2679,12 +2680,12 @@ mod tests {
             let key = ObjectKey::new("staged/mp-item").unwrap();
             let token = ForkUploadToken::mint(fork_id, store.namespace().clone(), key, b"u-mp".to_vec());
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
-            let owned = store.completed_fork(&token, expected).await.unwrap().expect("owned multipart commit");
+            let owned = store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap().expect("owned multipart commit");
             assert_eq!(owned.tag, Tag("\"mp-1\"".into()));
             assert_eq!(owned.sha256, None);
-            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
-            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
-            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap(), None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap(), None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap(), None);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }

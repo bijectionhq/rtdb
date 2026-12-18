@@ -22,7 +22,7 @@ use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, Durability, EndedUploadObservation, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
+    ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, TaggedObject, UploadOperationId, UploadToken, VersionEntry, VersionInventory,
@@ -1159,7 +1159,7 @@ impl BlobStore for AzureBlobStore {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         let run_id = self.fork_block_run(token)?;
         let key = token.key().clone();
         let operation_id = UploadOperationId::from_uuid(token.id().0);
@@ -1174,27 +1174,28 @@ impl BlobStore for AzureBlobStore {
             let completion = store.commit_blocks(&key, &block_ids, operation_id).await?;
             Ok((completion, digest, size))
         }).await?;
-        match completion {
+        let outcome = match completion {
             BlockListCompletion::Outcome(outcome) => Ok(outcome),
             BlockListCompletion::Ended(text) => {
                 self.settle_ended_upload(token.key(), operation_id, digest, size, &text).await
             }
-        }
+        }?;
+        Ok(token.reply(expected, outcome))
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         self.fork_block_run(token)?;
         // Allocation only minted a local run id. Once attached, a delayed Put Block
         // remains possible. A blob-wide DELETE could race a sibling between list
         // and delete, so leave uncommitted blocks to provider expiry.
-        Ok(ForkCancellation::AllocationReleased)
+        Ok(token.reply((), ForkCancellation::AllocationReleased))
     }
 
     async fn completed_fork(
         &self,
         token: &ForkUploadToken,
         expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         let _ = self.fork_block_run(token)?;
         let Some(expected_size) = expected.length else {
             return Err(Error::Task(format!(
@@ -1208,7 +1209,7 @@ impl BlobStore for AzureBlobStore {
             expected.sha256,
             expected_size,
         )
-        .await
+        .await.map(|observed| token.reply(expected, observed))
     }
 
 }
@@ -1885,13 +1886,13 @@ mod tests {
             let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
             let key = ObjectKey::new("fork").unwrap();
             let empty = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
-            assert_eq!(store.cancel_fork(&empty).await.unwrap(), ForkCancellation::AllocationReleased);
+            assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
             let token = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
             assert_eq!(blocks.load(Ordering::SeqCst), 0);
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
             let file = tempfile::NamedTempFile::new().unwrap();
             tokio::fs::write(file.path(), b"data").await.unwrap();
-            let result = store.transfer_fork(&token, StagePayload::File(file.path().to_owned()), expected).await.unwrap();
+            let result = store.transfer_fork(&token, StagePayload::File(file.path().to_owned()), expected).await.unwrap().open(&token, expected).unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(blocks.load(Ordering::SeqCst), 1);
         };

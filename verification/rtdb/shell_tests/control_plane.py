@@ -2402,6 +2402,15 @@ class ControlPlaneShellTests(ShellCase):
         )
         shell = "staging-disposal"
         self.check_rejected_replacements(
+            shell, "provider replies must match handle and request",
+            "if &self.token != token || self.request != request {",
+            ("if self.request != request {", "if &self.token != token {"),
+        )
+        self.check_rejected_replacements(
+            shell, "native cancellation and completion must open their own replies",
+            ".cancel_fork(token).await?.open(token, ())", (".cancel_fork(token).await",),
+        )
+        self.check_rejected_replacements(
             shell, "the staging timer is durable before admission and the write precedes its completion",
             "if records.fork_staging_closed(child.0).await? {", ("if false {",),
         )

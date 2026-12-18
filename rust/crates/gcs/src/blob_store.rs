@@ -19,7 +19,7 @@ use http::{Method, Request};
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, Crc32c, CreateOutcome, DeleteOutcome, Durability, EndedUploadObservation,
-    EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
+    EraseOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, TaggedObject, UPLOAD_OPERATION_METADATA_KEY, UploadOperationId, UploadToken,
@@ -1071,7 +1071,7 @@ impl BlobStore for GcsBlobStore {
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<CreateOutcome> {
+    ) -> Result<ForkReply<CreateOutcome>> {
         let session_url = self.fork_session(token)?;
         let key = token.key().clone();
         let operation_id = UploadOperationId::from_uuid(token.id().0);
@@ -1084,24 +1084,25 @@ impl BlobStore for GcsBlobStore {
             let completion = store.complete_resumable_once(&key, &session_url, offset, tail, &staged).await?;
             Ok((completion, digest, crc32c, size))
         }).await?;
-        match completion {
+        let outcome = match completion {
             ResumableCompletion::Outcome(outcome) => Ok(outcome),
             ResumableCompletion::Ended { status, body } => {
                 let staged = ExpectedStagedGcs { operation_id, digest, crc32c: &crc32c, size };
                 self.settle_ended_upload(token.key(), &staged, status, &body).await
             }
-        }
+        }?;
+        Ok(token.reply(expected, outcome))
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         let token = token.clone();
         let store = self.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             let token = &token;
             let session_url = store.fork_session(token)?;
             match store.cancel_resumable(token.key(), &session_url).await? {
-                GcsCancelResult::Revoked => Ok(ForkCancellation::Fenced),
-                GcsCancelResult::Unconfirmed => Ok(ForkCancellation::Unconfirmed),
+                GcsCancelResult::Revoked => Ok(token.reply((), ForkCancellation::Fenced)),
+                GcsCancelResult::Unconfirmed => Ok(token.reply((), ForkCancellation::Unconfirmed)),
             }
         }).await
     }
@@ -1110,26 +1111,26 @@ impl BlobStore for GcsBlobStore {
         &self,
         token: &ForkUploadToken,
         expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         let _ = self.fork_session(token)?;
         let ctx = ReadContext::foreground();
         let (meta, raw) = match self.head_raw(token.key(), &ctx).await {
             Ok(found) => found,
-            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(Error::MissingObject(_)) => return Ok(token.reply(expected, None)),
             Err(error) => return Err(error),
         };
         if raw.upload_op() != Some(UploadOperationId::from_uuid(token.id().0))
             || expected.length.is_some_and(|length| meta.size != length)
         {
-            return Ok(None);
+            return Ok(token.reply(expected, None));
         }
         let Some((bytes, tag)) = self.get_tagged(token.key(), &ctx).await? else {
-            return Ok(None);
+            return Ok(token.reply(expected, None));
         };
         if tag != meta.tag || expected.check(token.key(), sha256(&bytes), bytes.len() as u64).is_err() {
-            return Ok(None);
+            return Ok(token.reply(expected, None));
         }
-        Ok(Some(meta))
+        Ok(token.reply(expected, Some(meta)))
     }
 }
 

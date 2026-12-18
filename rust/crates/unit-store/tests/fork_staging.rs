@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_blob::{
-    BlobMeta, BlobStore, CreateOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken,
+    BlobMeta, BlobStore, CreateOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken,
     ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
     error::{Error, Result},
     key::ObjectKey,
@@ -269,7 +269,7 @@ impl BlobStore for RecordingProvider {
         Ok(token)
     }
 
-    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
         *self.expected.lock().unwrap() = Some(expected);
         self.transferring.notify_one();
         self.release_transfer.notified().await;
@@ -281,13 +281,13 @@ impl BlobStore for RecordingProvider {
         Ok(receipt)
     }
 
-    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         self.inner.cancel_fork(token).await
     }
 
     async fn completed_fork(
         &self, token: &ForkUploadToken, expected: ExpectedObject,
-    ) -> Result<Option<BlobMeta>> {
+    ) -> Result<ForkReply<Option<BlobMeta>>> {
         self.inner.completed_fork(token, expected).await
     }
 }
@@ -377,22 +377,22 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
             self.inner.allocate_fork(key, id, size).await
         }
-        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
             self.inner.transfer_fork(token, payload, expected).await
         }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
             if self.denied.load(Ordering::SeqCst) {
                 return Err(Error::PermissionDenied { key: token.key().to_string(), message: "cancel denied".into() });
             }
             let _ = self.inner.cancel_fork(token).await?;
-            Ok(ForkCancellation::Unconfirmed)
+            Ok(token.reply((), ForkCancellation::Unconfirmed))
         }
-        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
-            let mut observed = self.inner.completed_fork(token, expected).await?;
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
+            let mut observed = self.inner.completed_fork(token, expected).await?.open(token, expected)?;
             if self.misdirect.load(Ordering::SeqCst) && let Some(meta) = &mut observed {
                 meta.key = ObjectKey::new("data/test-domain/units/other").unwrap();
             }
-            Ok(observed)
+            Ok(token.reply(expected, observed))
         }
     }
 
@@ -416,13 +416,21 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     let owned_id = ForkUploadId(Uuid::from_u128(0x6661));
     let owned_token = blob.allocate_fork(&full_owned, owned_id, bytes.len() as u64).await.unwrap();
     let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(bytes.len() as u64) };
-    blob.transfer_fork(&owned_token, StagePayload::Bytes(bytes.clone()), expected).await.unwrap();
+    let transfer = blob.transfer_fork(&owned_token, StagePayload::Bytes(bytes.clone()), expected).await.unwrap();
     let other_native = blob.allocate_fork(&full_owned, owned_id, bytes.len() as u64).await.unwrap();
-    assert!(blob.completed_fork(&other_native, expected).await.unwrap().is_none());
+    assert!(matches!(transfer.open(&other_native, expected), Err(Error::CorruptUnit { .. })));
+    assert!(blob.completed_fork(&other_native, expected).await.unwrap().open(&other_native, expected).unwrap().is_none());
     let wrong_op = ForkUploadToken::mint(ForkUploadId(Uuid::new_v4()), blob.namespace().clone(),
         full_owned.clone(), other_native.opaque().to_vec());
     assert!(blob.cancel_fork(&wrong_op).await.is_err());
-    assert_eq!(blob.cancel_fork(&other_native).await.unwrap(), ForkCancellation::Fenced);
+    let wrong_content = ExpectedObject { sha256: [0; 32], ..expected };
+    let reply = blob.completed_fork(&owned_token, expected).await.unwrap();
+    assert!(matches!(reply.open(&owned_token, wrong_content), Err(Error::CorruptUnit { .. })));
+    let reply = blob.completed_fork(&owned_token, expected).await.unwrap();
+    assert!(matches!(reply.open(&other_native, expected), Err(Error::CorruptUnit { .. })));
+    let reply = blob.cancel_fork(&other_native).await.unwrap();
+    assert!(matches!(reply.open(&wrong_op, ()), Err(Error::CorruptUnit { .. })));
+    assert_eq!(blob.cancel_fork(&other_native).await.unwrap().open(&other_native, ()).unwrap(), ForkCancellation::Fenced);
     let owned_upload = ForkUpload {
         id: owned_id,
         key: owned_key,
@@ -557,6 +565,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         stall: Arc<AtomicBool>,
         fence: Arc<AtomicBool>,
         reading: Arc<Notify>,
+        foreign_completion: Arc<Mutex<Option<ForkUploadToken>>>,
         pause_payment: AtomicBool,
         lose_retry_reply: AtomicBool,
         paid: Arc<Notify>,
@@ -605,10 +614,10 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
             self.inner.allocate_fork(key, id, size).await
         }
-        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
             self.inner.transfer_fork(token, payload, expected).await
         }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
             if self.stall.load(Ordering::SeqCst) {
                 return std::future::pending().await;
             }
@@ -618,10 +627,14 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
             if token.id().0 == Uuid::from_u128(0x9900) {
                 self.inner.cancel_fork(token).await?;
             }
-            Ok(ForkCancellation::AllocationReleased)
+            Ok(token.reply((), ForkCancellation::AllocationReleased))
         }
-        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
-            let observed = self.inner.completed_fork(token, expected).await?;
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
+            let foreign = self.foreign_completion.lock().unwrap().clone();
+            if let Some(other) = foreign {
+                return self.inner.completed_fork(&other, expected).await;
+            }
+            let observed = self.inner.completed_fork(token, expected).await?.open(token, expected)?;
             if self.stall.load(Ordering::SeqCst) && observed.is_none() {
                 self.reading.notify_one();
                 return std::future::pending().await;
@@ -629,7 +642,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
             if self.stall.load(Ordering::SeqCst) && observed.is_some() {
                 self.pause_payment.store(true, Ordering::SeqCst);
             }
-            Ok(observed)
+            Ok(token.reply(expected, observed))
         }
     }
 
@@ -638,6 +651,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let stall = Arc::new(AtomicBool::new(false));
     let fence = Arc::new(AtomicBool::new(false));
     let reading = Arc::new(Notify::new());
+    let foreign_completion = Arc::new(Mutex::new(None));
     let paid = Arc::new(Notify::new());
     let before_payment = Arc::new(Notify::new());
     let resume_payment = Arc::new(Notify::new());
@@ -647,6 +661,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let (opened, _) = blob
         .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider {
             inner, stall: stall.clone(), fence: fence.clone(), reading: reading.clone(),
+            foreign_completion: foreign_completion.clone(),
             pause_payment: AtomicBool::new(false), lose_retry_reply: AtomicBool::new(false), paid: paid.clone(),
             before_payment: before_payment.clone(), resume_payment: resume_payment.clone(),
             pause_page: pause_page.clone(), between_pages: between_pages.clone(), resume_page: resume_page.clone(),
@@ -761,6 +776,11 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert!(resumed.drain(attempt, &units).await.is_err());
     stall.store(false, Ordering::SeqCst);
 
+    *foreign_completion.lock().unwrap() = Some(token);
+    assert!(resumed.drain(attempt, &units).await.is_err());
+    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
+    *foreign_completion.lock().unwrap() = None;
+
     struct Misrouted<'a>(&'a UnitStore, &'a ForkUpload);
     #[async_trait::async_trait]
     impl ForkUploadSettler for Misrouted<'_> {
@@ -830,14 +850,14 @@ async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_p
             self.allocations.fetch_add(1, Ordering::SeqCst);
             self.inner.allocate_fork(key, id, size).await
         }
-        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
             self.inner.transfer_fork(token, payload, expected).await
         }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
             let _ = self.inner.cancel_fork(token).await?;
-            Ok(ForkCancellation::Unconfirmed)
+            Ok(token.reply((), ForkCancellation::Unconfirmed))
         }
-        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
     }
@@ -938,7 +958,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
         async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
             self.inner.allocate_fork(key, id, size).await
         }
-        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
             if let Some(mode) = self.inject_before_transfer.lock().unwrap().take() {
                 let older_bytes = match mode {
                     OlderBytes::Identical => match &payload {
@@ -951,11 +971,11 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
             }
             self.inner.transfer_fork(token, payload, expected).await
         }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
             let _ = self.inner.cancel_fork(token).await?;
-            Ok(if self.fenced_cancel { ForkCancellation::Fenced } else { ForkCancellation::Unconfirmed })
+            Ok(token.reply((), if self.fenced_cancel { ForkCancellation::Fenced } else { ForkCancellation::Unconfirmed }))
         }
-        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
     }

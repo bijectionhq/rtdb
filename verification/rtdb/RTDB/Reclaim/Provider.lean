@@ -62,7 +62,7 @@ structure Handle where
   child : Nat
   attempt : Nat
   operation : Nat
-  token : Nat
+  generation : Nat -- opaque native allocation in the namespace, independent of row and timer revisions
   key : Nat
   digest : Nat
   size : Nat
@@ -347,6 +347,52 @@ theorem exact_removal (h creator : Handle) (receipt : Slot) (current : Option Sl
       payment.landed = true := by
   simp [resolve_turn, concurrent_exact]
 
+-- ForkReply opens at the provider boundary. The register supplies domain,
+-- child and attempt separately. A cancel has no content request, including
+-- when a later read is needed to classify its fence.
+def Handle.native (h : Handle) :=
+  (h.providerNamespace, h.qualifiedKey, h.operation, h.generation)
+
+def openReply (reserved returned : Handle) (answer : Visit) : Visit :=
+  let same := reserved.native = returned.native
+  match answer with
+  | .concurrent _ =>
+    if same ∧ reserved.digest = returned.digest ∧ reserved.size = returned.size
+    then answer else .interruptedAfterReply
+  | .allocation _ | .readBack _ _ _ =>
+    if same then answer else .interruptedAfterReply
+  | .reserved | .dispatched | .interruptedAfterReply => answer
+
+theorem foreign_native_unpaid (h other : Handle) (slot receipt : Slot)
+    (answer : Visit) (base : Option Slot) (result : Payment)
+    (foreign : h.operation ≠ other.operation ∨ h.generation ≠ other.generation ∨
+      h.providerNamespace ≠ other.providerNamespace ∨ h.qualifiedKey ≠ other.qualifiedKey) :
+    removes h slot ⟨receipt, openReply h other answer, base, result⟩ = false := by
+  have mismatch : h.native ≠ other.native := by
+    simp only [Handle.native, Prod.mk.injEq]
+    intro eq
+    rcases foreign with op | gen | ns | key
+    · exact op eq.2.2.1
+    · exact gen eq.2.2.2
+    · exact ns eq.1
+    · exact key eq.2.1
+  cases answer <;> simp [removes, openReply, mismatch, paidAt]
+
+theorem completion_needs_request (h other creator : Handle) (base : Option Slot) (result : Payment) :
+    removes h (.attached h)
+      ⟨.attached h, openReply h other (.concurrent creator), base, result⟩ = true ↔
+      h.native = other.native ∧ h.digest = other.digest ∧ h.size = other.size ∧
+      creator = h ∧ base = some (.attached h) ∧ result.landed = true := by
+  by_cases same : h.native = other.native ∧ h.digest = other.digest ∧ h.size = other.size
+  · simp [openReply, same.1, same.2.1, same.2.2, exact_removal]
+  · have no : openReply h other (.concurrent creator) = .interruptedAfterReply := by
+      simp [openReply, same]
+    constructor
+    · intro yes
+      simp [no, removes, paidAt] at yes
+    · intro yes
+      exact False.elim (same ⟨yes.1, yes.2.1, yes.2.2.1⟩)
+
 -- A negative lookup overlapping cancellation never produces readBack.
 -- A fresh, completed observation after the exact fence may establish any
 -- content result. Positive ownership alone uses concurrent instead.
@@ -551,7 +597,7 @@ sibling, or an interrupted final payment, still blocks destruction. -/
 theorem disposal_restart :
     let e := { Kernel.Controls.heldAbsentDrop none with tombstone := true }
     let h : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
-    let sibling := { h with operation := 10, token := 11 }
+    let sibling := { h with operation := 10, generation := 11 }
     let payment := owned h .appliedReplyLost
     let observe := fun q => Kernel.verdict (stagingEvidence e false q)
     observe (settleTurn Slot.attached payment [h,sibling]) = .await .forkStagingActive ∧
@@ -728,7 +774,7 @@ theorem retry_after_conflict (h : Handle) (fresh : Option Slot) (reply : Payment
 namespace Pages
 
 def original : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
-def sibling : Handle := { original with operation := 10, token := 11 }
+def sibling : Handle := { original with operation := 10, generation := 11 }
 
 -- Attempt 2 finishes on page one. In attempt 4 the first transfer wins
 -- after cancellation stalled. A different reservation wins the first CAS.
