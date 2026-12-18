@@ -357,12 +357,12 @@ theorem without_fence_a_scavenged_generation_can_win :
     s.indexed ≠ 2 ∧ (replace s 7 2).indexed = 2 ∧ (replace (fence s 2) 7 2).indexed = 1 := by
   decide
 
-/-- Remaining predecessors of a fixed durable key in a finite scan.
+/-- Remaining provider pages through a fixed durable key in a finite scan.
 A publication behind the cursor requests a second pass without resetting this one. -/
 def scanPage (remaining : Nat) (dirty changed : Bool) : Nat × Bool :=
-  (remaining - 128, dirty || changed)
+  (remaining - 1, dirty || changed)
 
-theorem page_progress (remaining : Nat) (dirty changed : Bool) (later : 128 ≤ remaining) :
+theorem page_progress (remaining : Nat) (dirty changed : Bool) (later : 0 < remaining) :
     (scanPage remaining dirty changed).1 < remaining ∧
     (changed = true → (scanPage remaining dirty changed).2 = true) ∧
     (dirty = true → (scanPage remaining dirty changed).2 = true) := by

@@ -18,7 +18,6 @@
 
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,7 +39,7 @@ use crate::due::{
     DuePurpose, DueReporter, DueSet, ReportPosition,
     RowDeadlineDue,
 };
-use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, QueueScan, DueBucket, DueWork, RangeRevisions};
+use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWork, RangeRevisions};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::due_store::DueStore;
@@ -660,23 +659,6 @@ impl DueRunner {
 
 fn millis(duration: Duration) -> Millis {
     Millis::try_from(duration.as_millis()).unwrap_or(Millis::MAX)
-}
-
-/// Brings an owned shard's in-memory deadlines in step with one durable page of its queue: within the page's range, a
-/// deadline the queue no longer holds goes and every queued invitation is held.
-fn apply_repair_page(deadlines: &mut BTreeMap<String, DueWork>, page: DueRepairPage) {
-    let durable: BTreeMap<String, DueWork> = page.work.into_iter().map(|work| (work.key(), work)).collect();
-    let from = page.after.as_deref().map_or(Unbounded, Excluded);
-    let to = page.through.as_ref().map_or(Unbounded, |cursor| Included(cursor.key.as_str()));
-    let stale: Vec<String> = deadlines
-        .range::<str, _>((from, to))
-        .filter(|(key, _)| !durable.contains_key(*key))
-        .map(|(key, _)| key.clone())
-        .collect();
-    for key in stale {
-        deadlines.remove(&key);
-    }
-    deadlines.extend(durable);
 }
 
 impl DueReporter for DueRunner {

@@ -514,6 +514,8 @@ The authorized route applies the existing continuation digest to the decoded sel
 The due time-index selector classifies recognized retired erase and scope keys separately from live invitations and malformed keys.
 On acquisition the shard runner enters its ordinary selection loop immediately with a rebuild page due.
 Each turn repairs up to 128 announcements and scans up to 128 time-index keys, yielding to ready batches of at most 64 between pages.
+Discovery takes one unordered provider page directly, tracking opaque continuations until the provider ends the scan.
+A page can add cached nominations, while removal for absence waits for the full unchanged pass.
 A change during a scan requests a new pass after the current one so a revision stream cannot repeatedly reset the cursor before later work.
 A new tenure starts from the first page.
 The deadline map still grows with the queue, the summary is read whole and contention can retry conditional writes.

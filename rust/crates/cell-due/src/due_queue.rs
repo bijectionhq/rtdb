@@ -686,8 +686,9 @@ enum ArmSchedule {
 
 #[derive(Clone, Debug)]
 pub(crate) struct DueRepairCursor {
-    pub key: String,
+    pub continuation: rtdb_blob::ListContinuation,
     revision: u64,
+    earliest: Option<Millis>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -699,7 +700,6 @@ pub(crate) enum QueueScan {
 #[derive(Debug)]
 pub(crate) struct DueRepairPage {
     pub rescan: bool,
-    pub after: Option<String>,
     pub through: Option<DueRepairCursor>,
     pub work: Vec<DueWork>,
 }
@@ -982,19 +982,21 @@ impl DueRegisters<'_> {
         check_component(pool.as_str())?;
         let observed = self.summary(pool, shard).await?;
         let Some(value) = observed.filter(|observed| scan == QueueScan::Acquire || !observed.empty()) else {
-            return Ok(DueRepairPage { after: None, through: None, work: Vec::new(), rescan: false });
+            return Ok(DueRepairPage { through: None, work: Vec::new(), rescan: false });
         };
         let rescan = value.publishing.len() > REPAIR_PAGE
             || cursor.as_ref().is_some_and(|prior| prior.revision != value.revision || !value.publishing.is_empty());
         for (key, at) in value.publishing.into_iter().take(REPAIR_PAGE) {
             self.repair_announcement(pool, shard, &key, at).await?;
         }
-        let after = cursor.map(|prior| prior.key);
-        let keys = self.store.list(&queue_prefix(pool, shard), after.as_deref(), REPAIR_PAGE).await?;
-        let through = keys.last().filter(|_| keys.len() == REPAIR_PAGE)
-            .map(|key| DueRepairCursor { key: key.clone(), revision: value.revision });
+        // RegisterStore::list sorts the entire provider listing to answer an ordered
+        // range. Discovery only nominates work and can take one unordered page.
+        let index = rtdb_store::register::Register::<()>::new(self.store.clone(), ControlFamily::DueTimeIndex.declaration());
+        let prefix = index.prefix(pool.as_str(), &[shard.as_str()])?;
+        let (keys, next) = index.scan_page(&prefix, cursor.as_ref().map(|prior| &prior.continuation), REPAIR_PAGE).await?;
         let mut work = Vec::new();
         for key in &keys {
+            let key = key.as_str();
             match DueWork::select(pool, shard, key)? {
                 DueSelection::Ready(ready) => work.push(ready),
                 DueSelection::Retired { .. } => {
@@ -1007,14 +1009,17 @@ impl DueRegisters<'_> {
                 }
             }
         }
-        // Never scan an arbitrarily long retired prefix before dispatch.
-        if (after.is_none() && (!work.is_empty() || through.is_none())
-            && work.first().map(|work| work.marker.at) != value.next_due)
-            || (scan == QueueScan::Acquire && after.is_some() && through.is_none())
-        {
-            self.refresh_summary(pool, shard, None).await?;
+        let revision = cursor.as_ref().map_or(value.revision, |prior| prior.revision);
+        let earliest = cursor.and_then(|prior| prior.earliest).into_iter().chain(work.iter().map(|w| w.marker.at)).min();
+        let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest });
+        if through.is_none() && revision == value.revision && earliest != value.next_due {
+            self.change_summary(pool, shard, |summary| {
+                if summary.revision != revision || !summary.publishing.is_empty() { return false; }
+                summary.next_due = earliest;
+                true
+            }).await?;
         }
-        Ok(DueRepairPage { after, through, work, rescan })
+        Ok(DueRepairPage { through, work, rescan })
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueBucket) -> Result<bool> {
@@ -1602,14 +1607,13 @@ mod tests {
         assert!(first.work.is_empty());
         let through = first.through.unwrap();
         let second = timers.repair_page(&pool, &bucket, Some(through.clone()), QueueScan::Repair).await.unwrap();
-        assert_eq!(second.after.as_deref(), Some(through.key.as_str()));
         assert!(second.through.is_none());
         assert_eq!(second.work.len(), 1);
         assert_eq!(second.work[0].marker, home);
 
         let acquired = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
         assert!(acquired.work.is_empty());
-        assert_eq!(acquired.through.as_ref().unwrap().key, through.key);
+        assert!(acquired.through.is_some());
         let resumed = timers.repair_page(&pool, &bucket, acquired.through, QueueScan::Acquire).await.unwrap();
         assert_eq!(resumed.work, second.work);
         let restarted = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();

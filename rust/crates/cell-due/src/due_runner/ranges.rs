@@ -72,6 +72,8 @@ impl DueRunner {
         let mut scan = QueueScan::Acquire;
         let mut rescan = false;
         let mut cursor = None;
+        let mut continuations = rtdb_blob::object::ListingCursors::default();
+        let mut listed = BTreeSet::new();
         let mut merge = false;
         loop {
             if merge && split && cursor.is_none() && deadlines.is_empty() {
@@ -130,6 +132,9 @@ impl DueRunner {
                     Ok((work, armed)) => {
                         let key = work.key();
                         if armed {
+                            if cursor.is_some() {
+                                listed.insert(key.clone());
+                            }
                             deadlines.insert(key, work);
                         } else {
                             deadlines.remove(&key);
@@ -161,18 +166,40 @@ impl DueRunner {
                 } => {
                     match timers.repair_page(&self.pool, &shard, cursor.clone(), scan).await {
                         Ok(page) => {
-                            cursor = page.through.clone();
+                            if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
+                                tracing::warn!(%error, shard = shard.as_str(), "A due queue continuation repeated");
+                                cursor = None;
+                                continuations = Default::default();
+                                listed.clear();
+                                repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                                continue;
+                            }
+                            cursor = page.through;
                             rescan |= page.rescan;
-                            apply_repair_page(&mut deadlines, page);
+                            for work in page.work {
+                                let key = work.key();
+                                listed.insert(key.clone());
+                                deadlines.insert(key, work);
+                            }
                             merge = cursor.is_none();
                             repair_at = (cursor.is_some() || rescan).then(|| self.monotonic.now().into_tokio());
                             if cursor.is_none() {
+                                // Provider order is opaque. Only a complete, unchanged scan
+                                // can drop cached nominations missing from the listing.
+                                if !rescan {
+                                    deadlines.retain(|key, _| listed.contains(key));
+                                }
+                                listed.clear();
+                                continuations = Default::default();
                                 scan = QueueScan::Repair;
                                 rescan = false;
                             }
                         }
                         Err(error) => {
                             tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                            cursor = None;
+                            continuations = Default::default();
+                            listed.clear();
                             repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
                         }
                     }
