@@ -2518,8 +2518,8 @@ mod tests {
     }
 
     #[test]
-    fn change_transition_requirements_reach_the_writer_on_direct_and_owner_routes() {
-        let required = "typed.delete-before-image,typed.change-projection,typed.change-transition";
+    fn ranked_read_and_change_requirements_reach_direct_and_relayed_owners() {
+        let required = "typed.delete-before-image,typed.change-projection,typed.change-transition,typed.vector-closed-distance";
         for owner in [false, true] {
             let reply = advertised_capabilities(owner, false, false);
             let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();

@@ -15,7 +15,7 @@ use rtdb_typed::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
         TableDef, TableName, TotalBound, ValidTime, Value,
     },
-    query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
+    query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
@@ -1286,7 +1286,7 @@ impl Fixture {
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
         Vector {
             name: "C4 vector, fused and spatial answers stay within their selected place",
-            features: &["typed.fuse-source-projection", "typed.vector-route"],
+            features: &["typed.fuse-source-projection", "typed.vector-closed-distance", "typed.vector-route"],
             setup: vec![self.batch(
                 1,
                 vec![
@@ -1307,6 +1307,22 @@ impl Fixture {
                             project: project.clone(),
                             limit: 32,
                             after: None, within: None,
+                        },
+                    ),
+                    expected(),
+                ),
+                read(
+                    None,
+                    shape(
+                        &def,
+                        Shape::Vector {
+                            index: "by_embedding".into(),
+                            vector: vec![F32(0.0), F32(1.0)],
+                            near: Some(Nearness::Exact),
+                            project: project.clone(),
+                            limit: 32,
+                            after: None,
+                            within: Some(F64(-0.0)),
                         },
                     ),
                     expected(),

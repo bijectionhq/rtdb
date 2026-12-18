@@ -997,6 +997,10 @@ Each retained table generation maintains an ordered unit-digest to row-key index
 A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.
 
+The Data capability `typed.vector-closed-distance` guarantees an inclusive numeric cosine ceiling for vector and fused reads.
+At a ceiling of `-0.0`, a distance of `+0.0` qualifies even though the float keys sort separately.
+The [adapter](../../rust/crates/adapter-server/src/data/service.rs) forwards required features to the serving peer, so discovery at ingress cannot admit a peer that silently drops this hit.
+
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
 The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes and SealedChanges.
 The Arrow encoder borrows the interned images and walks only the declared fields of that stream, without cloning schema defaults.
