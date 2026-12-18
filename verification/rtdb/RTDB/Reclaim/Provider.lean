@@ -290,7 +290,7 @@ inductive Visit
   | interruptedAfterReply
   | allocation (cancel : Cancellation)
   | concurrent (creator : Handle)
-  | readBack (cancel : Cancellation) (present content owned : Bool)
+  | readBack (cancel : Cancellation) (present content : Bool)
 
 def paidAt (h : Handle) (slot : Slot) : Visit → Bool
   | .reserved | .dispatched | .interruptedAfterReply => false
@@ -300,8 +300,8 @@ def paidAt (h : Handle) (slot : Slot) : Visit → Bool
   | .concurrent creator => match slot with
     | .attached _ => discharge slot h .unconfirmed true true (decide (creator = h))
     | _ => false
-  | .readBack c p d op => match slot with
-    | .attached _ => discharge slot h c p d op
+  | .readBack c p d => match slot with
+    | .attached _ => discharge slot h c p d false
     | _ => false
 
 theorem concurrent_exact (h creator : Handle) :
@@ -312,46 +312,107 @@ theorem empty_custody (h : Handle) (c : Cancellation) :
     paidAt h (.allocated h) (.allocation c) = true ↔ c ≠ .unconfirmed := by
   simp [paidAt, discharge]
 
+/-- The actual outcome of the exact conditional replacement. An unknown
+reply can correspond to either history. No client infers which from timeout. -/
+inductive Payment
+  | interrupted
+  | refused
+  | applied
+  | appliedReplyLost
+deriving DecidableEq
+
+def Payment.landed : Payment → Bool
+  | .applied | .appliedReplyLost => true
+  | .interrupted | .refused => false
+
+/-- The attempt key is fixed by the caller. The reservation and receipt
+carry complete slots. Resolve compares again on every CAS base. -/
+structure Resolution where
+  receipt : Slot
+  observation : Visit
+  current : Option Slot
+  payment : Payment
+
+def removes (h : Handle) (reserved : Slot) (r : Resolution) : Bool :=
+  decide (r.receipt = reserved) && paidAt h reserved r.observation &&
+    decide (r.current = some reserved) && r.payment.landed
+
+theorem resolve_turn (h : Handle) (reserved : Slot) (r : Resolution) :
+    removes h reserved r = true ↔ r.receipt = reserved ∧
+      paidAt h reserved r.observation = true ∧ r.current = some reserved ∧
+      r.payment.landed = true := by
+  simp [removes, and_assoc]
+
+theorem exact_removal (h creator : Handle) (receipt : Slot) (current : Option Slot)
+    (payment : Payment) :
+    removes h (.attached h) ⟨receipt, .concurrent creator, current, payment⟩ = true ↔
+      receipt = .attached h ∧ creator = h ∧ current = some (.attached h) ∧
+      payment.landed = true := by
+  simp [resolve_turn, concurrent_exact]
+
+-- A negative lookup overlapping cancellation never produces readBack.
+-- A fresh, completed observation after the exact fence may establish any
+-- content result. Positive ownership alone uses concurrent instead.
+theorem readback_payment (h : Handle) (c : Cancellation) (p d : Bool)
+    (receipt : Slot) (current : Option Slot) (payment : Payment) :
+    removes h (.attached h) ⟨receipt, .readBack c p d, current, payment⟩ = true ↔
+      receipt = .attached h ∧ c = .fenced ∧ current = some (.attached h) ∧
+      payment.landed = true := by
+  simp [resolve_turn, paidAt, attached_discharge_is_exact]
+
 -- Order starts just after the durable cursor. Before reservation there is no
 -- turn. After reservation even an interrupted turn moves the head to the back.
-def settleTurn (slot : Handle → Slot) (v : Visit) : List Handle → List Handle
+def settleTurn (slot : Handle → Slot) (v : Resolution) : List Handle → List Handle
   | [] => []
-  | h :: rest => if paidAt h (slot h) v then rest else rest ++ [h]
+  | h :: rest => if removes h (slot h) v then rest else rest ++ [h]
 
-/-- Project the resolve CAS onto the reserved id. Another worker may have
-removed it. A different slot or a failed write preserves the current row.
-Landing describes the actual store history, independent of reply delivery. -/
-def resolveAttached (h creator : Handle) (current : Option Slot) (landed : Bool) : Option Slot :=
-  if paidAt h (.attached h) (.concurrent creator) &&
-      decide (current = some (.attached h)) && landed then none else current
+theorem sibling_survives (slot : Handle → Slot) (h other : Handle)
+    (different : other ≠ h) (rest : List Handle) (v : Resolution) :
+    other ∈ settleTurn slot v (h :: rest) ↔ other ∈ rest := by
+  simp only [settleTurn]
+  split <;> simp [different]
 
-theorem exact_removal (h creator : Handle) (current : Slot) (landed : Bool) :
-    resolveAttached h creator (some current) landed = none ↔
-      creator = h ∧ current = .attached h ∧ landed = true := by
-  unfold resolveAttached
-  split
-  · rename_i paid
-    simpa [concurrent_exact, and_assoc] using paid
-  · rename_i retained
-    constructor
-    · intro absent; contradiction
-    · intro paid
-      exact (retained (by simpa [concurrent_exact, and_assoc] using paid)).elim
+theorem foreign_or_stale (slot : Handle → Slot) (h : Handle) (rest : List Handle)
+    (r : Resolution) (bad : r.receipt ≠ slot h ∨ r.current ≠ some (slot h) ∨
+      r.payment.landed = false) :
+    settleTurn slot r (h :: rest) = rest ++ [h] := by
+  have keep : ¬ removes h (slot h) r = true := by
+    intro yes
+    obtain ⟨same, _, current, applied⟩ := (resolve_turn h (slot h) r).mp yes
+    rcases bad with foreign | stale | interrupted
+    · exact foreign same
+    · exact stale current
+    · simp [applied] at interrupted
+  simp [settleTurn, keep]
 
-theorem resolve_turn (slot : Handle → Slot) (h creator : Handle) (rest : List Handle)
-    (attached : slot h = .attached h) (landed : Bool) :
-    let visit := if landed then Visit.concurrent creator else Visit.interruptedAfterReply
-    settleTurn slot visit (h :: rest) =
-      if resolveAttached h creator (some (slot h)) landed = none then rest else rest ++ [h] := by
-  cases landed with
-  | false => simp [settleTurn, attached, exact_removal, paidAt]
-  | true => simp [settleTurn, attached, exact_removal, concurrent_exact]
+def owned (h : Handle) (payment : Payment) : Resolution :=
+  ⟨.attached h, .concurrent h, some (.attached h), payment⟩
 
-def runVisits (slot : Handle → Slot) : List Visit → List Handle → List Handle
+/-- Two operations can name exactly the same bytes. Reserve A, lose its
+continuation, visit B observing A, then pay A while losing the CAS reply.
+B survives even a replay of A's genuine receipt or an allocation release. -/
+theorem restart_payment (a : Handle) (id : Nat) (different : id ≠ a.operation) :
+    let b := { a with operation := id }
+    let slots := Slot.attached
+    let dropped := settleTurn slots (owned a .interrupted) [a,b]
+    let rotated := settleTurn slots ⟨.attached b, .concurrent a, some (.attached b), .applied⟩ dropped
+    let restarted := settleTurn slots (owned a .appliedReplyLost) rotated
+    dropped = [b,a] ∧ rotated = [a,b] ∧ restarted = [b] ∧
+      settleTurn slots (owned a .applied) restarted = [b] ∧
+      settleTurn slots ⟨.attached b, .readBack .allocationReleased true true,
+        some (.attached b), .applied⟩ restarted = [b] ∧
+      settleTurn slots ⟨.attached b, .readBack .fenced true true,
+        some (.attached b), .appliedReplyLost⟩ restarted = [] := by
+  intro b slots dropped rotated restarted
+  have distinct : a ≠ b := fun eq => different (congrArg Handle.operation eq.symm)
+  simp [restarted, rotated, dropped, slots, settleTurn, owned, exact_removal,
+    readback_payment, distinct, Payment.landed]
+
+def runVisits (slot : Handle → Slot) : List Resolution → List Handle → List Handle
   | [], q => q
   | v :: vs, q => runVisits slot vs (settleTurn slot v q)
 
-theorem one_cycle (slot : Handle → Slot) (before after : List Handle) (h : Handle) (vs : List Visit)
+theorem one_cycle (slot : Handle → Slot) (before after : List Handle) (h : Handle) (vs : List Resolution)
     (size : vs.length = before.length)
     (bounded : (before ++ h :: after).length ≤ 64) :
     ∃ tail, runVisits slot vs (before ++ h :: after) = h :: tail ∧
@@ -377,46 +438,88 @@ theorem one_cycle (slot : Handle → Slot) (before after : List Handle) (h : Han
         exact ⟨tail, path, by simp <;> omega, by simp <;> omega⟩
 
 theorem productive_cycle (slot : Handle → Slot) (before after : List Handle) (h : Handle)
-    (vs : List Visit) (size : vs.length = before.length)
+    (vs : List Resolution) (size : vs.length = before.length)
     (bounded : (before ++ h :: after).length ≤ 64)
-    (attached : slot h = .attached h) :
+    (attached : slot h = .attached h) (payment : Payment) (won : payment.landed = true) :
     ∃ tail, runVisits slot vs (before ++ h :: after) = h :: tail ∧
-      settleTurn slot (.concurrent h) (h :: tail) = tail ∧
+      settleTurn slot (owned h payment) (h :: tail) = tail ∧
       tail.length < (before ++ h :: after).length ∧ vs.length < 64 := by
   obtain ⟨tail, path, len, limit⟩ := one_cycle slot before after h vs size bounded
   refine ⟨tail, path, ?_, ?_, limit⟩
-  · simp [settleTurn, attached, (concurrent_exact h h).mpr rfl]
+  · simp [settleTurn, attached, owned, resolve_turn, concurrent_exact, won]
   · simp only [List.length_append, List.length_cons]
     omega
 
-/-- Count actual visits of this id, ignoring intervening siblings.
-A productive visit requires dispatch, verified evidence and durable payment.
-Failed payments are interruptedAfterReply, even after an owned read. -/
-def survives (h : Handle) (slot : Slot) : List Visit → Bool
-  | [] => true
-  | v :: vs => !(paidAt h slot v) && survives h slot vs
+/-- Useful service is a joint condition on a reached turn. The provider
+replies for the reserved slot with release of an unsent allocation, a verified
+creator, or an exact fence with fresh read-back. The register is responsive
+and the conditional replacement wins, whether or not its reply returns. -/
+inductive Service (h : Handle) : Slot → Resolution → Prop where
+  | allocated (c : Cancellation) (released : c ≠ .unconfirmed) (p : Payment)
+      (won : p.landed = true) :
+      Service h (.allocated h) ⟨.allocated h, .allocation c, some (.allocated h), p⟩
+  | completed (p : Payment) (won : p.landed = true) :
+      Service h (.attached h) (owned h p)
+  | fenced (present content : Bool) (p : Payment) (won : p.landed = true) :
+      Service h (.attached h)
+        ⟨.attached h, .readBack .fenced present content, some (.attached h), p⟩
 
-theorem recurrent_owned (h : Handle) (before after : List Visit) :
-    survives h (.attached h) (before ++ .concurrent h :: after) = false := by
-  induction before with
-  | nil => simp [survives, (concurrent_exact h h).mpr rfl]
-  | cons v vs ih => simp [survives, ih]
+theorem Service.pays {h : Handle} {s : Slot} {r : Resolution} (served : Service h s r) :
+    removes h s r = true := by
+  cases served with
+  | allocated c released p won => simp [resolve_turn, empty_custody, released, won]
+  | completed p won => simp [owned, resolve_turn, concurrent_exact, won]
+  | fenced present content p won => simp [readback_payment, won]
+
+/-- Count actual durable reservations, excluding scheduler delays. Arbitrary
+interruptions are allowed. A service opportunity must coincide with the head
+being dispatched. A permanently inaccessible last handle violates this premise. -/
+theorem finite_drain (slot : Handle → Slot) (queue : Nat → List Handle)
+    (visit : Nat → Resolution)
+    (step : ∀ i, queue (i+1) = settleTurn slot (visit i) (queue i))
+    (useful : ∀ start, (∀ i ≥ start, queue i ≠ []) →
+      ∃ i ≥ start, ∃ h rest, queue i = h :: rest ∧ Service h (slot h) (visit i)) :
+    ∃ i, queue i = [] := by
+  have smaller (i : Nat) : (queue (i+1)).length ≤ (queue i).length := by
+    rw [step]
+    cases queue i with
+    | nil => exact Nat.le_refl _
+    | cons h rest =>
+      simp only [settleTurn]
+      split <;> simp
+  have bounded (start i : Nat) (later : start ≤ i) :
+      (queue i).length ≤ (queue start).length := by
+    induction later with
+    | refl => exact Nat.le_refl _
+    | step _ ih => exact Nat.le_trans (smaller _) ih
+  apply Classical.byContradiction
+  intro never
+  have drops (n : Nat) : ∃ i, (queue i).length + n ≤ (queue 0).length := by
+    induction n with
+    | zero => exact ⟨0, by simp⟩
+    | succ n ih =>
+      obtain ⟨start, bound⟩ := ih
+      obtain ⟨i, later, h, rest, head, service⟩ :=
+        useful start (fun i _ empty => never ⟨i, empty⟩)
+      have le := bounded start i later
+      rw [head, List.length_cons] at le
+      refine ⟨i+1, ?_⟩
+      rw [step, head, settleTurn, if_pos service.pays]
+      omega
+  obtain ⟨i, impossible⟩ := drops ((queue 0).length + 1)
+  omega
 
 theorem indefinite_sibling (h other : Handle) (different : other ≠ h) (n : Nat) :
-    survives h (.attached h) (List.replicate n (.concurrent other)) = true ∧
-    survives h (.attached h) (List.replicate n (.readBack .allocationReleased true true false)) = true ∧
-    survives h (.attached h) (List.replicate n .interruptedAfterReply) = true := by
-  have sibling : paidAt h (.attached h) (.concurrent other) = false := by
-    cases e : paidAt h (.attached h) (.concurrent other) with
-    | false => rfl
-    | true => exact (different ((concurrent_exact h other).mp e)).elim
-  have ambiguous : paidAt h (.attached h) (.readBack .allocationReleased true true false) = false :=
-    (release_is_not_a_fence h true true).2.1
+    runVisits Slot.attached (List.replicate n
+      ⟨.attached h, .concurrent other, some (.attached h), .applied⟩) [h] = [h] ∧
+    runVisits Slot.attached (List.replicate n
+      ⟨.attached h, .readBack .allocationReleased true true, some (.attached h), .applied⟩) [h] = [h] ∧
+    runVisits Slot.attached (List.replicate n (owned h .interrupted)) [h] = [h] := by
   induction n with
   | zero => exact ⟨rfl, rfl, rfl⟩
   | succ n ih =>
-    simp only [List.replicate_succ, survives, sibling, ambiguous]
-    exact ih
+    simpa [List.replicate_succ, runVisits, settleTurn, owned, exact_removal,
+      readback_payment, different, Payment.landed] using ih
 
 inductive Claim
   | attaching

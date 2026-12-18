@@ -2400,6 +2400,10 @@ class ControlPlaneShellTests(ShellCase):
         )
         shell = "staging-disposal"
         self.check_rejected_replacements(
+            shell, "settlement evidence is scoped to the complete allocation or attachment",
+            "&self.upload == expected", ("self.upload.digest == expected.digest",),
+        )
+        self.check_rejected_replacements(
             shell, "retirement keeps upload tags while fork staging is unresolved",
             "let keep_upload_tags = self.fork_uploads_in_flight(db).await?;", ("let keep_upload_tags = false;",),
         )

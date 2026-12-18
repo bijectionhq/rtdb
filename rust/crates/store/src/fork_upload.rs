@@ -32,9 +32,36 @@ pub enum UploadOutcome {
     Transfer(logkeeper_law::CancelSettlement),
 }
 
+/// A provider verdict belongs to one exact slot, including its payload authority.
+/// Only a scoped provider operation can issue this receipt.
+pub struct UploadReceipt {
+    upload: ForkUpload,
+    outcome: UploadOutcome,
+}
+
+impl UploadReceipt {
+    pub fn into_outcome(self, expected: &ForkUpload) -> Option<UploadOutcome> {
+        (&self.upload == expected).then_some(self.outcome)
+    }
+}
+
+impl ForkUpload {
+    pub async fn settle(&self, units: &rtdb_blob::UnitSpace) -> Result<UploadReceipt> {
+        let outcome = match &self.fence {
+            ForkUploadFence::Unarmed => return Err(rtdb_blob::error::Error::Closed("missing fork allocation".into())),
+            ForkUploadFence::Allocated(token) =>
+                UploadOutcome::Allocation(units.cancel_fork(&self.key, self.id, token).await?),
+            ForkUploadFence::Attached(token) => UploadOutcome::Transfer(
+                units.settle_attached(&self.key, self.id, token, self.digest, self.length).await?,
+            ),
+        };
+        Ok(UploadReceipt { upload: self.clone(), outcome })
+    }
+}
+
 /// The store that fences and settles the uploads of a closed fork-staging attempt, so drain can trust what each left.
 #[async_trait::async_trait]
 pub trait ForkUploadSettler: Send + Sync {
-    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome>;
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadReceipt>;
 }
 

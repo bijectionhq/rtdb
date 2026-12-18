@@ -27,7 +27,7 @@ use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKe
 use rtdb_store::{
     ExpectedObject, ObjectRead, StoredObject, UploadStaging, digest_mismatch, sha256,
     wrong_size,
-    fork_upload::{ForkUpload, ForkUploadSettler, UploadOutcome, staging::WritingForkStaging},
+    fork_upload::{ForkUpload, ForkUploadSettler, UploadReceipt, staging::WritingForkStaging},
 };
 use rtdb_blob::{
     CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
@@ -1235,8 +1235,8 @@ impl ScanWindow {
 
 #[async_trait]
 impl ForkUploadSettler for UnitStore {
-    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
-        self.inner.settle_fork_upload(upload).await
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadReceipt> {
+        upload.settle(&self.inner.units).await
     }
 }
 
@@ -1430,20 +1430,6 @@ impl ProviderBackend {
             FamilySpace::Register => self.registers.replace(key, tag, bytes).await,
             FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
         }
-    }
-
-    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
-        use rtdb_store::fork_upload::ForkUploadFence;
-        let token = match &upload.fence {
-            ForkUploadFence::Unarmed => return Err(Error::Closed("missing fork allocation".into())),
-            ForkUploadFence::Allocated(token) => {
-                // Closure won before authorization. No transfer can race this cancellation.
-                return self.units.cancel_fork(&upload.key, upload.id, token).await.map(UploadOutcome::Allocation);
-            }
-            ForkUploadFence::Attached(token) => token,
-        };
-        self.units.settle_attached(&upload.key, upload.id, token, upload.digest, upload.length)
-            .await.map(UploadOutcome::Transfer)
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {

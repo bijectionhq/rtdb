@@ -470,9 +470,13 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 | `BoundedResources` | none | read, sql, writer, control-plane | `Query/MemoryAdmission` (`admitted_charge_stays_within_its_limits`), `Multi/GroupCommit` (`a_group_of_two_or_more_holds_at_most_G_frames`); Verus `limit_bounds`; shells `capacity-refusal`, `quota-backstop`, `head-annex-budget`, `escrow-bounds`, `shard-capacity`, `total-bound` | partial (spill, derivation concurrency, fork-filter ranges and census register entries have no bound theorem) |
 
 ForkStaging::drain reserves one of at most 64 ids before UnitSpace::settle_attached races cancellation against an exact lookup.
-Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and recurrent_owned and indefinite_sibling the projection onto one surviving handle.
-The visit model counts a terminal reply only with durable payment, and represents a lost payment by interruptedAfterReply.
-Fork.exact_removal and resolve_turn relate that projection to the current full slot and actual CAS landing even when its reply is lost.
+Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and indefinite_sibling a permanently ambiguous last handle.
+ForkUpload::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.
+Fork.resolve_turn, exact_removal and readback_payment require that receipt, provider evidence, a matching current slot and actual CAS landing.
+Fork.foreign_or_stale, sibling_survives and restart_payment separate interruption before replacement from loss of the reply after replacement.
+unit-store/tests/fork_staging.rs interrupts the provider read and the register reply, then returns the paid sibling’s actual receipt to drain.
+Fork.Service.pays and finite_drain require recurrent useful dispatch with exact service and successful conditional mutation on a common turn while debt persists.
+The external staging register blocks physical collection independently of RootRef.owed, which carries inherited erase closures.
 The queue abstracts away concurrent exact removals, which may shorten the prefix but cannot insert new ids.
 The staging-disposal shell binds these steps and the five-second outer timeout.
 Provider truth, unique single-use handles, stable reads, X-1 digest binding, X-2 conditional storage and X-3 durable restart remain premises.

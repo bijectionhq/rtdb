@@ -285,7 +285,15 @@ impl UnitSpace {
         let Some(meta) = self.0.store.completed_fork(token, expected).await? else {
             return Ok(None);
         };
-        Ok(unqualify_meta(&self.0.prefix, meta))
+        if &meta.key != token.key() || expected.length.is_some_and(|length| length != meta.size)
+            || meta.sha256.is_some_and(|digest| digest != expected.sha256)
+        {
+            return Err(Error::CorruptUnit {
+                key: key.to_string(),
+                reason: "completion metadata contradicts the admitted fork upload".into(),
+            });
+        }
+        Ok(Some(BlobMeta { key: key.clone(), ..meta }))
     }
 
     /// Classify one authorized transfer after admission has closed.

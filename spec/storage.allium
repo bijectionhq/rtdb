@@ -115,7 +115,9 @@
 -- S3 NoSuchUpload after abort and Azure local allocation release prove no empty allocation remains.
 -- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.
 -- For Attached, AllocationReleased and Unconfirmed both leave a racing write possible.
--- UnitStore returns Logkeeper CancelSettlement directly for transfers, including fenced Conflict, which pays the handle without accepting rival content.
+-- ForkUpload::settle binds allocation release or Logkeeper CancelSettlement to the full reserved slot in a single-use UploadReceipt.
+-- UnitSpace refuses contradictory completion keys, lengths or supplied digests before treating a provider lookup as owned.
+-- Fenced Conflict pays the handle without accepting rival content.
 -- Only verified exact completion or a true cancellation fence with read-back pays Attached.
 -- No settlement grants publication, disposition, object deletion or a child route.
 -- A successful UnitSpace transfer issues a single-use receipt bound to its token, key, size and digest.
@@ -132,9 +134,14 @@
 -- Attached settlement polls exact completion even when cancellation stalls.
 -- Only verified ownership may discharge independently of cancellation, including when cancellation fails or never replies.
 -- A fence requires fresh read-back after cancellation, never an overlapping negative observation.
+-- Drain compares the entire receipt slot including authority and native token before payment and rechecks that slot against each current CAS base under the original attempt.
+-- A sibling receipt cannot pay even when target, length and digest coincide.
 -- Losing the visit before the conditional payment leaves the same slot eligible for another reservation.
+-- Losing a landed replacement reply leaves its effect durable and the cursor valid even if the reserved id is gone.
+-- Restart reads the register again and never interprets a missing reply as proof of either outcome.
 -- Under successful reservations any surviving id is selected within 64 turns even if siblings disappear.
 -- Payment additionally needs terminal evidence and a successful exact register update in the same visit or a matching late transfer.
+-- The closed finite set drains if each nonempty suffix of reservations eventually has a reached handle with usable provider evidence and a winning exact payment in that visit.
 -- Repeated interruption or ambiguous attachment can leave debt indefinitely.
 -- Only explicit GCS session revocation (499) fences cancellation, while 404, 410, 412 and generic successes require independent completion evidence.
 -- Memory removes the exact allocation under lock and filesystem abort serializes against transfer under its stage lock.

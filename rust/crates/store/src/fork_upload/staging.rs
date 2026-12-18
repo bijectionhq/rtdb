@@ -376,8 +376,9 @@ impl ForkStaging {
             Some(ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. }
                 | ForkStagingPhase::Draining { .. }) => return Err(staging_pending()),
         };
-        let outcome = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&upload))
+        let receipt = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&upload))
             .await.map_err(|_| staging_pending())??;
+        let outcome = receipt.into_outcome(&upload).ok_or_else(staging_pending)?;
         use crate::fork_upload::UploadOutcome;
         use rtdb_blob::ForkCancellation;
         let paid = match (&upload.fence, outcome) {
@@ -483,7 +484,7 @@ pub fn staging_pending() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fork_upload::UploadOutcome;
+    use crate::fork_upload::{UploadOutcome, UploadReceipt};
     use rtdb_blob::key::ObjectKey;
 
     fn registers() -> RegisterStore { RegisterStore::in_memory() }
@@ -547,8 +548,8 @@ mod tests {
         struct PendingSettler;
         #[async_trait::async_trait]
         impl ForkUploadSettler for PendingSettler {
-            async fn settle_fork_upload(&self, _upload: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
-                Ok(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending))
+            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
+                Ok(UploadReceipt { upload: upload.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending) })
             }
         }
 
@@ -615,8 +616,8 @@ mod tests {
         struct Reply(UploadOutcome);
         #[async_trait::async_trait]
         impl ForkUploadSettler for Reply {
-            async fn settle_fork_upload(&self, _: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
-                Ok(self.0)
+            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
+                Ok(UploadReceipt { upload: upload.clone(), outcome: self.0 })
             }
         }
 
@@ -664,7 +665,7 @@ mod tests {
         struct Interrupted(tokio::sync::Notify);
         #[async_trait::async_trait]
         impl ForkUploadSettler for Interrupted {
-            async fn settle_fork_upload(&self, _: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
+            async fn settle_fork_upload(&self, _: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
                 self.0.notify_one();
                 std::future::pending().await
             }
@@ -673,13 +674,13 @@ mod tests {
         struct Provider;
         #[async_trait::async_trait]
         impl ForkUploadSettler for Provider {
-            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadOutcome> {
+            async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
                 if upload.id.0.as_u128() == 1 {
                     return Err(rtdb_blob::error::Error::PermissionDenied {
                         key: upload.key.to_string(), message: "cancel denied".into(),
                     });
                 }
-                Ok(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed))
+                Ok(UploadReceipt { upload: upload.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed) })
             }
         }
 
