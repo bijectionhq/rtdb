@@ -390,7 +390,7 @@ impl Forks<'_> {
         let state = self.database.state();
         let frontier = state.stream.version(state.head)?;
         let (root, _) = self.local_retained_root_covering(frontier).await?;
-        let (cap, _, _) = self.fork_cut(root, ForkFrom::AsOf(time), Some(frontier)).await?;
+        let (cap, _, _) = self.fork_cut(root.clone(), ForkFrom::AsOf(time), Some(frontier)).await?;
         Ok((root, cap))
     }
 
