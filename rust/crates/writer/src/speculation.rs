@@ -37,6 +37,11 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+mod conflict_window;
+
+pub(crate) use self::conflict_window::SnapshotMark;
+use self::conflict_window::{ConflictWindow, WindowPremise};
+
 /// The outcome of dispatching a request at the writer's exact predecessor.
 pub(crate) enum SpeculationDecision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the durable head.
@@ -49,24 +54,6 @@ pub(crate) enum SpeculationDecision {
     Publication(PublicationDecision),
     /// Prefetch these keys at the decision head and decide again.
     NeedReads(BTreeSet<ReadKey>),
-}
-
-/// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
-const KEPT_DECISIONS: usize = 256;
-const KEPT_DECISION_BYTES: u64 = 8 * 1024 * 1024;
-
-struct WrittenDecision {
-    footprint: ReadFootprint,
-    write: Arc<StagedWrite>,
-    bytes: u64,
-}
-
-/// Which speculative head a [`DecisionSnapshot`] was taken of: the head's generation, which every change other than a
-/// staged decision or its acknowledgement ends, and the position its cut ends at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SnapshotMark {
-    pub(crate) generation: SpeculativeGeneration,
-    pub(crate) position: u64,
 }
 
 /// Only plain decisions made without replay or deadline evidence can construct this value.
@@ -281,18 +268,12 @@ pub struct SpeculativeHead {
     durable: TransactState,
     /// The ordered suffix owns the writes and the metadata and cut at each position.
     in_flight: VecDeque<InFlight>,
-    /// Keys decided but not yet durable.
-    deciding: BTreeSet<TxKey>,
+    /// Pure sans-IO sliding conflict window, deciding key set, and speculative generation.
+    conflicts: ConflictWindow,
     max_in_flight: usize,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
-    /// Ends with every change to the head other than a staged decision or its acknowledgement.
-    generation: SpeculativeGeneration,
-    live: Arc<()>,
-    /// What the latest decisions wrote, in position order, across both sides of the acknowledgement boundary.
-    written: VecDeque<WrittenDecision>,
-    written_bytes: u64,
 }
 
 impl SpeculativeHead {
@@ -302,14 +283,10 @@ impl SpeculativeHead {
         Ok(Self {
             durable,
             in_flight: VecDeque::new(),
-            deciding: BTreeSet::new(),
+            conflicts: ConflictWindow::new(),
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
             deadline_index: None,
-            generation: SpeculativeGeneration { incarnation: uuid::Uuid::new_v4().into_bytes(), generation: 0 },
-            live: Arc::new(()),
-            written: VecDeque::new(),
-            written_bytes: 0,
         })
     }
 
@@ -336,23 +313,20 @@ impl SpeculativeHead {
 
     /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
     pub(crate) fn next_generation(&mut self) {
-        self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
-        self.live = Arc::new(());
-        self.written.clear();
-        self.written_bytes = 0;
+        self.conflicts.next_generation();
     }
 
-    pub(crate) fn generation(&self) -> SpeculativeGeneration { self.generation }
+    pub(crate) fn generation(&self) -> SpeculativeGeneration { self.conflicts.generation() }
 
     /// The head as a caller may prefetch at it: the speculative head, its position and generation.
     pub(crate) fn decision_snapshot(&self) -> Result<DecisionSnapshot> {
         Ok(DecisionSnapshot {
             record_facts: self.durable.record_facts(),
-            mark: SnapshotMark { generation: self.generation, position: self.predecessor().basis.position() },
+            mark: SnapshotMark { generation: self.conflicts.generation(), position: self.predecessor().basis.position() },
             head: self.speculative()?,
             durable: self.durable.head().clone(),
             deadlines: self.deadline_reader(),
-            live: Arc::downgrade(&self.live),
+            live: self.conflicts.live_token(),
             memory: Arc::clone(self.durable.memory()),
             adapter_receipt_retention: self.durable.adapter_receipt_retention(),
             legal_erasure_bound: self.durable.legal_erasure_bound(),
@@ -361,55 +335,21 @@ impl SpeculativeHead {
 
     /// The footprints and events of the same contiguous decisions, including recently acknowledged ones.
     pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
-        self.retained_interval(mark, self.predecessor().basis.position())
-    }
-
-    /// Staged positions increase strictly but reservations can leave gaps.
-    /// Locate the requested end first, then check every position in (mark.position, through].
-    fn retained_range(&self, mark: SnapshotMark, through: u64) -> Option<std::collections::vec_deque::Iter<'_, WrittenDecision>> {
-        if mark.generation != self.generation {
-            return None;
-        }
-        let count = usize::try_from(through.checked_sub(mark.position)?).ok()?;
-        let end = if self.written.back().is_some_and(|entry| entry.footprint.position() > through) {
-            self.written.partition_point(|entry| entry.footprint.position() <= through)
-        } else {
-            self.written.len()
-        };
-        let start = end.checked_sub(count)?;
-        let history = self.written.range(start..end);
-        let positions = history.clone().map(|entry| entry.footprint.position());
-        if !positions.eq((mark.position..through).map(|previous| previous + 1)) {
-            return None;
-        }
-        Some(history)
-    }
-
-    fn retained_interval(&self, mark: SnapshotMark, through: u64) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
-        let history = self.retained_range(mark, through)?;
-        Some(history.map(|entry| (&entry.footprint, entry.write.as_ref())).unzip())
+        self.conflicts.retained_interval(mark, self.predecessor().basis.position())
     }
 
     /// Advance receipt evidence only through the durable part of the retained decision history.
     /// A snapshot can include staged positions beyond either end of this interval.
     pub(crate) fn advance_receipts(
-        &self, generation: SpeculativeGeneration, mut reads: ReadSet, admission: &mut Admission,
+        &self, generation: SpeculativeGeneration, reads: ReadSet, admission: &mut Admission,
     ) -> Result<Option<ReadSet>> {
-        let cut = self.durable.cut();
-        let position = reads.cut().basis.position();
-        let through = cut.basis.position();
-        if position >= through {
-            return Ok(None);
-        }
-        let Some((written, staged)) = self.retained_interval(SnapshotMark { generation, position }, through) else {
-            return Ok(None);
-        };
-        let touched = reads.touched(position, &written);
-        let masks = self.durable.head().snapshot().lineage_erasures();
-        if !reads.bring_forward(touched, &staged, cut, masks, admission)?.is_empty() {
-            return Ok(None);
-        }
-        reads.rebase(cut, ReadSet::empty(cut)).map(Some)
+        self.conflicts.advance_receipts_through(
+            generation,
+            self.durable.cut(),
+            self.durable.head().snapshot().lineage_erasures(),
+            reads,
+            admission,
+        )
     }
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
@@ -498,7 +438,7 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
-        self.deciding.contains(key)
+        self.conflicts.is_deciding(key)
     }
 
     /// `TxStatus`: a key still in flight reports `rtdb/transaction-pending`.
@@ -558,43 +498,17 @@ impl SpeculativeHead {
         {
             return Ok(None);
         }
-        let Some(history) = self.retained_range(mark, predecessor.basis.position()) else { return Ok(None) };
-        if history.len() == 0 && reads.cut() != predecessor { return Ok(None); }
-        if history.clone().any(|decision| {
-            append.write().tables().keys().any(|table| {
-                decision.write.tables().get(table).is_some_and(|written| !written.placement().is_home())
-            })
-        }) {
-            return Ok(None);
-        }
         let namespace = request.receipt_namespace(context.write.authority.map(|scope| scope.receipt_namespace));
         let identity = TxKey { namespace, key: request.key.clone() };
-        if self.is_deciding(&identity) { return Ok(None); }
-
-        // A receipt is conservatively stale even if no write changed its iid. Exclude
-        // physical conflicts first, then advance only its visibility instant in memory.
-        match reads.only_receipt_touched(
-            mark.position,
-            history.clone().map(|decision| &decision.footprint),
-            request.anchor,
-            namespace,
-            &request.key,
-        ) {
-            None => return Ok(None),
-            Some(false) => {}
-            Some(true) => {
-                let table = rtdb_fold_core::temporal::time_map::receipts_table();
-                let Some(batch) = append.write().tables().get(&table).and_then(|write| write.batch()) else { return Ok(None) };
-                let iid = batch.header(0)?.iid;
-                if history.clone().any(|decision| decision.write.tables().get(&table).is_some_and(|ledger| {
-                    ledger.batch().is_none_or(|batch| batch.headers().iter().any(|event| event.iid == iid))
-                })) {
-                    return Ok(None);
-                }
-                if !reads.advance_untouched_receipt(request.anchor, namespace, &request.key, predecessor) {
-                    return Ok(None);
-                }
-            }
+        let premise = WindowPremise {
+            mark,
+            predecessor,
+            identity: &identity,
+            anchor: request.anchor,
+            candidate_tables: append.write().tables(),
+        };
+        if !self.conflicts.admit_conflict_window(&premise, reads)? {
+            return Ok(None);
         }
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
@@ -717,15 +631,8 @@ impl SpeculativeHead {
     /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
     pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> rtdb_history::Entry {
         let UnpublishedDecision { pending, footprint, entry } = candidate;
-        let InFlight { key, write, .. } = &pending;
-        let bytes = write.retained_batch_bytes();
-        self.written_bytes = self.written_bytes.saturating_add(bytes);
-        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });
-        while self.written.len() > KEPT_DECISIONS || self.written_bytes > KEPT_DECISION_BYTES {
-            let removed = self.written.pop_front().expect("a retained decision exceeds the bound");
-            self.written_bytes -= removed.bytes;
-        }
-        self.deciding.insert(key.clone());
+        self.conflicts.record_written(footprint, Arc::clone(&pending.write));
+        self.conflicts.mark_deciding(pending.key.clone());
         self.in_flight.push_back(pending);
         entry
     }
@@ -806,7 +713,7 @@ impl SpeculativeHead {
         applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
         self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
         for entry in self.in_flight.drain(..count) {
-            self.deciding.remove(&entry.key);
+            self.conflicts.retire_deciding(&entry.key);
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
         if let Some(lo) = witnessed {
@@ -827,7 +734,7 @@ impl SpeculativeHead {
             let receipt = self.durable.adopt_staged(
                 entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut,
             )?;
-            self.deciding.remove(&entry.key);
+            self.conflicts.retire_deciding(&entry.key);
             self.in_flight.pop_front();
             released.push(receipt);
         }
@@ -845,7 +752,7 @@ impl SpeculativeHead {
         let mut dropped = Vec::new();
         while self.in_flight.back().is_some_and(|entry| entry.position >= position) {
             let entry = self.in_flight.pop_back().expect("checked back");
-            self.deciding.remove(&entry.key);
+            self.conflicts.retire_deciding(&entry.key);
             dropped.push(entry.key);
         }
         dropped.reverse();
@@ -1315,7 +1222,7 @@ mod tests {
         assert_eq!(head.acknowledge_applied(Version(2), applied, folded.clone(), receipts.clone())?, receipts);
         assert!(Arc::ptr_eq(&head.durable().head().meta, &folded.meta));
         assert_eq!(head.in_flight(), 1);
-        assert_eq!(head.deciding.len(), 1);
+        assert_eq!(head.conflicts.deciding_len(), 1);
         assert!(head.is_deciding(&head.in_flight[0].key));
         assert_eq!(head.meta().witnessed_lo(), Some(Timestamp(2000)));
         assert_eq!(head.predecessor().basis.position(), 3);
