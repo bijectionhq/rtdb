@@ -2,10 +2,11 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_typed::{
     count_contributors::{self, Contributor, Occurrence, Page},
+    maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     model::{F64, TableDef},
     query::{
         AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
-        RankedPage, ReadFootprint, VectorServed,
+        RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorServed,
     },
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
@@ -92,6 +93,7 @@ pub fn columnar_answer_to_wire(
             resume: columnar.resume.as_ref().map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint,
+            ranked_meta: None,
         }),
         Answer::SectionRows { resume, .. } => {
             let sealed = section_resume
@@ -107,6 +109,7 @@ pub fn columnar_answer_to_wire(
                     resume: None,
                     ranked_resume: None,
                     footprint,
+                    ranked_meta: None,
                 })),
                 resume: Some(sealed),
             })
@@ -144,6 +147,7 @@ fn encode_answer<C, D>(
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint: section_footprint.map(&footprint),
+            ranked_meta: None,
         })
     };
     let wire = match answer {
@@ -214,12 +218,14 @@ fn encode_answer<C, D>(
             resume: None,
             ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
+            ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
         Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
             arrow_ipc: ranked_ipc(def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
+            ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
         Answer::Fused { page, served, truncated, footprints } => Wire::Fused(proto::answer::Fused {
@@ -241,6 +247,7 @@ fn encode_answer<C, D>(
                 resume: None,
                 ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
                 footprint: Some(component_footprint(&page.footprint)),
+                ranked_meta: None,
             });
             Wire::Joined(proto::answer::Joined {
                 left: Some(side(def, left)?),
@@ -388,11 +395,17 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             if rows.resume.is_some() || summary.is_some() {
                 return Err(invalid("a ranked answer carries only ranked read evidence"));
             }
+            let meta = rows
+                .ranked_meta
+                .as_ref()
+                .map(|meta| ranked_page_meta_from_wire(meta, true))
+                .transpose()?;
             Answer::Ranked(ranked_page(
                 def,
                 &rows.arrow_ipc,
                 rows.ranked_resume.as_ref(),
                 rows.footprint.as_ref(),
+                meta,
             )?)
         }
         Wire::Nearest(nearest) => {
@@ -401,14 +414,28 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                     "a nearest answer carries only ranked read evidence",
                 ));
             }
+            let served = vector_served(nearest.served.as_ref())?;
+            let meta = nearest
+                .ranked_meta
+                .as_ref()
+                .map(|meta| ranked_page_meta_from_wire(meta, false))
+                .transpose()?;
+            if let Some(meta) = &meta {
+                if !served.exact || meta.index_version.router_generation.is_some() {
+                    return Err(invalid(
+                        "a nearest answer carries ranked metadata only for exact non-router reads",
+                    ));
+                }
+            }
             Answer::Nearest {
                 page: ranked_page(
                     def,
                     &nearest.arrow_ipc,
                     nearest.resume.as_ref(),
                     nearest.footprint.as_ref(),
+                    meta,
                 )?,
-                served: vector_served(nearest.served.as_ref())?,
+                served,
             }
         }
         Wire::Joined(joined) => {
@@ -419,8 +446,10 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 joined.right_definition.as_ref().ok_or_else(|| invalid("a spatial join names its right table's definition"))?,
             )?.def;
             let side = |def: &TableDef, rows: &proto::answer::Rows| {
-                if rows.resume.is_some() { return Err(invalid("a spatial join side carries only ranked read evidence")); }
-                ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref())
+                if rows.resume.is_some() || rows.ranked_meta.is_some() {
+                    return Err(invalid("a spatial join side carries only ranked read evidence"));
+                }
+                ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref(), None)
             };
             let left = side(def, joined.left.as_ref().ok_or_else(|| invalid("a spatial join holds its left page"))?)?;
             let right = joined.right.iter().map(|rows| side(&right_def, rows)).collect::<Result<Vec<_>, _>>()?;
@@ -601,7 +630,7 @@ fn ordered_footprint(
     rows: &proto::answer::Rows,
     summary: Option<&proto::ReadFootprint>,
 ) -> Result<Option<ReadFootprint<Bytes>>, Status> {
-    if summary.is_some() || rows.ranked_resume.is_some() {
+    if summary.is_some() || rows.ranked_resume.is_some() || rows.ranked_meta.is_some() {
         return Err(invalid(
             "an ordered answer carries only its ordered read evidence",
         ));
@@ -618,11 +647,96 @@ fn ordered_rows(def: &TableDef, rows: &proto::answer::Rows) -> Result<Vec<Adapte
     )
 }
 
+const MAX_TEXT_SERVED_TERMS: usize = 256;
+
+fn ranked_page_meta_to_wire(meta: &RankedPageMeta) -> proto::RankedPageMeta {
+    proto::RankedPageMeta {
+        index_version: Some(proto::RankedIndexVersion {
+            table_generation: meta.index_version.table_generation,
+            projection_identity: Bytes::copy_from_slice(&meta.index_version.projection_identity),
+            router_generation: meta.index_version.router_generation,
+        }),
+        text_served: meta.text_served.as_ref().map(|served| proto::TextServed {
+            documents: Bytes::copy_from_slice(&served.statistics.documents.to_be_bytes()),
+            length: Bytes::copy_from_slice(&served.statistics.length.to_be_bytes()),
+            frequencies: served
+                .statistics
+                .frequencies
+                .iter()
+                .map(|frequency| Bytes::copy_from_slice(&frequency.to_be_bytes()))
+                .collect(),
+            mode: match served.mode {
+                TextCorpusMode::Exact => proto::text_served::CorpusMode::Exact as i32,
+                TextCorpusMode::PublishedEpoch => proto::text_served::CorpusMode::PublishedEpoch as i32,
+            },
+        }),
+    }
+}
+
+fn ranked_page_meta_from_wire(
+    wire: &proto::RankedPageMeta,
+    allow_text_served: bool,
+) -> Result<RankedPageMeta, Status> {
+    let version = wire
+        .index_version
+        .as_ref()
+        .ok_or_else(|| invalid("ranked metadata requires an index version"))?;
+    let projection_identity: [u8; 32] = version
+        .projection_identity
+        .as_ref()
+        .try_into()
+        .map_err(|_| invalid("ranked index projection identity must hold thirty-two bytes"))?;
+    let index_version = RankedIndexVersion {
+        table_generation: version.table_generation,
+        projection_identity,
+        router_generation: version.router_generation,
+    };
+    let text_served = match &wire.text_served {
+        None => None,
+        Some(_) if !allow_text_served => {
+            return Err(invalid("text corpus metadata belongs only to a text ranked answer"));
+        }
+        Some(served) => {
+            if served.frequencies.len() > MAX_TEXT_SERVED_TERMS {
+                return Err(invalid("text corpus metadata exceeds bounded query term count"));
+            }
+            let mode = match proto::text_served::CorpusMode::try_from(served.mode)
+                .map_err(|_| invalid("unknown text corpus mode"))?
+            {
+                proto::text_served::CorpusMode::Unspecified => {
+                    return Err(invalid("unspecified text corpus mode"));
+                }
+                proto::text_served::CorpusMode::Exact => TextCorpusMode::Exact,
+                proto::text_served::CorpusMode::PublishedEpoch => TextCorpusMode::PublishedEpoch,
+            };
+            let documents = integer_sum(&served.documents)?;
+            let length = integer_sum(&served.length)?;
+            if documents < 0 || length < 0 {
+                return Err(invalid("text corpus statistics cannot be negative"));
+            }
+            let mut frequencies = Vec::with_capacity(served.frequencies.len());
+            for raw in &served.frequencies {
+                let frequency = integer_sum(raw)?;
+                if frequency < 0 || frequency > documents {
+                    return Err(invalid("text term document frequency is out of range"));
+                }
+                frequencies.push(frequency);
+            }
+            Some(TextServed {
+                statistics: TextStatistics { documents, length, frequencies },
+                mode,
+            })
+        }
+    };
+    Ok(RankedPageMeta { index_version, text_served })
+}
+
 fn ranked_page(
     def: &TableDef,
     bytes: &[u8],
     resume: Option<&proto::RankedCursor>,
     footprint: Option<&proto::ReadFootprint>,
+    meta: Option<RankedPageMeta>,
 ) -> Result<RankedPage<AdapterRow, Bytes>, Status> {
     let rows = typed_rows::decode_read(def, bytes, typed_rows::ReadLayout::Ranked)?;
     Ok(RankedPage {
@@ -632,7 +746,7 @@ fn ranked_page(
             .collect::<Result<_, Status>>()?,
         resume: resume.map(typed_wire::ranked_cursor).transpose()?,
         footprint: ranked_footprint(footprint)?,
-        meta: None,
+        meta,
     })
 }
 
@@ -949,5 +1063,152 @@ mod tests {
         let decoded_row = answer(&def, &wire_row).unwrap();
         let decoded_col = answer(&def, &wire_col).unwrap();
         assert_eq!(decoded_col, decoded_row);
+    }
+
+    #[test]
+    fn ranked_page_meta_round_trips_and_enforces_strict_bounds_on_rows_and_nearest() {
+        use std::collections::BTreeSet;
+        use rtdb_typed::model::{ColumnDef, ColumnType, TableName};
+
+        let def = TableDef {
+            table: TableName::new("app", "docs").unwrap(),
+            columns: vec![ColumnDef {
+                name: "body".into(),
+                ty: ColumnType::Utf8,
+                nullable: false,
+                backfill: None,
+            }],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let footprint = ReadFootprint {
+            table: def.table.clone(),
+            places: BTreeSet::from([b"p".to_vec()]),
+            families: BTreeSet::new(),
+            valid: rtdb_typed::filter::ValidSelect::All,
+            derived: Some(Bytes::from_static(b"witness")),
+            text_statistics_partition_limit: false,
+            count_contributor_digest: None,
+            aggregate_contributor_digest: None,
+        };
+        let text_meta = RankedPageMeta {
+            index_version: RankedIndexVersion {
+                table_generation: 7,
+                projection_identity: [0xAB; 32],
+                router_generation: None,
+            },
+            text_served: Some(TextServed {
+                statistics: TextStatistics {
+                    documents: 12,
+                    length: 180,
+                    frequencies: vec![3, 12],
+                },
+                mode: TextCorpusMode::Exact,
+            }),
+        };
+        let text_answer = DecodedAnswer {
+            answer: Answer::Ranked(RankedPage {
+                rows: Vec::new(),
+                resume: None,
+                footprint: footprint.clone(),
+                meta: Some(text_meta.clone()),
+            }),
+            section_footprint: None,
+            recorded_answer: None,
+            answer_recipe: Bytes::new(),
+            count_contributors: None,
+        };
+        let wire_text = answer_to_wire(&def, &text_answer).unwrap();
+        let decoded_text = answer(&def, &wire_text).unwrap();
+        assert_eq!(decoded_text, text_answer);
+
+        let vec_meta = RankedPageMeta {
+            index_version: RankedIndexVersion {
+                table_generation: 9,
+                projection_identity: [0xCD; 32],
+                router_generation: None,
+            },
+            text_served: None,
+        };
+        let nearest_answer = DecodedAnswer {
+            answer: Answer::Nearest {
+                page: RankedPage {
+                    rows: Vec::new(),
+                    resume: None,
+                    footprint: footprint.clone(),
+                    meta: Some(vec_meta.clone()),
+                },
+                served: VectorServed {
+                    mode: Nearness::Exact,
+                    exact: true,
+                    examined: 5,
+                    beyond: 0,
+                    calibration_bound: None,
+                },
+            },
+            section_footprint: None,
+            recorded_answer: None,
+            answer_recipe: Bytes::new(),
+            count_contributors: None,
+        };
+        let wire_nearest = answer_to_wire(&def, &nearest_answer).unwrap();
+        let decoded_nearest = answer(&def, &wire_nearest).unwrap();
+        assert_eq!(decoded_nearest, nearest_answer);
+
+        // Reject text_served on Answer::Nearest.
+        let mut bad_nearest = wire_nearest.clone();
+        if let Some(proto::answer::Answer::Nearest(nearest)) = &mut bad_nearest.answer {
+            nearest.ranked_meta = Some(ranked_page_meta_to_wire(&text_meta));
+        }
+        assert!(answer(&def, &bad_nearest).is_err());
+
+        // Reject router_generation on exact Answer::Nearest.
+        let mut router_on_exact = wire_nearest.clone();
+        if let Some(proto::answer::Answer::Nearest(nearest)) = &mut router_on_exact.answer {
+            nearest.ranked_meta.as_mut().unwrap().index_version.as_mut().unwrap().router_generation = Some(1);
+        }
+        assert!(answer(&def, &router_on_exact).is_err());
+
+        // Reject ranked_meta on approximate Answer::Nearest.
+        let mut approx_with_meta = wire_nearest;
+        if let Some(proto::answer::Answer::Nearest(nearest)) = &mut approx_with_meta.answer {
+            nearest.served.as_mut().unwrap().exact = false;
+        }
+        assert!(answer(&def, &approx_with_meta).is_err());
+
+        // Reject bad projection_identity length, unspecified mode, frequency > documents, >256 terms.
+        let mut bad_id = ranked_page_meta_to_wire(&text_meta);
+        bad_id.index_version.as_mut().unwrap().projection_identity = Bytes::from_static(&[1; 31]);
+        assert!(ranked_page_meta_from_wire(&bad_id, true).is_err());
+
+        let mut bad_mode = ranked_page_meta_to_wire(&text_meta);
+        bad_mode.text_served.as_mut().unwrap().mode = 0;
+        assert!(ranked_page_meta_from_wire(&bad_mode, true).is_err());
+
+        let mut bad_freq = ranked_page_meta_to_wire(&text_meta);
+        bad_freq.text_served.as_mut().unwrap().frequencies[0] = Bytes::copy_from_slice(&13i128.to_be_bytes());
+        assert!(ranked_page_meta_from_wire(&bad_freq, true).is_err());
+
+        let mut too_many_terms = ranked_page_meta_to_wire(&text_meta);
+        too_many_terms.text_served.as_mut().unwrap().frequencies =
+            vec![Bytes::copy_from_slice(&1i128.to_be_bytes()); MAX_TEXT_SERVED_TERMS + 1];
+        assert!(ranked_page_meta_from_wire(&too_many_terms, true).is_err());
+
+        // Reject ranked_meta attached to non-ranked Answer::Rows.
+        let non_ranked_rows = proto::Answer {
+            answer: Some(proto::answer::Answer::Rows(proto::answer::Rows {
+                arrow_ipc: Bytes::new(),
+                resume: None,
+                ranked_resume: None,
+                footprint: None,
+                ranked_meta: Some(ranked_page_meta_to_wire(&vec_meta)),
+            })),
+            ..Default::default()
+        };
+        let err = answer(&def, &non_ranked_rows).unwrap_err();
+        assert!(err.message().contains("an ordered answer carries only its ordered read evidence"));
     }
 }

@@ -265,6 +265,9 @@ message Answer {
     RankedCursor ranked_resume = 3;
     // Present on ranked answers and witnessed typed rows, including empty answers.
     ReadFootprint footprint = 4;
+    // Present on eligible public unrestricted atemporal non-expiring committed ranked pages (Spatial/Text).
+    // Absent on non-ranked Rows, SectionPage, and Joined sides.
+    RankedPageMeta ranked_meta = 5;
   }
   message Groups {
     repeated Group groups = 1;
@@ -308,6 +311,9 @@ message Answer {
     ReadFootprint footprint = 3;
     // Present even when the answer contains zero rows.
     VectorServed served = 4;
+    // Present on eligible public unrestricted atemporal non-expiring committed exact Vector pages.
+    // Carries only index_version (text_served is always absent).
+    RankedPageMeta ranked_meta = 5;
   }
   message Fused {
     message Rank { optional uint32 rank = 1; }
@@ -369,6 +375,35 @@ message Answer {
   bytes answer_recipe = 26;
   // Metadata for this Count or Count fragment on explicit held redemption.
   CountContributorPage count_contributors = 27;
+}
+
+message RankedIndexVersion {
+  uint64 table_generation = 1;
+  // Exact 32-byte index projection identity.
+  bytes projection_identity = 2;
+  // Present only for router-bound approximate/calibrated reads; absent for exact reads.
+  optional uint64 router_generation = 3;
+}
+
+message TextServed {
+  enum CorpusMode {
+    CORPUS_MODE_UNSPECIFIED = 0;
+    CORPUS_MODE_EXACT = 1;
+    CORPUS_MODE_PUBLISHED_EPOCH = 2;
+  }
+  // Exact 16-byte signed two's-complement big-endian corpus totals in Query::literal_terms() order.
+  bytes documents = 1;
+  bytes length = 2;
+  repeated bytes frequencies = 3;
+  CorpusMode mode = 4;
+}
+
+// Disclosure-safe exact ranked metadata emitted ONLY on public unrestricted
+// atemporal non-expiring committed ranked reads (Spatial/Vector/Text).
+message RankedPageMeta {
+  RankedIndexVersion index_version = 1;
+  // Populated ONLY on eligible pattern-free Shape::Text answers.
+  TextServed text_served = 2;
 }
 
 // A bounded projection of exactly the contributing occurrences, in primary
