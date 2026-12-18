@@ -527,6 +527,9 @@ The historical `lastTx` bound and sample are unnecessary for receipt lookup at a
 `transaction` binds the batch time, mapped version and actual operations, and `decoded` gives the event projection used by the journal.
 `SpeculativeHead::predecessor` supplies the read cut while `adapter_resolve/judgment.rs` sets global guard coverage through the preceding version.
 `Valid.serialized`, `original` and `Valid.writes` derive the replay order and the full operation list for the slot from the final historical input and the preceding fold.
+`Record.ExampleA.interpreted` instantiates these laws on both `HistoryA` pages with a grant at each version from 42 through 46.
+The imported row cut is 40 at time 0 and the genesis control takes the guard position to 41.
+`ExampleA.substitutions` changes the close ticket, the close arm or the predecessor alone.
 These laws do not reconstruct mutations from a retained answer.
 `equal_answers` and the native codec regressions in `transact/outcome.rs` separate those observations.
 The model takes the actual resolver's demand set, window configuration, guard result and faithful owner decode as inputs.

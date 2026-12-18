@@ -1,3 +1,4 @@
+import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Logkeeper
 
 set_option autoImplicit false
@@ -45,6 +46,8 @@ inductive Item (V A C : Type) where
   | tx (tx : Retained.Tx A) (ops : List (Core.Op V))
   | control (version : Nat) (c : Control C)
   deriving DecidableEq
+
+section Interpretation
 
 variable {V A C : Type}
 
@@ -301,6 +304,8 @@ theorem same_arm {other : Retained.Tx A} {more : List (Core.Op V)}
     exact ⟨Retained.Verdict.append.inj (left.2.2.1.symm.trans right.2.2.1),
       left.2.2.2.symm.trans right.2.2.2⟩
 
+end Interpretation
+
 section Examples
 
 private def request : Retained.Request :=
@@ -370,9 +375,137 @@ theorem refusals_and_controls :
 
 end Examples
 
+namespace ExampleA
+
+open HistoryA
+
+noncomputable section
+
+/- Concrete RTDB alphabet for the imported line. Values 10 and 11
+   represent the two writes. The other three grants are keyed empty
+   applications, so that each multi-member packet is a writer group. -/
+def req (ticket : UInt8) : Retained.Request :=
+  ⟨⟨none, none, some (digest 55), false, [ticket], none⟩,
+    [1, ticket], none, none, none, [], none, none⟩
+
+def effect (n : Nat) : Core.Op Nat :=
+  .put ⟨"1", "1"⟩ (Vector.replicate 16 (UInt8.ofNat n)) ⟨0, 1⟩ n
+
+def entry (p : Nat) (e : Core.Entry Nat) : Core.Framed Nat :=
+  ⟨p, ⟨digest (p - 1), none⟩, ⟨e, digest p⟩⟩
+
+def batch (p : Nat) (t : Core.Time) (key : String) (effects : List (Core.Op Nat)) :=
+  entry p (.batch ⟨t, effects, some ⟨"55", key⟩, none⟩)
+
+def row : Nat → Option (Core.Framed Nat)
+  | 1 => some (entry 1 (.claim ⟨1, .writer⟩))
+  | 2 => some (batch 2 100 "2" [effect 10])
+  | 3 => some (batch 3 120 "3" [])
+  | 4 => some (batch 4 160 "4" [])
+  | 5 => some (batch 5 200 "5" [effect 11])
+  | 6 => some (batch 6 220 "6" [])
+  | _ => none
+
+def issued (k : UInt8) (v : Nat) (t sample : Core.Time) : Retained.Tx Nat :=
+  ⟨req k, v, t, .applied v, [], sample⟩
+
+/-- The symbolic codec checks the exact opened frame at its own
+    coordinate. No query of a previous frame or producer is involved. -/
+def codec (C : Type) : Codec Nat Nat C where
+  decode _ f :=
+    match f.pos with
+    | 1 => if f = entry 1 (.claim ⟨1, .writer⟩) then some (.control .noop) else none
+    | 2 => if f = batch 2 100 "2" [effect 10] then some (.tx (issued 2 42 100 90)) else none
+    | 3 => if f = batch 3 120 "3" [] then some (.tx (issued 3 43 120 90)) else none
+    | 4 => if f = batch 4 160 "4" [] then some (.tx (issued 4 44 160 150)) else none
+    | 5 => if f = batch 5 200 "5" [effect 11] then some (.tx (issued 5 45 200 190)) else none
+    | 6 => if f = batch 6 220 "6" [] then some (.tx (issued 6 46 220 190)) else none
+    | _ => none
+
+def intake (k : UInt8) (v through prior : Nat) (time sample assigned : Core.Time)
+    (effects : List (Core.Op Nat)) : Input Nat Nat :=
+  let pred : Retained.Predecessor := ⟨1, prior, time⟩
+  let keys := [1, through]
+  ⟨⟨req k, pred, some ⟨pred, (req k).slot, keys⟩, keys, [], sample, 3600, 1000, v, assigned,
+    some (.applied v), []⟩, effects, through⟩
+
+def producer : Producer Nat Nat where
+  birth := (40, 0)
+  input := fun
+    | 42 => some (intake 2 42 41 40 0 90 100 [effect 10])
+    | 43 => some (intake 3 43 42 42 100 90 120 [])
+    | 44 => some (intake 4 44 43 43 120 150 160 [])
+    | 45 => some (intake 5 45 44 44 160 190 200 [effect 11])
+    | 46 => some (intake 6 46 45 45 200 190 220 [])
+    | _ => none
+
+def front (C : Type) : List (Item Nat Nat C) :=
+  [.control 41 .noop, .tx (issued 2 42 100 90) [effect 10], .tx (issued 3 43 120 90) []]
+
+def back (C : Type) : List (Item Nat Nat C) :=
+  [.tx (issued 4 44 160 150) [], .tx (issued 5 45 200 190) [effect 11], .tx (issued 6 46 220 190) []]
+
+def beforeFrames :=
+  [entry 1 (.claim ⟨1, .writer⟩), batch 2 100 "2" [effect 10], batch 3 120 "3" []]
+
+def afterFrames :=
+  [batch 4 160 "4" [], batch 5 200 "5" [effect 11], batch 6 220 "6" []]
+
+theorem early :
+    pageFrames basis openFrame («prefix» row).after («prefix» row).records = some beforeFrames := by
+  rfl
+
+theorem late :
+    pageFrames basis openFrame (suffix row).after (suffix row).records = some afterFrames := by
+  rfl
+
+theorem read_front (C : Type) :
+    beforeFrames.mapM ((codec C).read basis) = some (front C) := by
+  rfl
+
+theorem read_back (C : Type) :
+    afterFrames.mapM ((codec C).read basis) = some (back C) := by
+  rfl
+
+theorem first (C : Type) : Valid producer (Retained.project []) (front C) :=
+  ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+
+theorem second (C : Type) :
+    Valid producer (Retained.project ((front C).map Item.events).flatten) (back C) :=
+  ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+
+theorem interpreted (C : Type) :
+    JournalPrefix (line row) basis openFrame (codec C).events producer.orders 15 6
+      (((front C).map Item.events).flatten ++ ((back C).map Item.events).flatten) ∧
+    writesAt (req 2).slot (front C ++ back C) = [effect 10] ∧
+    writesAt (req 5).slot (front C ++ back C) = [effect 11] := by
+  have prior : JournalPrefix (line row) basis openFrame (codec C).events producer.orders 0 3
+      ((front C).map Item.events).flatten :=
+    .extend (i := 0) (j := 0) (xs := []) («prefix» row) .empty (Nat.le_refl _) early
+      (decoded (read_front C)) (first C).serialized
+  have full := (valid_append producer (Retained.project []) (front C) (back C)).mpr
+    ⟨first C, second C⟩
+  refine ⟨.extend (i := 0) (j := 15) (xs := ((front C).map Item.events).flatten)
+      (suffix row) prior (Nat.zero_le _) late (decoded (read_back C)) (second C).serialized,
+    full.writes (tx := issued 2 42 100 90) ?_, full.writes (tx := issued 5 45 200 190) ?_⟩
+  · exact List.mem_append.mpr (.inl (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+  · exact List.mem_append.mpr (.inr (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+
+theorem substitutions (C : Type) :
+    (codec C).read basis (batch 5 200 "2" [effect 11]) = none ∧
+    (codec C).read basis (batch 5 200 "5" [effect 10]) = none ∧
+    ¬ Valid producer (Retained.project []) (back C) := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro valid
+  exact (by decide : (43, (120 : Core.Time)) ≠ ((40 : Nat), 0)) valid.1.1
+
+end
+end ExampleA
+
 #print axioms transaction
 #print axioms decoded
 #print axioms Valid.serialized
 #print axioms original
+#print axioms ExampleA.interpreted
 
 end RTDB.System.Multi.Record
