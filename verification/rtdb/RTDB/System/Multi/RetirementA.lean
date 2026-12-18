@@ -334,17 +334,19 @@ theorem liveVector (row : Nat → R) :
       (NativeHistory.batch13 row) [row 12, row 13] :=
   ⟨NativeHistory.liveSigned row, rfl, (show 13 - 11 ≤ 4096 by decide), rfl⟩
 
+abbrev Issued (R : Type) := Nat → Nat → BatchSeal (NativeHistory.Digest R) → Prop
+
 /-- Pre-drop build of a seal pack slice from a sealed segment while its wrapping key `K_S` is
     still live (`cut_evidence.rs::keep_packs`). Binds every opening slot to `s.log S` and to
     the original signed batch vector before `dropKey` runs. -/
-structure PreDropBuild (row : Nat → R) (s : Sys Nat Nat R Nat) (S : Nat) (g : Genesis Nat Nat)
+structure PreDropBuild (issued : Issued R) (s : Sys Nat Nat R Nat) (S : Nat) (g : Genesis Nat Nat)
     (first last : Nat) (batch : BatchSeal (NativeHistory.Digest R)) (openings : List R) : Prop where
   gen : s.gen S = some g
   keyLive : ∃ k, s.keys S = .live k
   sealed : ∃ sr, s.sealed S = some sr ∧ last ≤ sr.E
   span : g.base ≤ first ∧ first = batch.previousLast + 1 ∧ batch.last = last ∧ first ≤ last
   fromLog : ∀ (i : Nat) (hi : i < openings.length), openings[i]'hi = s.log S (first + i)
-  vector : PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
+  vector : PacketOpening.SignedVector NativeHistory.hash issued
     ⟨g.writer, S, g.base⟩ batch openings
 
 /-- Keyless seal-pack evidence built from segment 1 while `K_1` was live and stored under a
@@ -378,7 +380,7 @@ def pack (row : Nat → R) : Pack R :=
    [(NativeHistory.published row).log 1 2, (NativeHistory.published row).log 1 3]⟩
 
 theorem build_birthPack (row : Nat → R) :
-    PreDropBuild row (NativeHistory.published row) 1 NativeHistory.oldGen 1 1
+    PreDropBuild (NativeHistory.signed row) (NativeHistory.published row) 1 NativeHistory.oldGen 1 1
       (birthPack row).batch (birthPack row).openings := by
   refine ⟨rfl, ⟨1, rfl⟩, ⟨NativeHistory.«seal», rfl, show 1 ≤ 3 by decide⟩,
     ⟨show 1 ≤ 1 by decide, rfl, rfl, show 1 ≤ 1 by decide⟩, ?_, birthVector row⟩
@@ -389,7 +391,7 @@ theorem build_birthPack (row : Nat → R) :
   rfl
 
 theorem build_pack (row : Nat → R) :
-    PreDropBuild row (NativeHistory.published row) 1 NativeHistory.oldGen 2 3
+    PreDropBuild (NativeHistory.signed row) (NativeHistory.published row) 1 NativeHistory.oldGen 2 3
       (pack row).batch (pack row).openings := by
   refine ⟨rfl, ⟨1, rfl⟩, ⟨NativeHistory.«seal», rfl, show 3 ≤ 3 by decide⟩,
     ⟨show 1 ≤ 2 by decide, rfl, rfl, show 2 ≤ 3 by decide⟩, ?_, oldVector row⟩
@@ -430,7 +432,7 @@ def publishedPack (row : Nat → R) : PublishedPack R :=
     every physical position in the segment is readable from a published, valid pack
     for `seg` derived pre-drop from `s`. Prevents a partial slice (e.g. `batch1` alone)
     from authorizing a full segment drop. -/
-def ManifestCovers (row : Nat → R) (s : Sys Nat Nat R Nat) (g : Genesis Nat Nat)
+def ManifestCovers (issued : Issued R) (s : Sys Nat Nat R Nat) (g : Genesis Nat Nat)
     (seg : TailSegment) (manifest : List (PublishedPack R)) : Prop :=
   s.gen seg.id = some g ∧ seg.base = g.base ∧ seg.base ≤ seg.«end» ∧
   ∀ p, seg.base ≤ p → p ≤ seg.«end» →
@@ -439,10 +441,10 @@ def ManifestCovers (row : Nat → R) (s : Sys Nat Nat R Nat) (g : Genesis Nat Na
       pp.data.segment = seg.id ∧
       pp.data.writer = g.writer ∧ pp.data.base = g.base ∧
       (∃ key, s.keys seg.id = .live key ∧ pp.data.packKey ≠ key) ∧
-      PreDropBuild row s seg.id g pp.first pp.last pp.data.batch pp.data.openings
+      PreDropBuild issued s seg.id g pp.first pp.last pp.data.batch pp.data.openings
 
 theorem seg1_manifest_covers (row : Nat → R) :
-    ManifestCovers row (NativeHistory.published row) NativeHistory.oldGen ⟨1, 1, 3⟩
+    ManifestCovers (NativeHistory.signed row) (NativeHistory.published row) NativeHistory.oldGen ⟨1, 1, 3⟩
       [publishedBirthPack row, publishedPack row] := by
   refine ⟨rfl, rfl, show 1 ≤ 3 by decide, ?_⟩
   intro p lo hi
@@ -458,7 +460,7 @@ theorem seg1_manifest_covers (row : Nat → R) :
 /-- Neither shortening the nominated extent nor relabelling a signed
     packet supplies the original predecessor manifest. -/
 theorem manifest_substitutions (row : Nat → R) :
-    let covers := ManifestCovers row (NativeHistory.published row) NativeHistory.oldGen
+    let covers := ManifestCovers (NativeHistory.signed row) (NativeHistory.published row) NativeHistory.oldGen
     let wrong := { publishedPack row with data := { pack row with base := 2 } }
     ¬ covers ⟨1, 2, 3⟩ [publishedPack row] ∧
     ¬ covers ⟨1, 1, 3⟩ [publishedBirthPack row, wrong] := by
@@ -750,7 +752,7 @@ theorem local_chain_verified (row : Nat → R)
     verified covering checkpoint backed by the promoted 03 register winner at `cp.through`,
     reader floor coverage, no older pending drop, live `K_S`, and complete pre-drop manifest
     coverage of `[seg.base ..= seg.end]`. -/
-structure LiveDropGate (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
+structure LiveDropGate (issued : Issued R) (catalog : D) (s : Sys Nat Nat R Nat)
     (seg : TailSegment) (gPred : Genesis Nat Nat) (succId : Nat)
     (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) : Prop where
@@ -766,13 +768,13 @@ structure LiveDropGate (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
   readerCovered : seg.«end» ≤ readerFloor
   noOlderPending : olderPending = false
   keyLive : ∃ k, s.keys seg.id = .live k
-  manifestCovered : ManifestCovers row s gPred seg manifest
+  manifestCovered : ManifestCovers issued s gPred seg manifest
 
 /-- Parked (`Cold`) retirement gate: requires actual `Head.cold cp.through cp.root` provenance
     bound to the exact sealed segment and verified checkpoint, independent of a live writer's
     root register, while still enforcing reader floor, oldest-first order, live key, and
     complete pre-drop manifest coverage. -/
-structure ParkedDropGate (row : Nat → R) (s : Sys Nat Nat R Nat)
+structure ParkedDropGate (issued : Issued R) (s : Sys Nat Nat R Nat)
     (seg : TailSegment) (gPred : Genesis Nat Nat)
     (cp : Checkpoint (NativeHistory.Digest R) R)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) : Prop where
@@ -784,15 +786,15 @@ structure ParkedDropGate (row : Nat → R) (s : Sys Nat Nat R Nat)
   readerCovered : seg.«end» ≤ readerFloor
   noOlderPending : olderPending = false
   keyLive : ∃ k, s.keys seg.id = .live k
-  manifestCovered : ManifestCovers row s gPred seg manifest
+  manifestCovered : ManifestCovers issued s gPred seg manifest
 
 /-- Live (`Hot`) and parked (`Cold`) drop authority are strictly disjoint on every state. -/
 theorem hot_cold_gates_disjoint (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
     (seg : TailSegment) (gPred : Genesis Nat Nat) (succId : Nat)
     (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R))
-    (hLive : LiveDropGate row catalog s seg gPred succId cp regAt readerFloor olderPending manifest) :
-    ¬ ParkedDropGate row s seg gPred cp readerFloor olderPending manifest := by
+    (hLive : LiveDropGate (NativeHistory.signed row) catalog s seg gPred succId cp regAt readerFloor olderPending manifest) :
+    ¬ ParkedDropGate (NativeHistory.signed row) s seg gPred cp readerFloor olderPending manifest := by
   intro hParked
   have eq := hLive.isHot.symm.trans hParked.isCold
   cases eq
@@ -802,33 +804,14 @@ theorem hot_refuses_parked_gate (row : Nat → R)
     (seg : TailSegment) (gPred : Genesis Nat Nat)
     (cp : Checkpoint (NativeHistory.Digest R) R)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) :
-    ¬ ParkedDropGate row (NativeHistory.published row) seg gPred cp
+    ¬ ParkedDropGate (NativeHistory.signed row) (NativeHistory.published row) seg gPred cp
         readerFloor olderPending manifest := by
   intro hParked
   have eq : Head.hot 2 = Head.cold cp.through cp.root := hParked.isCold
   cases eq
 
-/-- Conditional Cold retirement theorem: any state with actual `Head.cold cp.through cp.root`
-    authority backed by a verified sealed checkpoint, live key, complete pre-drop manifest,
-    reader coverage, and no pending older drop satisfies `ParkedDropGate` without requiring
-    a live writer's promoted register winner. -/
-theorem parked_gate_conditional (row : Nat → R) (s : Sys Nat Nat R Nat)
-    (seg : TailSegment) (gPred : Genesis Nat Nat)
-    (cp : Checkpoint (NativeHistory.Digest R) R)
-    (readerFloor : Nat) (manifest : List (PublishedPack R))
-    (hCold : s.head = .cold cp.through cp.root)
-    (hSealed : ∃ sr, s.sealed seg.id = some sr ∧ sr.E = seg.«end»)
-    (hEv : cp.evidence = .sealed seg.id)
-    (hExact : cp.through = seg.«end»)
-    (hVer : cp.Verified NativeHistory.link NativeHistory.seed s)
-    (hFloor : seg.«end» ≤ readerFloor)
-    (hKey : ∃ k, s.keys seg.id = .live k)
-    (hMan : ManifestCovers row s gPred seg manifest) :
-    ParkedDropGate row s seg gPred cp readerFloor false manifest :=
-  ⟨hCold, hSealed, hEv, hExact, hVer, hFloor, rfl, hKey, hMan⟩
-
 theorem live_drop_admitted (row : Nat → R) (catalog : D) :
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
       (NativeHistory.root row)
       (NativePublication.record row catalog (.afterSwap [.current])).localRoots
       3 false [publishedBirthPack row, publishedPack row] :=
@@ -839,23 +822,23 @@ theorem live_drop_admitted (row : Nat → R) (catalog : D) :
 /-- Withheld 03 publication, lagging reader floor, pending older segment, absent manifest,
     or a partial manifest covering only `batch1` (`1..1`, omitting `2..3`) each block live drop. -/
 theorem drop_refusals (row : Nat → R) (catalog : D) :
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    (¬ LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.armed, .owed])).localRoots
         3 false [publishedBirthPack row, publishedPack row]) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    (¬ LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         2 false [publishedBirthPack row, publishedPack row]) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    (¬ LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 true [publishedBirthPack row, publishedPack row]) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    (¬ LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 false []) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    (¬ LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 false [publishedBirthPack row]) := by
@@ -896,7 +879,7 @@ def journalledDisposition (admitted : Prop) (prior : LedgerState) (ack : LedgerA
   else (.stillNeeded, prior)
 
 theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
-    let gate := LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+    let gate := LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩
       NativeHistory.oldGen 2 (NativeHistory.root row)
       (NativePublication.record row catalog (.afterSwap [.current])).localRoots
       3 false [publishedBirthPack row, publishedPack row]
@@ -912,7 +895,7 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
     dropTail 11 11 (fun s => if s.id == 1 then settledRun.1 else .dropped) [seg1, seg2] = [1, 2] := by
   have hGate := live_drop_admitted row catalog
   have hSettled : journalledDisposition
-      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+      (LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩
         NativeHistory.oldGen 2 (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 false [publishedBirthPack row, publishedPack row])
@@ -920,7 +903,7 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
     unfold journalledDisposition
     rw [if_pos hGate] <;> rfl
   have hPending : journalledDisposition
-      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+      (LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩
         NativeHistory.oldGen 2 (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 false [publishedBirthPack row, publishedPack row])
@@ -940,7 +923,7 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
     of segment 1 (`¬ SegmentOpenable`, `¬ Opens`), absence of operational predecessor reads,
     and surviving successor-only suffix `4..13` (polymorphic in `D`, no `DecidableEq`). -/
 theorem retired_successor (row : Nat → R) (catalog : D) (lease : Nat) :
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
       (NativeHistory.root row)
       (NativePublication.record row catalog (.afterSwap [.current])).localRoots
       3 false [publishedBirthPack row, publishedPack row] ∧
@@ -949,7 +932,7 @@ theorem retired_successor (row : Nat → R) (catalog : D) (lease : Nat) :
     Steps NativeHistory.link NativeHistory.seed (NativeHistory.published row) (NativeHistory.retired row) ∧
     Steps NativeHistory.link NativeHistory.seed (NativeHistory.retired row) (NativeHistory.restart row) ∧
     journalledDisposition
-      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+      (LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
         (NativePublication.record row catalog (.afterSwap [.current])).localRoots
         3 false [publishedBirthPack row, publishedPack row])
@@ -992,7 +975,7 @@ theorem coupled_active_puncture_race (row : Nat → R) (catalog : D) (bad : R) (
     let keptValid : ArchiveOutcome R := some (manifestReadAt row 2 (publishedPack row))
     let keptTampered : ArchiveOutcome R :=
       some (archiveRead row (some { pack row with openings := [bad, row 3] }))
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
       (NativeHistory.root row)
       (NativePublication.record row catalog (.afterSwap [.current])).localRoots
       3 false [publishedBirthPack row, publishedPack row] ∧
@@ -1024,7 +1007,7 @@ theorem named_retirement (row : Nat → R) (catalog other : D) (diff : other ≠
     NativePublication.fromRecord row decodeRoot = some (NativePublication.register row catalog) ∧
     ¬ NativePublication.Names row other decodeRoot ∧
     (NativePublication.fromRecord row decodeRoot).bind Register.winner ≠ some other ∧
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+    LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
       (NativeHistory.root row)
       (NativePublication.record row catalog (.afterSwap [.current])).localRoots
       3 false [publishedBirthPack row, publishedPack row] :=
@@ -1092,9 +1075,8 @@ structure PublicPoint where
   deriving DecidableEq
 
 abbrev PublicDigest := NativeHistory.Digest PublicOpening
-abbrev PublicVerifier := Nat → Nat → BatchSeal PublicDigest → Prop
 
-def readPoint (auth : PublicVerifier) (S : Nat) (g : Genesis Nat Nat) (p : Nat)
+def readPoint (auth : Issued PublicOpening) (S : Nat) (g : Genesis Nat Nat) (p : Nat)
     (b : BatchSeal PublicDigest) (path : Path.Witness PublicDigest)
     (selected : Option PublicOpening) : Option PublicPoint :=
   selected.bind fun o =>
@@ -1110,22 +1092,32 @@ def selectedPath (b : BatchSeal PublicDigest) (p : Nat)
   let leaves := (atPositions (b.previousLast + 1) cs).map fun e => NativeHistory.hash (.leaf e.1 e.2)
   ⟨i, (Path.cache NativeHistory.hash leaves).siblings i⟩
 
-def archivePoint (auth : PublicVerifier) (S : Nat) (g : Genesis Nat Nat)
+def checkedPoint (auth : Issued PublicOpening) (S : Nat) (g : Genesis Nat Nat)
+    (p : Nat) (b : BatchSeal PublicDigest) (cs : List PublicOpening)
+    (selected : Option PublicOpening) : Option PublicPoint :=
+  if PacketOpening.SignedVector NativeHistory.hash auth ⟨g.writer,S,g.base⟩ b cs ∧
+      cs[p - (b.previousLast + 1)]? = selected then
+    readPoint auth S g p b (selectedPath b p cs) selected
+  else none
+
+def archivePoint (auth : Issued PublicOpening) (S : Nat) (g : Genesis Nat Nat)
     (p : Nat) (pp : PublishedPack PublicOpening) : Option PublicPoint :=
   let pack := pp.data
   if pp.readableAt p && pack.segment == S && pack.writer == g.writer &&
       pack.base == g.base && pp.first == pack.batch.previousLast + 1 && pp.last == pack.batch.last then
-    readPoint auth S g p pack.batch (selectedPath pack.batch p pack.openings)
+    checkedPoint auth S g p pack.batch pack.openings
       pack.openings[p - (pack.batch.previousLast + 1)]?
   else none
 
-def keeperPoint (auth : PublicVerifier) (s : Sys Nat Nat PublicOpening Nat)
+def keeperPoint (auth : Issued PublicOpening) (s : Sys Nat Nat PublicOpening Nat)
     (S : Nat) (g : Genesis Nat Nat) (p : Nat)
     (b : BatchSeal PublicDigest) (cs : List PublicOpening) : Option PublicPoint :=
-  readPoint auth S g p b (selectedPath b p cs) (liveRead s S p)
+  if s.gen S = some g ∧ Committed s S b.last then
+    checkedPoint auth S g p b cs (liveRead s S p)
+  else none
 
 section Point
-variable {auth : PublicVerifier} {s : Sys Nat Nat PublicOpening Nat}
+variable {auth : Issued PublicOpening} {s : Sys Nat Nat PublicOpening Nat}
   {S p tip ti : Nat} {g : Genesis Nat Nat} {b : BatchSeal PublicDigest}
   {packets : List (BatchSeal PublicDigest)} {cs : List PublicOpening}
   {o : PublicOpening} {path : Path.Witness PublicDigest}
@@ -1135,14 +1127,17 @@ theorem point_from_packet
       auth s s S g packets p b o path)
     (vector : PacketOpening.SignedVector NativeHistory.hash auth ⟨g.writer,S,g.base⟩ b cs)
     (bounded : b.last ≤ g.lastAllowed) :
-    readPoint auth S g p b (selectedPath b p cs) (some o) =
+    checkedPoint auth S g p b cs (some o) =
       some ⟨S,g.writer,g.base,p,b.previousLast,b.last,b.commit,o⟩ := by
-  obtain ⟨_, _, siblings, _⟩ := point.batch_agrees NativeHistory.free vector
+  obtain ⟨⟨idx, entry⟩, _, siblings, _⟩ := point.batch_agrees NativeHistory.free vector
   have offset := point.offset
   have same : path = selectedPath b p cs := by
     dsimp only [selectedPath]
     rw [← offset, ← siblings]
-  rw [← same]
+  have slot : cs[p - (b.previousLast + 1)]? = some o := by
+    rw [List.getElem?_eq_getElem idx, entry]
+  unfold checkedPoint
+  rw [if_pos ⟨vector,slot⟩, ← same]
   simp only [readPoint, Option.bind_some]
   rw [if_pos ⟨bounded, point.verified⟩]
 
@@ -1167,6 +1162,18 @@ theorem point_refusals
     · exact changed (congrArg PublicPoint.bound (Option.some.inj equal))
     · cases equal
 
+theorem keeper_vector_refused
+    (valid : PacketOpening.SignedVector NativeHistory.hash auth ⟨g.writer,S,g.base⟩ b cs)
+    (other : List PublicOpening) (changed : other ≠ cs) :
+    keeperPoint auth s S g p b other = none := by
+  unfold keeperPoint
+  split
+  · unfold checkedPoint
+    refine if_neg ?_
+    intro h
+    exact changed (h.1.unique NativeHistory.free valid)
+  · rfl
+
 private theorem fromLive
     (reach : Reachable NativeHistory.link NativeHistory.seed s)
     (gen : s.gen S = some g) (installed : s.installed S = some ti)
@@ -1181,13 +1188,15 @@ private theorem fromLive
   obtain ⟨i,q,pt⟩ := PacketOpening.live_position NativeHistory.injective reach NativeHistory.free
     gen installed run held committed vector Steps.refl unlost
   rw [selected i] at pt
+  unfold keeperPoint
+  rw [if_pos ⟨gen, committed⟩]
   obtain ⟨m,hm,v,hv,admit⟩ := committed
   have here : Committed s S p :=
     ⟨m,hm,v,hv,fun k h y => Nat.le_trans held.2.2 (admit k h y)⟩
   have lo : g.base ≤ p := Nat.le_trans pt.accepted.1.1 held.2.1
-  unfold keeperPoint liveRead
+  unfold liveRead
   rw [gen, key, kept, unlost]
-  change readPoint auth S g p b (selectedPath b p cs) (if g.base ≤ p ∧ Committed s S p then some (s.log S p) else none) = _
+  change checkedPoint auth S g p b cs (if g.base ≤ p ∧ Committed s S p then some (s.log S p) else none) = _
   rw [if_pos ⟨lo,here⟩]
   exact point_from_packet pt vector bounded
 
@@ -1284,6 +1293,17 @@ theorem alternatePoints_eq (row : Nat → PublicOpening) :
   rw [auth, terminal, claim, mark] <;> rfl
 
 open NativeHistory.Alt in
+theorem terminal_substitution (row : Nat → PublicOpening) (wrong : PublicOpening)
+    (diff : wrong ≠ row 16) :
+    keeperPoint (signed row) (restart row) 3 liveGen 16 (batch16 row) [] = none ∧
+    keeperPoint (signed row) (restart row) 3 liveGen 16 (batch16 row) [wrong] = none := by
+  have valid : PacketOpening.SignedVector NativeHistory.hash (signed row)
+      ⟨liveGen.writer,3,liveGen.base⟩ (batch16 row) [row 16] :=
+    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩
+  exact ⟨keeper_vector_refused valid [] (by simp),
+    keeper_vector_refused valid [wrong] (fun h => diff (List.cons.inj h).1)⟩
+
+open NativeHistory.Alt in
 def alternateSuffix (row : Nat → R) : List R :=
   [12,13,14,15,16,17].filterMap (liveRead (restart row) 3)
 
@@ -1303,8 +1323,129 @@ theorem alternateSuffix_eq (row : Nat → R) :
       filterMap_cons_some _ 16 _ _ (read 16 (by decide) (by decide)),
       filterMap_cons_some _ 17 _ _ (read 17 (by decide) (by decide))] <;> rfl
 
+
+/-! Each pack is cut from its issuer before erasure.
+The manifest uses increasing physical order while PacketRun puts the last packet first.
+The packet slice represents a range inside a pack, even if several slices share a file and publication key. -/
+
+def storedSlice (s : Sys Nat Nat R Nat) (S : Nat) (g : Genesis Nat Nat)
+    (b : BatchSeal (NativeHistory.Digest R)) : PublishedPack R :=
+  let first := b.previousLast + 1
+  let openings := (List.range (b.last - b.previousLast)).map fun i => s.log S (first + i)
+  ⟨true,true,true,0,first,b.last,⟨g.writer,S,g.base,100 + S,b,openings⟩⟩
+
+def archiveRun (s : Sys Nat Nat R Nat) (S : Nat) (g : Genesis Nat Nat)
+    (packets : List (BatchSeal (NativeHistory.Digest R))) :=
+  packets.reverse.map (storedSlice s S g)
+
+theorem manifest_of_run {s : Sys Nat Nat R Nat} {S : Nat} {g : Genesis Nat Nat}
+    {issued : Issued R} {sr : SealRec Nat} {packets : List (BatchSeal (NativeHistory.Digest R))}
+    (gen : s.gen S = some g) (fenced : s.sealed S = some sr) (key : s.keys S = .live S)
+    (positive : 0 < g.base) (nonempty : g.base ≤ sr.E)
+    (run : PacketRun NativeHistory.link NativeHistory.seed (s.log S) (g.base - 1) sr.E packets)
+    (vectors : ∀ b ∈ packets, PacketOpening.SignedVector NativeHistory.hash issued
+      ⟨g.writer,S,g.base⟩ b (storedSlice s S g b).data.openings) :
+    ManifestCovers issued s g ⟨S,g.base,sr.E⟩ (archiveRun s S g packets) := by
+  refine ⟨gen, rfl, nonempty, ?_⟩
+  intro p lo hi
+  change g.base ≤ p at lo
+  obtain ⟨b, ⟨mem,lower,upper⟩, _⟩ := run.cover (p := p) (by omega) hi
+  obtain ⟨accepted, covered, grows⟩ := run.bounds.2 b mem
+  have base := accepted.1.1
+  refine ⟨storedSlice s S g b, List.mem_map.mpr ⟨b,List.mem_reverse.mpr mem,rfl⟩,
+    ?_, rfl, rfl, rfl, ⟨S,key,show 100 + S ≠ S by omega⟩,
+    gen, ⟨S,key⟩, ⟨sr,fenced,covered⟩,
+    ⟨show g.base ≤ b.previousLast + 1 by omega,rfl,rfl,grows⟩, ?_, vectors b mem⟩
+  · have pos : 0 < p := by omega
+    simp [PublishedPack.readableAt, storedSlice, pos, upper, show b.previousLast + 1 ≤ p from lower]
+  · intro i h
+    simp [storedSlice]
+
+open NativeHistory.Alt in
+def firstManifest (row : Nat → R) :=
+  archiveRun (applied row) 1 NativeHistory.oldGen (oldPackets row)
+
+open NativeHistory.Alt in
+def middleManifest (row : Nat → R) :=
+  archiveRun (applied row) 2 middleGen (middlePackets row)
+
+open NativeHistory.Alt in
+def parkPackets (row : Nat → R) := [batch15 row, batch14 row, batch12 row]
+
+open NativeHistory.Alt in
+def parkManifest (row : Nat → R) :=
+  archiveRun (retired row) 3 liveGen (parkPackets row)
+
+open NativeHistory.Alt in
+theorem archive_before_park (row : Nat → R) :
+    (retired row).head = .hot 3 ∧ (retired row).sealed 3 = none ∧
+    (retired row).keys 3 = .live 3 ∧
+    Steps NativeHistory.link NativeHistory.seed (retired row) (cold row) ∧
+    (cold row).head = .cold (coldRoot row).through (coldRoot row).root ∧
+    parkManifest row = archiveRun (cold row) 3 liveGen (parkPackets row) :=
+  ⟨rfl,rfl,rfl,cold_steps row,rfl,rfl⟩
+
+
+section AlternateRetirement
+open NativeHistory.Alt
+
+theorem alternate_manifests (row : Nat → R) :
+    ManifestCovers (signed row) (applied row) NativeHistory.oldGen ⟨1,1,2⟩ (firstManifest row) ∧
+    ManifestCovers (signed row) (applied row) middleGen ⟨2,3,11⟩ (middleManifest row) ∧
+    alternatePack row ∈ firstManifest row := by
+  refine ⟨?_, ?_, List.mem_cons_of_mem _ List.mem_cons_self⟩
+  · apply manifest_of_run (s := applied row) (S := 1) (g := NativeHistory.oldGen) (issued := signed row) (sr := firstSeal) (packets := oldPackets row) rfl rfl rfl
+      (show 0 < 1 by decide) (show 1 ≤ 2 by decide) (old_run row)
+    intro b mem
+    have issued : signed row 1 1 b := List.mem_append.mpr (.inr (List.mem_append.mpr
+      (.inr (List.mem_map.mpr ⟨b,mem,rfl⟩))))
+    simp only [oldPackets, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+  · apply manifest_of_run (s := applied row) (S := 2) (g := middleGen) (issued := signed row) (sr := middleSeal) (packets := middlePackets row) rfl rfl rfl
+      (show 0 < 3 by decide) (show 3 ≤ 11 by decide) (middle_run row)
+    intro b mem
+    have issued : signed row 2 2 b := List.mem_append.mpr (.inr (List.mem_append.mpr
+      (.inl (List.mem_map.mpr ⟨b,mem,rfl⟩))))
+    simp only [middlePackets, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl | rfl
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    · exact ⟨issued,rfl,show 6 ≤ 4096 by decide,rfl⟩
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+
+private theorem parkRun (row : Nat → R) :
+    PacketRun NativeHistory.link NativeHistory.seed ((cold row).log 3) 11 15 (parkPackets row) :=
+  .append (batch15 row)
+    (.append (batch14 row)
+      (.append (batch12 row) .start (show 11 < 12 by decide) rfl rfl)
+      (show 12 < 14 by decide) rfl rfl)
+    (show 14 < 15 by decide) rfl rfl
+
+theorem parked_manifest (row : Nat → R) :
+    ManifestCovers (signed row) (cold row) liveGen ⟨3,12,15⟩ (parkManifest row) := by
+  rw [(archive_before_park row).2.2.2.2.2]
+  apply manifest_of_run (s := cold row) (S := 3) (g := liveGen) (issued := signed row) (sr := coldSeal) (packets := parkPackets row) rfl rfl rfl
+    (show 0 < 12 by decide) (show 12 ≤ 15 by decide) (parkRun row)
+  intro b mem
+  have full : b ∈ extendedPackets row := List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem)))
+  have issued : signed row 3 3 b := List.mem_append.mpr (.inl (List.mem_map.mpr ⟨b,full,rfl⟩))
+  simp only [parkPackets, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+  · exact ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl⟩
+  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+
+end AlternateRetirement
+
 end
 
+#print axioms keeper_vector_refused
+#print axioms terminal_substitution
+#print axioms manifest_of_run
+#print axioms alternate_manifests
+#print axioms archive_before_park
+#print axioms parked_manifest
 #print axioms point_from_packet
 #print axioms point_refusals
 #print axioms originalPoints_eq
@@ -1321,7 +1462,6 @@ end
 #print axioms local_chain_verified
 #print axioms hot_cold_gates_disjoint
 #print axioms hot_refuses_parked_gate
-#print axioms parked_gate_conditional
 #print axioms drop_refusals
 #print axioms gated_tail_and_journal
 #print axioms retired_successor
