@@ -1,4 +1,8 @@
-//! Owns write admission and selects the decision at the writer predecessor.
+//! Resolve stage of the writer's `Resolve -> Log -> Apply` pipeline.
+//!
+//! Owns write admission, read-set resolution, conflict-window judgment, and staging at the
+//! speculative predecessor. Emits [`Planned`] / [`GroupDecision`] for the Log stage
+//! (`submission.rs`) without owning WAL framing, claims, or quorum durability.
 
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
@@ -10,6 +14,7 @@ fn needs_erasure_admit(request: &GuardedWrite) -> bool {
         })
 }
 
+/// Residual read work handed back from Resolve when a non-pinned member misses its snapshot.
 /// Each missed request owns its own read round. No verdict or grant crosses the yield.
 pub(super) struct Repair {
     pub(super) mark: SnapshotMark,
@@ -18,6 +23,10 @@ pub(super) struct Repair {
     pub(super) admission: Admission,
 }
 
+/// Output boundary of the Resolve stage for one member of a group pass, handed to the Log stage (`submission.rs`):
+/// - `Decided(Ok(Planned::Append(_)))`: resolved and staged on `SpeculativeHead`, ready to frame and append.
+/// - `Decided(Ok(Planned::Answer(_)))` / `Decided(Err(_))`: settled or refused without taking a log position.
+/// - `Missed(Option<Repair>)`: deferred for side-refresh of missing or stale reads without taking a grant or position.
 pub(super) enum GroupDecision {
     Decided(Result<Planned>),
     Missed(Option<Repair>),
@@ -37,6 +46,7 @@ impl Resolution {
     }
 }
 
+/// Narrow input boundary for resolving one queued write inside a closed group pass.
 pub(super) struct DecisionInput<'a> {
     pub append_witness: bool,
     pub request: &'a GuardedWrite,
@@ -45,6 +55,31 @@ pub(super) struct DecisionInput<'a> {
     pub premises: rtdb_tx::adapter::FreshPremises,
     pub preparation: Preparation,
     pub claims: &'a VerifiedClaims,
+}
+
+impl DecisionInput<'_> {
+    /// Whether a non-pinned member lacks fresh durable receipt evidence at the writer's
+    /// current speculative generation and acknowledged cut, requiring side-refresh before Resolve.
+    fn needs_receipt_refresh(
+        &self,
+        generation: SpeculativeGeneration,
+        durable_cut: rtdb_value::coord::TimedCut,
+    ) -> bool {
+        if self.preparation == Preparation::Pinned {
+            return false;
+        }
+        self.prefetched.as_ref().is_none_or(|prepared| {
+            let namespace = self.order.authority().map(|scope| scope.receipt_namespace);
+            let key = TransactState::anchored_receipt_read_key(
+                &self.request.key,
+                self.request.receipt_namespace(namespace),
+                self.request.anchor,
+            );
+            prepared.mark.generation != generation
+                || prepared.durable.cut() != durable_cut
+                || !prepared.durable.contains(&key)
+        })
+    }
 }
 
 /// Only an ordered challenge issued after intake closed may cover later members.
@@ -91,6 +126,125 @@ impl GroupTime {
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
         *sample = Some(Self { epoch, ordered, census_moment });
         Ok((witnessed, census_moment))
+    }
+}
+
+/// Witness discipline selected for one group member before Resolve runs.
+#[derive(Clone, Copy)]
+enum MemberWitness {
+    /// 1-RTT open or `Before`-bounded path: keepers validate `max_wall_us` on append.
+    AppendBound { max_behind_us: i64, decided_wall_us: i64 },
+    /// Prior Stamp witness round already verified before Resolve.
+    Stamped,
+}
+
+/// Ordered clock premises handed from witness acquisition into Resolve.
+#[derive(Clone, Copy)]
+struct MemberClock {
+    now: Timestamp,
+    census_moment: Timestamp,
+    witness: MemberWitness,
+}
+
+impl MemberClock {
+    /// Derives the Log append ceiling and wall observation carried on a decided [`Planned`] append.
+    fn append_ceiling(&self, grant: &crate::pipeline::sequencer::Grant) -> Result<(Option<i64>, Option<i64>)> {
+        match self.witness {
+            MemberWitness::AppendBound { max_behind_us, decided_wall_us } => {
+                // Keepers evaluate `max_wall_us` in raw keeper time. Subtract
+                // `max_behind_us` so every honest accepting keeper satisfies
+                // `t_decision <= raw_at + max_behind_us <= assigned`.
+                let assigned = grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
+                Ok((Some(assigned.0.saturating_sub(max_behind_us)), Some(decided_wall_us)))
+            }
+            MemberWitness::Stamped => Ok((None, None)),
+        }
+    }
+}
+
+/// Shared witness and census-fence cache scoped to one closed `decide_group` pass.
+#[derive(Default)]
+struct GroupClock {
+    time: Option<GroupTime>,
+    census_fence: Option<(WriterEpoch, Timestamp)>,
+}
+
+impl GroupClock {
+    /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
+    fn invalidate(&mut self) {
+        self.time = None;
+        self.census_fence = None;
+    }
+
+    async fn acquire_for_member(
+        &mut self,
+        database: &WriterCore,
+        request: &GuardedWrite,
+        epoch: WriterEpoch,
+        stream: FrameCoordinates,
+        append_witness: bool,
+        prepared: Option<&mut Prefetched>,
+    ) -> Result<MemberClock> {
+        let authenticated_bounds = database.db_log.seat()
+            .and_then(|seat| seat.log.authenticated_clock_bounds());
+        // Require authenticated keeper-signed `ClockBounds` before permitting the
+        // `before`-only append-witness path; before the first authenticated round,
+        // fall back to a fresh witness round so unauthenticated defaults are never trusted.
+        if append_witness && let Some(bounds) = authenticated_bounds {
+            let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
+            let seat = database.db_log.seat().ok_or_else(no_writer)?;
+            let local = database.options.wall.now().as_micros();
+            let proposed = Timestamp(
+                seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
+            );
+            let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
+            let fence = match self.census_fence {
+                Some((cached_epoch, fence)) if cached_epoch == epoch => fence,
+                _ => {
+                    let fence = database.read_census_fence().await?;
+                    if database.authority()?.epoch != epoch { return Err(no_writer()); }
+                    self.census_fence = Some((epoch, fence));
+                    fence
+                }
+            };
+            let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
+            let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
+            let window = rtdb_tx::time_window::TimeWindow::of(request);
+            let fits_before = match window.before {
+                None => window.not_before.is_none(),
+                Some(before) if window.not_before.is_none() => {
+                    let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
+                    provisional.time.assigned().is_ok_and(|assigned| assigned < before)
+                }
+                Some(_) => false,
+            };
+            let fits_horizon = fits_before && match request.retry_horizon() {
+                None => true,
+                Some(horizon) => {
+                    let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
+                    let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
+                    lower > Timestamp::MIN && assigned < horizon
+                        && request.admit_key(lower, writer.pipeline.meta()).is_ok()
+                }
+            };
+            if fits_horizon {
+                return Ok(MemberClock {
+                    now: lower,
+                    census_moment,
+                    witness: MemberWitness::AppendBound {
+                        max_behind_us: append_max_behind,
+                        decided_wall_us: local,
+                    },
+                });
+            }
+        }
+        let (witnessed, census) =
+            GroupTime::acquire(&mut self.time, database, request, epoch, prepared).await?;
+        Ok(MemberClock {
+            now: witnessed.lower(),
+            census_moment: census.max(witnessed.upper()),
+            witness: MemberWitness::Stamped,
+        })
     }
 }
 
@@ -373,8 +527,8 @@ impl Writes<'_> {
         Ok(planned)
     }
 
-    /// Decides `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
-    /// when it has them ([`first_reads`]).
+    /// Resolves `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
+    /// when it has them ([`first_reads`]), and emits [`GroupDecision`] values for the Log stage.
     /// Distinct keys can pass a miss until a pinned request closes the group.
     pub(super) async fn decide_group(
         &mut self,
@@ -386,28 +540,21 @@ impl Writes<'_> {
         let mut decisions = Vec::with_capacity(requests.len());
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
-        let mut group_time = None;
-        let mut group_census_fence: Option<(WriterEpoch, Timestamp)> = None;
+        let mut clock = GroupClock::default();
         let mut deferred_drops: Vec<(ReadSet, ReadSet)> = Vec::new();
-        for DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } in requests {
-            if preparation != Preparation::Pinned
+        for input in requests {
+            if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
-                && prefetched.as_ref().is_none_or(|prepared| {
-                    let namespace = order.authority().map(|scope| scope.receipt_namespace);
-                    let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
-                    prepared.mark.generation != writer.pipeline.generation()
-                        || prepared.durable.cut() != self.database.durable_transactions().cut()
-                        || !prepared.durable.contains(&key)
-                })
+                && input.needs_receipt_refresh(writer.pipeline.generation(), self.database.durable_transactions().cut())
             {
                 tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
-                group_time = None;
-                group_census_fence = None;
+                clock.invalidate();
                 decisions.push(GroupDecision::Missed(None));
                 missed = true;
                 continue;
             }
+            let DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } = input;
             let mut repair = None;
             if missed && preparation == Preparation::Pinned {
                 break;
@@ -422,135 +569,41 @@ impl Writes<'_> {
                 let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
                 let writer_epoch = self.database.authority()?;
                 let stream = self.database.state().stream;
-                let mut decided_wall_us = None;
-                let authenticated_bounds = self.database.db_log.seat()
-                    .and_then(|seat| seat.log.authenticated_clock_bounds());
-                // Require authenticated keeper-signed `ClockBounds` before permitting the
-                // `before`-only append-witness path; before the first authenticated round,
-                // fall back to a fresh witness round so unauthenticated defaults are never trusted.
-                let mut use_append_witness = append_witness && authenticated_bounds.is_some();
-                let append_max_behind = authenticated_bounds
-                    .map_or(0, |bounds| i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX));
-                let (now, census_moment) = if use_append_witness {
-                    let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-                    let local = self.database.options.wall.now().as_micros();
-                    let proposed = Timestamp(
-                        seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
-                    );
-                    let lower = self.database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-                    let fence = match group_census_fence {
-                        Some((epoch, fence)) if epoch == writer_epoch.epoch => fence,
-                        _ => {
-                            let fence = self.database.read_census_fence().await?;
-                            if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
-                            group_census_fence = Some((writer_epoch.epoch, fence));
-                            fence
-                        }
-                    };
-                    let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-                    let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
-                    let window = rtdb_tx::time_window::TimeWindow::of(request);
-                    let fits_before = match window.before {
-                        None => window.not_before.is_none(),
-                        Some(before) if window.not_before.is_none() => {
-                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                            provisional.time.assigned().is_ok_and(|assigned| assigned < before)
-                        }
-                        Some(_) => false,
-                    };
-                    let fits_horizon = fits_before && match request.retry_horizon() {
-                        None => true,
-                        Some(horizon) => {
-                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                            let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                            lower > Timestamp::MIN && assigned < horizon
-                                && request.admit_key(lower, writer.pipeline.meta()).is_ok()
-                        }
-                    };
-                    if fits_horizon {
-                        decided_wall_us = Some(local);
-                        (lower, census_moment)
-                    } else {
-                        use_append_witness = false;
-                        let (witnessed, census) =
-                            GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
-                        (witnessed.lower(), census.max(witnessed.upper()))
-                    }
-                } else {
-                    let (witnessed, census) =
-                        GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
-                    (witnessed.lower(), census.max(witnessed.upper()))
-                };
-                let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
-                let needs_erasure = needs_erasure_admit(request);
-                let needs_fences = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
-                let kernel = if needs_erasure || needs_fences {
-                    let admitted = if needs_erasure {
-                        self.database.erasure().admit_erase_ancestry(request).await?
-                    } else {
-                        request.clone()
-                    };
-                    let admitted = if needs_fences {
-                        let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
-                        self.database.with_local_fence_gate(admitted, head)?
-                    } else {
-                        admitted
-                    };
-                    Some(Request::Write(Box::new(admitted)))
-                } else {
-                    None
-                };
+                let member_clock = clock.acquire_for_member(
+                    self.database, request, writer_epoch.epoch, stream, append_witness, prefetched.as_mut(),
+                ).await?;
+                let checked = self.database.check_local_turn(request, self.database.reservation_now().max(member_clock.now))?;
+                let kernel = enrich_group_request(self.database, request).await?;
                 let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-                let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
-                let grant = writer.grant_at_floor(stream, census_moment.max(now), rtdb_tx::time_window::TimeWindow::of(request))?;
-                // Keepers evaluate `max_wall_us` in raw keeper time. Subtract
-                // `max_behind_us` so every honest accepting keeper satisfies
-                // `t_decision <= raw_at + max_behind_us <= assigned`.
-                let ceiling = if use_append_witness {
-                    Some(
-                        grant
-                            .time
-                            .assigned()
-                            .map_err(rtdb_tx::system_time::time_refusal)?
-                            .0
-                            .saturating_sub(append_max_behind),
-                    )
-                } else {
-                    None
-                };
-                let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
+                let census_moment = member_clock.census_moment.max(writer.pipeline.meta().census_fold().moment_time());
+                let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
+                let (ceiling, decided_wall_us) = member_clock.append_ceiling(&grant)?;
+                let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);
-                if checked.is_none() && kernel.is_none() && let Some(prepared) = prefetched.as_mut()
-                    && let Some(resolved) = prepared.resolved.take()
-                    && resolved.mark == prepared.mark
+                if checked.is_none() && kernel.is_none()
+                    && let Some(candidate) = try_resolve_preresolved(
+                        &writer.pipeline,
+                        prefetched,
+                        request,
+                        request_matched,
+                        rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write),
+                        writer_epoch.epoch,
+                        &mut admission,
+                        &mut deferred_drops,
+                    )?
                 {
-                    let charge = (prepared.reads.bytes() as u64).saturating_add(
-                        if prepared.reads.cut() == writer.pipeline.predecessor() { prepared.admission.charged() } else { 0 },
-                    );
-                    let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write);
-                    if let Some(candidate) = writer.pipeline.judge_preresolved(
-                        resolved, &mut prepared.reads, request, request_matched, context, writer_epoch.epoch,
-                        admission.staging_room().saturating_sub(charge),
-                    )? {
-                        if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = prefetched.take() {
-                            drop(snap_admission);
-                            deferred_drops.push((durable, reads));
-                        }
-                        admission.charge(charge)?;
-                        admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                        let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
-                            writer_epoch, stream, family_mask_read.clone())?;
-                        let planned = planned.mark_plain_put_without_deadlines(request);
-                        tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
-                        return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
-                    }
+                    let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
+                        writer_epoch, stream, family_mask_read.clone())?;
+                    let planned = planned.mark_plain_put_without_deadlines(request);
+                    tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
+                    return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
                 }
                 let kernel = kernel.unwrap_or_else(|| Request::Write(Box::new(request.clone())));
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
                 let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
                 let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
-                let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write.with_answer_replays(&answer_replays));
+                let context = rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write.with_answer_replays(&answer_replays));
                 let resolution = resolve_reads(
                     &writer.pipeline,
                     head,
@@ -566,18 +619,8 @@ impl Writes<'_> {
                 ).await?;
                 let (decision, admission) = match resolution {
                     Resolution::Complete(decision, admission) => (decision, admission),
-                    Resolution::Incomplete(ReadRound { reads, missing, .. }, charge) => {
-                        tracing::debug!(target: "rtdb::writer::commit",
-                            deferred_after_witness = 1u64, missing_read_keys = missing.len() as u64);
-                        let mark = SnapshotMark {
-                            generation: writer.pipeline.generation(), position: writer.pipeline.predecessor().basis.position(),
-                        };
-                        // Never carry unpublished-write credit into the preparation task.
-                        if let Ok(mut admission) = Admission::read(&self.database.options.memory)
-                            && admission.charge(charge.charged().max(reads.bytes() as u64)).is_ok()
-                        {
-                            repair = Some(Repair { mark, reads, missing, admission });
-                        }
+                    Resolution::Incomplete(round, charge) => {
+                        repair = build_repair(&writer.pipeline, &self.database.options.memory, round, &charge);
                         return Ok(None);
                     }
                 };
@@ -588,8 +631,7 @@ impl Writes<'_> {
                 Some(result) => decisions.push(GroupDecision::Decided(result)),
                 None => {
                     // A provisional ordered sample must not mask a later request's own witness.
-                    group_time = None;
-                    group_census_fence = None;
+                    clock.invalidate();
                     decisions.push(GroupDecision::Missed(repair));
                     missed = true;
                 }
@@ -600,6 +642,87 @@ impl Writes<'_> {
         }
         decisions
     }
+}
+
+async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> Result<Option<Request>> {
+    let needs_erasure = needs_erasure_admit(request);
+    let needs_fences = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
+    if !needs_erasure && !needs_fences {
+        return Ok(None);
+    }
+    let admitted = if needs_erasure {
+        database.erasure().admit_erase_ancestry(request).await?
+    } else {
+        request.clone()
+    };
+    let admitted = if needs_fences {
+        let head = database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
+        database.with_local_fence_gate(admitted, head)?
+    } else {
+        admitted
+    };
+    Ok(Some(Request::Write(Box::new(admitted))))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_resolve_preresolved(
+    pipeline: &SpeculativeHead,
+    prefetched: &mut Option<Prefetched>,
+    request: &GuardedWrite,
+    request_matched: bool,
+    context: rtdb_tx::decide::DecisionContext<'_>,
+    epoch: WriterEpoch,
+    admission: &mut Admission,
+    deferred_drops: &mut Vec<(ReadSet, ReadSet)>,
+) -> Result<Option<UnpublishedDecision>> {
+    let Some(prepared) = prefetched.as_mut() else { return Ok(None); };
+    let Some(resolved) = prepared.resolved.take() else { return Ok(None); };
+    if resolved.mark != prepared.mark {
+        return Ok(None);
+    }
+    let charge = (prepared.reads.bytes() as u64).saturating_add(
+        if prepared.reads.cut() == pipeline.predecessor() { prepared.admission.charged() } else { 0 },
+    );
+    let Some(candidate) = pipeline.judge_preresolved(
+        resolved,
+        &mut prepared.reads,
+        request,
+        request_matched,
+        context,
+        epoch,
+        admission.staging_room().saturating_sub(charge),
+    )? else {
+        return Ok(None);
+    };
+    if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = prefetched.take() {
+        drop(snap_admission);
+        deferred_drops.push((durable, reads));
+    }
+    admission.charge(charge)?;
+    admission.hold_staged(candidate.write().retained_batch_bytes())?;
+    Ok(Some(candidate))
+}
+
+fn build_repair(
+    pipeline: &SpeculativeHead,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    round: ReadRound,
+    charge: &Admission,
+) -> Option<Repair> {
+    let ReadRound { reads, missing, .. } = round;
+    tracing::debug!(
+        target: "rtdb::writer::commit",
+        deferred_after_witness = 1u64,
+        missing_read_keys = missing.len() as u64,
+    );
+    let mark = SnapshotMark {
+        generation: pipeline.generation(),
+        position: pipeline.predecessor().basis.position(),
+    };
+    // Never carry unpublished-write credit into the preparation task.
+    let mut admission = Admission::read(memory).ok()?;
+    admission.charge(charge.charged().max(reads.bytes() as u64)).ok()?;
+    Some(Repair { mark, reads, missing, admission })
 }
 
 #[allow(clippy::too_many_arguments)]
