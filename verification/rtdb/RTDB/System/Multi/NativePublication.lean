@@ -142,7 +142,9 @@ def recovery [DecidableEq D] (current : Tagged D) (epoch : Nat) (p : Point D)
     | .woken => some (write current epoch (.add p true))
     | .promote =>
       if current.value.epoch = epoch ∧ p.2 ∈ (current.value.roots p.1).live
-      then some (write current epoch (.add p true)) else none
+      then if (current.value.roots p.1).winner.isSome then some current
+        else some (write current epoch (.add p true))
+      else none
 
 /-- Stage, then promote, with neither a newer root nor a competing edit
     between these two operations. The two CAS predecessors are distinct. -/
@@ -406,47 +408,6 @@ theorem interruptions :
 def opened [DecidableEq D] (s : Inventory D) (p : Point D) : Proposal D :=
   if (s.roots p.1).winner = some p.2 then .covered p else .withheld p
 
-/-- Separate interrupted branch, before the terminal packet. The successor
-    of the failed second writer seals at 11. Its boundary cut at 12 freezes
-    no further rows. A replacement through 11 needs its own object, append
-    at 13 and coverage. These are register-level controls for that branch,
-    independent of the uninterrupted history's terminal and sibling. -/
-inductive Replacement where
-  | staged
-  | stored
-  | uncertain
-  | applied (chain : List Job)
-
-def replaceAtBoundary (current : Tagged D) (earlier later : Point D)
-    (outcome : Replacement) : Tagged D :=
-  let required := [0, earlier.1, later.1]
-  let staged := write current 3 (.hot required (.withheld earlier) (some later))
-  match outcome with
-  | .staged | .stored | .uncertain => staged
-  | .applied chain =>
-    let next := if covered chain then Proposal.covered later else .withheld later
-    write staged 3 (.hot required next none)
-
-theorem takeover [DecidableEq D] (later : D) :
-    let point := (prepare row catalog).identity
-    let stopped := record row catalog (.afterSwap [.owed])
-    let next := opened stopped.book.value point
-    let claimed := write stopped.book 3 (.hot [0, 3, 11] next none)
-    let cut := replaceAtBoundary claimed point (11, some later)
-    let promoted := cut (.applied [.ran, .armed])
-    next = .withheld point ∧
-    (claimed.value.roots 0).winner = some none ∧
-    (claimed.value.roots 3).winner = none ∧
-    (claimed.value.roots 3).protects (some catalog) ∧
-    cas claimed claimed.tag 2 (.hot [3] (.covered point) none) = (.fenced, claimed) ∧
-    ((cut .stored).value.roots 11).winner = none ∧
-    ((cut .uncertain).value.roots 11).winner = none ∧
-    ((cut (.applied [.armed, .owed])).value.roots 11).winner = none ∧
-    (promoted.value.roots 11).winner = some (some later) ∧
-    (promoted.value.roots 3).winner = none ∧
-    (promoted.value.roots 0).winner = some none := by
-  exact ⟨rfl, rfl, rfl, .inr (.inl List.mem_cons_self), rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 /-- On the successful branch the very same object can cross a new writer
     epoch with its winner intact. After retirement, retaining 3 no longer
     requires holding the imported floor at zero. -/
@@ -465,6 +426,402 @@ theorem afterPromotion [DecidableEq D] :
     exact if_pos confirmed
   simp only [recognized]
   exact ⟨rfl, rfl, rfl⟩
+
+/-! The alternate run. The two objects are distinct by position even if
+    their catalogs are equal. The ledger view projects membership only.
+    X-2 supplies the tagged conditional write. The trace numbers the
+    changing observations separately from the installed head versions. -/
+
+set_option maxRecDepth 16384
+
+section Alternate
+
+/-- The first writer's six publications were already incorporated by the
+    opening. The sibling above that cut still needs its own two files. -/
+structure Handover (row : Nat → R) (D : Type) where
+  digest : D
+  ready : Reachable link seed (Alt.ready row)
+  cut : HistoryA.basis.version (Alt.firstRoot row).through = some 42
+  uploads : ((alternate.drop 4).take 6).map Frame.kind =
+    (files (predecessorChanges .authorization)).map (fun t => .publish t 42)
+  staged : (Alt.firstRoot row).Verified link seed (Alt.ready row)
+  lands : Steps link seed (Alt.ready row) (Alt.published row)
+  control : alternateAt 11 = some ⟨2,11,51,.rootPublish (Alt.firstRoot row).through 42,44,120,50,120,11⟩
+  original : (Alt.published row).log 2 11 = row 11
+  sealStep : Steps link seed (Alt.published row) (Alt.takeover row)
+  retained : (Alt.takeover row).log 2 11 = row 11
+  head : (Alt.takeover row).head = .hot 3
+  epoch : Nat
+  installed : (Alt.takeover row).ver = epoch
+  gen : (Alt.takeover row).gen 3 = some Alt.liveGen
+  older : (Alt.takeover row).gen 2 = some Alt.middleGen
+  predecessor : (Alt.takeover row).sealed 2 = some Alt.middleSeal
+  contiguous : Alt.middleSeal.E + 1 = Alt.liveGen.base
+  anchor : (Alt.takeover row).sealed 1 = some Alt.firstSeal
+  exactEnd : Alt.firstSeal.E + 1 = Alt.middleGen.base
+  verified : (Alt.firstRoot row).Verified link seed (Alt.takeover row)
+
+def handover (row : Nat → R) (prior : D) : Handover row D :=
+  ⟨prior, Alt.ready_reachable row, rfl, rfl, Alt.verified_ready row, Alt.append_steps row,
+    rfl, rfl, Alt.takeover_steps row, rfl, rfl, 3, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    ⟨rfl, Alt.firstSeal, rfl, rfl, rfl⟩⟩
+
+def Handover.point {row : Nat → R} (h : Handover row D) : Point D :=
+  ((Alt.firstRoot row).through, h.digest)
+
+/-- The nonempty segment arm of walk_through_mode on this trace.
+    The listed image must fall below the immediate predecessor, then
+    exactly match the earlier certified fence. No other arm supplies
+    this opening if the object is missing. -/
+def Handover.walk {row : Nat → R} (h : Handover row D) (listedAt : Option Nat) :
+    Option (Point D) := do
+  let n ← listedAt
+  if n < Alt.middleSeal.E ∧ n = Alt.firstSeal.E ∧ n = h.point.1
+    then some h.point else none
+
+def Handover.pending {row : Nat → R} (h : Handover row D) : Tagged (Option D) :=
+  let birth := Proposal.covered (imported D)
+  let original := write ⟨0, empty (Option D)⟩ 1 (.hot [0] birth none)
+  let claimed := write original 2 (.hot [0, h.point.1] birth none)
+  write claimed 2 (.hot [0, h.point.1] birth (some (h.point.1, some h.digest)))
+
+/-- Verified history comes from the sealed predecessor even though the
+    append reply did not reach its caller. No register promotion followed. -/
+theorem Handover.selected {row : Nat → R} (h : Handover row D) :
+    h.walk (some h.point.1) = some h.point ∧ h.walk none = none ∧
+    h.walk (some 11) = none ∧
+    chainTo link seed (history (Alt.takeover row)) h.point.1 = (Alt.firstRoot row).chain ∧
+    (h.pending.value.roots h.point.1).winner = none ∧
+    (h.pending.value.roots h.point.1).protects (some h.digest) := by
+  have reached := h.sealStep.reachable (h.lands.reachable h.ready)
+  exact ⟨rfl, rfl, rfl, ((reachable_inv NativeHistory.injective reached).verified_history h.verified).1,
+    rfl, .inr (.inl List.mem_cons_self)⟩
+
+/-- Only the successful object read with the X-3 pages still accessible.
+    Removing a page is handled by the reader, independently of registration. -/
+def interruptedReplay (row : Nat → R) (prior : D) : Option (Point D) :=
+  let h := handover row prior
+  h.walk (some h.point.1)
+
+/-- start_writer orders the boundary before replacing the register.
+    The frozen transaction at 44 is below the version of the sealed tip. -/
+structure Successor (row : Nat → R) (D : Type) where
+  inherited : Handover row D
+  digest : D
+  cut : alternateAt 12 = some ⟨3,12,52,.boundary Alt.middleSeal.E 44,44,120,51,120,12⟩
+  suffix : ((alternate.drop 11).take 4).map Frame.kind =
+    controls (predecessorChanges .sibling) (Alt.root row).through 44 51 false
+  mapped : HistoryA.basis.version (Alt.root row).through = some 51
+  prepare : Steps link seed (Alt.takeover row) (Alt.prepared row)
+  checked : (Alt.root row).Verified link seed (Alt.prepared row)
+  files : (Alt.prepared row).wcommit 3 = 14
+
+def successor (row : Nat → R) (prior catalog : D) : Successor row D :=
+  ⟨handover row prior, catalog, rfl, rfl, rfl, Alt.prepare_steps row, Alt.verified_prepared row, rfl⟩
+
+def Successor.required {row : Nat → R} (_s : Successor row D) : List Nat :=
+  [0, Alt.middleGen.base - 1, Alt.liveGen.base - 1]
+
+def Successor.identity {row : Nat → R} (s : Successor row D) : Point (Option D) :=
+  ((Alt.root row).through, some s.digest)
+
+def Successor.opening {row : Nat → R} (s : Successor row D) : Proposal (Option D) := by
+  letI : DecidableEq D := Classical.typeDecidableEq D
+  exact match s.inherited.walk (some s.inherited.point.1) with
+    | none => .absent
+    | some (n, digest) => opened s.inherited.pending.value (n, some digest)
+
+def Successor.claimed {row : Nat → R} (s : Successor row D) : Tagged (Option D) :=
+  write s.inherited.pending s.inherited.epoch (.hot s.required s.opening none)
+
+def Successor.staged {row : Nat → R} (s : Successor row D) : Tagged (Option D) :=
+  write s.claimed s.inherited.epoch (.hot s.required s.opening (some s.identity))
+
+/-- The gate for append_root. The successful object put precedes this
+    transition and the tagged promotion follows it. -/
+structure Landed {row : Nat → R} (s : Successor row D) : Prop where
+  staged : (s.staged.value.roots s.identity.1).protects s.identity.2
+  append : Steps link seed (Alt.prepared row) (Alt.applied row)
+  head : (Alt.applied row).head = .hot 3
+  applied : (Alt.applied row).wcommit 3 = 15
+  control : alternateAt 15 = some ⟨3,15,55,.rootPublish s.identity.1 51,44,120,54,120,15⟩
+  original : (Alt.applied row).log 3 15 = row 15
+  verified : (Alt.root row).Verified link seed (Alt.applied row)
+
+theorem landed (row : Nat → R) (prior catalog : D) : Landed (successor row prior catalog) :=
+  ⟨.inr (.inl List.mem_cons_self), Alt.apply_steps row, rfl, rfl, rfl, rfl, Alt.verified_applied row⟩
+
+def Successor.commitEdit {row : Nat → R} (s : Successor row D) (_ : Landed s) (jobs : List Job) :
+    Edit (Option D) :=
+  .hot s.required (if covered jobs then .covered s.identity else .withheld s.identity) none
+
+def promoted (row : Nat → R) (prior catalog : D) (jobs : List Job) : Tagged (Option D) :=
+  let s := successor row prior catalog
+  write s.staged s.inherited.epoch (s.commitEdit (landed row prior catalog) jobs)
+
+def localAt (book : Tagged (Option D)) (n : Nat) : Register D :=
+  let slot := book.value.roots n
+  ⟨slot.live.filterMap id, slot.winner.getD none, slot.pinned.filterMap id⟩
+
+def alternateRoots (row : Nat → R) (prior catalog : D) : Nat → Register D :=
+  localAt (promoted row prior catalog [.current])
+
+def alternateRegister (row : Nat → R) (prior catalog : D) : Register D :=
+  alternateRoots row prior catalog (Alt.root row).through
+
+def alternateReplay (row : Nat → R) (prior catalog : D) : Option (Point D) :=
+  let s := successor row prior catalog
+  s.identity.2.map fun digest => (s.identity.1, digest)
+
+theorem alternateWon (row : Nat → R) (prior catalog : D) :
+    (alternateRegister row prior catalog).winner = some catalog := rfl
+
+theorem takeover (row : Nat → R) (prior catalog : D) :
+    let s := successor row prior catalog
+    let stale := Edit.hot [0,2] (.covered (2, some prior)) none
+    interruptedReplay row prior = some (2, prior) ∧
+    s.opening = .withheld (2, some prior) ∧
+    (s.claimed.value.roots 0).winner = some none ∧
+    (s.claimed.value.roots 2).protects (some prior) ∧
+    (s.claimed.value.roots 2).winner = none ∧
+    cas s.claimed s.inherited.pending.tag 2 stale = (.conflict, s.claimed) ∧
+    cas s.claimed s.claimed.tag 2 stale = (.fenced, s.claimed) ∧
+    alternateReplay row prior catalog = some (11, catalog) ∧
+    (localAt s.staged 11).protects catalog ∧
+    ¬ forkable (localAt s.staged 11) catalog ∧
+    (localAt (promoted row prior catalog [.ran, .owed]) 11).winner = none ∧
+    (localAt (promoted row prior catalog [.ran, .armed]) 11).winner = some catalog ∧
+    (alternateRoots row prior catalog 2).winner = none ∧
+    (alternateRoots row prior catalog 2).protects prior := by
+  refine ⟨rfl, rfl, rfl, .inr (.inl List.mem_cons_self), rfl, rfl, rfl, rfl,
+    .inr (.inl List.mem_cons_self), ?_, rfl, rfl, rfl, .inr (.inl List.mem_cons_self)⟩
+  exact show ¬ ((none : Option D) = some catalog ∨ catalog ∈ ([] : List D)) by simp
+
+/-- The catalog argument to each edit comes from the authenticated section
+    decoder for that stream, never from a reader choosing a register. -/
+def AlternateNames (row : Nat → R) (prior catalog : D)
+    (decodeRoot : R → Option (Nat × Nat × D)) : Prop :=
+  decodeRoot (row 11) = some (2, 42, prior) ∧ decodeRoot (row 15) = some (11, 51, catalog)
+
+def alternateFromRecord (row : Nat → R) (decodeRoot : R → Option (Nat × Nat × D)) :
+    Option (Register D) :=
+  let some (a, v, old) := decodeRoot ((Alt.takeover row).log 2 11) | none
+  let some (b, w, next) := decodeRoot ((Alt.applied row).log 3 15) | none
+  if a = 2 ∧ v = 42 ∧ b = 11 ∧ w = 51 then some (alternateRegister row old next) else none
+
+theorem alternateBound (row : Nat → R) (prior catalog : D)
+    (decodeRoot : R → Option (Nat × Nat × D)) (names : AlternateNames row prior catalog decodeRoot) :
+    alternateFromRecord row decodeRoot = some (alternateRegister row prior catalog) ∧
+    (alternateRegister row prior catalog).winner = some catalog := by
+  refine ⟨?_, alternateWon row prior catalog⟩
+  unfold alternateFromRecord
+  rw [(handover row prior).retained, (landed row prior catalog).original, names.1, names.2] <;> rfl
+
+theorem missingAlternate (row : Nat → R) (decodeRoot : R → Option (Nat × Nat × D))
+    (absent : decodeRoot (row 11) = none ∨ decodeRoot (row 15) = none) :
+    alternateFromRecord row decodeRoot = none := by
+  have inherited : (Alt.takeover row).log 2 11 = row 11 := rfl
+  have original : (Alt.applied row).log 3 15 = row 15 := rfl
+  unfold alternateFromRecord
+  rw [inherited, original]
+  rcases absent with h | h
+  · rw [h] <;> rfl
+  · cases e : decodeRoot (row 11) with
+    | none => rfl
+    | some triple =>
+      obtain ⟨a, v, d⟩ := triple
+      rw [h] <;> rfl
+
+/-- A symbolic section attached to the frame by the producer. Only the
+    RootPublish arm carries a digest. X-1 supplies the faithful Rust codec. -/
+def sectionRow (digest : Nat → D) (p : Nat) : Option (Frame × Option D) := do
+  let f ← alternateAt p
+  match f.kind with
+  | .rootPublish .. => some (f, some (digest p))
+  | _ => some (f, none)
+
+def sectionRoot : Option (Frame × Option D) → Option (Nat × Nat × D)
+  | some (⟨_,_,_,.rootPublish through frontier,_,_,_,_,_⟩, some d) => some (through, frontier, d)
+  | _ => none
+
+theorem actualSections (digest : Nat → D) :
+    AlternateNames (sectionRow digest) (digest 11) (digest 15) sectionRoot ∧
+    (alternateFromRecord (sectionRow digest) sectionRoot).bind Register.winner = some (digest 15) ∧
+    sectionRoot (sectionRow digest 14) = none ∧
+    sectionRoot (sectionRow digest 12) = none := by
+  have names : AlternateNames (sectionRow digest) (digest 11) (digest 15) sectionRoot := ⟨rfl, rfl⟩
+  obtain ⟨observed, winner⟩ := alternateBound _ _ _ _ names
+  exact ⟨names, by rw [observed] <;> exact winner, rfl, rfl⟩
+
+/-- A live writer needs the matching applied control. A reader opened
+    from that catalog has only a synthetic position at through, even if
+    replay has since passed the control. Neither can borrow a rival's win. -/
+def ordinary (register : Register D) (tip atPos : Nat)
+    (request : Point D) (decoded : Option (Nat × Nat × D)) : Prop :=
+  request.1 < atPos ∧ atPos ≤ tip ∧ register.winner = some request.2 ∧
+    ∃ frontier, HistoryA.basis.version request.1 = some frontier ∧
+      decoded = some (request.1, frontier, request.2)
+
+theorem liveOnly (row : Nat → R) (prior catalog : D)
+    (decodeRoot : R → Option (Nat × Nat × D)) (names : AlternateNames row prior catalog decodeRoot) :
+    let s := successor row prior catalog
+    let decoded := decodeRoot ((Alt.applied row).log 3 15)
+    Reachable link seed (Alt.applied row) ∧
+    chainTo link seed (history (Alt.applied row)) 11 = (Alt.root row).chain ∧
+    ordinary (alternateRegister row prior catalog) 15 15 (11, catalog) decoded ∧
+    ¬ ordinary (alternateRegister row prior catalog) 17 11 (11, catalog) decoded ∧
+    ¬ ordinary (localAt s.staged 11) 15 15 (11, catalog) decoded := by
+  let s := successor row prior catalog
+  have ack := landed row prior catalog
+  have reached := ack.append.reachable (s.prepare.reachable
+    (s.inherited.sealStep.reachable (s.inherited.lands.reachable s.inherited.ready)))
+  refine ⟨reached, ((reachable_inv NativeHistory.injective reached).verified_history ack.verified).1,
+    ⟨by decide, Nat.le_refl _, rfl, 51, s.mapped, ?_⟩, fun h => (Nat.lt_irrefl 11) h.1, ?_⟩
+  · exact (congrArg decodeRoot ack.original).trans names.2
+  · intro h
+    have impossible : (none : Option D) = some catalog := h.2.2.1
+    cases impossible
+
+/-- Two legal CAS orders after the writer staged the image at 11.
+    A delayed promoter only observes a winner at that same cut.
+    The loser stays reachable through the next edit, and is omitted only
+    after the new floor no longer needs it. No provider deletion follows
+    from this omission. -/
+theorem competing (row : Nat → R) :
+    let s := successor row (10 : Nat) 20
+    let other := (11, some 30)
+    let edit := s.commitEdit (landed row 10 20) [.current]
+    ∃ both won lost,
+      recovery s.staged 3 other .stage = some both ∧
+      cas both s.staged.tag 3 edit = (.conflict, both) ∧
+      cas both both.tag 3 edit = (.applied, won) ∧
+      (localAt won 11).winner = some 20 ∧
+      (localAt won 11).protects 30 ∧
+      ¬ forkable (localAt won 11) 30 ∧
+      recovery both 3 other .promote = some lost ∧
+      (localAt lost 11).winner = some 30 ∧
+      ((lost.value.edit 3 edit).roots 11).winner = some (some 30) ∧
+      ((lost.value.edit 3 edit).roots 11).protects (some 20) ∧
+      ¬ ordinary (localAt lost 11) 15 15 (11, 20) (some (11, 51, 20)) ∧
+      recovery won 3 other .promote = some won ∧
+        let released := write won 3 (.hot [11] (.covered s.identity) none)
+        (localAt released 11).protects 30 ∧
+        ¬ (localAt released 2).protects 10 ∧
+        recovery released 3 (2, some 10) .promote = none ∧
+        let cold := write released 3 (.parked (15, some 40))
+        ¬ (localAt cold 11).protects 30 ∧
+        recovery cold 3 other .promote = none := by
+  refine ⟨_, _, _, rfl, rfl, rfl, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl,
+    .inr (.inl List.mem_cons_self), ?_, rfl, .inr (.inl ?_), ?_, rfl, ?_, rfl⟩
+  · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · exact show ¬ ((some 20 : Option Nat) = some 30 ∨ 30 ∈ ([] : List Nat)) by decide
+  · intro bad
+    exact (by decide : (some 30 : Option Nat) ≠ some 20) bad.2.2.1
+  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 10) by
+      simp [Register.protects]
+  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 30) by
+      simp [Register.protects]
+
+/-- Park is a branch of the retired live run. The seal, durable object
+    and registration are distinct interruption points. -/
+structure Park (row : Nat → R) (D : Type) where
+  live : Successor row D
+  applied : Landed live
+  drop : Steps link seed (Alt.applied row) (Alt.retired row)
+  sealStep : Steps link seed (Alt.retired row) (Alt.cold row)
+  head : (Alt.cold row).head = .cold (Alt.coldRoot row).through (Alt.coldRoot row).root
+  sealed : (Alt.coldRoot row).Verified link seed (Alt.cold row)
+  mapped : HistoryA.basis.version (Alt.coldRoot row).through = some 55
+  digest : D
+
+def park (row : Nat → R) (prior catalog parked : D) : Park row D :=
+  ⟨successor row prior catalog, landed row prior catalog, Alt.drop_steps row, Alt.cold_steps row,
+    rfl, Alt.verified_cold row, rfl, parked⟩
+
+def Park.identity {row : Nat → R} (p : Park row D) : Point (Option D) :=
+  ((Alt.coldRoot row).through, some p.digest)
+
+def Park.pending {row : Nat → R} (p : Park row D) : Tagged (Option D) :=
+  let epoch := p.live.inherited.epoch
+  let latest := write p.live.staged epoch (p.live.commitEdit p.applied [.current])
+  write latest epoch (.hot [11] (.covered p.live.identity) (some p.identity))
+
+inductive ParkStop where
+  | sealed | stored | registered
+
+def Park.object {row : Nat → R} (p : Park row D) : ParkStop → Option (Point D)
+  | .sealed => none
+  | .stored | .registered => some ((Alt.coldRoot row).through, p.digest)
+
+def Park.book {row : Nat → R} (p : Park row D) : ParkStop → Tagged (Option D)
+  | .sealed | .stored => p.pending
+  | .registered => write p.pending p.live.inherited.epoch (.parked p.identity)
+
+def parkedRoots (row : Nat → R) (prior catalog parked : D) : Nat → Register D :=
+  localAt ((park row prior catalog parked).book .registered)
+
+def parkedRegister (row : Nat → R) (prior catalog parked : D) : Register D :=
+  parkedRoots row prior catalog parked (Alt.coldRoot row).through
+
+theorem parkedWon (row : Nat → R) (prior catalog parked : D) :
+    (parkedRegister row prior catalog parked).winner = some parked := rfl
+
+theorem parkInterrupted (row : Nat → R) (prior catalog parked : D) :
+    let p := park row prior catalog parked
+    (Alt.cold row).head = .cold 15 (Alt.coldRoot row).root ∧
+    p.object .sealed = none ∧
+    (localAt (p.book .sealed) 15).winner = none ∧
+    p.object .stored = some (15, parked) ∧
+    (localAt (p.book .stored) 15).protects parked ∧
+    (localAt (p.book .stored) 15).winner = none ∧
+    (localAt (p.book .stored) 11).winner = some catalog ∧
+    (parkedRegister row prior catalog parked).winner = some parked ∧
+    (parkedRoots row prior catalog parked 11).live = [] ∧
+    (parkedRoots row prior catalog parked 11).winner = none := by
+  exact ⟨(park row prior catalog parked).head, rfl, rfl, rfl, .inr (.inl List.mem_cons_self),
+    rfl, rfl, rfl, rfl, rfl⟩
+
+end Alternate
+
+open _root_.Logkeeper.Composition
+
+/-- Bind registration after put_cold to the object returned for the
+    sealed request, including the header over the final writer cut.
+    No retention or deletion rights follow from this read alone. -/
+theorem parkedRequest {A : Type} (row : Nat → R) (prior catalog : NativeHistory.Digest R)
+    {store : Store A (NativeHistory.Digest R)} (binding : Binding store)
+    (db mask sealedMask : Nat) (image : Image A) (clear : image.material.owed = [])
+    (canonical : store.validHeader (header store image 15 55 mask))
+    (read : Opened store (certify store db (Alt.coldRoot row) image 55 mask sealedMask)) :
+    let parked := store.digest (writePages image)
+    (Alt.coldRoot row).Verified link seed (Alt.cold row) ∧
+    (park row prior catalog parked).object .stored = some (15, read.fetched.bytes.catalog) ∧
+    (parkedRegister row prior catalog parked).winner = some read.fetched.bytes.catalog ∧
+    read.view.1.owed = [] := by
+  have bytes : read.fetched.bytes = header store image 15 55 mask :=
+    binding.header read.canonical canonical (RootRef.matches_exact read.exactRef).2.2.1
+  refine ⟨Alt.verified_cold row, ?_, ?_, ?_⟩
+  · rw [bytes] <;> rfl
+  · rw [bytes] <;> rfl
+  · exact (congrArg Header.owed bytes).trans clear
+
+/-- A published catalog can be shared by two canonical headers.
+    The response to this checkpoint must deliver its own obligations.
+    X-1 binds both canonical headers, X-3 supplies the successful page read. -/
+theorem requestObligations {A : Type} {store : Store A D} {request : RootRef Nat D}
+    (binding : Binding store) (read : Opened store request)
+    (won : (store.register request.db request.through).winner = some read.fetched.bytes.catalog)
+    (other : Header D) (canonical : store.validHeader other)
+    (same : other.catalog = read.fetched.bytes.catalog)
+    (different : other.owed ≠ read.fetched.bytes.owed) :
+    (store.register request.db request.through).winner = some other.catalog ∧
+    store.hash other ≠ request.root ∧ read.view.1.owed ≠ other.owed := by
+  refine ⟨won.trans (congrArg some same.symm), ?_, Ne.symm different⟩
+  intro changed
+  have digest := (RootRef.matches_exact read.exactRef).2.2.1
+  have equal := binding.header canonical read.canonical (changed.trans digest.symm)
+  exact different (congrArg Header.owed equal)
 
 end
 end RTDB.System.Multi.NativePublication
