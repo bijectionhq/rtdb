@@ -3009,6 +3009,25 @@ mod tests {
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(register.root_published().collect::<Vec<_>>(), vec![below, first]);
             assert!(register.walked().any(|root| *root == second), "an erase job still finds the loser's files");
+
+            let parked = (15, [4; 32]);
+            let selected = records.register_writer_roots(
+                db, 5, Some(WriterRoot::Covered(first)), Some(parked), &BTreeSet::from([first.0]),
+            ).await.unwrap();
+            assert_eq!(selected, Some(first));
+            let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+            let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+            let staged = RootRegister::decode(&bytes).unwrap();
+            assert_eq!(staged.root_published().collect::<Vec<_>>(), [first]);
+            assert_eq!(staged.pending, [second, parked]);
+            assert_eq!(records.add_root(db, 5, second, RootAddition::Promote).await.unwrap(), Some(first));
+            assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
+
+            records.write_root_register(db, 5, [parked], None).await.unwrap();
+            assert_eq!(records.add_root(db, 5, second, RootAddition::Promote).await.unwrap(), None);
+            let cold = records.read_root_register(db).await.unwrap().unwrap();
+            assert_eq!(cold.walked().copied().collect::<Vec<_>>(), [parked]);
+            assert!(cold.pending.is_empty());
         }
     }
 

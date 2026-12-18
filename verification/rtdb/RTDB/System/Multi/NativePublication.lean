@@ -682,47 +682,6 @@ theorem liveOnly (row : Nat → R) (prior catalog : D)
     have impossible : (none : Option D) = some catalog := h.2.2.1
     cases impossible
 
-/-- Two legal CAS orders after the writer staged the image at 11.
-    A delayed promoter only observes a winner at that same cut.
-    The loser stays reachable through the next edit, and is omitted only
-    after the new floor no longer needs it. No provider deletion follows
-    from this omission. -/
-theorem competing (row : Nat → R) :
-    let s := successor row (10 : Nat) 20
-    let other := (11, some 30)
-    let edit := s.commitEdit (landed row 10 20) [.current]
-    ∃ both won lost,
-      recovery s.staged 3 other .stage = some both ∧
-      cas both s.staged.tag 3 edit = (.conflict, both) ∧
-      cas both both.tag 3 edit = (.applied, won) ∧
-      (localAt won 11).winner = some 20 ∧
-      (localAt won 11).protects 30 ∧
-      ¬ forkable (localAt won 11) 30 ∧
-      recovery both 3 other .promote = some lost ∧
-      (localAt lost 11).winner = some 30 ∧
-      ((lost.value.edit 3 edit).roots 11).winner = some (some 30) ∧
-      ((lost.value.edit 3 edit).roots 11).protects (some 20) ∧
-      ¬ ordinary (localAt lost 11) 15 15 (11, 20) (some (11, 51, 20)) ∧
-      recovery won 3 other .promote = some won ∧
-        let released := write won 3 (.hot [11] (.covered s.identity) none)
-        (localAt released 11).protects 30 ∧
-        ¬ (localAt released 2).protects 10 ∧
-        recovery released 3 (2, some 10) .promote = none ∧
-        let cold := write released 3 (.parked (15, some 40))
-        ¬ (localAt cold 11).protects 30 ∧
-        recovery cold 3 other .promote = none := by
-  refine ⟨_, _, _, rfl, rfl, rfl, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl,
-    .inr (.inl List.mem_cons_self), ?_, rfl, .inr (.inl ?_), ?_, rfl, ?_, rfl⟩
-  · exact List.mem_cons_of_mem _ List.mem_cons_self
-  · exact show ¬ ((some 20 : Option Nat) = some 30 ∨ 30 ∈ ([] : List Nat)) by decide
-  · intro bad
-    exact (by decide : (some 30 : Option Nat) ≠ some 20) bad.2.2.1
-  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 10) by
-      simp [Register.protects]
-  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 30) by
-      simp [Register.protects]
-
 /-- Park is a branch of the retired live run. The seal, durable object
     and registration are distinct interruption points. -/
 structure Park (row : Nat → R) (D : Type) where
@@ -742,11 +701,6 @@ def park (row : Nat → R) (prior catalog parked : D) : Park row D :=
 def Park.identity {row : Nat → R} (p : Park row D) : Point (Option D) :=
   ((Alt.coldRoot row).through, some p.digest)
 
-def Park.pending {row : Nat → R} (p : Park row D) : Tagged (Option D) :=
-  let epoch := p.live.inherited.epoch
-  let latest := write p.live.staged epoch (p.live.commitEdit p.applied [.current])
-  write latest epoch (.hot [11] (.covered p.live.identity) (some p.identity))
-
 inductive ParkStop where
   | sealed | stored | registered
 
@@ -754,9 +708,63 @@ def Park.object {row : Nat → R} (p : Park row D) : ParkStop → Option (Point 
   | .sealed => none
   | .stored | .registered => some ((Alt.coldRoot row).through, p.digest)
 
-def Park.book {row : Nat → R} (p : Park row D) : ParkStop → Tagged (Option D)
-  | .sealed | .stored => p.pending
-  | .registered => write p.pending p.live.inherited.epoch (.parked p.identity)
+/-- Recompute staging from the observed inventory, which can still
+    contain uploads by a concurrent recovery at this boundary. -/
+def Park.transition {row : Nat → R} (p : Park row D) (latest : Tagged (Option D))
+    (stop : ParkStop) : Tagged (Option D) :=
+  let epoch := p.live.inherited.epoch
+  let pending := write latest epoch (.hot [p.live.identity.1] (.covered p.live.identity) (some p.identity))
+  match stop with
+  | .sealed | .stored => pending
+  | .registered => write pending epoch (.parked p.identity)
+
+def Park.book {row : Nat → R} (p : Park row D) (stop : ParkStop) : Tagged (Option D) :=
+  let latest := write p.live.staged p.live.inherited.epoch (p.live.commitEdit p.applied [.current])
+  p.transition latest stop
+
+/-- Two legal CAS orders after the writer staged the image at 11.
+    A delayed promoter only observes a winner at that same cut.
+    The loser stays reachable through the next edit, and is omitted only
+    after the new floor no longer needs it. No provider deletion follows
+    from this omission. -/
+theorem competing (row : Nat → R) :
+    let p := park row (10 : Nat) 20 40
+    let s := p.live
+    let other := (11, some 30)
+    let edit := s.commitEdit p.applied [.current]
+    ∃ both won lost,
+      recovery s.staged 3 other .stage = some both ∧
+      cas both s.staged.tag 3 edit = (.conflict, both) ∧
+      cas both both.tag 3 edit = (.applied, won) ∧
+      (localAt won 11).winner = some 20 ∧
+      (localAt won 11).protects 30 ∧
+      ¬ forkable (localAt won 11) 30 ∧
+      recovery both 3 other .promote = some lost ∧
+      (localAt lost 11).winner = some 30 ∧
+      ((lost.value.edit 3 edit).roots 11).winner = some (some 30) ∧
+      ((lost.value.edit 3 edit).roots 11).protects (some 20) ∧
+      ¬ ordinary (localAt lost 11) 15 15 (11, 20) (some (11, 51, 20)) ∧
+      recovery won 3 other .promote = some won ∧
+      let stored := p.transition won .stored
+      let cold := p.transition won .registered
+      (localAt stored 11).protects 30 ∧
+      ¬ (localAt stored 2).protects 10 ∧
+      recovery stored 3 (2, some 10) .promote = none ∧
+      (localAt stored 15).winner = none ∧
+      (localAt cold 15).winner = some 40 ∧
+      ¬ (localAt cold 11).protects 30 ∧
+      recovery cold 3 other .promote = none := by
+  refine ⟨_, _, _, rfl, rfl, rfl, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl,
+    .inr (.inl List.mem_cons_self), ?_, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl, ?_, rfl⟩
+  · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · exact show ¬ ((some 20 : Option Nat) = some 30 ∨ 30 ∈ ([] : List Nat)) by decide
+  · intro bad
+    exact (by decide : (some 30 : Option Nat) ≠ some 20) bad.2.2.1
+  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 10) by
+      simp [Register.protects]
+  · exact show ¬ (Register.protects (⟨[], none, []⟩ : Register Nat) 30) by
+      simp [Register.protects]
 
 def parkedRoots (row : Nat → R) (prior catalog parked : D) : Nat → Register D :=
   localAt ((park row prior catalog parked).book .registered)
