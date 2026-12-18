@@ -16,11 +16,16 @@ pub mod errors;
 
 pub use config::{
     AnalyticalEndpointRouter, AnalyticalMode, CUT_HEADER, FORWARDED_PEER_HEADER,
-    FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, VALID_AT_HEADER,
+    FlightPeerVerifier, FlightPorts, FlightTransport, MEMBER_SCOPE_HEADER, StaticAnalyticalRouter,
+    VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
 };
 pub use ingest::IngestMode;
 pub use server::{ServerDriver, ServerHandle};
 pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};
-pub use ticket::{IidRange, PartitionSlice, parse_cut_header, parse_valid_at_header};
+pub use ticket::{
+    IidRange, MAX_MEMBER_SCOPE_ENTRIES, PartitionSlice, parse_cut_header,
+    parse_member_scope_header, parse_valid_at_header, parse_valid_from_header,
+    parse_valid_to_header,
+};
 
 

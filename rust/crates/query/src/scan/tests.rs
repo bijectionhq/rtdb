@@ -3024,3 +3024,105 @@ async fn default_valid_time_pins_default_valid_filter_without_overriding_explici
     all_values.sort();
     assert_eq!(all_values, vec!["early".to_owned(), "late".to_owned()]);
 }
+
+#[tokio::test]
+async fn default_valid_time_range_windows_default_valid_filter_and_enforces_mutual_exclusion() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "timeline");
+    let write_memory = MemoryBudget::new(1 << 20);
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), tx, write_memory).unwrap();
+    for (from, to, label) in [(10, 20, "v1"), (20, 30, "v2"), (30, 40, "v3")] {
+        write
+            .put(
+                table.clone(),
+                StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8(label.into()))]),
+                Interval::from_micros(from, to).unwrap(),
+            )
+            .unwrap();
+    }
+    state.apply(&write.stage().unwrap()).unwrap();
+
+    let snapshot = state.value().snapshot();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let database = DatabaseSnapshot::from_read(
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
+        storage,
+        crate::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
+    let columns = vec![Field {
+        id: ColumnId(0),
+        name: "v".into(),
+        qualifier: None,
+        qualified_only: false,
+        unnamed: false,
+        data_type: binding.columns["v"].clone(),
+    }];
+    let cancel = CancellationToken::new();
+    let memory = MemoryBudget::new(1 << 24);
+
+    // Combining default_valid_time and default_valid_time_range is refused.
+    let mut conflict = crate::ReadSettings::at(Timestamp(35), "UTC", rtdb_value::labels::ReaderScope::Unrestricted);
+    conflict.default_valid_time = Some(Timestamp(15));
+    conflict.default_valid_time_range = Some(Interval::from_micros(10, 30).unwrap());
+    assert!(crate::QueryAdmission::new(
+        catalog.clone(),
+        crate::QueryHost::detached(),
+        crate::Observation::unobserved(),
+        conflict,
+        Arc::clone(&memory),
+        QueryOptions::default(),
+        &cancel,
+        &cancel,
+    )
+    .is_err());
+
+    // Current time is 35 ("v3"), but default_valid_time_range pins TemporalFilter::Default to [10, 30) ("v1", "v2").
+    let context = crate::QueryAdmission::new(
+        catalog,
+        crate::QueryHost::detached(),
+        crate::Observation::unobserved(),
+        crate::ReadSettings::at(Timestamp(35), "UTC", rtdb_value::labels::ReaderScope::Unrestricted),
+        Arc::clone(&memory),
+        QueryOptions::default(),
+        &cancel,
+        &cancel,
+    )
+    .unwrap()
+    .with_default_valid_time_range(Some(Interval::from_micros(10, 30).unwrap()))
+    .unwrap()
+    .open(Default::default())
+    .unwrap();
+    let execution = Execution {
+        parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+        outer: OuterRows::empty(&memory).unwrap(),
+        context,
+        bindings: None,
+        analysis: None,
+    };
+
+    let default_scan = Scan {
+        table: binding,
+        columns,
+        valid_time: TemporalFilter::Default,
+        system_time: TemporalFilter::Default,
+        clamp_valid_time: false,
+        access: rtdb_plan::ScanAccess::default(),
+        predicates: Vec::new(),
+        nullness: Default::default(),
+    };
+    let mut cursor = ScanCursor::open(default_scan, execution, None).await.unwrap();
+    let mut values = Vec::new();
+    while let Some(page) = cursor.next_page().await.unwrap() {
+        for row in page.rows() {
+            match row.values.first() {
+                Some(Value::Utf8(value)) => values.push(value.clone()),
+                other => panic!("expected utf8 value, got {other:?}"),
+            }
+        }
+    }
+    values.sort();
+    assert_eq!(values, vec!["v1".to_owned(), "v2".to_owned()]);
+}

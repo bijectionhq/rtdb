@@ -7,6 +7,15 @@ pub const FORWARDED_PEER_HEADER: &str = "x-rtdb-flight-peer";
 pub const CUT_HEADER: &str = "x-rtdb-cut";
 /// Optional wire header setting the default valid-time `AS OF` timestamp (signed decimal `i64` epoch microseconds).
 pub const VALID_AT_HEADER: &str = "x-rtdb-valid-at";
+/// Optional wire header setting the inclusive lower bound of the default valid-time window `[from, to)`
+/// (signed decimal `i64` epoch microseconds). Mutually exclusive with `x-rtdb-valid-at`.
+pub const VALID_FROM_HEADER: &str = "x-rtdb-valid-from";
+/// Optional wire header setting the exclusive upper bound of the default valid-time window `[from, to)`
+/// (signed decimal `i64` epoch microseconds). Mutually exclusive with `x-rtdb-valid-at`.
+pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
+/// Optional wire header narrowing the caller's admitted IFC `ReaderScope` to a comma-separated list of
+/// place/member scope identifiers (fail-closed; may only narrow, never widen).
+pub const MEMBER_SCOPE_HEADER: &str = "x-rtdb-member-scope";
 
 /// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.
 ///

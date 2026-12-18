@@ -73,7 +73,13 @@ impl QueryAdmission {
         }
         let _ = catalog.database(&catalog.default_database)?;
         cap_system_time(&mut catalog, settings.system_time_cap)?;
-        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, scan_iid_range, snapshot_token, reader_scope, delivery_guard } = settings;
+        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard } = settings;
+        if default_valid_time.is_some() && default_valid_time_range.is_some() {
+            return Err(invalid(
+                crate::errors::INVALID_OPTIONS,
+                "default_valid_time and default_valid_time_range are mutually exclusive",
+            ));
+        }
         if let Some(valid_at) = default_valid_time {
             rtdb_value::time::Interval::at(valid_at)?;
         }
@@ -82,7 +88,7 @@ impl QueryAdmission {
         {
             return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
         }
-        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
         catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
             catalog, host, observation, settings, memory, options,
@@ -122,9 +128,49 @@ impl QueryAdmission {
 
     pub fn with_default_valid_time(mut self, valid_at: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
         if let Some(ts) = valid_at {
+            if self.settings.default_valid_time_range.is_some() {
+                return Err(invalid(
+                    crate::errors::INVALID_OPTIONS,
+                    "default_valid_time and default_valid_time_range are mutually exclusive",
+                ));
+            }
             rtdb_value::time::Interval::at(ts)?;
         }
         self.settings.default_valid_time = valid_at;
+        Ok(self)
+    }
+
+    pub fn with_default_valid_time_range(mut self, range: Option<rtdb_value::time::Interval>) -> Result<Self> {
+        if range.is_some() && self.settings.default_valid_time.is_some() {
+            return Err(invalid(
+                crate::errors::INVALID_OPTIONS,
+                "default_valid_time and default_valid_time_range are mutually exclusive",
+            ));
+        }
+        self.settings.default_valid_time_range = range;
+        Ok(self)
+    }
+
+    /// Narrows the admitted reader scope to `requested`, refusing fail-closed with
+    /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
+    pub fn with_narrowed_reader_scope(
+        mut self,
+        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
+    ) -> Result<Self> {
+        let Some(requested) = requested else {
+            return Ok(self);
+        };
+        self.settings.reader_scope = match &self.settings.reader_scope {
+            rtdb_value::labels::ReadVisibility::Query(scope) => {
+                rtdb_value::labels::ReadVisibility::Query(scope.narrow_to_read_labels(requested)?)
+            }
+            rtdb_value::labels::ReadVisibility::Decision(decision) => {
+                rtdb_value::labels::ReadVisibility::Decision(
+                    decision.read_scope().narrow_to_read_labels(requested)?.for_decision(),
+                )
+            }
+        };
+        self.catalog.restricts_schema = self.settings.reader_scope.restricts_table(true);
         Ok(self)
     }
 

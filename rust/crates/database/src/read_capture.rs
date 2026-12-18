@@ -422,6 +422,13 @@ impl StatelessAnalyticalReader {
     pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
+    /// Narrows this reader's IFC `ReaderScope` to `requested`, failing closed with
+    /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
+    pub fn with_narrowed_reader_scope(mut self, requested: &BTreeSet<Vec<u8>>) -> Result<Self> {
+        self.reader_scope = self.reader_scope.narrow_to_read_labels(requested)?;
+        Ok(self)
+    }
+
     /// Refuses `rtdb/erased-since-basis` unless this reader's pinned erasure mask matches `expected`.
     pub fn require_erasure_digest(&self, expected: [u8; 32]) -> Result<()> {
         if self.erase_mask_digest != expected {
@@ -620,6 +627,17 @@ mod tests {
         // Writes are strictly refused with a typed Anomaly.
         let write_err = reader.refuse_write();
         assert_eq!(write_err.code, crate::errors::FOLLOWER_SOURCE);
+
+        // Narrowing reader scope succeeds for a covered subset and refuses widening fail-closed.
+        let covered = BTreeSet::from([vec![7]]);
+        let narrowed = reader.clone().with_narrowed_reader_scope(&covered)?;
+        assert_eq!(narrowed.reader_scope_digest(), reader.reader_scope_digest());
+        let widened = BTreeSet::from([vec![7], vec![8]]);
+        let widen_err = reader.with_narrowed_reader_scope(&widened).unwrap_err();
+        assert_eq!(
+            widen_err.code.kind,
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::OutOfScope),
+        );
         Ok(())
     }
 }

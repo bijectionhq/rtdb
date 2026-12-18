@@ -107,6 +107,19 @@ impl StatementAdmission {
         Ok(self)
     }
 
+    pub fn with_default_valid_time_range(mut self, range: Option<rtdb_value::time::Interval>) -> Result<Self> {
+        self.read = self.read.with_default_valid_time_range(range)?;
+        Ok(self)
+    }
+
+    pub fn with_narrowed_reader_scope(
+        mut self,
+        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
+    ) -> Result<Self> {
+        self.read = self.read.with_narrowed_reader_scope(requested)?;
+        Ok(self)
+    }
+
     pub fn with_scan_iid_range(mut self, range: Option<crate::IidRange>) -> Result<Self> {
         self.read = self.read.with_scan_iid_range(range.map(|r| (r.start, r.end)))?;
         Ok(self)
@@ -127,6 +140,14 @@ pub struct StatementPreparation(QueryAdmission);
 impl StatementPreparation {
     pub fn binding(&self) -> StatementBinding<'_> {
         StatementBinding(self.0.binding())
+    }
+
+    pub fn with_narrowed_reader_scope(
+        mut self,
+        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
+    ) -> Result<Self> {
+        self.0 = self.0.with_narrowed_reader_scope(requested)?;
+        Ok(self)
     }
 }
 
@@ -298,20 +319,25 @@ impl Session {
     pub async fn capture_statement_read(
         &mut self, cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
-        self.capture_statement_read_at(None, None, cancellation).await
+        self.capture_statement_read_at(None, None, None, None, cancellation).await
     }
 
     /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
-    /// unrestricted readers alike while enforcing `ReaderScope` and live erasure masks) and an
-    /// optional default valid-time `AS OF` timestamp.
+    /// unrestricted readers alike while enforcing `ReaderScope` and live erasure masks), an
+    /// optional default valid-time `AS OF` timestamp or half-open valid-time range, and an
+    /// optional fail-closed member-scope narrowing set.
     pub async fn capture_statement_read_at(
         &mut self,
         exact_cut: Option<Cut>,
         valid_at: Option<Timestamp>,
+        valid_range: Option<rtdb_value::time::Interval>,
+        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
         let Some(cut) = exact_cut else {
-            let (basis, context) = self.read_context_with_valid_at(valid_at, cancellation).await?;
+            let (basis, context) = self
+                .read_context_with_valid_at(valid_at, valid_range, member_scope, cancellation)
+                .await?;
             return Ok((basis, StatementRead::new(context)));
         };
         if cut.database_id() != self.database_id()? {
@@ -333,7 +359,9 @@ impl Session {
         let read = self
             .query_admission_at(&basis, selector, cancellation)
             .await?
-            .with_default_valid_time(valid_at)?;
+            .with_default_valid_time(valid_at)?
+            .with_default_valid_time_range(valid_range)?
+            .with_narrowed_reader_scope(member_scope)?;
         let context = read.open(Default::default())?;
         Ok((basis, StatementRead::new(context)))
     }

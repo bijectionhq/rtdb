@@ -26,3 +26,11 @@ pub const INVALID_VALID_AT_HEADER: Code = Code::new(
     "rtdb.flight-sql/invalid-valid-at-header",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const INVALID_VALID_TIME_RANGE_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-valid-time-range-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_MEMBER_SCOPE_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-member-scope-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

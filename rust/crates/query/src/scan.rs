@@ -265,6 +265,8 @@ impl ScanBasis for Execution {
 
     fn default_valid_time(&self) -> Option<Timestamp> { self.context.default_valid_time }
 
+    fn default_valid_time_range(&self) -> Option<rtdb_value::time::Interval> { self.context.default_valid_time_range }
+
     fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>> {
         Ok(self.context.catalog.database(database)?.system_limit(snapshot.system_time_cap()))
     }

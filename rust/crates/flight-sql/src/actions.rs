@@ -58,7 +58,7 @@ impl Service {
                         rtdb_budget::future::boxed(|| self.prepare_stateless_shape(&call, &request.query, &crate::ticket::FlightReadHints::default())).await?
                     } else {
                         let connection = rtdb_budget::future::boxed(|| self.tx_or_session(&call, request.transaction_id.as_ref())).await?;
-                        rtdb_budget::future::boxed(|| self.prepare_shape(connection, &request.query)).await?
+                        rtdb_budget::future::boxed(|| self.prepare_shape(connection, &request.query, &crate::ticket::FlightReadHints::default())).await?
                     };
                     let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
                     let charge = self.memory().reserve(wire::add(request.query.capacity(), wire::add(call.database.len(), 1024)?)?).map_err(status)?;

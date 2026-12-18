@@ -15,6 +15,9 @@ pub trait ScanBasis: Sync {
     /// Optional statement-level default valid-time `AS OF` timestamp applied when a scan uses
     /// `TemporalFilter::Default` (e.g., from Flight SQL `x-rtdb-valid-at`).
     fn default_valid_time(&self) -> Option<Timestamp> { None }
+    /// Optional statement-level default valid-time half-open window `[from, to)` applied when a
+    /// scan uses `TemporalFilter::Default` (e.g., from Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`).
+    fn default_valid_time_range(&self) -> Option<Interval> { None }
     fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>>;
     async fn selector(&self, filter: &TemporalFilter) -> Result<Selector>;
 }
@@ -30,15 +33,19 @@ pub async fn bounds(
 /// Resolves both scan windows at the already admitted system limit.
 pub async fn bounds_at(scan: &Scan, system_limit: Option<Timestamp>, work: &impl ScanBasis) -> Result<TemporalBounds> {
     let valid = work.selector(&scan.valid_time).await?;
-    let clock = if valid == Selector::Default {
-        match work.default_valid_time() {
-            Some(valid_at) => valid_at,
-            None => work.current_time().as_micros()?,
+    let (clock, valid_time) = if valid == Selector::Default {
+        if let Some(range) = work.default_valid_time_range() {
+            (work.current_time().as_micros()?, range)
+        } else {
+            let clock = match work.default_valid_time() {
+                Some(valid_at) => valid_at,
+                None => work.current_time().as_micros()?,
+            };
+            (clock, valid.interval(clock)?)
         }
     } else {
-        Timestamp::MIN
+        (Timestamp::MIN, valid.interval(Timestamp::MIN)?)
     };
-    let valid_time = valid.interval(clock)?;
     let system = work.selector(&scan.system_time).await?;
     let system_time = if let Some(system_limit) = system_limit {
         window(system_limit, clock, system, Selector::All)?.system_time

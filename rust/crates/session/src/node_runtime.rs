@@ -319,6 +319,7 @@ impl Node {
                 timezone: "UTC".into(),
                 snapshot_time: None,
                 default_valid_time: None,
+                default_valid_time_range: None,
                 scan_iid_range: None,
             },
             cpu,
@@ -345,6 +346,7 @@ impl Node {
         );
         read_settings.system_time_cap = settings.snapshot_time;
         read_settings.default_valid_time = settings.default_valid_time;
+        read_settings.default_valid_time_range = settings.default_valid_time_range;
         read_settings.scan_iid_range = settings.scan_iid_range.map(|range| (range.start, range.end));
         let snapshot = crate::admitted_snapshot(read, reader.storage())?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
@@ -577,6 +579,7 @@ mod query_owner_tests {
                 _: &str,
                 _: &Principal,
                 _: Option<rtdb_value::coord::Cut>,
+                _: Option<&std::collections::BTreeSet<Vec<u8>>>,
                 _: &CancellationToken,
             ) -> Result<crate::OpenedStatelessRead> {
                 Err(crate::catalog_not_admitted())

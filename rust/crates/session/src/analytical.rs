@@ -28,6 +28,7 @@ pub struct AnalyticalStatementSettings {
     pub timezone: String,
     pub snapshot_time: Option<rtdb_value::timestamp::Timestamp>,
     pub default_valid_time: Option<rtdb_value::timestamp::Timestamp>,
+    pub default_valid_time_range: Option<rtdb_value::time::Interval>,
     pub scan_iid_range: Option<IidRange>,
 }
 
@@ -61,12 +62,14 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     ) -> Result<StatelessDatabaseGrant>;
 
     /// Authorizes `principal` and opens a cut-pinned [`StatelessAnalyticalReader`] and [`HeldRead`]
-    /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`).
+    /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`), optionally
+    /// narrowing the admitted IFC `ReaderScope` to `member_scope` fail-closed before opening storage.
     async fn open_read(
         &self,
         database: &str,
         principal: &rtdb_auth::Principal,
         cut: Option<rtdb_value::coord::Cut>,
+        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<OpenedStatelessRead>;
 }

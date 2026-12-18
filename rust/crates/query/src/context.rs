@@ -94,6 +94,7 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub timezone: String,
     pub system_time_cap: Option<Timestamp>,
     pub default_valid_time: Option<Timestamp>,
+    pub default_valid_time_range: Option<rtdb_value::time::Interval>,
     pub scan_iid_range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>,
     pub snapshot_token: Option<Arc<str>>,
     pub reader_scope: V,
@@ -105,7 +106,7 @@ impl<V> ReadSettings<V> {
     pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V) -> Self {
         Self {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None,
-            default_valid_time: None, scan_iid_range: None, snapshot_token: None,
+            default_valid_time: None, default_valid_time_range: None, scan_iid_range: None, snapshot_token: None,
             reader_scope, delivery_guard: None,
         }
     }
@@ -145,6 +146,7 @@ pub struct QueryContext {
     pub memory: Arc<MemoryBudget>,
     pub current_time: rtdb_value::instant_text::Instant,
     pub default_valid_time: Option<Timestamp>,
+    pub default_valid_time_range: Option<rtdb_value::time::Interval>,
     pub scan_iid_range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>,
     pub timezone: String,
     pub session_env: Arc<rtdb_lang::SessionEnv>,
@@ -281,7 +283,7 @@ impl QueryContext {
 
     fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
         let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
-        let ReadSettings { clock: current_time, pinned, timezone, default_valid_time, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, .. } = settings;
+        let ReadSettings { clock: current_time, pinned, timezone, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, .. } = settings;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(
             rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
         );
@@ -300,7 +302,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it

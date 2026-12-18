@@ -103,6 +103,45 @@ impl ReaderScope {
         Self::Scoped { labels }
     }
 
+    /// Narrows this read scope to `requested`, refusing fail-closed with
+    /// `ForbiddenKind::OutOfScope` if `requested` is empty, contains an empty label,
+    /// or names any label not covered by `self`. Never widens authority.
+    pub fn narrow_to_read_labels(&self, requested: &BTreeSet<Vec<u8>>) -> crate::error::Result<Self> {
+        if requested.is_empty() || requested.iter().any(Vec::is_empty) {
+            return Err(Anomaly::from_code(
+                Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
+                "Member scope narrowing requires non-empty labels",
+            ));
+        }
+        match self {
+            Self::Unrestricted => Ok(Self::Scoped {
+                labels: LabelScope {
+                    read: requested.clone(),
+                    write: BTreeSet::new(),
+                },
+            }),
+            Self::Scoped { labels } => {
+                if requested.is_subset(&labels.read) {
+                    Ok(Self::Scoped {
+                        labels: LabelScope {
+                            read: requested.clone(),
+                            write: BTreeSet::new(),
+                        },
+                    })
+                } else {
+                    Err(Anomaly::from_code(
+                        Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
+                        "Requested member scope exceeds the caller's admitted reader scope",
+                    ))
+                }
+            }
+            Self::PublicOnly => Err(Anomaly::from_code(
+                Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
+                "Public-only caller cannot narrow into governed member labels",
+            )),
+        }
+    }
+
     pub fn for_decision(self) -> DecisionVisibility {
         let writes = match &self {
             Self::Unrestricted => WriteLabels::All,
@@ -347,6 +386,41 @@ mod tests {
         assert!(scope.for_table(false).admits(None));
         assert!(!scope.for_table(true).admits(None));
         assert!(!scope.for_table(true).admits(Some(b"label")));
+    }
+
+    #[test]
+    fn narrow_to_read_labels_only_narrows_and_refuses_widening_or_empty() {
+        let a = b"tenant:a".to_vec();
+        let b = b"tenant:b".to_vec();
+        let c = b"tenant:c".to_vec();
+        let req_a = BTreeSet::from([a.clone()]);
+        let req_ab = BTreeSet::from([a.clone(), b.clone()]);
+        let req_ac = BTreeSet::from([a.clone(), c.clone()]);
+
+        let narrowed_unrestricted = ReaderScope::Unrestricted.narrow_to_read_labels(&req_ab).unwrap();
+        assert_eq!(
+            narrowed_unrestricted,
+            ReaderScope::scoped(LabelScope { read: req_ab.clone(), write: BTreeSet::new() }),
+        );
+
+        let broader = ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([a.clone(), b.clone()]),
+            write: BTreeSet::from([a.clone()]),
+        });
+        let narrowed_scoped = broader.narrow_to_read_labels(&req_a).unwrap();
+        assert_eq!(
+            narrowed_scoped,
+            ReaderScope::scoped(LabelScope { read: req_a.clone(), write: BTreeSet::new() }),
+        );
+
+        for err in [
+            broader.narrow_to_read_labels(&req_ac).unwrap_err(),
+            ReaderScope::PublicOnly.narrow_to_read_labels(&req_a).unwrap_err(),
+            ReaderScope::Unrestricted.narrow_to_read_labels(&BTreeSet::new()).unwrap_err(),
+            ReaderScope::Unrestricted.narrow_to_read_labels(&BTreeSet::from([Vec::new()])).unwrap_err(),
+        ] {
+            assert_eq!(err.code.kind, Kind::Forbidden(ForbiddenKind::OutOfScope));
+        }
     }
 }
 

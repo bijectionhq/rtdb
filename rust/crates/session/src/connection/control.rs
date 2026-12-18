@@ -245,13 +245,16 @@ impl Session {
     /// Opens a checked read like [`Self::query_context_with`] and also returns the basis it pinned, so that a caller can replay that basis later.
     /// `cancellation` must descend from `state().cancellation()`.
     pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
-        self.read_context_with_valid_at(None, cancellation).await
+        self.read_context_with_valid_at(None, None, None, cancellation).await
     }
 
-    /// Opens a checked read with an optional statement default valid-time `AS OF` timestamp and returns its pinned basis.
+    /// Opens a checked read with an optional statement default valid-time `AS OF` timestamp or
+    /// half-open valid-time range and optional member-scope narrowing, returning its pinned basis.
     pub(crate) async fn read_context_with_valid_at(
         &mut self,
         valid_at: Option<rtdb_value::timestamp::Timestamp>,
+        valid_range: Option<rtdb_value::time::Interval>,
+        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
@@ -259,7 +262,9 @@ impl Session {
             let admission = self.state.service
                 .query_admission(self.state.database(), &basis, self.state.application_name(), cancellation)
                 .await?
-                .with_default_valid_time(valid_at)?;
+                .with_default_valid_time(valid_at)?
+                .with_default_valid_time_range(valid_range)?
+                .with_narrowed_reader_scope(member_scope)?;
             let context = admission.open(Default::default())?;
             Ok((basis, context))
         }).await.ok_or_else(cancelled)?

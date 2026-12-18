@@ -550,7 +550,7 @@ impl FlightService for Service {
                         self.describe_stateless(&call, &command.query, &hints).await?.0
                     } else {
                         let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
-                        self.describe(connection, &command.query).await?.0
+                        self.describe(connection, &command.query, &hints).await?.0
                     }
                 }
                 Command::CommandPreparedStatementQuery(command) => {
@@ -559,7 +559,7 @@ impl FlightService for Service {
                         self.describe_prepared_stateless(&call, &prepared.sql, &hints).await?
                     } else {
                         let connection = self.scoped(&call, &prepared.scope).await?;
-                        self.describe_prepared(connection, &prepared.sql).await?
+                        self.describe_prepared(connection, &prepared.sql, &hints).await?
                     }
                 }
                 command => self.metadata_schema(&command)?,

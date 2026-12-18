@@ -13,7 +13,7 @@ use rtdb_budget::memory::MemoryBudget;
 pub use rtdb_session::IidRange;
 use rtdb_session::{PartitionSliceSpec, connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
-use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
+use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tonic::Status;
 
@@ -24,6 +24,10 @@ const INVALID_TICKET_CODE: Code = Code::new(
     "rtdb.flight-sql/invalid-ticket",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+/// Maximum number of comma-separated entries accepted in `x-rtdb-member-scope`.
+pub const MAX_MEMBER_SCOPE_ENTRIES: usize = 256;
+const MAX_MEMBER_SCOPE_LABEL_BYTES: usize = 256;
 
 /// Authenticated disjoint partition slice embedded inside a parallel Flight SQL [`TicketBasis`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +111,8 @@ pub(crate) struct TransactionQuery {
     pub params: Option<Bytes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_scope: Option<BTreeSet<Vec<u8>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,9 +122,13 @@ pub(crate) struct TicketBasis {
     pub snapshot_time: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_range: Option<Interval>,
     pub cut: Cut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partition: Option<PartitionSlice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_scope: Option<BTreeSet<Vec<u8>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader_scope_digest: Option<[u8; 32]>,
 }
@@ -248,13 +258,17 @@ impl Ticket {
             ]
             .into_iter()
             .try_fold(0usize, wire::add)?,
-            Self::Transaction(query) => [
-                text(query.sql.len())?,
-                strings(&query.search_path)?,
-                query.transaction.len(),
-            ]
-            .into_iter()
-            .try_fold(0usize, wire::add)?,
+            Self::Transaction(query) => {
+                let member_scope = member_scope_bound(query.member_scope.as_ref())?;
+                [
+                    text(query.sql.len())?,
+                    strings(&query.search_path)?,
+                    query.transaction.len(),
+                    member_scope,
+                ]
+                .into_iter()
+                .try_fold(0usize, wire::add)?
+            }
             Self::Run(run) | Self::PartitionRun(run) => {
                 let cut = match &run.basis.cut {
                     Cut::Snapshot(token) => text(token.len())?,
@@ -268,6 +282,7 @@ impl Ticket {
                 } else {
                     0
                 };
+                let member_scope = member_scope_bound(run.basis.member_scope.as_ref())?;
                 [
                     text(run.database.len())?,
                     text(run.sql.len())?,
@@ -275,6 +290,7 @@ impl Ticket {
                     text(run.basis.timezone.len())?,
                     cut,
                     partition,
+                    member_scope,
                 ]
                 .into_iter()
                 .try_fold(0usize, wire::add)?
@@ -290,6 +306,7 @@ impl Ticket {
                 if run.basis.partition.is_some() {
                     return Err(invalid_ticket());
                 }
+                validate_run_basis(&run.basis)?;
                 (TAG_RUN, Self::seal_payload(run, binding, &Binding::run_binding())?)
             }
             Self::PartitionRun(run) => {
@@ -298,10 +315,14 @@ impl Ticket {
                 if run.basis.exact_cut().is_none() {
                     return Err(invalid_ticket());
                 }
+                validate_run_basis(&run.basis)?;
                 (TAG_PARTITION_RUN, Self::seal_payload(run, binding, &binding.partition_binding())?)
             }
             Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, binding, &binding.session_binding("flight-ticket-inspect"))?),
-            Self::Transaction(query) => (TAG_TRANSACTION, Self::seal_payload(query, binding, &binding.session_binding("flight-ticket-transaction"))?),
+            Self::Transaction(query) => {
+                validate_transaction_query(query)?;
+                (TAG_TRANSACTION, Self::seal_payload(query, binding, &binding.session_binding("flight-ticket-transaction"))?)
+            }
         };
         let mut out = Vec::with_capacity(1 + body.len());
         out.push(tag);
@@ -331,6 +352,7 @@ impl Ticket {
                     return Err(invalid_ticket());
                 }
                 rtdb_value::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
+                validate_run_basis(&run.basis)?;
                 Ok(Self::Run(run))
             }
             TAG_PARTITION_RUN => {
@@ -342,6 +364,7 @@ impl Ticket {
                 if run.basis.exact_cut().is_none() {
                     return Err(invalid_ticket());
                 }
+                validate_run_basis(&run.basis)?;
                 Ok(Self::PartitionRun(run))
             }
             TAG_INSPECT => {
@@ -355,6 +378,7 @@ impl Ticket {
                 let query = Sealed::<TransactionQuery>::from_bytes(body.to_vec())
                     .open(binding.keyring, &binding.session_binding("flight-ticket-transaction"))
                     .map_err(|_| Status::not_found("unknown query ticket"))?;
+                validate_transaction_query(&query)?;
                 Ok(Self::Transaction(query))
             }
             _ => Err(invalid_ticket()),
@@ -396,29 +420,137 @@ pub fn parse_cut_header(value: &str) -> rtdb_value::error::Result<LogCut> {
     Ok(LogCut::new(db_id, position))
 }
 
-/// Parses an optional `x-rtdb-valid-at` header as a signed decimal `i64` epoch microsecond timestamp.
-pub fn parse_valid_at_header(value: &str) -> rtdb_value::error::Result<Timestamp> {
-    let invalid = || {
-        Anomaly::from_code(
-            crate::errors::INVALID_VALID_AT_HEADER,
-            "x-rtdb-valid-at must be a signed decimal i64 epoch microsecond timestamp",
-        )
-    };
+fn is_valid_member_scope_bytes(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= MAX_MEMBER_SCOPE_LABEL_BYTES
+        && bytes.iter().all(|&b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/' | b'@' | b'+' | b'=')
+        })
+}
+
+fn validate_member_scope_set(labels: &BTreeSet<Vec<u8>>) -> bool {
+    !labels.is_empty()
+        && labels.len() <= MAX_MEMBER_SCOPE_ENTRIES
+        && labels.iter().all(|label| is_valid_member_scope_bytes(label))
+}
+
+fn member_scope_bound(labels: Option<&BTreeSet<Vec<u8>>>) -> Result<usize, Status> {
+    labels.map_or(Ok(0usize), |set| {
+        set.iter().try_fold(8usize, |bytes, label| {
+            wire::add(bytes, wire::add(wire::mul(label.len(), 2)?, 16)?)
+        })
+    })
+}
+
+fn validate_run_basis(basis: &TicketBasis) -> Result<(), Status> {
+    if basis.valid_at.is_some() && basis.valid_range.is_some() {
+        return Err(invalid_ticket());
+    }
+    if let Some(ts) = basis.valid_at
+        && Interval::at(ts).is_err()
+    {
+        return Err(invalid_ticket());
+    }
+    if let Some(labels) = &basis.member_scope {
+        if !validate_member_scope_set(labels) || basis.reader_scope_digest.is_none() {
+            return Err(invalid_ticket());
+        }
+    }
+    Ok(())
+}
+
+fn validate_transaction_query(query: &TransactionQuery) -> Result<(), Status> {
+    if let Some(ts) = query.valid_at
+        && Interval::at(ts).is_err()
+    {
+        return Err(invalid_ticket());
+    }
+    if let Some(labels) = &query.member_scope
+        && !validate_member_scope_set(labels)
+    {
+        return Err(invalid_ticket());
+    }
+    Ok(())
+}
+
+fn parse_signed_micros(value: &str, code: Code, message: &'static str) -> rtdb_value::error::Result<Timestamp> {
+    let invalid = || Anomaly::from_code(code, message);
     let digits = value.strip_prefix('-').unwrap_or(value);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid());
     }
     let micros = value.parse::<i64>().map_err(|_| invalid())?;
-    let ts = Timestamp(micros);
-    rtdb_value::time::Interval::at(ts).map_err(|_| invalid())?;
+    Ok(Timestamp(micros))
+}
+
+/// Parses an optional `x-rtdb-valid-at` header as a signed decimal `i64` epoch microsecond timestamp.
+pub fn parse_valid_at_header(value: &str) -> rtdb_value::error::Result<Timestamp> {
+    let ts = parse_signed_micros(
+        value,
+        crate::errors::INVALID_VALID_AT_HEADER,
+        "x-rtdb-valid-at must be a signed decimal i64 epoch microsecond timestamp",
+    )?;
+    Interval::at(ts).map_err(|_| {
+        Anomaly::from_code(
+            crate::errors::INVALID_VALID_AT_HEADER,
+            "x-rtdb-valid-at must be a signed decimal i64 epoch microsecond timestamp",
+        )
+    })?;
     Ok(ts)
 }
 
+/// Parses an optional `x-rtdb-valid-from` header as a signed decimal `i64` epoch microsecond timestamp.
+pub fn parse_valid_from_header(value: &str) -> rtdb_value::error::Result<Timestamp> {
+    parse_signed_micros(
+        value,
+        crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+        "x-rtdb-valid-from must be a signed decimal i64 epoch microsecond timestamp",
+    )
+}
+
+/// Parses an optional `x-rtdb-valid-to` header as a signed decimal `i64` epoch microsecond timestamp.
+pub fn parse_valid_to_header(value: &str) -> rtdb_value::error::Result<Timestamp> {
+    parse_signed_micros(
+        value,
+        crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+        "x-rtdb-valid-to must be a signed decimal i64 epoch microsecond timestamp",
+    )
+}
+
+/// Parses an optional `x-rtdb-member-scope` header as a non-empty comma-separated list of
+/// valid ASCII place/member scope identifiers, bounded to [`MAX_MEMBER_SCOPE_ENTRIES`].
+pub fn parse_member_scope_header(value: &str) -> rtdb_value::error::Result<BTreeSet<Vec<u8>>> {
+    let invalid = || {
+        Anomaly::from_code(
+            crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+            "x-rtdb-member-scope must be a non-empty comma-separated list of valid member scope identifiers",
+        )
+    };
+    if value.is_empty() {
+        return Err(invalid());
+    }
+    let mut labels = BTreeSet::new();
+    let mut count = 0usize;
+    for segment in value.split(',') {
+        count += 1;
+        if count > MAX_MEMBER_SCOPE_ENTRIES || !is_valid_member_scope_bytes(segment.as_bytes()) {
+            return Err(invalid());
+        }
+        labels.insert(segment.as_bytes().to_vec());
+    }
+    if labels.is_empty() {
+        return Err(invalid());
+    }
+    Ok(labels)
+}
+
 /// Request-scoped read hints extracted from Flight SQL metadata headers on `GetFlightInfo` / `GetSchema`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FlightReadHints {
     pub exact_cut: Option<LogCut>,
     pub valid_at: Option<Timestamp>,
+    pub valid_range: Option<Interval>,
+    pub member_scope: Option<BTreeSet<Vec<u8>>>,
 }
 
 impl FlightReadHints {
@@ -431,7 +563,127 @@ impl FlightReadHints {
             .map(parse_valid_at_header)
             .transpose()
             .map_err(status)?;
-        Ok(Self { exact_cut, valid_at })
+        let valid_from = single_ascii_header(
+            metadata,
+            crate::VALID_FROM_HEADER,
+            crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+        )?
+        .map(parse_valid_from_header)
+        .transpose()
+        .map_err(status)?;
+        let valid_to = single_ascii_header(
+            metadata,
+            crate::VALID_TO_HEADER,
+            crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+        )?
+        .map(parse_valid_to_header)
+        .transpose()
+        .map_err(status)?;
+        let valid_range = if valid_from.is_some() || valid_to.is_some() {
+            if valid_at.is_some() {
+                return Err(status(Anomaly::from_code(
+                    crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+                    "x-rtdb-valid-at cannot be combined with x-rtdb-valid-from or x-rtdb-valid-to",
+                )));
+            }
+            let from = valid_from.unwrap_or(Timestamp::MIN);
+            let to = valid_to.unwrap_or(Timestamp::MAX);
+            let interval = Interval::new(from, to).map_err(|_| {
+                status(Anomaly::from_code(
+                    crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+                    "x-rtdb-valid-from must not exceed x-rtdb-valid-to",
+                ))
+            })?;
+            Some(interval)
+        } else {
+            None
+        };
+        let member_scope = single_ascii_header(
+            metadata,
+            crate::MEMBER_SCOPE_HEADER,
+            crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+        )?
+        .map(parse_member_scope_header)
+        .transpose()
+        .map_err(status)?;
+        Ok(Self {
+            exact_cut,
+            valid_at,
+            valid_range,
+            member_scope,
+        })
+    }
+
+    pub fn reject_for_control(&self) -> Result<(), Status> {
+        if self.exact_cut.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_CUT_HEADER,
+                "x-rtdb-cut only supports read queries",
+            )));
+        }
+        if self.valid_at.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_VALID_AT_HEADER,
+                "x-rtdb-valid-at only supports read queries",
+            )));
+        }
+        if self.valid_range.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+                "x-rtdb-valid-from and x-rtdb-valid-to only support read queries",
+            )));
+        }
+        if self.member_scope.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+                "x-rtdb-member-scope only supports read queries",
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn reject_for_dml(&self) -> Result<(), Status> {
+        if self.exact_cut.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_CUT_HEADER,
+                "x-rtdb-cut cannot be used with DML statements",
+            )));
+        }
+        if self.valid_at.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_VALID_AT_HEADER,
+                "x-rtdb-valid-at cannot be used with DML statements",
+            )));
+        }
+        if self.valid_range.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+                "x-rtdb-valid-from and x-rtdb-valid-to cannot be used with DML statements",
+            )));
+        }
+        if self.member_scope.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+                "x-rtdb-member-scope cannot be used with DML statements",
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn reject_for_transaction(&self) -> Result<(), Status> {
+        if self.exact_cut.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_CUT_HEADER,
+                "x-rtdb-cut cannot be combined with a transaction query",
+            )));
+        }
+        if self.valid_range.is_some() {
+            return Err(status(Anomaly::from_code(
+                crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+                "x-rtdb-valid-from and x-rtdb-valid-to cannot be combined with a transaction query",
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -486,8 +738,10 @@ mod tests {
                 timezone: "Europe/Paris".into(),
                 snapshot_time: Some(Timestamp(-1)),
                 valid_at: None,
+                valid_range: None,
                 cut,
                 partition: None,
+                member_scope: None,
                 reader_scope_digest: None,
             },
             params,
@@ -591,8 +845,10 @@ mod tests {
                     timezone: "UTC".into(),
                     snapshot_time: None,
                     valid_at: Some(Timestamp(1_700_000_000_000_000)),
+                    valid_range: None,
                     cut: Cut::Exact(cut),
                     partition: Some(slice),
+                    member_scope: None,
                     reader_scope_digest: Some(scope_digest),
                 },
                 params: None,
@@ -630,8 +886,10 @@ mod tests {
                 timezone: "UTC".into(),
                 snapshot_time: None,
                 valid_at: None,
+                valid_range: None,
                 cut: Cut::Exact(cut),
                 partition: Some(slice),
+                member_scope: None,
                 reader_scope_digest: Some([0x55; 32]),
             },
             params: None,
@@ -755,5 +1013,191 @@ mod tests {
 
         meta.append(crate::CUT_HEADER, "0123456789abcdef0123456789abcdef:8".parse().unwrap());
         assert_eq!(FlightReadHints::from_metadata(&meta).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn member_scope_and_valid_time_range_headers_parse_strictly_and_reject_invalid_combinations() {
+        let parsed = parse_member_scope_header("tenant:acme,org/team_1,place.a-2@v+1=ok").unwrap();
+        assert_eq!(
+            parsed,
+            BTreeSet::from([
+                b"tenant:acme".to_vec(),
+                b"org/team_1".to_vec(),
+                b"place.a-2@v+1=ok".to_vec(),
+            ]),
+        );
+        // Duplicate entries within one header canonicalize cleanly while raw count stays bounded.
+        assert_eq!(
+            parse_member_scope_header("tenant:a,tenant:a").unwrap(),
+            BTreeSet::from([b"tenant:a".to_vec()]),
+        );
+        // Exactly MAX_MEMBER_SCOPE_ENTRIES succeeds; MAX_MEMBER_SCOPE_ENTRIES + 1 fails.
+        let at_limit = (0..MAX_MEMBER_SCOPE_ENTRIES)
+            .map(|i| format!("p{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(parse_member_scope_header(&at_limit).unwrap().len(), MAX_MEMBER_SCOPE_ENTRIES);
+        let over_limit = (0..=MAX_MEMBER_SCOPE_ENTRIES)
+            .map(|i| format!("p{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            parse_member_scope_header(&over_limit).unwrap_err().code,
+            crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+        );
+        let oversized_label = "a".repeat(MAX_MEMBER_SCOPE_LABEL_BYTES + 1);
+        for bad_scope in [
+            "",
+            ",",
+            "tenant:a,",
+            ",tenant:a",
+            "tenant:a,,tenant:b",
+            " tenant:a",
+            "tenant:a ",
+            "tenant:a, tenant:b",
+            "tenant:*",
+            "tenant a",
+            "tenant;drop",
+            "tenant'a",
+            "tenant\\a",
+            &oversized_label,
+        ] {
+            assert_eq!(
+                parse_member_scope_header(bad_scope).unwrap_err().code,
+                crate::errors::INVALID_MEMBER_SCOPE_HEADER,
+                "expected invalid member scope for {bad_scope:?}",
+            );
+        }
+
+        // Duplicate x-rtdb-member-scope headers are rejected.
+        let mut dup_scope = tonic::metadata::MetadataMap::new();
+        dup_scope.insert(crate::MEMBER_SCOPE_HEADER, "tenant:a".parse().unwrap());
+        dup_scope.append(crate::MEMBER_SCOPE_HEADER, "tenant:b".parse().unwrap());
+        assert_eq!(
+            FlightReadHints::from_metadata(&dup_scope).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        // Valid-time range headers parse strictly, including negative pre-1970 timestamps.
+        assert_eq!(parse_valid_from_header("-1577836800000000").unwrap(), Timestamp(-1_577_836_800_000_000));
+        assert_eq!(parse_valid_to_header("1700000000000000").unwrap(), Timestamp(1_700_000_000_000_000));
+        for bad_ts in ["", "-", "+10", " 10", "10 ", "1.5", "abc", "9223372036854775808", "-9223372036854775809"] {
+            assert_eq!(
+                parse_valid_from_header(bad_ts).unwrap_err().code,
+                crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+            );
+            assert_eq!(
+                parse_valid_to_header(bad_ts).unwrap_err().code,
+                crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
+            );
+        }
+
+        // Full [from, to), half-open [from, MAX), and half-open [MIN, to) windows.
+        let mut meta = tonic::metadata::MetadataMap::new();
+        meta.insert(crate::VALID_FROM_HEADER, "-1000".parse().unwrap());
+        meta.insert(crate::VALID_TO_HEADER, "2000".parse().unwrap());
+        meta.insert(crate::MEMBER_SCOPE_HEADER, "tenant:a,tenant:b".parse().unwrap());
+        let hints = FlightReadHints::from_metadata(&meta).unwrap();
+        assert_eq!(hints.valid_at, None);
+        assert_eq!(hints.valid_range, Some(Interval::from_micros(-1000, 2000).unwrap()));
+        assert_eq!(
+            hints.member_scope,
+            Some(BTreeSet::from([b"tenant:a".to_vec(), b"tenant:b".to_vec()])),
+        );
+        assert_eq!(hints.reject_for_transaction().unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(hints.reject_for_dml().unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(hints.reject_for_control().unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut from_only = tonic::metadata::MetadataMap::new();
+        from_only.insert(crate::VALID_FROM_HEADER, "500".parse().unwrap());
+        assert_eq!(
+            FlightReadHints::from_metadata(&from_only).unwrap().valid_range,
+            Some(Interval::new(Timestamp(500), Timestamp::MAX).unwrap()),
+        );
+
+        let mut to_only = tonic::metadata::MetadataMap::new();
+        to_only.insert(crate::VALID_TO_HEADER, "500".parse().unwrap());
+        assert_eq!(
+            FlightReadHints::from_metadata(&to_only).unwrap().valid_range,
+            Some(Interval::new(Timestamp::MIN, Timestamp(500)).unwrap()),
+        );
+
+        // Inverted range (valid_from > valid_to) is refused with InvalidArgument.
+        let mut inverted = tonic::metadata::MetadataMap::new();
+        inverted.insert(crate::VALID_FROM_HEADER, "2000".parse().unwrap());
+        inverted.insert(crate::VALID_TO_HEADER, "1000".parse().unwrap());
+        assert_eq!(
+            FlightReadHints::from_metadata(&inverted).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        // Combining x-rtdb-valid-at with x-rtdb-valid-from or x-rtdb-valid-to is refused.
+        for pair in [
+            vec![(crate::VALID_AT_HEADER, "100"), (crate::VALID_FROM_HEADER, "50")],
+            vec![(crate::VALID_AT_HEADER, "100"), (crate::VALID_TO_HEADER, "150")],
+            vec![
+                (crate::VALID_AT_HEADER, "100"),
+                (crate::VALID_FROM_HEADER, "50"),
+                (crate::VALID_TO_HEADER, "150"),
+            ],
+        ] {
+            let mut conflict = tonic::metadata::MetadataMap::new();
+            for (k, v) in pair {
+                conflict.insert(k, v.parse().unwrap());
+            }
+            assert_eq!(
+                FlightReadHints::from_metadata(&conflict).unwrap_err().code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        // Duplicate x-rtdb-valid-from / x-rtdb-valid-to headers are refused.
+        let mut dup_from = tonic::metadata::MetadataMap::new();
+        dup_from.insert(crate::VALID_FROM_HEADER, "10".parse().unwrap());
+        dup_from.append(crate::VALID_FROM_HEADER, "20".parse().unwrap());
+        assert_eq!(
+            FlightReadHints::from_metadata(&dup_from).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
+    }
+
+    #[test]
+    fn ticket_encode_rejects_conflicting_valid_time_or_uncommitted_member_scope() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x44; 32]));
+        let signer = principal_binding("s1", CallerOwner::Anonymous, [0x11; 32], &ring);
+        let cut = LogCut::new([0x0c; 16], 10);
+        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32]).unwrap()[0];
+
+        let mut conflict = QueryRun {
+            database: "analytics".into(),
+            sql: "SELECT * FROM events".into(),
+            search_path: vec!["public".into()],
+            basis: TicketBasis {
+                current_time: Instant::new(10, 0).unwrap(),
+                timezone: "UTC".into(),
+                snapshot_time: None,
+                valid_at: Some(Timestamp(100)),
+                valid_range: Some(Interval::from_micros(50, 150).unwrap()),
+                cut: Cut::Exact(cut),
+                partition: Some(slice),
+                member_scope: None,
+                reader_scope_digest: Some([0x55; 32]),
+            },
+            params: None,
+        };
+        assert_eq!(
+            Ticket::PartitionRun(conflict.clone()).encode(&signer, &memory).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        // Carrying member_scope without committing reader_scope_digest is refused.
+        conflict.basis.valid_at = None;
+        conflict.basis.member_scope = Some(BTreeSet::from([b"tenant:a".to_vec()]));
+        conflict.basis.reader_scope_digest = None;
+        assert_eq!(
+            Ticket::PartitionRun(conflict).encode(&signer, &memory).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
     }
 }

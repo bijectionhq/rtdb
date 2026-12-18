@@ -1199,9 +1199,13 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         database: &str,
         principal: &rtdb_auth::Principal,
         cut: Option<rtdb_value::coord::Cut>,
+        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_session::OpenedStatelessRead> {
-        let grant = self.admit_database(database, principal, cancellation).await?;
+        let mut grant = self.admit_database(database, principal, cancellation).await?;
+        if let Some(requested) = member_scope {
+            grant.reader_scope = grant.reader_scope.narrow_to_read_labels(requested)?;
+        }
         let (reader, read) = cancellation
             .run_until_cancelled(self.opener.open_at_basis(
                 grant.database_id,
