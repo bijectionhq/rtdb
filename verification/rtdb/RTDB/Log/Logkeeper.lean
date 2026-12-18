@@ -123,6 +123,48 @@ theorem page_records [DecidableEq K]
   simpa [Page.records, VerifiedPage.page, VerifiedPage.view, view] using
     (page_record_committed injective reachable response i rightBound).1
 
+/-- A single writer fact at the end of a group covers interior records of
+that segment. Each member that accepted the end accepted those positions
+too. The lower bound excludes positions belonging to an earlier segment. -/
+theorem acknowledged_range_survives
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    {tenure : WriterFaithfulTenure before} {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
+    {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
+    history later p = sent p := by
+  obtain ⟨_, installed⟩ := ack.installed injective
+  obtain ⟨gen, present, votes, quorum, accepted⟩ := ack.committed injective
+  have committed : Committed before op.seg p :=
+    ⟨gen, present, votes, quorum, fun k member vote =>
+      Nat.le_trans covered (accepted k member vote)⟩
+  have positive : 0 < p := Nat.le_trans
+    (_root_.Logkeeper.Ideal.Export.gen_base_pos ack.trace.reachable ack.hasGen) localSlot
+  have kept := effective_is_history injective ack.trace.reachable installed committed positive run unlost
+  exact kept.trans (ack.content_unique injective digest p positive covered).symm
+
+/-- A retained successor page can overlap only part of the acknowledged group.
+The offset is relative to that page, even after the writer changes. -/
+theorem acknowledged_range_on_successor_page
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    {tenure : WriterFaithfulTenure before} {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
+    (response : VerifiedPage H d0 later) {floor : Nat} (retained : floor ≤ response.after)
+    (i : Nat) (inside : i < response.records.length)
+    (localSlot : ack.gen.base ≤ response.after + i + 1)
+    (covered : response.after + i + 1 ≤ op.pos) :
+    (response.page retained).records[i]? = some (sent (response.after + i + 1)) := by
+  have reached := run.reachable ack.trace.reachable
+  have kept := acknowledged_range_survives injective ack digest run unlost localSlot covered
+  have returned := (page_record_committed injective reached response i inside).1
+  rw [page_records injective reached response retained, List.getElem?_eq_getElem inside]
+  exact congrArg some (returned.symm.trans kept)
+
 /-- A later verified page covering an acknowledged operation returns the record
 from the submitted prefix, even if a different writer now owns the head.
 The operation fixes the digest and the original segment. A declared loss of
@@ -137,15 +179,63 @@ theorem acknowledged_record_on_successor_page
     (response : VerifiedPage H d0 later) {floor : Nat} (retained : floor ≤ response.after)
     (i : Nat) (inside : i < response.records.length) (slot : response.after + i + 1 = op.pos) :
     (response.page retained).records[i]? = some (sent op.pos) := by
-  have reached := run.reachable ack.trace.reachable
-  obtain ⟨_, installed⟩ := ack.installed injective
-  have kept := effective_is_history injective ack.trace.reachable installed
-    (ack.committed injective) ack.pos_pos run unlost
-  have returned := (page_record_committed injective reached response i inside).1
-  rw [slot] at returned
-  have same := ack.content_unique injective digest op.pos ack.pos_pos (Nat.le_refl _)
-  rw [page_records injective reached response retained, List.getElem?_eq_getElem inside]
-  exact congrArg some (returned.symm.trans (kept.trans same.symm))
+  have readback := acknowledged_range_on_successor_page injective ack digest run unlost
+    response retained i inside (by rw [slot]; exact ack.inRange) (Nat.le_of_eq slot)
+  rw [slot] at readback
+  exact readback
+
+open _root_.Logkeeper.DurableTime (Answer ClockBounds DurableAt OnlineBounds holds)
+open _root_.Logkeeper.Composition (FreshPostSyncRound effective_append_durable_round)
+open _root_.Logkeeper.Ideal.Export (export_ideal_faithful)
+
+/-- The *same* instant works for the entire acknowledged interval. The clock
+round can come from the successor. The storage quorum and the operation
+digest at every position still come from the original segment. -/
+theorem acknowledged_range_before_cutoff
+    (injective : ChainInjective H) {before : Sys Nat W R X}
+    {tenure : WriterFaithfulTenure before} {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    {members : List Nat} {answers : List Answer} {nonce f elapsed : Nat}
+    {signedAt : Answer → Int} {bad : Nat → Bool} {policy : ClockBounds}
+    {origin finished cutoff : Int} {bounds : OnlineBounds}
+    (round : FreshPostSyncRound (stepTime fact.time) members answers nonce f elapsed
+      signedAt bad policy origin finished bounds)
+    (early : bounds.latestBeginUs < cutoff) (segOf : Nat → Nat) :
+    ack.gen.members.Nodup ∧
+    (∃ w, w < cutoff ∧ ∀ p, ack.gen.base ≤ p → p ≤ op.pos →
+      DurableAt ack.gen.members (ack.opSyncedAt ⟨op.seg, p, chainTo H d0 sent p⟩)
+        (ack.gen.members.length / 2 + 1) w) ∧
+    (∀ later, Steps H d0 before later → later.lost op.seg = none →
+      ∀ p, ack.gen.base ≤ p → p ≤ op.pos → history later p = sent p) ∧
+    (∀ other, chainTo H d0 other op.pos = op.chainDigest → Agree other sent op.pos) ∧
+    (export_ideal_faithful injective ack.trace.reachable tenure segOf).effective
+      (tenure.writerKey ack.gen.writer) ack.tenure op.pos ∧
+    bounds.policyFloor = policy ∧ bounds.bounds.Covers policy ∧
+    (∀ a ∈ answers, bounds.bounds.Covers a.bounds) := by
+  obtain ⟨distinct, ⟨w, lt, durable⟩, _, unique, effective, floorEq, covers, signed⟩ :=
+    effective_append_durable_round injective ack round early segOf
+  have same := unique sent digest
+  refine ⟨distinct, ⟨w, lt, ?_⟩,
+    fun _ run unlost _ lower upper =>
+      acknowledged_range_survives injective ack digest run unlost lower upper,
+    fun other eq => (unique other eq).trans same.symm, effective, floorEq, covers, signed⟩
+  intro p lower upper
+  rw [chainTo_congr H d0 (same.mono upper)]
+  refine Nat.le_trans durable (List.countP_mono_left ?_)
+  intro k _ held
+  unfold holds at held ⊢
+  cases last : ack.opSyncedAt op k with
+  | none => simp [last] at held
+  | some t =>
+    have byTime : t ≤ w := by simpa [last] using held
+    have lastSync : ack.opSyncedAt ⟨op.seg, op.pos, chainTo H d0 (before.log op.seg) op.pos⟩ k =
+        some t := by
+      rw [← ack.digestMatches]
+      exact last
+    obtain ⟨u, synced, earlier⟩ := ack.sync_monotone injective lower upper lastSync
+    simp [synced, Int.le_trans earlier byTime]
 
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)

@@ -1117,3 +1117,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   In `verification/rtdb` run `lake build RTDB.Log.Logkeeper RTDB.Log.LogkeeperControls RTDB.System.Multi.Logkeeper` at the pinned Logkeeper revision during the authorized proof pass.
   The page result assumes an operation binding, an injective chain, a covering verified page and no declared loss of the original segment.
   Connecting the production acknowledgement path to that binding and discharging the remaining P8-11 obligations are still pending.
+- fix(proof): cover an acknowledged segment range through successor readback (P8-11).
+  For the authorized proof pass run `cd verification/rtdb && lake build RTDB.Log.Logkeeper RTDB.Log.LogkeeperControls RTDB.System.Multi.Logkeeper`.
+  The abstract result needs the end binding, the submitted chain digest, a fresh post-sync round for time and a non-lost continuation for reads.
+  Constructing the binding from the actual checked Rust group and obtaining a page remain separate obligations.

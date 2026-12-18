@@ -33,6 +33,32 @@ theorem one_member_cannot_supply_the_read_quorum :
   unfold Quorum
   decide
 
+/-- The two groups agree at the first and last position. Substituting
+the middle record still changes the end digest used for readback. -/
+theorem matching_end_record_cannot_hide_a_changed_interior :
+    let sent : Nat → Nat := fun p => p
+    let changed : Nat → Nat := fun p => if p = 2 then 9 else p
+    sent 1 = changed 1 ∧ sent 3 = changed 3 ∧
+      chainTo chain [] sent 3 ≠ chainTo chain [] changed 3 := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro same
+  have interior := agree_of_chainTo chain_injective [] same 2 (by decide) (by decide)
+  exact (show (2 : Nat) ≠ 9 by decide) interior
+
+private def syncedAtCutoff (k : Nat) : Option Int :=
+  if k = 0 then some 249 else if k = 1 then some 250 else none
+
+/-- Two votes at the cutoff do not supply a quorum strictly before it. -/
+theorem quorum_at_cutoff_is_too_late :
+    _root_.Logkeeper.DurableTime.DurableAt genesis.members syncedAtCutoff 2 250 ∧
+      ¬ ∃ w, w < 250 ∧ _root_.Logkeeper.DurableTime.DurableAt genesis.members syncedAtCutoff 2 w := by
+  refine ⟨by unfold _root_.Logkeeper.DurableTime.DurableAt; decide, ?_⟩
+  rintro ⟨w, early, durable⟩
+  have late : ¬ _root_.Logkeeper.DurableTime.DurableAt genesis.members syncedAtCutoff 2 249 := by
+    unfold _root_.Logkeeper.DurableTime.DurableAt
+    decide
+  exact late (_root_.Logkeeper.DurableTime.durable_mono (show w ≤ 249 by omega) durable)
+
 theorem committed_position_survives_port_projection :
     ∃ (s : Sys Nat Unit Nat Nat) (reached : Reachable chain [] s)
       (response : VerifiedPage chain [] s)
