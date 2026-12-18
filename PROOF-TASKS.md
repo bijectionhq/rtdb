@@ -3465,6 +3465,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-09-idle-reclamation-progress Control deletes expired bounded receipt births and pool receipts behind monotone keeper floors with tenure-fenced CAS and bounded idle-cell progress
 
 - status: todo
+- Phase 13 source assessment (unverified). The reserved cursor, dispatched source and completed probe are separate events.
+  Quiet maintenance must revisit reached rewrites even without a new witness.
+  Cleanup can use an existing covered floor, while witness progress still needs useful visits under churn.
 - Phase 12 source assessment (unverified). A partial probe window reserves its cursor before dispatch and DrainOnly permits cleanup under a durable floor.
   Recurrent reservation without useful dispatch and completion is insufficient.
 - Phase 11 source assessment. Conditional. records/receipt_clock.rs serializes pool policy with expiry decisions. Control rotates after failed probes. ReceiptRace monotonicity alone gives neither first contact nor progress. Rank observation requires stable authority and successful writes.
@@ -3591,6 +3594,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-02-shared-mutation-settlement Unified register write, conditional delete, WriteId identity, and send-doubt settlement via logkeeper-law
 
 - status: todo
+- Phase 13 source assessment (unverified). SwapIntent seals the generation across retries.
+  CloseThrough excludes a delayed conditional write and every fresh base through that generation.
+  An unknown past landing still requires regional settlement, image inspection and a witnessed reader wait.
+  A missing closure or reader record leaves debt.
 - Phase 12 source assessment (unverified). Fork authorization consumes a recorded allocation by exact operation.
   This relies on unique issuance and conditional storage ordering, including after an unknown write.
 - Phase 11 source assessment. Conditional. store/src/register.rs settles PreparedWrite and delete through settle_tagged_mutation and its delete counterpart. Identity and read-back rely on X-1 and X-2, including ABA exclusion. Provider cancellation has separate custody obligations.
@@ -3903,6 +3910,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-08-provider-settlement Operation- and content-bound provider settlement, GCS expired-session recovery (F13-P7-10), durable cancellation, and normalized abort across S3, Azure, GCS, FS, and Memory
 
 - status: todo
+- Phase 13 source assessment (unverified). Cancellation and exact late completion compete for the attached operation.
+  Equal bytes from a sibling provide no release evidence.
+  An unattached empty allocation still needs provider cleanup.
 - Phase 12 source assessment (unverified). Fork staging v8 separates recorded allocation from transfer authority.
   Draining reserves a cursor before the bounded provider call.
   A lost empty allocation before durable recording still needs provider cleanup.
@@ -4133,7 +4143,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Phase 13 source assessment (unverified).
   The same checked Home basis indexes the opener, owner projections, verified pages and historical JournalPrefix.
   JournalPrefix.mapped traces a retained transaction to an actual physical history slot under chain injectivity.
-  Historical writer turns supply serialized admission.
+  Historical writer turns supply serialized admission, including the original sample that a native receipt need not encode.
+  serialized_install folds selected writes between their actual neighbors and excludes a second contribution for that slot.
+  StreamBasis.tail_coverage relates physical upload claims to the projected version at collection.
   Opening fidelity, authenticated basis selection, and concrete Rust refinement remain external to this induction.
 - Phase 12 source assessment (unverified). Logkeeper b90a8560 checks the signed response vector before repair.
   JournalPrefix requires ordered events from verified pages and transactionDecoder uses the same projection.
