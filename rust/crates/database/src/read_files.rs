@@ -34,6 +34,11 @@ impl ReadBudget {
         self.0.charge(bytes)
     }
 
+    /// A separate reservation for projected values held alongside this scan.
+    pub fn projection(&self) -> Result<Self> {
+        Admission::typed_read(self.0.reservation().budget()).map(Self)
+    }
+
     pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
 }
 

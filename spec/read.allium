@@ -1081,6 +1081,7 @@ entity TypedChangeFeed {
     -- Unknown names, duplicate names and combined keys-only and column requests are invalid.
     -- A shared storage scan retains predicate inputs and requested cells under its table and reader scope.
     -- A full obligation requires all cells in that scan but never widens another delivery.
+    -- The hosted decoder applies the scan demand before admitting and copying virtual backfills of older images.
     -- Matching, visibility, erasure, expiry and valid-time slicing precede each interest's image projection.
     -- A projected put with a predecessor slice known to be masked under this admission refuses IncompleteHistory.
     -- A masked delete retains its ordinary erased-address rules.

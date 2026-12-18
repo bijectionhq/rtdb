@@ -138,7 +138,7 @@ async fn project_change_window<A>(
             read.interests.scan_columns(name, scope, &tables[name].def)?
         };
         let request = AdapterChangesRequest {
-            columns,
+            columns: columns.clone(),
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
         };
@@ -164,8 +164,7 @@ async fn project_change_window<A>(
                 seen = seen.min(table_seen);
                 frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
                 times.extend(table_times);
-                touched.push((name, scope, keyed, touches, markers));
-                touch_memory.push(memory);
+                touched.push((name, scope, keyed, columns, touches, markers, memory));
             }
         }
     }
@@ -188,7 +187,8 @@ async fn project_change_window<A>(
                 .transpose().map_err(|_| incomplete())?,
         })
     };
-    for (name, scope, keyed, touches, markers) in touched {
+    for (name, scope, keyed, columns, touches, markers, memory) in touched {
+        let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
         let def = &tables[name];
         for touch in touches {
             if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
@@ -197,22 +197,32 @@ async fn project_change_window<A>(
                 continue;
             }
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
-            let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map(Arc::new).map_err(|_| incomplete());
-            let row_change = |action| {
-                let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
+            let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
+                rtdb_tx::typed::cells::projected_row(def, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
+                    .map(Arc::new).map_err(|error| {
+                        if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
+                            crate::protocol::lifecycle::refusal(&error)
+                        } else { incomplete() }
+                    })
+            };
+            let row_change = |action, budget: &mut rtdb_database::read_files::ReadBudget| {
+                let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells, budget)).collect::<Outcome<Vec<_>>>()?;
                 Ok::<_, Reason>(HostedChange::Row(RowChange {
                     table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
                 }))
             };
             let change = match &touch.change {
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
-                AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress)?,
+                AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress, &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
-                AdapterChange::Put { cells, valid } => row_change(ChangeAction::Put(into_row(*valid, cells)?))?,
-                AdapterChange::Delete => row_change(ChangeAction::Delete)?,
-                AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased)?,
+                AdapterChange::Put { cells, valid } => {
+                    let after = into_row(*valid, cells, &mut defaults)?;
+                    row_change(ChangeAction::Put(after), &mut defaults)?
+                }
+                AdapterChange::Delete => row_change(ChangeAction::Delete, &mut defaults)?,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased, &mut defaults)?,
             };
             let transition_cut = touch.transition_cut.filter(|cut| {
                 cut.database == database && cut.position() == touch.at && touch.visible && !touch.masked_before
@@ -258,6 +268,7 @@ async fn project_change_window<A>(
                 }
             }
         }
+        touch_memory.push((memory, defaults));
         for marker in markers {
             let at = marker.position.at.0;
             let key = marker.position.key;

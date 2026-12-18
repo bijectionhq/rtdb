@@ -996,6 +996,10 @@ The typed change feed uses the same predecessor-image fold and interest projecti
 The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes and SealedChanges.
 The decoder concatenates streams in encounter order within each table and binds each page-relative index to the requested image shape, place and id.
 Full images retain sparse null semantics and stay separate from projections even when every column was requested.
+A hosted scan carries its table and scope's union of filter and requested fields through stored cell decoding.
+The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.
+An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
+A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.
 

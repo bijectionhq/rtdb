@@ -164,11 +164,20 @@ pub(crate) fn attached_units(cells: &StructFields<Stored>, table: &TableName) ->
 /// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
 /// column the version predates reads its backfill, and every other column the version's own cell.
 pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+    projected_row(defined, key, valid, cells, None, |_| Ok(()))
+}
+
+/// Decode a change scan's retained cells. Apply the same demand to virtual
+/// defaults, whose payload was absent from the stored document's charge.
+pub fn projected_row(
+    defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>,
+    columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
+) -> Result<Row> {
     let place = match cells.get(PLACE) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
     read_row(defined, key, valid, place,
         || attached_units(cells, &defined.def.table),
         || expiry(cells),
-        written_position(cells),
+        written_position(cells), columns, admit_default,
         |name, ty| cells.get(name).map_or(Ok(Value::Null), |cell| value(ty, cell)),
     )
 }
@@ -181,16 +190,17 @@ pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<
         event_binary(event, PLACE),
         || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
         || columnar::event_expiry(event),
-        event_written_position(event),
+        event_written_position(event), None, |_| Ok(()),
         |name, ty| columnar::event_column_value(event, name, ty),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_row(
     defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>,
     units: impl FnOnce() -> Result<BTreeSet<Vec<u8>>>,
     expires: impl FnOnce() -> Result<Option<i64>>,
-    written: Option<u64>,
+    written: Option<u64>, selected: Option<&BTreeSet<String>>, mut admit_default: impl FnMut(u64) -> Result<()>,
     value: impl Fn(&str, &ColumnType) -> Result<Value>,
 ) -> Result<Row> {
     let def = &defined.def;
@@ -207,8 +217,11 @@ fn read_row(
     };
     let mut columns = BTreeMap::new();
     for column in &def.columns {
+        if selected.is_some_and(|names| !names.contains(&column.name)) { continue; }
         let cell = if defined.predates(&column.name, written) {
-            column.backfill.clone().unwrap_or(Value::Null)
+            let Some(default) = column.backfill.as_ref().filter(|value| !value.is_null()) else { continue };
+            admit_default(rtdb_typed::workspace::checked_field_bytes(&column.name, default)?)?;
+            default.clone()
         } else {
             value(&column.name, &column.ty)?
         };
@@ -424,6 +437,36 @@ mod tests {
     fn read(defined: &Defined, stored: &StructFields<Stored>) -> BTreeMap<String, Value> {
         let key = rtdb_value::place::row_key(b"p", b"k");
         self::row(defined, &key, interval(&defined.def, ValidTime { from: 10, to: None }).unwrap(), stored).unwrap().columns
+    }
+
+    #[test]
+    fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
+        use rtdb_typed::{read::Admission, workspace::{Workspace, checked_field_bytes}};
+        let mut defined = backfilled();
+        let key = rtdb_value::place::row_key(b"p", b"k");
+        let selected = BTreeSet::from(["owner".to_owned(), "count".to_owned()]);
+        let prior = written_at(4, BTreeMap::from([("owner".into(), Value::Id(b"seller".to_vec()))]));
+        let expected = checked_field_bytes("count", &Value::Int64(7)).unwrap();
+        defined.added.insert("notes".into(), 5);
+        for width in [1, 1 << 18] {
+            defined.def.columns.push(ColumnDef {
+                name: "notes".into(), ty: ColumnType::Utf8, nullable: false,
+                backfill: Some(Value::Utf8("x".repeat(width))),
+            });
+            let mut budget = Workspace::new(expected);
+            let image = projected_row(&defined, &key, Interval::ALL, &prior, Some(&selected), |n| budget.charge(n)).unwrap();
+            assert_eq!(budget.peak(), expected);
+            assert_eq!(image.columns, BTreeMap::from([
+                ("count".into(), Value::Int64(7)), ("owner".into(), Value::Id(b"seller".to_vec())),
+            ]));
+            let mut budget = Workspace::new(expected);
+            assert!(projected_row(&defined, &key, Interval::ALL, &prior, None, |n| budget.charge(n)).is_err());
+            assert_eq!(read(&defined, &prior)["notes"], Value::Utf8("x".repeat(width)));
+            let current = written_at(5, BTreeMap::new());
+            let sparse = projected_row(&defined, &key, Interval::ALL, &current, Some(&selected), |_| panic!()).unwrap();
+            assert!(sparse.columns.is_empty());
+            defined.def.columns.pop();
+        }
     }
 
     #[test]
