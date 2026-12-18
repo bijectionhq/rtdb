@@ -26,10 +26,7 @@
 //! every cut. Any error poisons the operator so half-applied state is never
 //! served.
 
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     model::{MAX_DECIMAL_PRECISION, Value},
@@ -38,13 +35,13 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, MAX_JOIN_KEYS, Mode},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, TupleColumn},
-        tuple_expr::{ScalarError, ScalarExpr, compare_values},
+        tuple_expr::{GroupKey, RelationValue, ScalarError, ScalarExpr},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
 };
 
-use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, Side, consolidate_entry};
+use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, Side, checked_add_u64, consolidate_entry};
 
 static NULL: Value = Value::Null;
 
@@ -54,31 +51,9 @@ pub const MAX_MAINTAINED_INTERMEDIATE_DEPTH: usize = 4;
 /// Maximum branches in one maintained `UnionAll` intermediate.
 pub const MAX_MAINTAINED_UNION_BRANCHES: usize = 8;
 
-/// Wrapper comparing [`Value`] under the relation IR's total order
-/// ([`compare_values`]: numerical cross-scale decimals, binary64 float order,
-/// null lowest) so `Min`/`Max` in [`Groups`] match `JoinReduction`.
-#[derive(Clone, Debug)]
-struct OrderedValue(Value);
-
-impl PartialEq for OrderedValue {
-    fn eq(&self, other: &Self) -> bool {
-        compare_values(&self.0, &other.0).is_eq()
-    }
-}
-
-impl Eq for OrderedValue {}
-
-impl PartialOrd for OrderedValue {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for OrderedValue {
-    fn cmp(&self, other: &Self) -> Ordering {
-        compare_values(&self.0, &other.0)
-    }
-}
+/// Default maximum distinct non-null entries retained across all `CountDistinct`
+/// accumulators of one maintained relation view before refusing [`Refusal::DistinctBound`].
+pub const MAX_MAINTAINED_DISTINCT_VALUES: usize = 65_536;
 
 /// Whether join keys use standard SQL null non-matching or null-safe equality.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,13 +68,14 @@ pub enum JoinKeyMode {
 }
 
 /// One equality key pair connecting a left scalar expression over earlier
-/// relations (`0..=step_idx`) to the newly joined relation's field.
+/// relations (`0..=step_idx`) to a right scalar expression over the newly
+/// joined relation (`step_idx + 1`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinKeyPair {
     /// Expression evaluated over earlier relations (`0` is base; `n` is introduced by step `n - 1`).
     pub left: ScalarExpr<TupleColumn>,
-    /// Field name read from the newly joined right relation (`step_idx + 1`).
-    pub right_field: String,
+    /// Expression evaluated over the newly joined right relation (`step_idx + 1`).
+    pub right: ScalarExpr<String>,
 }
 
 impl JoinKeyPair {
@@ -114,7 +90,20 @@ impl JoinKeyPair {
                 relation: left_relation,
                 field: left_field.into(),
             }),
-            right_field: right_field.into(),
+            right: ScalarExpr::Column(right_field.into()),
+        }
+    }
+
+    /// General equality key pair `left_expr = right_expr`.
+    pub fn expr(left: ScalarExpr<TupleColumn>, right: ScalarExpr<String>) -> Self {
+        Self { left, right }
+    }
+
+    /// Plain right column name when `right` is a direct column reference.
+    pub fn right_column(&self) -> Option<&str> {
+        match &self.right {
+            ScalarExpr::Column(field) => Some(field.as_str()),
+            _ => None,
         }
     }
 }
@@ -130,6 +119,13 @@ pub struct JoinStepSpec {
     /// flattening `a LEFT JOIN (b LEFT JOIN_exact c)` so an absent `b`
     /// produces `None` instead of fabricating a null-safe match.
     pub require_present: Option<usize>,
+    /// Optional cross-side match predicate tested on `(left_tuple, candidate_right)`
+    /// BEFORE deciding `Inner`/`Left`/`Semi`/`Anti` matching. May reference the
+    /// candidate right relation (`step_idx + 1`) even for `Semi` and `Anti` joins.
+    pub on_predicate: Option<TuplePredicate<TupleColumn>>,
+    /// Bounded non-equi join (`keys` must be empty). Every present left tuple
+    /// probes every right row under `on_predicate` (or cross product if `None`).
+    pub non_equi: bool,
 }
 
 /// One grouped measure maintained over the joined tuple stream.
@@ -137,7 +133,11 @@ pub struct JoinStepSpec {
 pub enum RelationMeasure {
     Count,
     CountField(ScalarExpr<TupleColumn>),
-    /// Exact sum over Int64, Float64, or uniform-scale Decimal expressions.
+    /// Distinct non-null value count under [`RelationValue`] total order
+    /// (cross-scale decimal equality, binary64 float order), bounded by
+    /// `RelationSpec::distinct_limit` and `RelationSpec::max_bytes`.
+    CountDistinct(ScalarExpr<TupleColumn>),
+    /// Exact sum over Int64, Float64, or exact widening Decimal expressions.
     Sum(ScalarExpr<TupleColumn>),
     /// Exact floating-point sum (`Float64` or `Null`).
     FloatSum(ScalarExpr<TupleColumn>),
@@ -152,6 +152,7 @@ impl RelationMeasure {
     fn reduction(&self) -> Reduction {
         match self {
             Self::Count | Self::CountField(_) => Reduction::Count,
+            Self::CountDistinct(_) => Reduction::CountDistinct,
             Self::Sum(_) | Self::FloatSum(_) => Reduction::Sum,
             Self::DecimalSum { scale, .. } => Reduction::DecimalSum(*scale),
             Self::Average(_) => Reduction::Average,
@@ -164,6 +165,7 @@ impl RelationMeasure {
         match self {
             Self::Count => None,
             Self::CountField(expr)
+            | Self::CountDistinct(expr)
             | Self::Sum(expr)
             | Self::FloatSum(expr)
             | Self::DecimalSum { expr, .. }
@@ -175,7 +177,7 @@ impl RelationMeasure {
 }
 
 /// Declarative specification of a natively maintained grouped relation over
-/// `0..=MAX_RELATIONSHIPS` equality joins.
+/// `0..=MAX_RELATIONSHIPS` equality or bounded non-equi joins.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelationSpec {
     /// Join steps `0..steps.len()`, introducing relations `1..=steps.len()`.
@@ -190,6 +192,9 @@ pub struct RelationSpec {
     pub empty_global: bool,
     /// Maximum number of live groups admitted (`>= 1`).
     pub group_limit: usize,
+    /// Maximum distinct value entries admitted across all `CountDistinct`
+    /// accumulators of this view (`>= 1`).
+    pub distinct_limit: usize,
     /// Maximum retained and transient fanout bytes admitted.
     pub max_bytes: u64,
 }
@@ -292,6 +297,9 @@ impl ComposedTuple {
         {
             return Ok(None);
         }
+        if step.non_equi {
+            return Ok(Some(JoinKey(vec![Value::Bool(true)])));
+        }
         let mut values = Vec::with_capacity(step.keys.len());
         for pair in &step.keys {
             let value = pair
@@ -308,21 +316,19 @@ impl ComposedTuple {
 }
 
 fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Result<Option<JoinKey>, Refusal> {
+    if step.non_equi {
+        return Ok(Some(JoinKey(vec![Value::Bool(true)])));
+    }
+    let read = |name: &String| row.get(name).unwrap_or(&NULL);
     let mut values = Vec::with_capacity(step.keys.len());
     for pair in &step.keys {
-        let value = row.get(&pair.right_field).unwrap_or(&NULL);
+        let value = pair.right.eval(&read).map_err(scalar_error_to_refusal)?;
         if step.key_mode == JoinKeyMode::Standard && value.is_null() {
             return Ok(None);
         }
-        values.push(value.clone());
+        values.push(value);
     }
     JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
-}
-
-fn value_vec_bytes(values: &[Value]) -> u64 {
-    values.iter().fold(std::mem::size_of::<Vec<Value>>() as u64, |acc, v| {
-        acc.saturating_add(v.held_bytes() as u64)
-    })
 }
 
 fn joined_row_bytes(row: &JoinedRow) -> u64 {
@@ -335,6 +341,31 @@ fn composed_tuple_bytes(tuple: &ComposedTuple) -> u64 {
         let row_bytes = slot.as_ref().map_or(0, |row| fields_bytes(row) as u64);
         acc.saturating_add(slot_bytes).saturating_add(row_bytes)
     })
+}
+
+fn checked_composed_tuple_bytes(tuple: &ComposedTuple) -> Result<u64, Refusal> {
+    let mut bytes = u64::try_from(std::mem::size_of::<ComposedTuple>()).map_err(|_| Refusal::Overflow)?;
+    let slot_bytes = u64::try_from(std::mem::size_of::<Option<JoinedRow>>()).map_err(|_| Refusal::Overflow)?;
+    for slot in &tuple.relations {
+        bytes = checked_add_u64(bytes, slot_bytes)?;
+        if let Some(row) = slot {
+            let row_bytes = u64::try_from(fields_bytes(row)).map_err(|_| Refusal::Overflow)?;
+            bytes = checked_add_u64(bytes, row_bytes)?;
+        }
+    }
+    Ok(bytes)
+}
+
+fn checked_join_key_bytes(key: &JoinKey) -> Result<u64, Refusal> {
+    u64::try_from(key.held_bytes()).map_err(|_| Refusal::Overflow)
+}
+
+fn checked_group_key_bytes(key: &GroupKey) -> Result<u64, Refusal> {
+    key.checked_held_bytes().ok_or(Refusal::Overflow)
+}
+
+fn checked_relation_value_bytes(value: &RelationValue) -> Result<u64, Refusal> {
+    u64::try_from(value.held_bytes()).map_err(|_| Refusal::Overflow)
 }
 
 fn delta_join_kind(mode: Mode) -> Join {
@@ -374,33 +405,27 @@ fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<
     Ok(())
 }
 
-fn cell_to_value(cell: &Cell<OrderedValue>) -> Value {
+fn cell_to_value(cell: &Cell<RelationValue>) -> Value {
     match cell {
         Cell::Null => Value::Null,
         Cell::Integer(n) => Value::Int64(*n),
         Cell::Float(f) => Value::Float64(*f),
         Cell::Decimal { scale, unscaled } => Value::Decimal { scale: *scale, unscaled: *unscaled },
-        Cell::Ordered(v) => v.0.clone(),
+        Cell::Ordered(v) => v.as_value().clone(),
     }
 }
 
-fn cell_value_held_bytes(cell: &Cell<OrderedValue>) -> Result<u64, Refusal> {
-    let bytes = match cell {
-        Cell::Null | Cell::Integer(_) | Cell::Float(_) | Cell::Decimal { .. } => {
-            std::mem::size_of::<Value>()
-        },
-        Cell::Ordered(v) => v.0.held_bytes(),
-    };
-    u64::try_from(bytes).map_err(|_| Refusal::MemoryBound)
-}
-
-fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<OrderedValue>, Refusal> {
+fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<RelationValue>, Refusal> {
     let read = |col: &TupleColumn| tuple.value(col);
     match measure {
         RelationMeasure::Count => Ok(Cell::Integer(1)),
         RelationMeasure::CountField(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
             if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Integer(1)) }
+        },
+        RelationMeasure::CountDistinct(expr) => {
+            let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue(value))) }
         },
         RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
@@ -423,13 +448,19 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
             Value::Null => Ok(Cell::Null),
             Value::Int64(n) => Ok(Cell::Integer(n)),
             Value::Float64(f) => Ok(Cell::Float(f)),
+            Value::Decimal { scale, unscaled } => Ok(Cell::Decimal { scale, unscaled }),
             _ => Err(Refusal::InvalidMeasure),
         },
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(OrderedValue(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue(value))) }
         },
     }
+}
+
+enum BatchOutcome {
+    Applied(Vec<(Group, i64)>),
+    PublishOverflow,
 }
 
 /// Whether a join step's right index holds every admitted row of that relation
@@ -451,17 +482,25 @@ pub struct MaintainedRelation {
     stages: Vec<TuplePredicate<TupleColumn>>,
     joins: Vec<DeltaJoin<JoinKey, ComposedTuple>>,
     partner_scopes: Vec<PartnerScope>,
-    groups: Groups<Vec<Value>, OrderedValue>,
+    groups: Groups<GroupKey, RelationValue>,
     poisoned: bool,
 }
 
 impl MaintainedRelation {
     pub fn new(spec: RelationSpec) -> Result<Self, Refusal> {
-        if spec.steps.len() > MAX_RELATIONSHIPS || spec.measures.is_empty() || spec.group_limit == 0 {
+        if spec.steps.len() > MAX_RELATIONSHIPS
+            || spec.measures.is_empty()
+            || spec.group_limit == 0
+            || spec.distinct_limit == 0
+        {
             return Err(Refusal::InvalidPlan);
         }
         for (step_idx, step) in spec.steps.iter().enumerate() {
-            if !(1..=MAX_JOIN_KEYS).contains(&step.keys.len()) {
+            if step.non_equi {
+                if !step.keys.is_empty() {
+                    return Err(Refusal::InvalidPlan);
+                }
+            } else if !(1..=MAX_JOIN_KEYS).contains(&step.keys.len()) {
                 return Err(Refusal::InvalidPlan);
             }
             if let Some(req) = step.require_present {
@@ -477,6 +516,18 @@ impl MaintainedRelation {
                         return Err(Refusal::InvalidPlan);
                     }
                     validate_emitted_relation(col.relation, &spec.steps)?;
+                }
+                pair.right.check().map_err(scalar_error_to_refusal)?;
+            }
+            if let Some(on_pred) = &step.on_predicate {
+                on_pred.check().map_err(|_| Refusal::InvalidPlan)?;
+                for col in on_pred.columns() {
+                    if col.relation > step_idx + 1 {
+                        return Err(Refusal::InvalidPlan);
+                    }
+                    if col.relation <= step_idx {
+                        validate_emitted_relation(col.relation, &spec.steps)?;
+                    }
                 }
             }
         }
@@ -503,15 +554,23 @@ impl MaintainedRelation {
         let joins = spec.steps.iter().map(|step| DeltaJoin::new(delta_join_kind(step.mode))).collect();
         let partner_scopes = vec![PartnerScope::Complete; spec.steps.len()];
         let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
-        let mut groups = Groups::with_limit(reductions, spec.group_limit)?;
+        let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;
         if spec.group_by.is_empty() && spec.empty_global {
-            groups.finish(Some(Vec::new()), |_, _, _| {})?;
+            groups.finish(Some(GroupKey::empty()), |_, _, _| {})?;
         }
         Ok(Self { spec, stages, joins, partner_scopes, groups, poisoned: false })
     }
 
     /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for join `step`.
     pub fn set_partner_scope(&mut self, step: usize, scope: PartnerScope) -> Result<(), Refusal> {
+        let step_spec = self.spec.steps.get(step).ok_or(Refusal::InvalidPlan)?;
+        if matches!(scope, PartnerScope::ProbedKeys(_))
+            && (step_spec.non_equi
+                || step_spec.on_predicate.is_some()
+                || !step_spec.keys.iter().all(|pair| pair.right_column().is_some()))
+        {
+            return Err(Refusal::InvalidPlan);
+        }
         let slot = self.partner_scopes.get_mut(step).ok_or(Refusal::InvalidPlan)?;
         *slot = scope;
         Ok(())
@@ -531,6 +590,17 @@ impl MaintainedRelation {
 
     pub fn group_count(&self) -> usize {
         self.groups.len()
+    }
+
+    /// Live distinct value entries retained across all `CountDistinct` accumulators.
+    pub fn distinct_entries(&self) -> usize {
+        self.groups.distinct_entries()
+    }
+
+    /// True while the most recent publish refused [`Refusal::Overflow`] without
+    /// poisoning the operator (waiting for a future retraction to recover).
+    pub fn is_overflow_pending(&self) -> bool {
+        self.groups.is_overflow_pending()
     }
 
     pub fn is_poisoned(&self) -> bool {
@@ -575,22 +645,94 @@ impl MaintainedRelation {
             }
         }
         bytes = bytes.saturating_add(self.groups.retained_bytes(
-            |key| value_vec_bytes(key),
-            |value| value.0.held_bytes() as u64,
+            GroupKey::held_bytes,
+            |value| value.held_bytes() as u64,
         ));
         bytes
+    }
+
+    /// Checked total retained state bytes across all join indexes, partner
+    /// scopes, and group accumulators.
+    pub fn checked_retained_bytes(&self) -> Result<u64, Refusal> {
+        let mut bytes = u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::Overflow)?;
+        for join in &self.joins {
+            bytes = checked_add_u64(
+                bytes,
+                join.checked_retained_bytes(checked_join_key_bytes, checked_composed_tuple_bytes)?,
+            )?;
+        }
+        for scope in &self.partner_scopes {
+            if let PartnerScope::ProbedKeys(keys) = scope {
+                for key in keys {
+                    bytes = checked_add_u64(bytes, 64)?;
+                    bytes = checked_add_u64(bytes, checked_join_key_bytes(key)?)?;
+                }
+            }
+        }
+        bytes = checked_add_u64(
+            bytes,
+            self.groups.checked_retained_bytes(checked_group_key_bytes, checked_relation_value_bytes)?,
+        )?;
+        Ok(bytes)
+    }
+
+    /// Exact checked `group_bytes` sum of currently live output groups without
+    /// cloning, matching [`crate::query::group_page::checked_group_bytes`]
+    /// over [`Self::snapshot_groups`]. Refuses [`Refusal::Poisoned`] or
+    /// [`Refusal::Overflow`] when poisoned or while publish overflow is pending.
+    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        let mut total: u64 = 0;
+        let group_header = u64::try_from(std::mem::size_of::<Group>()).map_err(|_| Refusal::MemoryBound)?;
+        let value_header = u64::try_from(std::mem::size_of::<Value>()).map_err(|_| Refusal::MemoryBound)?;
+        for (key, cells) in self.groups.live_groups_checked()? {
+            total = checked_add_u64(total, group_header)?;
+            for rv in &key.0 {
+                let v_bytes = u64::try_from(rv.as_value().held_bytes()).map_err(|_| Refusal::MemoryBound)?;
+                total = checked_add_u64(total, v_bytes)?;
+            }
+            for cell in cells {
+                let cell_bytes = match cell {
+                    Cell::Ordered(rv) => {
+                        u64::try_from(rv.as_value().held_bytes()).map_err(|_| Refusal::MemoryBound)?
+                    },
+                    Cell::Null | Cell::Integer(_) | Cell::Float(_) | Cell::Decimal { .. } => value_header,
+                };
+                total = checked_add_u64(total, cell_bytes)?;
+            }
+        }
+        Ok(total)
     }
 
     /// Apply one consolidated multi-relation delta batch and return the exact
     /// signed output group deltas `(Group, -1 | +1)`.
     ///
-    /// On any refusal, the operator is poisoned so partial state cannot be read.
+    /// A publish-stage [`Refusal::Overflow`] leaves the operator unpoisoned
+    /// with `is_overflow_pending() == true` (so [`Self::snapshot_groups`] and
+    /// [`Self::snapshot_groups_bytes`] refuse [`Refusal::Overflow`] instead of
+    /// serving stale pre-overflow groups) and recovers atomically on a later
+    /// retraction commit. All other refusals poison the operator.
     pub fn apply_batch(&mut self, batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+        self.apply_batch_mode(batch, true)
+    }
+
+    fn apply_batch_strict(&mut self, batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+        self.apply_batch_mode(batch, false)
+    }
+
+    fn apply_batch_mode(
+        &mut self,
+        batch: RelationBatch,
+        allow_publish_overflow: bool,
+    ) -> Result<Vec<(Group, i64)>, Refusal> {
         if self.poisoned {
             return Err(Refusal::Poisoned);
         }
-        match self.apply_batch_inner(batch) {
-            Ok(deltas) => Ok(deltas),
+        match self.apply_batch_inner(batch, allow_publish_overflow) {
+            Ok(BatchOutcome::Applied(deltas)) => Ok(deltas),
+            Ok(BatchOutcome::PublishOverflow) => Err(Refusal::Overflow),
             Err(refusal) => {
                 self.poisoned = true;
                 Err(refusal)
@@ -598,7 +740,11 @@ impl MaintainedRelation {
         }
     }
 
-    fn apply_batch_inner(&mut self, mut batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+    fn apply_batch_inner(
+        &mut self,
+        mut batch: RelationBatch,
+        allow_publish_overflow: bool,
+    ) -> Result<BatchOutcome, Refusal> {
         let relation_count = self.relation_count();
         if batch.relations.keys().any(|&rel| rel >= relation_count) {
             return Err(Refusal::InvalidPlan);
@@ -631,7 +777,7 @@ impl MaintainedRelation {
             if current_delta.is_empty() && right_rows.is_empty() {
                 continue;
             }
-            let retained = self.retained_bytes();
+            let retained = self.checked_retained_bytes()?;
             let mut fanout_remaining = self.spec.max_bytes.checked_sub(retained).ok_or(Refusal::MemoryBound)?;
             let step = &self.spec.steps[s];
             let post_filter = &self.stages[s + 1];
@@ -666,7 +812,7 @@ impl MaintainedRelation {
             }
 
             let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-            self.joins[s].apply_batch(left_items, right_items, |left, right, weight| {
+            let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
                 let left_tuple = left.expect("Every emitted join tuple has a left prefix");
                 let right_row = right.and_then(|wrapped| wrapped.relations.first().and_then(Option::as_ref));
                 let next_tuple = left_tuple.extend(right_row, emits_right);
@@ -677,97 +823,122 @@ impl MaintainedRelation {
                 {
                     return Ok(());
                 }
-                let entry_cost = composed_tuple_bytes(&next_tuple)
-                    .checked_add(72)
-                    .and_then(|bytes| bytes.checked_mul(weight.unsigned_abs().max(1)))
+                let entry_cost = checked_add_u64(checked_composed_tuple_bytes(&next_tuple)?, 72)?
+                    .checked_mul(weight.unsigned_abs().max(1))
                     .ok_or(Refusal::MemoryBound)?;
                 fanout_remaining = fanout_remaining.checked_sub(entry_cost).ok_or(Refusal::Fanout)?;
                 consolidate_entry(&mut next_delta, next_tuple, weight)?;
                 Ok(())
-            })?;
+            };
+
+            if let Some(on_pred) = step.on_predicate.as_ref().filter(|pred| !pred.is_trivial()) {
+                self.joins[s].apply_batch_where(
+                    left_items,
+                    right_items,
+                    |left_tuple, right_wrapped| {
+                        let right_row = right_wrapped.relations.first().and_then(Option::as_ref);
+                        let read = |col: &TupleColumn| {
+                            if col.relation == right_rel {
+                                right_row.and_then(|r| r.get(&col.field)).unwrap_or(&NULL)
+                            } else {
+                                left_tuple.value(col)
+                            }
+                        };
+                        on_pred.holds_checked(&read).map_err(scalar_error_to_refusal)
+                    },
+                    &mut emit_joined,
+                )?;
+            } else {
+                self.joins[s].apply_batch(left_items, right_items, &mut emit_joined)?;
+            }
             current_delta = next_delta;
         }
 
-        // Feed surviving joined tuple deltas into exact Groups accumulators.
+        // Feed surviving joined tuple deltas into exact Groups accumulators under
+        // checked reserve-before-alloc byte and distinct-entry bounds. Apply
+        // consolidated retractions (`weight < 0`) before insertions (`weight > 0`)
+        // so replacements and group moves free distinct/byte slots before charging.
+        let mut used_bytes = self.checked_retained_bytes()?;
+        if used_bytes > self.spec.max_bytes {
+            return Err(Refusal::MemoryBound);
+        }
         let mut cells = Vec::with_capacity(self.spec.measures.len());
-        for (tuple, weight) in current_delta {
-            if weight == 0 {
-                continue;
+        for negative_pass in [true, false] {
+            for (tuple, &weight) in &current_delta {
+                if weight == 0 || (weight < 0) != negative_pass {
+                    continue;
+                }
+                let key_values: Vec<Value> = self
+                    .spec
+                    .group_by
+                    .iter()
+                    .map(|expr| {
+                        expr.eval(&|col: &TupleColumn| tuple.value(col))
+                            .map_err(scalar_error_to_refusal)
+                    })
+                    .collect::<Result<_, _>>()?;
+                let key = GroupKey::from_values(key_values);
+                cells.clear();
+                for measure in &self.spec.measures {
+                    cells.push(measure_cell(tuple, measure)?);
+                }
+                self.groups.change_with_budget(
+                    key,
+                    &cells,
+                    weight,
+                    &mut used_bytes,
+                    self.spec.max_bytes,
+                    checked_group_key_bytes,
+                    checked_relation_value_bytes,
+                )?;
             }
-            let key: Vec<Value> = self
-                .spec
-                .group_by
-                .iter()
-                .map(|expr| {
-                    expr.eval(&|col: &TupleColumn| tuple.value(col))
-                        .map_err(scalar_error_to_refusal)
-                })
-                .collect::<Result<_, _>>()?;
-            cells.clear();
-            for measure in &self.spec.measures {
-                cells.push(measure_cell(&tuple, measure)?);
-            }
-            self.groups.change(key, &cells, weight)?;
         }
 
-        let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(Vec::new);
-        let retained_before_finish = self.retained_bytes();
+        let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(GroupKey::empty);
         let mut group_deltas = Vec::new();
-        self.groups.finish_within_budget(
+        match self.groups.finish_with_budget(
             global,
+            &mut used_bytes,
             self.spec.max_bytes,
-            retained_before_finish,
-            |key| value_vec_bytes(key),
-            |value| value.0.held_bytes() as u64,
+            checked_group_key_bytes,
+            checked_relation_value_bytes,
             |key, cells, weight| {
                 group_deltas.push((
                     Group {
-                        key: key.clone(),
+                        key: key.to_values(),
                         measures: cells.iter().map(cell_to_value).collect(),
                     },
                     weight,
                 ));
             },
-        )?;
-
-        if self.retained_bytes() > self.spec.max_bytes {
-            return Err(Refusal::MemoryBound);
+        ) {
+            Ok(()) => {
+                if self.checked_retained_bytes()? > self.spec.max_bytes {
+                    return Err(Refusal::MemoryBound);
+                }
+                Ok(BatchOutcome::Applied(group_deltas))
+            },
+            Err(Refusal::Overflow) if allow_publish_overflow => {
+                if self.checked_retained_bytes()? > self.spec.max_bytes {
+                    return Err(Refusal::MemoryBound);
+                }
+                Ok(BatchOutcome::PublishOverflow)
+            },
+            Err(refusal) => Err(refusal),
         }
-        Ok(group_deltas)
-    }
-
-    /// Exact checked byte size of [`Self::snapshot_groups`] (`sum(group_bytes(g))`)
-    /// computed directly from live published groups WITHOUT cloning any rows or groups.
-    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
-        if self.poisoned {
-            return Err(Refusal::Poisoned);
-        }
-        let group_header = u64::try_from(std::mem::size_of::<Group>()).map_err(|_| Refusal::MemoryBound)?;
-        let mut total = 0u64;
-        for (key, cells) in self.groups.live_groups() {
-            let mut one = group_header;
-            for value in key {
-                let bytes = u64::try_from(value.held_bytes()).map_err(|_| Refusal::MemoryBound)?;
-                one = one.checked_add(bytes).ok_or(Refusal::MemoryBound)?;
-            }
-            for cell in cells {
-                one = one.checked_add(cell_value_held_bytes(cell)?).ok_or(Refusal::MemoryBound)?;
-            }
-            total = total.checked_add(one).ok_or(Refusal::MemoryBound)?;
-        }
-        Ok(total)
     }
 
     /// Current live groups in key order, identical to a fresh `JoinReduction::finish()`.
+    /// Refuses [`Refusal::Overflow`] while a publish-stage overflow is pending.
     pub fn snapshot_groups(&self) -> Result<Vec<Group>, Refusal> {
         if self.poisoned {
             return Err(Refusal::Poisoned);
         }
         Ok(self
             .groups
-            .live_groups()
+            .live_groups_checked()?
             .map(|(key, cells)| Group {
-                key: key.clone(),
+                key: key.to_values(),
                 measures: cells.iter().map(cell_to_value).collect(),
             })
             .collect())
@@ -1018,6 +1189,29 @@ impl IntermediateNode {
         }
     }
 
+    fn checked_retained_bytes(&self) -> Result<u64, Refusal> {
+        let base = u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::Overflow)?;
+        match self {
+            Self::Query { node, .. } => checked_add_u64(base, node.checked_retained_bytes()?),
+            Self::UnionAll { branches, .. } => {
+                let mut total = base;
+                for branch in branches {
+                    total = checked_add_u64(total, branch.checked_retained_bytes()?)?;
+                }
+                Ok(total)
+            },
+        }
+    }
+
+    fn distinct_entries(&self) -> usize {
+        match self {
+            Self::Query { node, .. } => node.distinct_entries(),
+            Self::UnionAll { branches, .. } => branches
+                .iter()
+                .fold(0usize, |acc, branch| acc.saturating_add(branch.distinct_entries())),
+        }
+    }
+
     fn apply(&mut self, batch: &mut RelationBatch) -> Result<BTreeMap<JoinedRow, i64>, Refusal> {
         match self {
             Self::Query {
@@ -1029,7 +1223,7 @@ impl IntermediateNode {
                 max_rows,
                 live_rows,
             } => {
-                let group_deltas = node.apply(batch)?;
+                let group_deltas = node.apply(batch, false)?;
                 let mut row_deltas: BTreeMap<JoinedRow, i64> = BTreeMap::new();
                 let mut row_count_delta: i128 = 0;
                 for (group, weight) in group_deltas {
@@ -1159,7 +1353,27 @@ impl RelationNode {
         bytes
     }
 
-    fn apply(&mut self, batch: &mut RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+    fn checked_retained_bytes(&self) -> Result<u64, Refusal> {
+        let mut bytes = self.relation.checked_retained_bytes()?;
+        for input in &self.inputs {
+            if let RelationInputNode::Intermediate(inter) = input {
+                bytes = checked_add_u64(bytes, inter.checked_retained_bytes()?)?;
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn distinct_entries(&self) -> usize {
+        let mut count = self.relation.distinct_entries();
+        for input in &self.inputs {
+            if let RelationInputNode::Intermediate(inter) = input {
+                count = count.saturating_add(inter.distinct_entries());
+            }
+        }
+        count
+    }
+
+    fn apply(&mut self, batch: &mut RelationBatch, is_root: bool) -> Result<Vec<(Group, i64)>, Refusal> {
         let mut local = RelationBatch::new();
         for (ordinal, input) in self.inputs.iter_mut().enumerate() {
             match input {
@@ -1178,9 +1392,16 @@ impl RelationNode {
             }
         }
         if local.is_empty() {
+            if self.relation.is_overflow_pending() {
+                return Err(Refusal::Overflow);
+            }
             return Ok(Vec::new());
         }
-        self.relation.apply_batch(local)
+        if is_root {
+            self.relation.apply_batch(local)
+        } else {
+            self.relation.apply_batch_strict(local)
+        }
     }
 }
 
@@ -1207,7 +1428,7 @@ impl MaintainedTree {
             return Err(Refusal::InvalidPlan);
         }
         let tree = Self { root, source_count, max_bytes, poisoned: false };
-        if tree.retained_bytes() > max_bytes {
+        if tree.checked_retained_bytes()? > max_bytes {
             return Err(Refusal::MemoryBound);
         }
         Ok(tree)
@@ -1246,6 +1467,17 @@ impl MaintainedTree {
         self.root.relation.group_count()
     }
 
+    /// Total live distinct value entries across root and all nested intermediates.
+    pub fn distinct_entries(&self) -> usize {
+        self.root.distinct_entries()
+    }
+
+    /// True while the root relation holds an uncommitted publish-stage overflow
+    /// (waiting for a future retraction to recover without rebaselining).
+    pub fn is_overflow_pending(&self) -> bool {
+        self.root.relation.is_overflow_pending()
+    }
+
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }
@@ -1254,8 +1486,28 @@ impl MaintainedTree {
         (std::mem::size_of_val(self) as u64).saturating_add(self.root.retained_bytes())
     }
 
+    pub fn checked_retained_bytes(&self) -> Result<u64, Refusal> {
+        let base = u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::Overflow)?;
+        checked_add_u64(base, self.root.checked_retained_bytes()?)
+    }
+
+    /// Exact checked `group_bytes` sum of live root output groups without cloning.
+    /// Refuses [`Refusal::Poisoned`] or [`Refusal::Overflow`] when poisoned or
+    /// while a root publish overflow is pending.
+    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        self.root.relation.snapshot_groups_bytes()
+    }
+
     /// Apply one consolidated leaf-source batch (`0..source_count`) bottom-up
     /// through all nested intermediates and return exact signed root group deltas.
+    ///
+    /// A root publish-stage [`Refusal::Overflow`] leaves the tree unpoisoned
+    /// (while refusing [`Self::snapshot_groups`] / [`Self::snapshot_groups_bytes`]
+    /// with [`Refusal::Overflow`]) so a subsequent retraction recovers cleanly.
+    /// Intermediate overflow or any structural/memory refusal poisons the tree.
     pub fn apply_batch(&mut self, mut batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
         if self.poisoned {
             return Err(Refusal::Poisoned);
@@ -1264,27 +1516,38 @@ impl MaintainedTree {
             self.poisoned = true;
             return Err(Refusal::InvalidPlan);
         }
-        match self.root.apply(&mut batch) {
+        match self.root.apply(&mut batch, true) {
             Ok(deltas) => {
-                if self.retained_bytes() > self.max_bytes {
-                    self.poisoned = true;
-                    return Err(Refusal::MemoryBound);
+                match self.checked_retained_bytes() {
+                    Ok(bytes) if bytes <= self.max_bytes => Ok(deltas),
+                    Ok(_) => {
+                        self.poisoned = true;
+                        Err(Refusal::MemoryBound)
+                    },
+                    Err(refusal) => {
+                        self.poisoned = true;
+                        Err(refusal)
+                    },
                 }
-                Ok(deltas)
+            },
+            Err(Refusal::Overflow) if !self.root.relation.is_poisoned() => {
+                match self.checked_retained_bytes() {
+                    Ok(bytes) if bytes <= self.max_bytes => Err(Refusal::Overflow),
+                    Ok(_) => {
+                        self.poisoned = true;
+                        Err(Refusal::MemoryBound)
+                    },
+                    Err(refusal) => {
+                        self.poisoned = true;
+                        Err(refusal)
+                    },
+                }
             },
             Err(refusal) => {
                 self.poisoned = true;
                 Err(refusal)
             },
         }
-    }
-
-    /// Exact checked byte size of [`Self::snapshot_groups`] computed without cloning.
-    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
-        if self.poisoned {
-            return Err(Refusal::Poisoned);
-        }
-        self.root.relation.snapshot_groups_bytes()
     }
 
     /// Current live root groups in key order, matching fresh snapshot folding.
@@ -1436,12 +1699,16 @@ mod tests {
                         keys: vec![JoinKeyPair::column(0, "customer", "number")],
                         key_mode: JoinKeyMode::Standard,
                         require_present: None,
+                        on_predicate: None,
+                        non_equi: false,
                     },
                     JoinStepSpec {
                         mode: r_mode,
                         keys: vec![JoinKeyPair::column(1, "region", "code")],
                         key_mode: JoinKeyMode::Standard,
                         require_present: None,
+                        on_predicate: None,
+                        non_equi: false,
                     },
                 ],
                 matching: matching.clone(),
@@ -1454,6 +1721,7 @@ mod tests {
                 ],
                 empty_global: false,
                 group_limit: 1024,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             };
             let mut maintained = MaintainedRelation::new(spec).unwrap();
@@ -1537,12 +1805,15 @@ mod tests {
                     keys: vec![JoinKeyPair::column(0, "number", "number")],
                     key_mode: JoinKeyMode::Standard,
                     require_present: None,
+                    on_predicate: None,
+                    non_equi: false,
                 }],
                 matching: TuplePredicate::All(vec![]),
                 group_by: vec![col_expr(0, "status")],
                 measures: vec![RelationMeasure::Count],
                 empty_global: false,
                 group_limit: 16,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             };
             let mut rel = MaintainedRelation::new(spec).unwrap();
@@ -1573,6 +1844,8 @@ mod tests {
                     keys: vec![JoinKeyPair::column(0, "b_id", "id")],
                     key_mode: JoinKeyMode::Standard,
                     require_present: None,
+                    on_predicate: None,
+                    non_equi: false,
                 },
                 JoinStepSpec {
                     mode: Mode::Left,
@@ -1582,6 +1855,8 @@ mod tests {
                     ],
                     key_mode: JoinKeyMode::NullSafe,
                     require_present: Some(1),
+                    on_predicate: None,
+                    non_equi: false,
                 },
             ],
             matching: TuplePredicate::All(vec![]),
@@ -1589,6 +1864,7 @@ mod tests {
             measures: vec![RelationMeasure::Count],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec_guarded.clone()).unwrap();
@@ -1666,6 +1942,7 @@ mod tests {
             ],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
@@ -1739,6 +2016,7 @@ mod tests {
                 measures: vec![RelationMeasure::Count],
                 empty_global: false,
                 group_limit: 32,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             })),
             dimension_names: vec!["acct".into()],
@@ -1755,6 +2033,7 @@ mod tests {
                 measures: vec![RelationMeasure::Count],
                 empty_global: false,
                 group_limit: 32,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             })),
             dimension_names: vec!["acct".into()],
@@ -1775,6 +2054,7 @@ mod tests {
                 measures: vec![RelationMeasure::Sum(col_expr(0, "cents"))],
                 empty_global: false,
                 group_limit: 32,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             })),
             dimension_names: vec!["acct".into()],
@@ -1790,6 +2070,8 @@ mod tests {
                     keys: vec![JoinKeyPair::column(0, "acct", "acct")],
                     key_mode: JoinKeyMode::Standard,
                     require_present: None,
+                    on_predicate: None,
+                    non_equi: false,
                 }],
                 matching: TuplePredicate::All(vec![]),
                 group_by: vec![col_expr(0, "src")],
@@ -1799,6 +2081,7 @@ mod tests {
                 ],
                 empty_global: false,
                 group_limit: 32,
+                distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                 max_bytes: OPERATOR_STATE_BYTES,
             },
             inputs: vec![
@@ -1855,6 +2138,7 @@ mod tests {
             measures: vec![RelationMeasure::Sum(col_expr(0, "v"))],
             empty_global: false,
             group_limit: 1,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
@@ -1872,6 +2156,7 @@ mod tests {
             measures: vec![RelationMeasure::Count],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: 32,
         };
         let mut tight_rel = MaintainedRelation::new(tight).unwrap();
@@ -1889,12 +2174,15 @@ mod tests {
                 keys: vec![JoinKeyPair::column(0, "customer", "number")],
                 key_mode: JoinKeyMode::Standard,
                 require_present: None,
+                on_predicate: None,
+                non_equi: false,
             }],
             matching: TuplePredicate::All(vec![]),
             group_by: vec![col_expr(1, "region")],
             measures: vec![RelationMeasure::Count],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
@@ -1922,6 +2210,7 @@ mod tests {
             measures: vec![RelationMeasure::Count, RelationMeasure::Sum(col_expr(0, "amount"))],
             empty_global: true,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut rel = MaintainedRelation::new(spec.clone()).unwrap();
@@ -1957,6 +2246,7 @@ mod tests {
                     measures: vec![RelationMeasure::Count],
                     empty_global: false,
                     group_limit: 16,
+                    distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
                     max_bytes: OPERATOR_STATE_BYTES,
                 },
                 inputs: vec![RelationInputSpec::Intermediate(IntermediateSpec::Query {
@@ -1989,6 +2279,7 @@ mod tests {
             measures: vec![RelationMeasure::Count, RelationMeasure::Max(col_expr(0, "label"))],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: OPERATOR_STATE_BYTES,
         };
         let mut tree = MaintainedTree::from_flat(spec).unwrap();
@@ -2003,7 +2294,7 @@ mod tests {
         assert_eq!(exact_pre_clone, exact_cloned);
         assert!(exact_pre_clone < tree.retained_bytes());
 
-        // Tight max_bytes refuses inside finish_within_budget before publishing oversized groups.
+        // Tight max_bytes refuses inside finish_with_budget before publishing oversized groups.
         let mut tight = MaintainedRelation::new(RelationSpec {
             steps: vec![],
             matching: TuplePredicate::All(vec![]),
@@ -2011,6 +2302,7 @@ mod tests {
             measures: vec![RelationMeasure::Max(col_expr(0, "label"))],
             empty_global: false,
             group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
             max_bytes: 1024,
         }).unwrap();
         let mut huge_batch = RelationBatch::new();
@@ -2018,5 +2310,606 @@ mod tests {
         assert_eq!(tight.apply_batch(huge_batch), Err(Refusal::MemoryBound));
         assert!(tight.is_poisoned());
         assert_eq!(tight.snapshot_groups_bytes(), Err(Refusal::Poisoned));
+    }
+
+    #[test]
+    fn count_non_null_and_count_distinct_track_duplicates_retractions_moves_nulls_and_cross_scale_decimals() {
+        use crate::query::{
+            equijoin::{Column, ComputedMeasure, JoinReduction, Side as EqSide},
+            group_page::checked_group_bytes,
+        };
+        use crate::workspace::Workspace;
+
+        let tag_expr = col_expr(0, "tag");
+        let price_expr = col_expr(0, "price");
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "grp")],
+            measures: vec![
+                RelationMeasure::Count,
+                RelationMeasure::CountField(tag_expr.clone()),
+                RelationMeasure::CountDistinct(tag_expr),
+                RelationMeasure::CountDistinct(price_expr.clone()),
+                RelationMeasure::Sum(price_expr.clone()),
+                RelationMeasure::Average(price_expr),
+            ],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut rel = MaintainedRelation::new(spec).unwrap();
+
+        let snapshot_oracle = |rows: &[JoinedRow]| -> Vec<Group> {
+            let eq_col = |name: &str| ScalarExpr::Column(Column { side: EqSide::Left, name: name.to_owned() });
+            let mut red = JoinReduction::new_expr(
+                Mode::Left,
+                vec![eq_col("grp")],
+                vec![
+                    ComputedMeasure::Count,
+                    ComputedMeasure::CountNonNull(eq_col("tag")),
+                    ComputedMeasure::CountDistinct(eq_col("tag")),
+                    ComputedMeasure::CountDistinct(eq_col("price")),
+                ],
+                16,
+            )
+            .unwrap();
+            let refs: Vec<&JoinedRow> = rows.iter().collect();
+            let mut ws = Workspace::default();
+            red.run(&refs, &[], 0, true, &mut ws).unwrap();
+            red.finish_releasing(&mut ws)
+        };
+
+        let assert_matches = |rel: &MaintainedRelation, rows: &[JoinedRow]| {
+            let live = rel.snapshot_groups().unwrap();
+            let expected = snapshot_oracle(rows);
+            assert_eq!(live.len(), expected.len());
+            for (got, want) in live.iter().zip(&expected) {
+                assert_eq!(got.key, want.key);
+                assert_eq!(&got.measures[..4], want.measures.as_slice());
+            }
+            let expected_bytes: u64 = live.iter().map(|g| checked_group_bytes(g).unwrap()).sum();
+            assert_eq!(rel.snapshot_groups_bytes().unwrap(), expected_bytes);
+        };
+
+        // Cut 1: duplicates, nulls, and cross-scale decimals (12.5 vs 12.50) in same group & key.
+        let r1 = row(&[
+            ("id", text("1")), ("grp", Value::Decimal { scale: 1, unscaled: 125 }),
+            ("tag", text("alpha")), ("price", Value::Decimal { scale: 1, unscaled: 125 }),
+        ]);
+        let r2 = row(&[
+            ("id", text("2")), ("grp", Value::Decimal { scale: 2, unscaled: 1250 }),
+            ("tag", text("alpha")), ("price", Value::Decimal { scale: 2, unscaled: 1250 }),
+        ]);
+        let r3 = row(&[
+            ("id", text("3")), ("grp", Value::Decimal { scale: 1, unscaled: 125 }),
+            ("tag", Value::Null), ("price", Value::Decimal { scale: 2, unscaled: 25 }),
+        ]);
+        let mut live_rows = vec![r1.clone(), r2.clone(), r3.clone()];
+        let mut b1 = RelationBatch::new();
+        for r in &live_rows { b1.change(0, r.clone(), 1).unwrap(); }
+        rel.apply_batch(b1).unwrap();
+        assert_matches(&rel, &live_rows);
+        let snap1 = rel.snapshot_groups().unwrap();
+        assert_eq!(snap1.len(), 1);
+        assert_eq!(snap1[0].measures[0], Value::Int64(3)); // count(*)
+        assert_eq!(snap1[0].measures[1], Value::Int64(2)); // count(tag)
+        assert_eq!(snap1[0].measures[2], Value::Int64(1)); // count(distinct tag)
+        assert_eq!(snap1[0].measures[3], Value::Int64(2)); // count(distinct price): {12.5 == 12.50, 0.25}
+        assert_eq!(snap1[0].measures[4], Value::Decimal { scale: 2, unscaled: 2525 }); // 12.5 + 12.50 + 0.25 = 25.25
+        assert_eq!(rel.distinct_entries(), 3); // 1 distinct tag + 2 distinct prices
+
+        // Cut 2: retract one duplicate (r1); distinct tag stays 1, distinct price stays 2!
+        let mut b2 = RelationBatch::new();
+        b2.delete(0, [r1.clone()]).unwrap();
+        live_rows.retain(|r| r != &r1);
+        rel.apply_batch(b2).unwrap();
+        assert_matches(&rel, &live_rows);
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures[2], Value::Int64(1));
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures[3], Value::Int64(2));
+
+        // Cut 3: retract r2 (last non-null tag) & update r3 price 0.25 -> null (null <-> value);
+        // group remains alive via r3 with count(*)=1, count(tag)=0, count_distinct(tag)=0, sum=Null, avg=Null.
+        let r3_null = row(&[
+            ("id", text("3")), ("grp", Value::Decimal { scale: 1, unscaled: 125 }),
+            ("tag", Value::Null), ("price", Value::Null),
+        ]);
+        let mut b3 = RelationBatch::new();
+        b3.delete(0, [r2.clone()]).unwrap();
+        b3.put(0, [r3.clone()], r3_null.clone()).unwrap();
+        live_rows = vec![r3_null.clone()];
+        rel.apply_batch(b3).unwrap();
+        assert_matches(&rel, &live_rows);
+        let snap3 = rel.snapshot_groups().unwrap();
+        assert_eq!(snap3[0].measures, vec![
+            Value::Int64(1),
+            Value::Int64(0),
+            Value::Int64(0),
+            Value::Int64(0),
+            Value::Null,
+            Value::Null,
+        ]);
+        assert_eq!(rel.distinct_entries(), 0);
+
+        // Cut 4: group move + value restoration (null -> value) + scale contraction check.
+        let r4 = row(&[
+            ("id", text("3")), ("grp", Value::Decimal { scale: 1, unscaled: 200 }),
+            ("tag", text("beta")), ("price", Value::Decimal { scale: 1, unscaled: 15 }),
+        ]);
+        let r5 = row(&[
+            ("id", text("4")), ("grp", Value::Decimal { scale: 1, unscaled: 200 }),
+            ("tag", text("gamma")), ("price", Value::Decimal { scale: 2, unscaled: 25 }),
+        ]);
+        let mut b4 = RelationBatch::new();
+        b4.put(0, [r3_null], r4.clone()).unwrap();
+        b4.change(0, r5.clone(), 1).unwrap();
+        live_rows = vec![r4.clone(), r5.clone()];
+        rel.apply_batch(b4).unwrap();
+        assert_matches(&rel, &live_rows);
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures[4], Value::Decimal { scale: 2, unscaled: 175 });
+
+        // Retract r5 (scale 2) -> decimal sum contracts cleanly back to scale 1 (1.5), matching fresh seed!
+        let mut b5 = RelationBatch::new();
+        b5.delete(0, [r5]).unwrap();
+        live_rows = vec![r4];
+        rel.apply_batch(b5).unwrap();
+        assert_matches(&rel, &live_rows);
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures[4], Value::Decimal { scale: 1, unscaled: 15 });
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures[5], Value::Float64(F64(1.5)));
+    }
+
+    #[test]
+    fn empty_global_emit_vs_omit_matches_join_reduction_across_empty_insert_retract() {
+        use crate::query::equijoin::{Column, ComputedMeasure, JoinReduction, Side as EqSide};
+        use crate::workspace::Workspace;
+
+        for empty_global in [true, false] {
+            let spec = RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![],
+                measures: vec![
+                    RelationMeasure::Count,
+                    RelationMeasure::CountField(col_expr(0, "v")),
+                    RelationMeasure::CountDistinct(col_expr(0, "v")),
+                    RelationMeasure::Sum(col_expr(0, "v")),
+                ],
+                empty_global,
+                group_limit: 16,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            };
+            let mut rel = MaintainedRelation::new(spec).unwrap();
+            let snapshot = |rows: &[JoinedRow]| {
+                let v = ScalarExpr::Column(Column { side: EqSide::Left, name: "v".into() });
+                let mut red = JoinReduction::new_expr(
+                    Mode::Left,
+                    vec![],
+                    vec![
+                        ComputedMeasure::Count,
+                        ComputedMeasure::CountNonNull(v.clone()),
+                        ComputedMeasure::CountDistinct(v.clone()),
+                        ComputedMeasure::Sum(v),
+                    ],
+                    16,
+                )
+                .unwrap();
+                if !empty_global {
+                    red = red.omit_empty_global();
+                }
+                let refs: Vec<&JoinedRow> = rows.iter().collect();
+                let mut ws = Workspace::default();
+                red.run(&refs, &[], 0, true, &mut ws).unwrap();
+                red.finish_releasing(&mut ws)
+            };
+
+            assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[]));
+
+            let r1 = row(&[("id", text("1")), ("v", Value::Int64(10))]);
+            let mut ins = RelationBatch::new();
+            ins.change(0, r1.clone(), 1).unwrap();
+            rel.apply_batch(ins).unwrap();
+            assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[r1.clone()]));
+
+            let mut del = RelationBatch::new();
+            del.delete(0, [r1]).unwrap();
+            rel.apply_batch(del).unwrap();
+            assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[]));
+        }
+    }
+
+    #[test]
+    fn outer_joins_with_on_predicate_right_expr_and_non_equi_match_snapshot_for_distinct_and_non_null() {
+        // 1. Left / Semi / Anti with `on_predicate` referencing right column and computed `right_expr`.
+        let on_pred = TuplePredicate::Compare {
+            left: col(1, "score"),
+            op: Compare::Ge,
+            right: Operand::Column(col(0, "min_score")),
+        };
+        for mode in [Mode::Inner, Mode::Left, Mode::Semi, Mode::Anti] {
+            let measures = if matches!(mode, Mode::Inner | Mode::Left) {
+                vec![
+                    RelationMeasure::Count,
+                    RelationMeasure::CountField(col_expr(1, "tag")),
+                    RelationMeasure::CountDistinct(col_expr(1, "tag")),
+                ]
+            } else {
+                vec![
+                    RelationMeasure::Count,
+                    RelationMeasure::CountField(col_expr(0, "label")),
+                    RelationMeasure::CountDistinct(col_expr(0, "label")),
+                ]
+            };
+            let spec = RelationSpec {
+                steps: vec![JoinStepSpec {
+                    mode,
+                    keys: vec![JoinKeyPair::expr(
+                        col_expr(0, "k"),
+                        ScalarExpr::Apply {
+                            op: ScalarOp::Add,
+                            args: vec![ScalarExpr::Column("rk".into()), ScalarExpr::Literal(Value::Int64(1))],
+                        },
+                    )],
+                    key_mode: JoinKeyMode::Standard,
+                    require_present: None,
+                    on_predicate: Some(on_pred.clone()),
+                    non_equi: false,
+                }],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "grp")],
+                measures,
+                empty_global: false,
+                group_limit: 16,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            };
+            let mut rel = MaintainedRelation::new(spec).unwrap();
+            // Tier-2 ProbedKeys must refuse when on_predicate or right_expr is present.
+            assert_eq!(
+                rel.set_partner_scope(0, PartnerScope::ProbedKeys(BTreeSet::new())),
+                Err(Refusal::InvalidPlan),
+            );
+
+            let l1 = row(&[("id", text("l1")), ("grp", text("g1")), ("k", Value::Int64(10)), ("min_score", Value::Int64(50)), ("label", text("L1"))]);
+            let r_low = row(&[("id", text("r1")), ("rk", Value::Int64(9)), ("score", Value::Int64(20)), ("tag", text("low"))]);
+            let r_hi1 = row(&[("id", text("r2")), ("rk", Value::Int64(9)), ("score", Value::Int64(60)), ("tag", text("hi"))]);
+            let r_hi2 = row(&[("id", text("r3")), ("rk", Value::Int64(9)), ("score", Value::Int64(80)), ("tag", text("hi"))]);
+
+            // Seed with only non-matching r_low -> Left/Anti emit unmatched; Inner/Semi emit nothing!
+            let mut b1 = RelationBatch::new();
+            b1.change(0, l1.clone(), 1).unwrap();
+            b1.change(1, r_low.clone(), 1).unwrap();
+            rel.apply_batch(b1).unwrap();
+            match mode {
+                Mode::Inner | Mode::Semi => assert!(rel.snapshot_groups().unwrap().is_empty()),
+                Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
+                ]),
+                Mode::Anti => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(1), Value::Int64(1)] },
+                ]),
+            }
+
+            // Insert r_hi1 (0 -> 1 match) AND r_hi2 (1 -> 2 matches with duplicate tag "hi").
+            let mut b2 = RelationBatch::new();
+            b2.change(1, r_hi1.clone(), 1).unwrap();
+            b2.change(1, r_hi2.clone(), 1).unwrap();
+            rel.apply_batch(b2).unwrap();
+            match mode {
+                Mode::Inner | Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(2), Value::Int64(2), Value::Int64(1)] },
+                ]),
+                Mode::Semi => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(1), Value::Int64(1)] },
+                ]),
+                Mode::Anti => assert!(rel.snapshot_groups().unwrap().is_empty()),
+            }
+
+            // Retract r_hi1 (2 -> 1 match): Semi/Anti silent, Inner/Left count 2 -> 1, distinct stays 1!
+            let mut b3 = RelationBatch::new();
+            b3.delete(1, [r_hi1]).unwrap();
+            let d3 = rel.apply_batch(b3).unwrap();
+            if matches!(mode, Mode::Semi | Mode::Anti) {
+                assert!(d3.is_empty());
+            } else {
+                assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(1), Value::Int64(1)] },
+                ]);
+            }
+
+            // Retract r_hi2 (1 -> 0 match): Left/Anti return to unmatched, Inner/Semi drop to empty!
+            let mut b4 = RelationBatch::new();
+            b4.delete(1, [r_hi2]).unwrap();
+            rel.apply_batch(b4).unwrap();
+            match mode {
+                Mode::Inner | Mode::Semi => assert!(rel.snapshot_groups().unwrap().is_empty()),
+                Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
+                ]),
+                Mode::Anti => assert_eq!(rel.snapshot_groups().unwrap(), vec![
+                    Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(1), Value::Int64(1)] },
+                ]),
+            }
+        }
+
+        // 2. Bounded non-equi Left join (`left.threshold < right.val`) with CountNonNull + CountDistinct.
+        let non_equi_spec = RelationSpec {
+            steps: vec![JoinStepSpec {
+                mode: Mode::Left,
+                keys: vec![],
+                key_mode: JoinKeyMode::Standard,
+                require_present: None,
+                on_predicate: Some(TuplePredicate::Compare {
+                    left: col(0, "threshold"),
+                    op: Compare::Lt,
+                    right: Operand::Column(col(1, "val")),
+                }),
+                non_equi: true,
+            }],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "id")],
+            measures: vec![
+                RelationMeasure::Count,
+                RelationMeasure::CountField(col_expr(1, "bucket")),
+                RelationMeasure::CountDistinct(col_expr(1, "bucket")),
+            ],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut ne = MaintainedRelation::new(non_equi_spec).unwrap();
+        let mut s = RelationBatch::new();
+        s.change(0, row(&[("id", text("a")), ("threshold", Value::Int64(10))]), 1).unwrap();
+        s.change(0, row(&[("id", text("b")), ("threshold", Value::Int64(100))]), 1).unwrap();
+        let x1 = row(&[("id", text("x1")), ("val", Value::Int64(20)), ("bucket", text("mid"))]);
+        let x2 = row(&[("id", text("x2")), ("val", Value::Int64(30)), ("bucket", text("mid"))]);
+        s.change(1, x1.clone(), 1).unwrap();
+        s.change(1, x2, 1).unwrap();
+        ne.apply_batch(s).unwrap();
+        assert_eq!(ne.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("a")], measures: vec![Value::Int64(2), Value::Int64(2), Value::Int64(1)] },
+            Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
+        ]);
+    }
+
+    #[test]
+    fn root_publish_overflow_recovers_atomically_and_preserves_sibling_groups_while_intermediate_overflow_poisons() {
+        // 1. Root MaintainedTree overflow: refuses snapshot_groups & snapshot_groups_bytes (never stale!),
+        // does NOT poison, keeps sibling group updates in `touched`, and recovers on later retraction.
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "g")],
+            measures: vec![RelationMeasure::Count, RelationMeasure::Sum(col_expr(0, "n"))],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut tree = MaintainedTree::from_flat(spec).unwrap();
+        let r_g1_base = row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(10))]);
+        let mut b1 = RelationBatch::new();
+        b1.change(0, r_g1_base.clone(), 1).unwrap();
+        tree.apply_batch(b1).unwrap();
+        assert!(!tree.is_overflow_pending());
+
+        // Commit 2: push g1 past i64::MAX AND insert sibling g2 in the same commit!
+        let r_g1_big = row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]);
+        let r_g2 = row(&[("id", text("3")), ("g", text("g2")), ("n", Value::Int64(7))]);
+        let mut b2 = RelationBatch::new();
+        b2.change(0, r_g1_big.clone(), 1).unwrap();
+        b2.change(0, r_g2, 1).unwrap();
+        assert_eq!(tree.apply_batch(b2), Err(Refusal::Overflow));
+        assert!(!tree.is_poisoned());
+        assert!(tree.is_overflow_pending());
+        assert_eq!(tree.snapshot_groups(), Err(Refusal::Overflow));
+        assert_eq!(tree.snapshot_groups_bytes(), Err(Refusal::Overflow));
+
+        // No-op commit while overflow is pending still reports Overflow without poisoning.
+        assert_eq!(tree.apply_batch(RelationBatch::new()), Err(Refusal::Overflow));
+        assert!(!tree.is_poisoned());
+        assert!(tree.is_overflow_pending());
+
+        // Commit 3: retract r_g1_big -> g1 recovers to 10 AND sibling g2 (previously pending!) publishes!
+        let mut b3 = RelationBatch::new();
+        b3.delete(0, [r_g1_big]).unwrap();
+        let recovered = tree.apply_batch(b3).unwrap();
+        assert!(!tree.is_overflow_pending());
+        assert!(!tree.is_poisoned());
+        assert_eq!(recovered, vec![
+            (Group { key: vec![text("g2")], measures: vec![Value::Int64(1), Value::Int64(7)] }, 1),
+        ]);
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(10)] },
+            Group { key: vec![text("g2")], measures: vec![Value::Int64(1), Value::Int64(7)] },
+        ]);
+
+        // 2. Child intermediate overflow MUST poison MaintainedTree (cannot keep parent in sync).
+        let child_spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "g")],
+            measures: vec![RelationMeasure::Sum(col_expr(0, "n"))],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let nested_root = RelationNodeSpec {
+            spec: RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "g")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 16,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            },
+            inputs: vec![RelationInputSpec::Intermediate(IntermediateSpec::Query {
+                node: Box::new(RelationNodeSpec {
+                    spec: child_spec,
+                    inputs: vec![RelationInputSpec::Leaf { source_id: 0 }],
+                }),
+                dimension_names: vec!["g".into()],
+                measure_names: vec!["s".into()],
+                counted: false,
+                extend: BTreeMap::new(),
+                max_rows: 16,
+            })],
+        };
+        let mut nested_tree = MaintainedTree::new(nested_root, OPERATOR_STATE_BYTES).unwrap();
+        let mut ov = RelationBatch::new();
+        ov.change(0, row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), 1).unwrap();
+        ov.change(0, row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(1))]), 1).unwrap();
+        assert_eq!(nested_tree.apply_batch(ov), Err(Refusal::Overflow));
+        assert!(nested_tree.is_poisoned());
+        assert_eq!(nested_tree.snapshot_groups(), Err(Refusal::Poisoned));
+    }
+
+    #[test]
+    fn distinct_limit_and_byte_bounds_allow_in_place_replacement_and_refuse_before_allocating() {
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "g")],
+            measures: vec![RelationMeasure::CountDistinct(col_expr(0, "tag"))],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 2,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut rel = MaintainedRelation::new(spec).unwrap();
+        let r_a = row(&[("id", text("1")), ("g", text("g1")), ("tag", text("z_old"))]);
+        let r_b = row(&[("id", text("2")), ("g", text("g1")), ("tag", text("m_keep"))]);
+        let mut b1 = RelationBatch::new();
+        b1.change(0, r_a.clone(), 1).unwrap();
+        b1.change(0, r_b, 1).unwrap();
+        rel.apply_batch(b1).unwrap();
+        assert_eq!(rel.distinct_entries(), 2);
+
+        // Replacing "z_old" with "a_new" (even though "a_new" sorts BEFORE "z_old"!)
+        // succeeds at distinct_limit == 2 because retractions run before insertions.
+        let r_c = row(&[("id", text("1")), ("g", text("g1")), ("tag", text("a_new"))]);
+        let mut b2 = RelationBatch::new();
+        b2.put(0, [r_a], r_c).unwrap();
+        rel.apply_batch(b2).unwrap();
+        assert_eq!(rel.distinct_entries(), 2);
+
+        // Adding a 3rd distinct value refuses DistinctBound and poisons cleanly.
+        let mut b3 = RelationBatch::new();
+        b3.change(0, row(&[("id", text("3")), ("g", text("g1")), ("tag", text("third"))]), 1).unwrap();
+        assert_eq!(rel.apply_batch(b3), Err(Refusal::DistinctBound));
+        assert!(rel.is_poisoned());
+
+        // Byte bound refuses large distinct entry before admitting it.
+        let byte_spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "g")],
+            measures: vec![RelationMeasure::CountDistinct(col_expr(0, "tag"))],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: 1024,
+        };
+        let mut byte_rel = MaintainedRelation::new(byte_spec).unwrap();
+        let mut big = RelationBatch::new();
+        big.change(0, row(&[("id", text("1")), ("g", text("g1")), ("tag", text(&"x".repeat(2048)))]), 1).unwrap();
+        assert_eq!(byte_rel.apply_batch(big), Err(Refusal::MemoryBound));
+        assert!(byte_rel.is_poisoned());
+    }
+
+    #[test]
+    fn nested_counted_union_all_feeds_count_non_null_and_count_distinct_across_multiplicity_drops() {
+        let leaf_node = |source_id: usize, spec: RelationSpec| RelationNodeSpec {
+            spec,
+            inputs: vec![RelationInputSpec::Leaf { source_id }],
+        };
+        let branch_a = IntermediateSpec::Query {
+            node: Box::new(leaf_node(0, RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "tag")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 32,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            })),
+            dimension_names: vec!["tag".into()],
+            measure_names: vec!["copies".into()],
+            counted: true,
+            extend: BTreeMap::from([("bucket".into(), text("all"))]),
+            max_rows: 100,
+        };
+        let branch_b = IntermediateSpec::Query {
+            node: Box::new(leaf_node(1, RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "tag")],
+                measures: vec![RelationMeasure::Count],
+                empty_global: false,
+                group_limit: 32,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            })),
+            dimension_names: vec!["tag".into()],
+            measure_names: vec!["copies".into()],
+            counted: true,
+            extend: BTreeMap::from([("bucket".into(), text("all"))]),
+            max_rows: 100,
+        };
+        let root_spec = RelationNodeSpec {
+            spec: RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![col_expr(0, "bucket")],
+                measures: vec![
+                    RelationMeasure::Count,
+                    RelationMeasure::CountField(col_expr(0, "tag")),
+                    RelationMeasure::CountDistinct(col_expr(0, "tag")),
+                ],
+                empty_global: false,
+                group_limit: 16,
+                distinct_limit: 64,
+                max_bytes: OPERATOR_STATE_BYTES,
+            },
+            inputs: vec![RelationInputSpec::Intermediate(IntermediateSpec::UnionAll {
+                branches: vec![branch_a, branch_b],
+                max_rows: 200,
+            })],
+        };
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES).unwrap();
+        let a1 = row(&[("id", text("a1")), ("tag", text("red"))]);
+        let a2 = row(&[("id", text("a2")), ("tag", text("red"))]);
+        let b1 = row(&[("id", text("b1")), ("tag", Value::Null)]);
+        let mut seed = RelationBatch::new();
+        seed.change(0, a1.clone(), 1).unwrap();
+        seed.change(0, a2.clone(), 1).unwrap();
+        seed.change(1, b1.clone(), 1).unwrap();
+        tree.apply_batch(seed).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("all")], measures: vec![Value::Int64(3), Value::Int64(2), Value::Int64(1)] },
+        ]);
+
+        // Drop 1 of 2 "red" copies: Count 3->2, CountNonNull 2->1, CountDistinct stays 1!
+        let mut drop1 = RelationBatch::new();
+        drop1.delete(0, [a1]).unwrap();
+        tree.apply_batch(drop1).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("all")], measures: vec![Value::Int64(2), Value::Int64(1), Value::Int64(1)] },
+        ]);
+
+        // Drop last "red" copy: null row keeps group alive with Count=1, CountNonNull=0, CountDistinct=0!
+        let mut drop2 = RelationBatch::new();
+        drop2.delete(0, [a2]).unwrap();
+        tree.apply_batch(drop2).unwrap();
+        assert_eq!(tree.snapshot_groups().unwrap(), vec![
+            Group { key: vec![text("all")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
+        ]);
+        assert_eq!(tree.distinct_entries(), 0);
     }
 }

@@ -580,7 +580,7 @@ pub struct AggregateFold<'a> {
     keys: &'a [String],
     measures: &'a [Measure],
     empty: Vec<MeasureFold>,
-    groups: BTreeMap<Vec<Value>, Vec<MeasureFold>>,
+    groups: BTreeMap<tuple_expr::GroupKey, Vec<MeasureFold>>,
 }
 
 impl<'a> AggregateFold<'a> {
@@ -592,7 +592,11 @@ impl<'a> AggregateFold<'a> {
             Measure::Max(_) => MeasureFold::Max(None),
         }).collect();
         // The empty key's one group is bounded by the query's measures alone.
-        let groups = if keys.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
+        let groups = if keys.is_empty() {
+            BTreeMap::from([(tuple_expr::GroupKey::empty(), empty.clone())])
+        } else {
+            BTreeMap::new()
+        };
         Self { keys, measures, empty, groups }
     }
 
@@ -629,7 +633,15 @@ impl<'a> AggregateFold<'a> {
         while start < rows.len() {
             let first = rows[start].0;
             let mut end = start + 1;
-            while end < rows.len() && self.keys.iter().all(|key| first.get(key) == rows[end].0.get(key)) {
+            while end < rows.len()
+                && self.keys.iter().all(|key| {
+                    tuple_expr::compare_values(
+                        first.get(key).unwrap_or(&NULL),
+                        rows[end].0.get(key).unwrap_or(&NULL),
+                    )
+                    .is_eq()
+                })
+            {
                 end += 1;
             }
             let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
@@ -644,7 +656,7 @@ impl<'a> AggregateFold<'a> {
 
     pub fn finish(self) -> Vec<Group> {
         self.groups.into_iter().map(|(key, measures)| Group {
-            key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
+            key: key.into_values(), measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
 
@@ -652,7 +664,7 @@ impl<'a> AggregateFold<'a> {
     /// A floating sum's rounded value is never mergeable and the merger refuses it.
     pub fn finish_fragment(self) -> Vec<GroupFragment> {
         self.groups.into_iter().map(|(key, measures)| GroupFragment {
-            key,
+            key: key.into_values(),
             measures: measures.into_iter().map(|measure| match measure {
                 MeasureFold::Sum(sum) => match sum.total() {
                     Total::Integer(sum) => MeasureFragment::IntegerSum(sum),
@@ -674,7 +686,7 @@ static NULL: Value = Value::Null;
 /// The bytes of one group beyond its key's values: its map entry, its accumulators, and the finished [`Group`] they
 /// become, so finishing a fold charges nothing.
 fn group_bytes(measures: usize) -> usize {
-    workspace::entry_bytes::<Vec<Value>, Vec<MeasureFold>>().saturating_add(size_of::<Group>())
+    workspace::entry_bytes::<tuple_expr::GroupKey, Vec<MeasureFold>>().saturating_add(size_of::<Group>())
         .saturating_add(measures.saturating_mul(size_of::<MeasureFold>() + size_of::<Value>()))
 }
 
@@ -682,7 +694,7 @@ fn group_bytes(measures: usize) -> usize {
 /// tested before the group's state is charged. The key is charged before it is copied, and returned when its group
 /// already holds one. A refusal leaves the groups and the budget as they were.
 fn admit_group<'g, 'v>(
-    groups: &'g mut BTreeMap<Vec<Value>, Vec<MeasureFold>>, key: impl Iterator<Item = &'v Value> + Clone,
+    groups: &'g mut BTreeMap<tuple_expr::GroupKey, Vec<MeasureFold>>, key: impl Iterator<Item = &'v Value> + Clone,
     empty: &[MeasureFold], limit: usize, budget: &mut impl Admission,
 ) -> error::Result<Option<&'g mut Vec<MeasureFold>>> {
     use std::collections::btree_map::Entry;
@@ -690,7 +702,7 @@ fn admit_group<'g, 'v>(
     let key_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
     budget.charge(key_bytes)?;
     let held = groups.len();
-    match groups.entry(key.cloned().collect()) {
+    match groups.entry(tuple_expr::GroupKey::from_values(key.cloned().collect())) {
         Entry::Occupied(entry) => {
             budget.release(key_bytes);
             Ok(Some(entry.into_mut()))
@@ -709,51 +721,33 @@ fn admit_group<'g, 'v>(
     }
 }
 
-/// Value wrapper whose `Ord`/`Eq` follows the relation IR's total value order
-/// ([`tuple_expr::compare_values`]): cross-scale decimals compare numerically equal
-/// (`12.5 == 12.50`), floats follow binary64 total order (`-0.0 < +0.0 < +inf < NaN`),
-/// and `Null` is lowest.
-#[derive(Clone, Debug)]
-struct RelationValue(Value);
-
-impl PartialEq for RelationValue {
-    fn eq(&self, other: &Self) -> bool {
-        tuple_expr::compare_values(&self.0, &other.0).is_eq()
-    }
-}
-
-impl Eq for RelationValue {}
-
-impl PartialOrd for RelationValue {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for RelationValue {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        tuple_expr::compare_values(&self.0, &other.0)
-    }
-}
-
 #[derive(Clone)]
 enum MeasureFold {
     /// None once a checked addition overflowed.
     Count(Option<i64>),
     /// Non-null value count; increments only when the measured value is present.
     CountNonNull(Option<i64>),
-    /// Distinct non-null value count under [`RelationValue`] total order,
+    /// Distinct non-null value count under [`tuple_expr::RelationValue`] total order,
     /// tracking exact transient bytes charged to the request [`Admission`] budget.
-    CountDistinct { seen: BTreeSet<RelationValue>, bytes: u64 },
+    CountDistinct { seen: BTreeSet<tuple_expr::RelationValue>, bytes: u64 },
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
-    /// Exact decimal sum at a uniform declared scale; finishes `Null` on overflow or empty.
-    DecimalSum { scale: u8, total: Option<i128>, overflow: bool },
+    /// Exact decimal sum at a uniform declared scale backed by 256-bit
+    /// [`crate::maintained::DecimalAccumulator`] so order-dependent partial
+    /// cancellations stay exact; finishes `Null` on overflow or empty.
+    DecimalSum { acc: crate::maintained::DecimalAccumulator, overflow: bool },
     Min(Option<Value>),
     Max(Option<Value>),
 }
 
 impl MeasureFold {
+    fn decimal_sum(scale: u8) -> Self {
+        Self::DecimalSum {
+            acc: crate::maintained::DecimalAccumulator::new(scale),
+            overflow: false,
+        }
+    }
+
     /// Live counts total below 2^63, so a count cannot overflow and the sum
     /// state is exact (Phase 1J `RelationalMaintenance.int64_sum_exact`). If
     /// that bound were ever broken the fold stays total instead of aborting:
@@ -769,9 +763,9 @@ impl MeasureFold {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::CountNonNull(total), Some(_)) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::CountDistinct { seen, bytes }, Some(value)) => {
-                let entry_bytes = (workspace::entry_bytes::<RelationValue, ()>() + value.heap_bytes()) as u64;
+                let entry_bytes = (workspace::entry_bytes::<tuple_expr::RelationValue, ()>() + value.heap_bytes()) as u64;
                 budget.charge(entry_bytes)?;
-                if seen.insert(RelationValue(value.clone())) {
+                if seen.insert(tuple_expr::RelationValue(value.clone())) {
                     *bytes = bytes.saturating_add(entry_bytes);
                 } else {
                     budget.release(entry_bytes);
@@ -782,24 +776,9 @@ impl MeasureFold {
                 if sum.retained_bytes() == 0 { budget.charge(size_of::<ExactSum>() as u64)?; }
                 sum.add_float(value.0, count);
             }
-            (Self::DecimalSum { scale, total, overflow }, Some(Value::Decimal { scale: value_scale, unscaled })) => {
-                if !*overflow {
-                    let rescaled = if *value_scale == *scale {
-                        Some(*unscaled)
-                    } else if *value_scale < *scale {
-                        10i128
-                            .checked_pow(u32::from(*scale - *value_scale))
-                            .and_then(|factor| unscaled.checked_mul(factor))
-                    } else {
-                        None
-                    };
-                    match rescaled
-                        .and_then(|scaled| scaled.checked_mul(i128::from(count)))
-                        .and_then(|added| total.unwrap_or(0).checked_add(added))
-                    {
-                        Some(sum) => *total = Some(sum),
-                        None => *overflow = true,
-                    }
+            (Self::DecimalSum { acc, overflow }, Some(Value::Decimal { scale: value_scale, unscaled })) => {
+                if !*overflow && acc.change(*value_scale, *unscaled, count).is_err() {
+                    *overflow = true;
                 }
             }
             (Self::Min(best), Some(value))
@@ -826,12 +805,8 @@ impl MeasureFold {
                 Total::Integer(sum) => integer_sum(sum),
                 Total::Float(sum) => Value::Float64(F64(sum)),
             },
-            Self::DecimalSum { scale, total, overflow } => {
-                if overflow {
-                    Value::Null
-                } else {
-                    total.and_then(|unscaled| Value::decimal(unscaled, u32::from(scale))).unwrap_or(Value::Null)
-                }
+            Self::DecimalSum { acc, overflow } => {
+                if overflow { Value::Null } else { acc.answer_value() }
             }
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
         }

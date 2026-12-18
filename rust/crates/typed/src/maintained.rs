@@ -11,7 +11,7 @@ pub mod vector_top_k;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::exact_sum::{LinearSum, Total};
+use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
 
 pub use fused_top_k::{
     FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
@@ -25,9 +25,10 @@ pub use ranked_state::{
     VectorLegSpec, partner_table_identity,
 };
 pub use relational::{
-    IntermediateSpec, JoinKeyMode, JoinKeyPair, JoinStepSpec, MAX_MAINTAINED_INTERMEDIATE_DEPTH,
-    MAX_MAINTAINED_UNION_BRANCHES, MaintainedRelation, MaintainedTree, PartnerScope, RelationBatch,
-    RelationInputSpec, RelationMeasure, RelationNodeSpec, RelationSpec,
+    IntermediateSpec, JoinKeyMode, JoinKeyPair, JoinStepSpec, MAX_MAINTAINED_DISTINCT_VALUES,
+    MAX_MAINTAINED_INTERMEDIATE_DEPTH, MAX_MAINTAINED_UNION_BRANCHES, MaintainedRelation,
+    MaintainedTree, PartnerScope, RelationBatch, RelationInputSpec, RelationMeasure,
+    RelationNodeSpec, RelationSpec,
 };
 pub use text_top_k::{
     ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,
@@ -54,11 +55,20 @@ pub enum Refusal {
     InvalidMeasure,
     Fanout,
     GroupBound,
+    DistinctBound,
     RowBound,
     MemoryBound,
     KeyOutOfScope,
     InvalidPlan,
     Poisoned,
+}
+
+pub(crate) fn checked_add_u64(a: u64, b: u64) -> Result<u64, Refusal> {
+    a.checked_add(b).ok_or(Refusal::MemoryBound)
+}
+
+pub(crate) fn checked_mul_u64(a: u64, b: u64) -> Result<u64, Refusal> {
+    a.checked_mul(b).ok_or(Refusal::MemoryBound)
 }
 
 impl std::fmt::Display for Refusal {
@@ -76,6 +86,30 @@ fn advance(count: &mut i64, delta: i64) -> Result<(), Refusal> {
     }
     *count = next;
     Ok(())
+}
+
+enum MapMutation {
+    Unchanged,
+    Inserted,
+    Removed,
+}
+
+fn adjust_map<V: Ord>(bag: &mut BTreeMap<V, i64>, value: V, delta: i64) -> Result<MapMutation, Refusal> {
+    if let Some(count) = bag.get_mut(&value) {
+        advance(count, delta)?;
+        if *count == 0 {
+            let _ = bag.remove_entry(&value);
+            return Ok(MapMutation::Removed);
+        }
+        return Ok(MapMutation::Unchanged);
+    }
+    let mut count = 0i64;
+    advance(&mut count, delta)?;
+    if count == 0 {
+        return Ok(MapMutation::Unchanged);
+    }
+    bag.insert(value, count);
+    Ok(MapMutation::Inserted)
 }
 
 fn adjust<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -> Result<(), Refusal> {
@@ -145,12 +179,21 @@ pub struct DeltaJoin<K, R> {
     kind: Join,
     left: Index<K, R>,
     right: Index<K, R>,
+    /// Per-left-tuple matched right multiplicity maintained when a cross-side
+    /// `on_predicate` is evaluated via [`Self::apply_batch_where`].
+    left_matched: Index<K, R>,
     unkeyed: [BTreeMap<R, i64>; 2],
 }
 
 impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
     pub fn new(kind: Join) -> Self {
-        Self { kind, left: BTreeMap::new(), right: BTreeMap::new(), unkeyed: [BTreeMap::new(), BTreeMap::new()] }
+        Self {
+            kind,
+            left: BTreeMap::new(),
+            right: BTreeMap::new(),
+            left_matched: BTreeMap::new(),
+            unkeyed: [BTreeMap::new(), BTreeMap::new()],
+        }
     }
 
     pub fn indexes(&self) -> [&Index<K, R>; 2] {
@@ -180,7 +223,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
 
     pub fn retained_bytes(&self, key_bytes: impl Fn(&K) -> u64, row_bytes: impl Fn(&R) -> u64) -> u64 {
         let mut bytes = std::mem::size_of_val(self) as u64;
-        for index in [&self.left, &self.right] {
+        for index in [&self.left, &self.right, &self.left_matched] {
             for (key, rows) in index {
                 bytes = bytes.saturating_add(64).saturating_add(key_bytes(key));
                 for row in rows.keys() {
@@ -194,6 +237,31 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
             }
         }
         bytes
+    }
+
+    pub fn checked_retained_bytes(
+        &self,
+        key_bytes: impl Fn(&K) -> Result<u64, Refusal>,
+        row_bytes: impl Fn(&R) -> Result<u64, Refusal>,
+    ) -> Result<u64, Refusal> {
+        let mut bytes = u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::MemoryBound)?;
+        for index in [&self.left, &self.right, &self.left_matched] {
+            for (key, rows) in index {
+                bytes = checked_add_u64(bytes, 64)?;
+                bytes = checked_add_u64(bytes, key_bytes(key)?)?;
+                for row in rows.keys() {
+                    bytes = checked_add_u64(bytes, 72)?;
+                    bytes = checked_add_u64(bytes, row_bytes(row)?)?;
+                }
+            }
+        }
+        for bag in &self.unkeyed {
+            for row in bag.keys() {
+                bytes = checked_add_u64(bytes, 72)?;
+                bytes = checked_add_u64(bytes, row_bytes(row)?)?;
+            }
+        }
+        Ok(bytes)
     }
 
     /// Consolidate both sides of a batch (dropping net-zero terms) and apply left
@@ -219,6 +287,185 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
             self.change(Side::Right, key, &row, delta, &mut emit)?;
         }
         Ok(())
+    }
+
+    /// Consolidate both sides of a batch and apply left changes before right changes
+    /// while testing a cross-side `matches_pair(left, right)` predicate BEFORE
+    /// deciding `Inner`/`Left`/`Semi`/`Anti` matching.
+    pub fn apply_batch_where(
+        &mut self,
+        left: impl IntoIterator<Item = (Option<K>, R, i64)>,
+        right: impl IntoIterator<Item = (Option<K>, R, i64)>,
+        mut matches_pair: impl FnMut(&R, &R) -> Result<bool, Refusal>,
+        mut emit: impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
+        if !matches!(self.kind, Join::Inner | Join::Left | Join::Semi | Join::Anti) {
+            return Err(Refusal::InvalidPlan);
+        }
+        let mut left_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        for (key, row, delta) in left {
+            consolidate_entry(&mut left_consolidated, (key, row), delta)?;
+        }
+        let mut right_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        for (key, row, delta) in right {
+            consolidate_entry(&mut right_consolidated, (key, row), delta)?;
+        }
+        for ((key, row), delta) in left_consolidated {
+            self.change_where(Side::Left, key, &row, delta, &mut matches_pair, &mut emit)?;
+        }
+        for ((key, row), delta) in right_consolidated {
+            self.change_where(Side::Right, key, &row, delta, &mut matches_pair, &mut emit)?;
+        }
+        Ok(())
+    }
+
+    fn change_where(
+        &mut self,
+        side: Side,
+        key: Option<K>,
+        row: &R,
+        delta: i64,
+        matches_pair: &mut impl FnMut(&R, &R) -> Result<bool, Refusal>,
+        emit: &mut impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
+        if delta == 0 {
+            return Ok(());
+        }
+        let kind = self.kind;
+        let Some(key) = key else {
+            adjust(&mut self.unkeyed[side.index()], row.clone(), delta)?;
+            if kind.single(side, false) {
+                match side {
+                    Side::Left => emit(Some(row), None, delta)?,
+                    Side::Right => emit(None, Some(row), delta)?,
+                }
+            }
+            return Ok(());
+        };
+        match side {
+            Side::Left => {
+                let was_present = self.left.get(&key).is_some_and(|rows| rows.contains_key(row));
+                let rows = self.left.entry(key.clone()).or_default();
+                let adjusted = adjust(rows, row.clone(), delta);
+                let is_present = rows.contains_key(row);
+                if rows.is_empty() {
+                    self.left.remove(&key);
+                }
+                adjusted?;
+
+                if kind == Join::Inner {
+                    if let Some(matches) = self.right.get(&key) {
+                        for (peer, &count) in matches {
+                            if matches_pair(row, peer)? {
+                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                                emit(Some(row), Some(peer), weight)?;
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
+
+                let matched_count = if !was_present {
+                    let mut matched: i64 = 0;
+                    if let Some(matches) = self.right.get(&key) {
+                        for (peer, &count) in matches {
+                            if matches_pair(row, peer)? {
+                                matched = matched.checked_add(count).ok_or(Refusal::Overflow)?;
+                                if kind == Join::Left {
+                                    let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                                    emit(Some(row), Some(peer), weight)?;
+                                }
+                            }
+                        }
+                    }
+                    if is_present {
+                        self.left_matched.entry(key).or_default().insert(row.clone(), matched);
+                    }
+                    matched
+                } else if !is_present {
+                    let matched = if let Some(bucket) = self.left_matched.get_mut(&key) {
+                        let removed = bucket.remove(row).ok_or(Refusal::InvalidMultiplicity)?;
+                        if bucket.is_empty() {
+                            self.left_matched.remove(&key);
+                        }
+                        removed
+                    } else {
+                        return Err(Refusal::InvalidMultiplicity);
+                    };
+                    if kind == Join::Left && let Some(matches) = self.right.get(&key) {
+                        for (peer, &count) in matches {
+                            if matches_pair(row, peer)? {
+                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                                emit(Some(row), Some(peer), weight)?;
+                            }
+                        }
+                    }
+                    matched
+                } else {
+                    let matched = self
+                        .left_matched
+                        .get(&key)
+                        .and_then(|bucket| bucket.get(row))
+                        .copied()
+                        .ok_or(Refusal::InvalidMultiplicity)?;
+                    if kind == Join::Left && let Some(matches) = self.right.get(&key) {
+                        for (peer, &count) in matches {
+                            if matches_pair(row, peer)? {
+                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                                emit(Some(row), Some(peer), weight)?;
+                            }
+                        }
+                    }
+                    matched
+                };
+                if kind.single(Side::Left, matched_count > 0) {
+                    emit(Some(row), None, delta)?;
+                }
+                Ok(())
+            },
+            Side::Right => {
+                let rows = self.right.entry(key.clone()).or_default();
+                let adjusted = adjust(rows, row.clone(), delta);
+                if rows.is_empty() {
+                    self.right.remove(&key);
+                }
+                adjusted?;
+
+                if let Some(left_rows) = self.left.get(&key) {
+                    let track_matched = matches!(kind, Join::Left | Join::Semi | Join::Anti);
+                    let mut matched_bucket = if track_matched {
+                        self.left_matched.get_mut(&key)
+                    } else {
+                        None
+                    };
+                    for (peer, &l_count) in left_rows {
+                        if !matches_pair(peer, row)? {
+                            continue;
+                        }
+                        if matches!(kind, Join::Inner | Join::Left) {
+                            let weight = l_count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                            emit(Some(peer), Some(row), weight)?;
+                        }
+                        if track_matched {
+                            let m = matched_bucket
+                                .as_mut()
+                                .and_then(|bucket| bucket.get_mut(peer))
+                                .ok_or(Refusal::InvalidMultiplicity)?;
+                            let before = *m > 0;
+                            advance(m, delta)?;
+                            let after = *m > 0;
+                            let transition = i64::from(kind.single(Side::Left, after))
+                                - i64::from(kind.single(Side::Left, before));
+                            if transition != 0 {
+                                let weight = transition.checked_mul(l_count).ok_or(Refusal::Overflow)?;
+                                emit(Some(peer), None, weight)?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            },
+        }
     }
 
     /// Apply left changes before right changes so the cross term occurs once.
@@ -291,6 +538,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reduction {
     Count,
+    CountDistinct,
     Sum,
     DecimalSum(u8),
     Average,
@@ -307,8 +555,28 @@ pub enum Cell<V> {
     Ordered(V),
 }
 
+fn mul_u128_wide(x: u128, y: u128) -> (u128, u128) {
+    let x0 = x & u128::from(u64::MAX);
+    let x1 = x >> 64;
+    let y0 = y & u128::from(u64::MAX);
+    let y1 = y >> 64;
+
+    let p00 = x0 * y0;
+    let p01 = x0 * y1;
+    let p10 = x1 * y0;
+    let p11 = x1 * y1;
+
+    let (mid, mid_carry) = p01.overflowing_add(p10);
+    let (lo, lo_carry) = p00.overflowing_add(mid << 64);
+    let hi = p11
+        + (mid >> 64)
+        + (u128::from(mid_carry) << 64)
+        + u128::from(lo_carry);
+    (hi, lo)
+}
+
 /// Exact signed 256-bit two's-complement integer for exact decimal sums with
-/// arbitrary inserts, retractions, and within-batch cancellations.
+/// arbitrary inserts, retractions, scale changes, and within-batch cancellations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Signed256 {
     lo: u128,
@@ -317,6 +585,21 @@ struct Signed256 {
 
 impl Signed256 {
     const ZERO: Self = Self { lo: 0, hi: 0 };
+
+    fn is_negative(self) -> bool {
+        self.hi < 0
+    }
+
+    fn negated(self) -> Option<Self> {
+        let (lo, carry) = (!self.lo).overflowing_add(1);
+        let hi = (!self.hi).checked_add(i128::from(carry))?;
+        Some(Self { lo, hi })
+    }
+
+    fn unsigned_abs(self) -> Option<(u128, u128)> {
+        let mag = if self.is_negative() { self.negated()? } else { self };
+        Some((mag.hi as u128, mag.lo))
+    }
 
     fn checked_add(self, rhs: Self) -> Option<Self> {
         let (lo, carry) = self.lo.overflowing_add(rhs.lo);
@@ -331,12 +614,8 @@ impl Signed256 {
         let negative = (a < 0) ^ (b < 0);
         let mag_a = a.unsigned_abs();
         let mag_b = u128::from(b.unsigned_abs());
-        let a_lo = mag_a & u128::from(u64::MAX);
-        let a_hi = mag_a >> 64;
-        let p0 = a_lo * mag_b;
-        let p1 = a_hi * mag_b;
-        let (lo, carry) = p0.overflowing_add(p1 << 64);
-        let hi = ((p1 >> 64) + u128::from(carry)) as i128;
+        let (hi_u, lo) = mul_u128_wide(mag_a, mag_b);
+        let hi = hi_u as i128;
         if negative {
             let (nlo, ncarry) = (!lo).overflowing_add(1);
             let nhi = (!hi).wrapping_add(i128::from(ncarry));
@@ -346,45 +625,260 @@ impl Signed256 {
         }
     }
 
+    fn checked_mul_u128(self, factor: u128) -> Option<Self> {
+        if factor == 0 || self == Self::ZERO {
+            return Some(Self::ZERO);
+        }
+        if factor == 1 {
+            return Some(self);
+        }
+        let negative = self.is_negative();
+        let (a_hi, a_lo) = self.unsigned_abs()?;
+        let (p_lo_hi, lo) = mul_u128_wide(a_lo, factor);
+        let (p_hi_hi, p_hi_lo) = mul_u128_wide(a_hi, factor);
+        if p_hi_hi != 0 {
+            return None;
+        }
+        let hi_u = p_hi_lo.checked_add(p_lo_hi)?;
+        if negative {
+            if hi_u == (1_u128 << 127) && lo == 0 {
+                return Some(Self { lo: 0, hi: i128::MIN });
+            }
+            if hi_u > i128::MAX as u128 {
+                return None;
+            }
+            Self { lo, hi: hi_u as i128 }.negated()
+        } else {
+            if hi_u > i128::MAX as u128 {
+                return None;
+            }
+            Some(Self { lo, hi: hi_u as i128 })
+        }
+    }
+
+    fn div_exact_pow10(self, exp: u8) -> Option<Self> {
+        if exp == 0 || self == Self::ZERO {
+            return Some(self);
+        }
+        let negative = self.is_negative();
+        let (hi_u, lo_u) = self.unsigned_abs()?;
+        let mut limbs = [
+            (hi_u >> 64) as u64,
+            hi_u as u64,
+            (lo_u >> 64) as u64,
+            lo_u as u64,
+        ];
+        let mut remaining = u32::from(exp);
+        while remaining > 0 {
+            let step = remaining.min(18);
+            let div = 10_u128.pow(step);
+            let mut rem: u128 = 0;
+            for limb in &mut limbs {
+                let cur = (rem << 64) | u128::from(*limb);
+                *limb = (cur / div) as u64;
+                rem = cur % div;
+            }
+            if rem != 0 {
+                return None;
+            }
+            remaining -= step;
+        }
+        let hi_out = (u128::from(limbs[0]) << 64) | u128::from(limbs[1]);
+        let lo_out = (u128::from(limbs[2]) << 64) | u128::from(limbs[3]);
+        if hi_out > i128::MAX as u128 {
+            return None;
+        }
+        let pos = Self { lo: lo_out, hi: hi_out as i128 };
+        if negative { pos.negated() } else { Some(pos) }
+    }
+
     fn to_i128(self) -> Option<i128> {
         let val = self.lo as i128;
         let expected_hi = if val < 0 { -1 } else { 0 };
         (self.hi == expected_hi).then_some(val)
     }
+
+    fn to_f64(self) -> f64 {
+        const TWO_POW_128: f64 = 340_282_366_920_938_463_463_374_607_431_768_211_456.0;
+        let negative = self.is_negative();
+        let (hi_u, lo_u) = match self.unsigned_abs() {
+            Some(mag) => mag,
+            None => return -2.0_f64.powi(255),
+        };
+        let mag = (hi_u as f64) * TWO_POW_128 + (lo_u as f64);
+        if negative { -mag } else { mag }
+    }
 }
 
-/// Exact incremental decimal sum at one uniform scale with signed retractions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct DecimalAccumulator {
+/// Exact incremental decimal sum with signed retractions.
+///
+/// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
+/// (via [`Self::change`]), and in dynamically widening/contracting scale mode by
+/// `Reduction::Sum` / `Reduction::Average` (via [`Self::change_widening`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecimalAccumulator {
     scale: u8,
     contributors: i64,
     total: Signed256,
+    scale_counts: Option<BTreeMap<u8, i64>>,
 }
 
 impl DecimalAccumulator {
-    fn new(scale: u8) -> Self {
-        Self { scale, contributors: 0, total: Signed256::ZERO }
+    pub(crate) fn new(scale: u8) -> Self {
+        Self { scale, contributors: 0, total: Signed256::ZERO, scale_counts: None }
     }
 
-    fn change(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
+    pub(crate) fn contributors(&self) -> i64 {
+        self.contributors
+    }
+
+    fn extra_bytes(&self) -> u64 {
+        self.scale_counts.as_ref().map_or(0, |counts| (counts.len() as u64).saturating_mul(48))
+    }
+
+    pub(crate) fn change(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
+        if delta == 0 {
+            return Ok(());
+        }
         if scale > self.scale || self.scale > MAX_DECIMAL_PRECISION {
             return Err(Refusal::InvalidMeasure);
         }
-        let scaled = if scale == self.scale {
-            unscaled
+        let next_contributors = self.contributors.checked_add(delta).ok_or(Refusal::Overflow)?;
+        if next_contributors < 0 {
+            return Err(Refusal::InvalidMultiplicity);
+        }
+        let term = Signed256::mul_i128_i64(unscaled, delta);
+        let term = if scale == self.scale {
+            term
         } else {
-            let factor = 10_i128
+            let factor = 10_u128
                 .checked_pow(u32::from(self.scale - scale))
                 .ok_or(Refusal::Overflow)?;
-            unscaled.checked_mul(factor).ok_or(Refusal::Overflow)?
+            term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
         };
-        advance(&mut self.contributors, delta)?;
-        let term = Signed256::mul_i128_i64(scaled, delta);
-        self.total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+        let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+        self.contributors = next_contributors;
+        self.total = next_total;
         Ok(())
     }
 
-    fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
+    pub(crate) fn change_widening(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
+        if delta == 0 {
+            return Ok(());
+        }
+        if scale > MAX_DECIMAL_PRECISION {
+            return Err(Refusal::InvalidMeasure);
+        }
+        let next_contributors = self.contributors.checked_add(delta).ok_or(Refusal::Overflow)?;
+        if next_contributors < 0 {
+            return Err(Refusal::InvalidMultiplicity);
+        }
+        if self.scale_counts.is_none() && scale == self.scale {
+            let term = Signed256::mul_i128_i64(unscaled, delta);
+            let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+            self.contributors = next_contributors;
+            self.total = next_total;
+            return Ok(());
+        }
+        if self.scale_counts.is_none() {
+            if delta < 0 {
+                return Err(Refusal::InvalidMultiplicity);
+            }
+            if self.contributors == 0 {
+                self.scale = scale;
+                self.contributors = next_contributors;
+                self.total = Signed256::mul_i128_i64(unscaled, delta);
+                return Ok(());
+            }
+            let target_scale = self.scale.max(scale);
+            let base_total = if target_scale > self.scale {
+                let factor = 10_u128
+                    .checked_pow(u32::from(target_scale - self.scale))
+                    .ok_or(Refusal::Overflow)?;
+                self.total.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
+            } else {
+                self.total
+            };
+            let raw_term = Signed256::mul_i128_i64(unscaled, delta);
+            let term = if target_scale > scale {
+                let factor = 10_u128
+                    .checked_pow(u32::from(target_scale - scale))
+                    .ok_or(Refusal::Overflow)?;
+                raw_term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
+            } else {
+                raw_term
+            };
+            let next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
+            let mut counts = BTreeMap::new();
+            counts.insert(self.scale, self.contributors);
+            counts.insert(scale, delta);
+            self.scale = target_scale;
+            self.contributors = next_contributors;
+            self.total = next_total;
+            self.scale_counts = Some(counts);
+            return Ok(());
+        }
+
+        let counts = self.scale_counts.as_ref().expect("checked is_some above");
+        let cur_for_scale = counts.get(&scale).copied().unwrap_or(0);
+        let next_for_scale = cur_for_scale.checked_add(delta).ok_or(Refusal::Overflow)?;
+        if next_for_scale < 0 {
+            return Err(Refusal::InvalidMultiplicity);
+        }
+        let work_scale = self.scale.max(scale);
+        let base_total = if work_scale > self.scale {
+            let factor = 10_u128
+                .checked_pow(u32::from(work_scale - self.scale))
+                .ok_or(Refusal::Overflow)?;
+            self.total.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
+        } else {
+            self.total
+        };
+        let raw_term = Signed256::mul_i128_i64(unscaled, delta);
+        let term = if work_scale > scale {
+            let factor = 10_u128
+                .checked_pow(u32::from(work_scale - scale))
+                .ok_or(Refusal::Overflow)?;
+            raw_term.checked_mul_u128(factor).ok_or(Refusal::Overflow)?
+        } else {
+            raw_term
+        };
+        let mut next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
+        let final_scale = if next_contributors == 0 {
+            0
+        } else if next_for_scale > 0 {
+            counts.keys().next_back().copied().unwrap_or(scale).max(scale)
+        } else {
+            counts.keys().rev().copied().find(|&s| s != scale).unwrap_or(0)
+        };
+        if next_contributors == 0 {
+            self.scale = 0;
+            self.contributors = 0;
+            self.total = Signed256::ZERO;
+            self.scale_counts = None;
+            return Ok(());
+        }
+        if final_scale < work_scale {
+            next_total = next_total
+                .div_exact_pow10(work_scale - final_scale)
+                .ok_or(Refusal::Overflow)?;
+        }
+        let counts_mut = self.scale_counts.as_mut().expect("checked is_some above");
+        if next_for_scale == 0 {
+            counts_mut.remove(&scale);
+        } else {
+            counts_mut.insert(scale, next_for_scale);
+        }
+        if counts_mut.len() <= 1 {
+            self.scale_counts = None;
+        }
+        self.scale = final_scale;
+        self.contributors = next_contributors;
+        self.total = next_total;
+        Ok(())
+    }
+
+    pub(crate) fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
         if self.contributors == 0 {
             return Ok(Cell::Null);
         }
@@ -394,6 +888,29 @@ impl DecimalAccumulator {
         }
         Ok(Cell::Decimal { scale: self.scale, unscaled })
     }
+
+    /// Snapshot narrowing: `Value::Null` when empty or outside 38-digit decimal range.
+    pub(crate) fn answer_value(&self) -> Value {
+        if self.contributors == 0 {
+            return Value::Null;
+        }
+        let Some(unscaled) = self.total.to_i128() else {
+            return Value::Null;
+        };
+        Value::decimal(unscaled, u32::from(self.scale)).unwrap_or(Value::Null)
+    }
+
+    pub(crate) fn average<V>(&self) -> Result<Cell<V>, Refusal> {
+        if self.contributors == 0 {
+            return Ok(Cell::Null);
+        }
+        let scale_factor = 10_f64.powi(i32::from(self.scale));
+        let avg = (self.total.to_f64() / scale_factor) / (self.contributors as f64);
+        if !avg.is_finite() {
+            return Err(Refusal::Overflow);
+        }
+        Ok(Cell::Float(F64(avg)))
+    }
 }
 
 enum NumericSum {
@@ -402,14 +919,21 @@ enum NumericSum {
     Decimal(DecimalAccumulator),
 }
 
+enum AverageAccumulator {
+    Empty,
+    Linear(LinearSum),
+    Decimal(DecimalAccumulator),
+}
+
 enum Accumulator<V> {
     Count(i64),
-    /// Exact numeric sum: Int64/Float64 via `LinearSum`, or uniform-scale Decimal.
+    Distinct(BTreeMap<V, i64>),
+    /// Exact numeric sum: Int64/Float64 via `LinearSum`, or exact widening Decimal.
     Numeric(NumericSum),
     /// Fixed-scale decimal sum (`Reduction::DecimalSum`).
     Decimal(DecimalAccumulator),
-    /// Average over Int64/Float64 via `LinearSum`.
-    Average(LinearSum),
+    /// Average over Int64/Float64 (`LinearSum`) or exact widening Decimal.
+    Average(AverageAccumulator),
     Extreme(BTreeMap<V, i64>),
 }
 
@@ -417,17 +941,24 @@ impl<V: Ord + Clone> Accumulator<V> {
     fn new(reduction: Reduction) -> Self {
         match reduction {
             Reduction::Count => Self::Count(0),
+            Reduction::CountDistinct => Self::Distinct(BTreeMap::new()),
             Reduction::Sum => Self::Numeric(NumericSum::Empty),
             Reduction::DecimalSum(scale) => Self::Decimal(DecimalAccumulator::new(scale)),
-            Reduction::Average => Self::Average(LinearSum::default()),
+            Reduction::Average => Self::Average(AverageAccumulator::Empty),
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
     }
 
-    fn change(&mut self, value: Cell<V>, delta: i64) -> Result<(), Refusal> {
+    fn change(&mut self, value: Cell<V>, delta: i64) -> Result<Option<MapMutation>, Refusal> {
         match (self, value) {
-            (_, Cell::Null) => Ok(()),
-            (Self::Count(count), _) => advance(count, delta),
+            (_, Cell::Null) => Ok(None),
+            (Self::Count(count), _) => {
+                advance(count, delta)?;
+                Ok(None)
+            },
+            (Self::Distinct(values), Cell::Ordered(value)) => {
+                adjust_map(values, value, delta).map(Some)
+            },
             // Signed intermediate sums stay exact; only a negative multiplicity refuses.
             (Self::Numeric(sum), Cell::Integer(n)) => {
                 let linear = match sum {
@@ -440,7 +971,13 @@ impl<V: Ord + Clone> Accumulator<V> {
                     NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
                 };
                 linear.add_integer(n, delta);
-                if linear.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+                if !linear.is_multiset() {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                if linear.contributors() == 0 {
+                    *sum = NumericSum::Empty;
+                }
+                Ok(None)
             },
             (Self::Numeric(sum), Cell::Float(n)) => {
                 let linear = match sum {
@@ -453,7 +990,13 @@ impl<V: Ord + Clone> Accumulator<V> {
                     NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
                 };
                 linear.add_float(n.0, delta);
-                if linear.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+                if !linear.is_multiset() {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                if linear.contributors() == 0 {
+                    *sum = NumericSum::Empty;
+                }
+                Ok(None)
             },
             (Self::Numeric(sum), Cell::Decimal { scale, unscaled }) => {
                 let dec = match sum {
@@ -468,18 +1011,76 @@ impl<V: Ord + Clone> Accumulator<V> {
                     NumericSum::Decimal(dec) => dec,
                     NumericSum::Linear(_) => return Err(Refusal::InvalidMeasure),
                 };
-                dec.change(scale, unscaled, delta)
+                dec.change_widening(scale, unscaled, delta)?;
+                if dec.contributors() == 0 {
+                    *sum = NumericSum::Empty;
+                }
+                Ok(None)
             },
-            (Self::Decimal(dec), Cell::Decimal { scale, unscaled }) => dec.change(scale, unscaled, delta),
-            (Self::Average(sum), Cell::Integer(n)) => {
-                sum.add_integer(n, delta);
-                if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+            (Self::Decimal(dec), Cell::Decimal { scale, unscaled }) => {
+                dec.change(scale, unscaled, delta)?;
+                Ok(None)
             },
-            (Self::Average(sum), Cell::Float(n)) => {
-                sum.add_float(n.0, delta);
-                if sum.is_multiset() { Ok(()) } else { Err(Refusal::InvalidMultiplicity) }
+            (Self::Average(avg), Cell::Integer(n)) => {
+                let linear = match avg {
+                    AverageAccumulator::Empty => {
+                        *avg = AverageAccumulator::Linear(LinearSum::default());
+                        let AverageAccumulator::Linear(linear) = avg else { unreachable!() };
+                        linear
+                    },
+                    AverageAccumulator::Linear(linear) => linear,
+                    AverageAccumulator::Decimal(_) => return Err(Refusal::InvalidMeasure),
+                };
+                linear.add_integer(n, delta);
+                if !linear.is_multiset() {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                if linear.contributors() == 0 {
+                    *avg = AverageAccumulator::Empty;
+                }
+                Ok(None)
             },
-            (Self::Extreme(values), Cell::Ordered(value)) => adjust(values, value, delta),
+            (Self::Average(avg), Cell::Float(n)) => {
+                let linear = match avg {
+                    AverageAccumulator::Empty => {
+                        *avg = AverageAccumulator::Linear(LinearSum::default());
+                        let AverageAccumulator::Linear(linear) = avg else { unreachable!() };
+                        linear
+                    },
+                    AverageAccumulator::Linear(linear) => linear,
+                    AverageAccumulator::Decimal(_) => return Err(Refusal::InvalidMeasure),
+                };
+                linear.add_float(n.0, delta);
+                if !linear.is_multiset() {
+                    return Err(Refusal::InvalidMultiplicity);
+                }
+                if linear.contributors() == 0 {
+                    *avg = AverageAccumulator::Empty;
+                }
+                Ok(None)
+            },
+            (Self::Average(avg), Cell::Decimal { scale, unscaled }) => {
+                let dec = match avg {
+                    AverageAccumulator::Empty => {
+                        if scale > MAX_DECIMAL_PRECISION {
+                            return Err(Refusal::InvalidMeasure);
+                        }
+                        *avg = AverageAccumulator::Decimal(DecimalAccumulator::new(scale));
+                        let AverageAccumulator::Decimal(dec) = avg else { unreachable!() };
+                        dec
+                    },
+                    AverageAccumulator::Decimal(dec) => dec,
+                    AverageAccumulator::Linear(_) => return Err(Refusal::InvalidMeasure),
+                };
+                dec.change_widening(scale, unscaled, delta)?;
+                if dec.contributors() == 0 {
+                    *avg = AverageAccumulator::Empty;
+                }
+                Ok(None)
+            },
+            (Self::Extreme(values), Cell::Ordered(value)) => {
+                adjust_map(values, value, delta).map(Some)
+            },
             _ => Err(Refusal::InvalidMeasure),
         }
     }
@@ -487,6 +1088,9 @@ impl<V: Ord + Clone> Accumulator<V> {
     fn answer(&self, reduction: Reduction) -> Result<Cell<V>, Refusal> {
         match self {
             Self::Count(count) => Ok(Cell::Integer(*count)),
+            Self::Distinct(values) => {
+                i64::try_from(values.len()).map(Cell::Integer).map_err(|_| Refusal::Overflow)
+            },
             Self::Extreme(values) => {
                 let bound = if matches!(reduction, Reduction::Min) {
                     values.first_key_value()
@@ -508,15 +1112,55 @@ impl<V: Ord + Clone> Accumulator<V> {
                 },
             },
             Self::Numeric(NumericSum::Decimal(dec)) | Self::Decimal(dec) => dec.answer(),
-            Self::Average(sum) => match sum.average() {
+            Self::Average(AverageAccumulator::Empty) => Ok(Cell::Null),
+            Self::Average(AverageAccumulator::Linear(sum)) => match sum.average() {
                 None => Ok(Cell::Null),
                 Some(average) => {
                     if !average.is_finite() { return Err(Refusal::Overflow); }
                     Ok(Cell::Float(F64(average)))
                 },
             },
+            Self::Average(AverageAccumulator::Decimal(dec)) => dec.average(),
         }
     }
+
+    fn checked_heap_bytes(&self, value_bytes: &impl Fn(&V) -> Result<u64, Refusal>) -> Result<u64, Refusal> {
+        match self {
+            Self::Count(_)
+            | Self::Numeric(NumericSum::Empty)
+            | Self::Average(AverageAccumulator::Empty) => Ok(0),
+            Self::Numeric(NumericSum::Decimal(dec))
+            | Self::Decimal(dec)
+            | Self::Average(AverageAccumulator::Decimal(dec)) => Ok(dec.extra_bytes()),
+            Self::Numeric(NumericSum::Linear(sum))
+            | Self::Average(AverageAccumulator::Linear(sum)) => {
+                u64::try_from(sum.retained_bytes()).map_err(|_| Refusal::Overflow)
+            },
+            Self::Distinct(values) | Self::Extreme(values) => {
+                let mut bytes = 0u64;
+                for v in values.keys() {
+                    bytes = checked_add_u64(bytes, 72)?;
+                    bytes = checked_add_u64(bytes, value_bytes(v)?)?;
+                }
+                Ok(bytes)
+            },
+        }
+    }
+}
+
+fn checked_published_bytes<V>(
+    cells: &[Cell<V>],
+    value_bytes: &impl Fn(&V) -> Result<u64, Refusal>,
+) -> Result<u64, Refusal> {
+    let cell_size = u64::try_from(std::mem::size_of::<Cell<V>>()).map_err(|_| Refusal::Overflow)?;
+    let mut bytes = 0u64;
+    for cell in cells {
+        bytes = checked_add_u64(bytes, cell_size)?;
+        if let Cell::Ordered(v) = cell {
+            bytes = checked_add_u64(bytes, value_bytes(v)?)?;
+        }
+    }
+    Ok(bytes)
 }
 
 struct Group<V> {
@@ -531,11 +1175,22 @@ pub struct Groups<K, V> {
     groups: BTreeMap<K, Group<V>>,
     touched: std::collections::BTreeSet<K>,
     limit: Option<usize>,
+    distinct_limit: Option<usize>,
+    distinct_entries: usize,
+    overflow_pending: bool,
 }
 
 impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     pub fn new(reductions: Vec<Reduction>) -> Self {
-        Self { reductions, groups: BTreeMap::new(), touched: Default::default(), limit: None }
+        Self {
+            reductions,
+            groups: BTreeMap::new(),
+            touched: Default::default(),
+            limit: None,
+            distinct_limit: None,
+            distinct_entries: 0,
+            overflow_pending: false,
+        }
     }
 
     pub fn with_limit(reductions: Vec<Reduction>, limit: usize) -> Result<Self, Refusal> {
@@ -544,7 +1199,40 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         {
             return Err(Refusal::InvalidPlan);
         }
-        Ok(Self { reductions, groups: BTreeMap::new(), touched: Default::default(), limit: Some(limit) })
+        Ok(Self {
+            reductions,
+            groups: BTreeMap::new(),
+            touched: Default::default(),
+            limit: Some(limit),
+            distinct_limit: None,
+            distinct_entries: 0,
+            overflow_pending: false,
+        })
+    }
+
+    /// Construct bounded groups enforcing both `limit` (maximum live groups)
+    /// and `distinct_limit` (maximum distinct value entries across all
+    /// `Reduction::CountDistinct` accumulators in this view).
+    pub fn with_bounds(
+        reductions: Vec<Reduction>,
+        limit: usize,
+        distinct_limit: usize,
+    ) -> Result<Self, Refusal> {
+        if limit == 0
+            || distinct_limit == 0
+            || reductions.iter().any(|r| matches!(r, Reduction::DecimalSum(scale) if *scale > MAX_DECIMAL_PRECISION))
+        {
+            return Err(Refusal::InvalidPlan);
+        }
+        Ok(Self {
+            reductions,
+            groups: BTreeMap::new(),
+            touched: Default::default(),
+            limit: Some(limit),
+            distinct_limit: Some(distinct_limit),
+            distinct_entries: 0,
+            overflow_pending: false,
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -555,11 +1243,31 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         self.groups.is_empty()
     }
 
+    /// Total live distinct value entries currently held across all `CountDistinct` accumulators.
+    pub fn distinct_entries(&self) -> usize {
+        self.distinct_entries
+    }
+
+    /// True while the most recent [`Self::finish`] refused [`Refusal::Overflow`]
+    /// and a subsequent retraction has not yet restored a representable answer.
+    pub fn is_overflow_pending(&self) -> bool {
+        self.overflow_pending
+    }
+
     /// Currently published live groups in key order, ready for snapshot or page rendering.
     pub fn live_groups(&self) -> impl Iterator<Item = (&K, &[Cell<V>])> {
         self.groups.iter().filter_map(|(key, group)| {
             group.published.as_deref().map(|cells| (key, cells))
         })
+    }
+
+    /// Currently published live groups, refusing [`Refusal::Overflow`] whenever
+    /// an uncommitted overflow is pending so stale pre-overflow groups are never served.
+    pub fn live_groups_checked(&self) -> Result<impl Iterator<Item = (&K, &[Cell<V>])>, Refusal> {
+        if self.overflow_pending {
+            return Err(Refusal::Overflow);
+        }
+        Ok(self.live_groups())
     }
 
     fn touch(&mut self, key: K) -> &mut Group<V> {
@@ -572,12 +1280,307 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     }
 
     pub fn change(&mut self, key: K, values: &[Cell<V>], delta: i64) -> Result<(), Refusal> {
-        if values.len() != self.reductions.len() { return Err(Refusal::InvalidMeasure); }
-        if delta == 0 { return Ok(()); }
-        let group = self.touch(key);
+        self.change_checked(key, values, delta, None::<(&mut u64, u64, fn(&K) -> Result<u64, Refusal>, fn(&V) -> Result<u64, Refusal>)>)
+    }
+
+    /// Apply one signed group change while enforcing `distinct_limit` and checking
+    /// `used_bytes + added_bytes <= max_bytes` BEFORE allocating a new group,
+    /// distinct entry, extremum entry, or `ExactSum` state.
+    pub fn change_with_budget<FK, FV>(
+        &mut self,
+        key: K,
+        values: &[Cell<V>],
+        delta: i64,
+        used_bytes: &mut u64,
+        max_bytes: u64,
+        key_bytes: FK,
+        value_bytes: FV,
+    ) -> Result<(), Refusal>
+    where
+        FK: Fn(&K) -> Result<u64, Refusal>,
+        FV: Fn(&V) -> Result<u64, Refusal>,
+    {
+        self.change_checked(key, values, delta, Some((used_bytes, max_bytes, key_bytes, value_bytes)))
+    }
+
+    fn change_checked<FK, FV>(
+        &mut self,
+        key: K,
+        values: &[Cell<V>],
+        delta: i64,
+        mut budget: Option<(&mut u64, u64, FK, FV)>,
+    ) -> Result<(), Refusal>
+    where
+        FK: Fn(&K) -> Result<u64, Refusal>,
+        FV: Fn(&V) -> Result<u64, Refusal>,
+    {
+        if values.len() != self.reductions.len() {
+            return Err(Refusal::InvalidMeasure);
+        }
+        if delta == 0 {
+            return Ok(());
+        }
+
+        let existing = self.groups.get(&key);
+        let cur_rows = existing.map_or(0, |g| g.rows);
+        let next_rows = cur_rows.checked_add(delta).ok_or(Refusal::Overflow)?;
+        if next_rows < 0 {
+            return Err(Refusal::InvalidMultiplicity);
+        }
+
+        let mut added_distinct: usize = 0;
+        let mut added_bytes: u64 = 0;
+
+        if existing.is_none()
+            && let Some((_, _, ref kb, _)) = budget
+        {
+            let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
+            let red_len = u64::try_from(self.reductions.len()).map_err(|_| Refusal::Overflow)?;
+            let group_shell = checked_add_u64(
+                checked_add_u64(128, kb(&key)?)?,
+                checked_mul_u64(acc_size, red_len)?,
+            )?;
+            added_bytes = checked_add_u64(added_bytes, group_shell)?;
+        }
+
+        let exact_sum_size = u64::try_from(std::mem::size_of::<ExactSum>())
+            .map_err(|_| Refusal::MemoryBound)?;
+
+        for (idx, (&reduction, value)) in self.reductions.iter().zip(values).enumerate() {
+            if matches!(value, Cell::Null) {
+                continue;
+            }
+            let acc = existing.map(|g| &g.measures[idx]);
+            match (reduction, value) {
+                (Reduction::Count, _) => {
+                    let cur = match acc {
+                        Some(Accumulator::Count(c)) => *c,
+                        None => 0,
+                        _ => return Err(Refusal::InvalidMeasure),
+                    };
+                    let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
+                    if next < 0 {
+                        return Err(Refusal::InvalidMultiplicity);
+                    }
+                },
+                (Reduction::CountDistinct, Cell::Ordered(v)) => {
+                    let existing_entry = match acc {
+                        Some(Accumulator::Distinct(map)) => map.get_key_value(v),
+                        None => None,
+                        _ => return Err(Refusal::InvalidMeasure),
+                    };
+                    match existing_entry {
+                        Some((_, &cur)) => {
+                            let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
+                            if next < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                        },
+                        None => {
+                            if delta < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                            added_distinct = added_distinct.checked_add(1).ok_or(Refusal::DistinctBound)?;
+                            if let Some((_, _, _, ref vb)) = budget {
+                                added_bytes = checked_add_u64(added_bytes, checked_add_u64(72, vb(v)?)?)?;
+                            }
+                        },
+                    }
+                },
+                (Reduction::Min | Reduction::Max, Cell::Ordered(v)) => {
+                    let existing_entry = match acc {
+                        Some(Accumulator::Extreme(map)) => map.get_key_value(v),
+                        None => None,
+                        _ => return Err(Refusal::InvalidMeasure),
+                    };
+                    match existing_entry {
+                        Some((_, &cur)) => {
+                            let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
+                            if next < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                        },
+                        None => {
+                            if delta < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                            if let Some((_, _, _, ref vb)) = budget {
+                                added_bytes = checked_add_u64(added_bytes, checked_add_u64(72, vb(v)?)?)?;
+                            }
+                        },
+                    }
+                },
+                (Reduction::Sum, Cell::Integer(_)) => {
+                    if matches!(acc, Some(Accumulator::Numeric(NumericSum::Decimal(_)))) {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                },
+                (Reduction::Sum, Cell::Float(_)) => match acc {
+                    Some(Accumulator::Numeric(NumericSum::Decimal(_))) => return Err(Refusal::InvalidMeasure),
+                    Some(Accumulator::Numeric(NumericSum::Linear(linear))) if linear.retained_bytes() > 0 => {},
+                    _ => {
+                        if delta < 0 {
+                            return Err(Refusal::InvalidMultiplicity);
+                        }
+                        if budget.is_some() {
+                            added_bytes = checked_add_u64(added_bytes, exact_sum_size)?;
+                        }
+                    },
+                },
+                (Reduction::Sum, Cell::Decimal { scale, .. }) => {
+                    if *scale > MAX_DECIMAL_PRECISION {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                    match acc {
+                        Some(Accumulator::Numeric(NumericSum::Linear(_))) => return Err(Refusal::InvalidMeasure),
+                        Some(Accumulator::Numeric(NumericSum::Decimal(dec))) => {
+                            if budget.is_some() && delta > 0 {
+                                if dec.scale_counts.is_none() && *scale != dec.scale && dec.contributors > 0 {
+                                    added_bytes = checked_add_u64(added_bytes, 96)?;
+                                } else if let Some(counts) = &dec.scale_counts
+                                    && !counts.contains_key(scale)
+                                {
+                                    added_bytes = checked_add_u64(added_bytes, 48)?;
+                                }
+                            }
+                        },
+                        _ => {
+                            if delta < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                        },
+                    }
+                },
+                (Reduction::DecimalSum(fixed_scale), Cell::Decimal { scale, .. }) => {
+                    if *scale > fixed_scale || fixed_scale > MAX_DECIMAL_PRECISION {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                },
+                (Reduction::Average, Cell::Integer(_)) => {
+                    if matches!(acc, Some(Accumulator::Average(AverageAccumulator::Decimal(_)))) {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                },
+                (Reduction::Average, Cell::Float(_)) => match acc {
+                    Some(Accumulator::Average(AverageAccumulator::Decimal(_))) => {
+                        return Err(Refusal::InvalidMeasure);
+                    },
+                    Some(Accumulator::Average(AverageAccumulator::Linear(linear)))
+                        if linear.retained_bytes() > 0 => {},
+                    _ => {
+                        if delta < 0 {
+                            return Err(Refusal::InvalidMultiplicity);
+                        }
+                        if budget.is_some() {
+                            added_bytes = checked_add_u64(added_bytes, exact_sum_size)?;
+                        }
+                    },
+                },
+                (Reduction::Average, Cell::Decimal { scale, .. }) => {
+                    if *scale > MAX_DECIMAL_PRECISION {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                    match acc {
+                        Some(Accumulator::Average(AverageAccumulator::Linear(_))) => {
+                            return Err(Refusal::InvalidMeasure);
+                        },
+                        Some(Accumulator::Average(AverageAccumulator::Decimal(dec))) => {
+                            if budget.is_some() && delta > 0 {
+                                if dec.scale_counts.is_none() && *scale != dec.scale && dec.contributors > 0 {
+                                    added_bytes = checked_add_u64(added_bytes, 96)?;
+                                } else if let Some(counts) = &dec.scale_counts
+                                    && !counts.contains_key(scale)
+                                {
+                                    added_bytes = checked_add_u64(added_bytes, 48)?;
+                                }
+                            }
+                        },
+                        _ => {
+                            if delta < 0 {
+                                return Err(Refusal::InvalidMultiplicity);
+                            }
+                        },
+                    }
+                },
+                _ => return Err(Refusal::InvalidMeasure),
+            }
+        }
+
+        if added_distinct > 0
+            && let Some(limit) = self.distinct_limit
+        {
+            let next_distinct = self
+                .distinct_entries
+                .checked_add(added_distinct)
+                .ok_or(Refusal::DistinctBound)?;
+            if next_distinct > limit {
+                return Err(Refusal::DistinctBound);
+            }
+        }
+
+        if let Some((ref used, max_bytes, _, _)) = budget {
+            let projected = checked_add_u64(**used, added_bytes)?;
+            if projected > max_bytes {
+                return Err(Refusal::MemoryBound);
+            }
+        }
+
+        let group_was_absent = existing.is_none();
+        let before_measure_bytes = if let Some((_, _, _, ref vb)) = budget {
+            if let Some(group) = self.groups.get(&key) {
+                let mut total = 0u64;
+                for m in &group.measures {
+                    total = checked_add_u64(total, m.checked_heap_bytes(vb)?)?;
+                }
+                total
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+
+        let group = self.touch(key.clone());
         advance(&mut group.rows, delta)?;
+        let mut distinct_added = 0usize;
+        let mut distinct_removed = 0usize;
         for (measure, value) in group.measures.iter_mut().zip(values) {
-            measure.change(value.clone(), delta)?;
+            let is_distinct = matches!(measure, Accumulator::Distinct(_));
+            if let Some(mutation) = measure.change(value.clone(), delta)?
+                && is_distinct
+            {
+                match mutation {
+                    MapMutation::Inserted => distinct_added += 1,
+                    MapMutation::Removed => distinct_removed += 1,
+                    MapMutation::Unchanged => {},
+                }
+            }
+        }
+        self.distinct_entries = self
+            .distinct_entries
+            .saturating_add(distinct_added)
+            .saturating_sub(distinct_removed);
+
+        if let Some((used, _, ref kb, ref vb)) = budget {
+            let mut after_measure_bytes = 0u64;
+            let group = self.groups.get(&key).expect("Touched group exists");
+            for m in &group.measures {
+                after_measure_bytes = checked_add_u64(after_measure_bytes, m.checked_heap_bytes(vb)?)?;
+            }
+            if group_was_absent {
+                let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
+                let red_len = u64::try_from(self.reductions.len()).map_err(|_| Refusal::Overflow)?;
+                let group_shell = checked_add_u64(
+                    checked_add_u64(128, kb(&key)?)?,
+                    checked_mul_u64(acc_size, red_len)?,
+                )?;
+                *used = checked_add_u64(*used, group_shell)?;
+            }
+            if after_measure_bytes >= before_measure_bytes {
+                *used = checked_add_u64(*used, after_measure_bytes - before_measure_bytes)?;
+            } else {
+                *used = used.saturating_sub(before_measure_bytes - after_measure_bytes);
+            }
         }
         Ok(())
     }
@@ -587,7 +1590,11 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         global: Option<K>,
         emit: impl FnMut(&K, &[Cell<V>], i64),
     ) -> Result<(), Refusal> {
-        self.finish_inner(global, None, emit)
+        self.finish_checked(
+            global,
+            None::<(&mut u64, u64, fn(&K) -> Result<u64, Refusal>, fn(&V) -> Result<u64, Refusal>)>,
+            emit,
+        )
     }
 
     /// Finalize touched groups while enforcing `max_bytes` BEFORE allocating the
@@ -601,45 +1608,94 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         value_bytes: impl Fn(&V) -> u64,
         emit: impl FnMut(&K, &[Cell<V>], i64),
     ) -> Result<(), Refusal> {
-        self.finish_inner(global, Some((max_bytes, base_retained_bytes, &key_bytes, &value_bytes)), emit)
+        let mut used = base_retained_bytes;
+        self.finish_with_budget(
+            global,
+            &mut used,
+            max_bytes,
+            |k| Ok(key_bytes(k)),
+            |v| Ok(value_bytes(v)),
+            emit,
+        )
     }
 
-    fn finish_inner(
+    /// Publish all touched groups while checking `max_bytes` before allocating
+    /// the staging vector or storing new published answers, preserving `touched`
+    /// on [`Refusal::Overflow`] so a later retraction recovers atomically without
+    /// dropping sibling groups.
+    pub fn finish_with_budget<FK, FV>(
         &mut self,
         global: Option<K>,
-        budget: Option<(u64, u64, &dyn Fn(&K) -> u64, &dyn Fn(&V) -> u64)>,
+        used_bytes: &mut u64,
+        max_bytes: u64,
+        key_bytes: FK,
+        value_bytes: FV,
+        emit: impl FnMut(&K, &[Cell<V>], i64),
+    ) -> Result<(), Refusal>
+    where
+        FK: Fn(&K) -> Result<u64, Refusal>,
+        FV: Fn(&V) -> Result<u64, Refusal>,
+    {
+        self.finish_checked(global, Some((used_bytes, max_bytes, key_bytes, value_bytes)), emit)
+    }
+
+    fn finish_checked<FK, FV>(
+        &mut self,
+        global: Option<K>,
+        mut budget: Option<(&mut u64, u64, FK, FV)>,
         mut emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<(), Refusal> {
-        if let Some(key) = &global { self.touch(key.clone()); }
-        // Check `self.limit` and `budget` BEFORE clearing `self.touched` or allocating
-        // staging buffers so an over-bound batch leaves `self.touched` intact (`F12-10`, `CH-10`).
-        if let Some(limit) = self.limit {
-            let removals = self
-                .touched
-                .iter()
-                .filter(|key| {
-                    self.groups
-                        .get(*key)
-                        .is_some_and(|group| group.rows == 0 && global.as_ref() != Some(*key))
-                })
-                .count();
-            if self.groups.len().saturating_sub(removals) > limit {
-                return Err(Refusal::GroupBound);
+    ) -> Result<(), Refusal>
+    where
+        FK: Fn(&K) -> Result<u64, Refusal>,
+        FV: Fn(&V) -> Result<u64, Refusal>,
+    {
+        if let Some(key) = &global {
+            let absent = !self.groups.contains_key(key);
+            if absent
+                && let Some((ref mut used, max_bytes, ref kb, _)) = budget
+            {
+                let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
+                let red_len = u64::try_from(self.reductions.len()).map_err(|_| Refusal::Overflow)?;
+                let group_shell = checked_add_u64(
+                    checked_add_u64(128, kb(key)?)?,
+                    checked_mul_u64(acc_size, red_len)?,
+                )?;
+                let projected = checked_add_u64(**used, group_shell)?;
+                if projected > max_bytes {
+                    return Err(Refusal::MemoryBound);
+                }
+                **used = projected;
+            }
+            self.touch(key.clone());
+        }
+
+        // Check `self.limit` and staging-vector budget BEFORE allocating `updates`
+        // or clearing `self.touched` (`F12-10`, `CH-10`).
+        let mut removals = 0usize;
+        for key in &self.touched {
+            let group = self.groups.get(key).expect("Touched group exists");
+            if group.rows == 0 && global.as_ref() != Some(key) {
+                removals += 1;
             }
         }
-        let mut remaining_budget = match budget {
-            Some((max_bytes, base_retained_bytes, _, _)) => {
-                let slot_size = u64::try_from(std::mem::size_of::<(K, Option<Vec<Cell<V>>>, bool)>())
-                    .map_err(|_| Refusal::MemoryBound)?;
-                let staging_slots = u64::try_from(self.touched.len())
-                    .ok()
-                    .and_then(|count| count.checked_mul(slot_size))
-                    .ok_or(Refusal::MemoryBound)?;
-                let room = max_bytes.checked_sub(base_retained_bytes).ok_or(Refusal::MemoryBound)?;
-                Some(room.checked_sub(staging_slots).ok_or(Refusal::MemoryBound)?)
-            },
-            None => None,
-        };
+        if let Some(limit) = self.limit
+            && self.groups.len().saturating_sub(removals) > limit
+        {
+            return Err(Refusal::GroupBound);
+        }
+        if let Some((ref used, max_bytes, _, _)) = budget {
+            let slot_size = u64::try_from(std::mem::size_of::<(K, Option<Vec<Cell<V>>>, bool)>())
+                .map_err(|_| Refusal::MemoryBound)?;
+            let staging_slots = u64::try_from(self.touched.len())
+                .ok()
+                .and_then(|count| count.checked_mul(slot_size))
+                .ok_or(Refusal::MemoryBound)?;
+            let room = max_bytes.checked_sub(**used).ok_or(Refusal::MemoryBound)?;
+            if staging_slots > room {
+                return Err(Refusal::MemoryBound);
+            }
+        }
+
         let mut updates: Vec<(K, Option<Vec<Cell<V>>>, bool)> = Vec::with_capacity(self.touched.len());
         for key in &self.touched {
             let group = self.groups.get(key).expect("Touched group exists");
@@ -647,36 +1703,79 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             let next = if remove {
                 None
             } else {
-                let cells = group
-                    .measures
-                    .iter()
-                    .zip(&self.reductions)
-                    .map(|(state, op)| state.answer(*op))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if let (Some(room), Some((_, _, key_bytes, value_bytes))) = (remaining_budget.as_mut(), budget) {
-                    let mut entry_cost = key_bytes(key);
-                    for cell in &cells {
-                        let cell_size = u64::try_from(std::mem::size_of_val(cell)).map_err(|_| Refusal::MemoryBound)?;
-                        entry_cost = entry_cost.checked_add(cell_size).ok_or(Refusal::MemoryBound)?;
-                        if let Cell::Ordered(v) = cell {
-                            entry_cost = entry_cost.checked_add(value_bytes(v)).ok_or(Refusal::MemoryBound)?;
-                        }
+                let mut answers = Vec::with_capacity(self.reductions.len());
+                for (state, op) in group.measures.iter().zip(&self.reductions) {
+                    match state.answer(*op) {
+                        Ok(cell) => answers.push(cell),
+                        Err(Refusal::Overflow) => {
+                            self.overflow_pending = true;
+                            return Err(Refusal::Overflow);
+                        },
+                        Err(other) => return Err(other),
                     }
-                    *room = room.checked_sub(entry_cost).ok_or(Refusal::MemoryBound)?;
                 }
-                Some(cells)
+                Some(answers)
             };
             updates.push((key.clone(), next, remove));
         }
+
+        let next_used_bytes = if let Some((ref used, max_bytes, ref kb, ref vb)) = budget {
+            let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
+            let red_len = u64::try_from(self.reductions.len()).map_err(|_| Refusal::Overflow)?;
+            let acc_vec_bytes = checked_mul_u64(acc_size, red_len)?;
+            let mut freed = 0u64;
+            let mut added = 0u64;
+            for (key, next, remove) in &updates {
+                let group = self.groups.get(key).expect("Touched group exists");
+                if group.published != *next {
+                    if let Some(old) = &group.published {
+                        freed = checked_add_u64(freed, checked_published_bytes(old, vb)?)?;
+                    }
+                    if let Some(new_cells) = next {
+                        added = checked_add_u64(added, checked_published_bytes(new_cells, vb)?)?;
+                    }
+                }
+                if *remove {
+                    let shell = checked_add_u64(checked_add_u64(128, kb(key)?)?, acc_vec_bytes)?;
+                    freed = checked_add_u64(freed, shell)?;
+                    for m in &group.measures {
+                        freed = checked_add_u64(freed, m.checked_heap_bytes(vb)?)?;
+                    }
+                }
+            }
+            let after_free = (**used).saturating_sub(freed);
+            let final_bytes = checked_add_u64(after_free, added)?;
+            if final_bytes > max_bytes {
+                return Err(Refusal::MemoryBound);
+            }
+            Some(final_bytes)
+        } else {
+            None
+        };
+
+        self.overflow_pending = false;
         self.touched.clear();
         for (key, next, remove) in updates {
             let group = self.groups.get_mut(&key).expect("Touched group exists");
             if group.published != next {
-                if let Some(old) = &group.published { emit(&key, old, -1); }
-                if let Some(new) = &next { emit(&key, new, 1); }
+                if let Some(old) = &group.published {
+                    emit(&key, old, -1);
+                }
+                if let Some(new) = &next {
+                    emit(&key, new, 1);
+                }
                 group.published = next;
             }
-            if remove { self.groups.remove(&key); }
+            if remove && let Some(removed) = self.groups.remove(&key) {
+                for m in &removed.measures {
+                    if let Accumulator::Distinct(values) = m {
+                        self.distinct_entries = self.distinct_entries.saturating_sub(values.len());
+                    }
+                }
+            }
+        }
+        if let (Some((used, _, _, _)), Some(final_bytes)) = (budget, next_used_bytes) {
+            *used = final_bytes;
         }
         Ok(())
     }
@@ -688,23 +1787,60 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             for state in &group.measures {
                 bytes = bytes.saturating_add(std::mem::size_of_val(state) as u64);
                 match state {
-                    Accumulator::Count(_) | Accumulator::Decimal(_) | Accumulator::Numeric(NumericSum::Empty | NumericSum::Decimal(_)) => {}
-                    Accumulator::Numeric(NumericSum::Linear(sum)) | Accumulator::Average(sum) => {
+                    Accumulator::Count(_)
+                    | Accumulator::Numeric(NumericSum::Empty)
+                    | Accumulator::Average(AverageAccumulator::Empty) => {},
+                    Accumulator::Numeric(NumericSum::Decimal(dec))
+                    | Accumulator::Decimal(dec)
+                    | Accumulator::Average(AverageAccumulator::Decimal(dec)) => {
+                        bytes = bytes.saturating_add(dec.extra_bytes());
+                    },
+                    Accumulator::Numeric(NumericSum::Linear(sum))
+                    | Accumulator::Average(AverageAccumulator::Linear(sum)) => {
                         bytes = bytes.saturating_add(sum.retained_bytes() as u64);
-                    }
-                    Accumulator::Extreme(values) => for v in values.keys() {
-                        bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));
+                    },
+                    Accumulator::Distinct(values) | Accumulator::Extreme(values) => {
+                        for v in values.keys() {
+                            bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));
+                        }
                     },
                 }
             }
             if let Some(values) = &group.published {
                 for cell in values {
                     bytes = bytes.saturating_add(std::mem::size_of_val(cell) as u64);
-                    if let Cell::Ordered(v) = cell { bytes = bytes.saturating_add(value_bytes(v)); }
+                    if let Cell::Ordered(v) = cell {
+                        bytes = bytes.saturating_add(value_bytes(v));
+                    }
                 }
             }
         }
         bytes
+    }
+
+    /// Checked total retained bytes across all groups, accumulators, and published answers.
+    pub fn checked_retained_bytes(
+        &self,
+        key_bytes: impl Fn(&K) -> Result<u64, Refusal>,
+        value_bytes: impl Fn(&V) -> Result<u64, Refusal>,
+    ) -> Result<u64, Refusal> {
+        let mut bytes = checked_add_u64(
+            u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::Overflow)?,
+            u64::try_from(self.reductions.len()).map_err(|_| Refusal::Overflow)?,
+        )?;
+        let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
+        for (key, group) in &self.groups {
+            bytes = checked_add_u64(bytes, 128)?;
+            bytes = checked_add_u64(bytes, key_bytes(key)?)?;
+            for state in &group.measures {
+                bytes = checked_add_u64(bytes, acc_size)?;
+                bytes = checked_add_u64(bytes, state.checked_heap_bytes(&value_bytes)?)?;
+            }
+            if let Some(values) = &group.published {
+                bytes = checked_add_u64(bytes, checked_published_bytes(values, &value_bytes)?)?;
+            }
+        }
+        Ok(bytes)
     }
 }
 
@@ -928,6 +2064,103 @@ mod tests {
             groups.finish(None, |_, cells, w| restored.push((cells.to_vec(), w))).unwrap();
             assert!(restored.is_empty());
             assert_eq!(groups.live_groups().next().unwrap().1, &[Cell::Float(F64(1.0))]);
+        }
+    }
+
+    #[test]
+    fn count_distinct_bounds_decimal_widening_average_and_atomic_overflow_recovery() {
+        // 1. Reduction::CountDistinct with duplicates, retractions, nulls, and DistinctBound.
+        let mut g = Groups::<u8, i32>::with_bounds(vec![Reduction::Count, Reduction::CountDistinct], 8, 2).unwrap();
+        g.change(1, &[Cell::Integer(1), Cell::Ordered(10)], 2).unwrap();
+        g.change(1, &[Cell::Null, Cell::Null], 1).unwrap();
+        g.change(1, &[Cell::Integer(1), Cell::Ordered(20)], 1).unwrap();
+        assert_eq!(g.distinct_entries(), 2);
+        let mut out = Vec::new();
+        g.finish(None, |_, cells, w| out.push((cells.to_vec(), w))).unwrap();
+        assert_eq!(out, vec![(vec![Cell::Integer(3), Cell::Integer(2)], 1)]);
+
+        // Third distinct entry refuses DistinctBound atomically before mutating.
+        assert_eq!(g.change(1, &[Cell::Integer(1), Cell::Ordered(30)], 1), Err(Refusal::DistinctBound));
+        assert_eq!(g.distinct_entries(), 2);
+
+        // Retract 1 of 2 copies of 10: distinct stays 2; retract last copy: distinct -> 1, freeing a slot.
+        g.change(1, &[Cell::Integer(1), Cell::Ordered(10)], -1).unwrap();
+        assert_eq!(g.distinct_entries(), 2);
+        g.change(1, &[Cell::Integer(1), Cell::Ordered(10)], -1).unwrap();
+        assert_eq!(g.distinct_entries(), 1);
+        g.change(1, &[Cell::Integer(1), Cell::Ordered(30)], 1).unwrap();
+        assert_eq!(g.distinct_entries(), 2);
+
+        // 2. Dynamic decimal scale widening & contraction in Reduction::Sum and Reduction::Average.
+        let mut dec_g = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum, Reduction::Average], 8, 8).unwrap();
+        dec_g.change(1, &[Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Decimal { scale: 1, unscaled: 15 }], 1).unwrap();
+        dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], 1).unwrap();
+        let mut ans = Vec::new();
+        dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap();
+        assert_eq!(ans, vec![Cell::Decimal { scale: 3, unscaled: 2000 }, Cell::Float(F64(1.0))]);
+        dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], -1).unwrap();
+        dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap();
+        assert_eq!(ans, vec![Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Float(F64(1.5))]);
+
+        // 3. Overflow on group 1 MUST NOT clear touched for sibling group 2; recovery publishes both.
+        let mut ov = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
+        ov.change(1, &[Cell::Integer(i64::MAX)], 1).unwrap();
+        ov.finish(None, |_, _, _| {}).unwrap();
+        ov.change(1, &[Cell::Integer(1)], 1).unwrap();
+        ov.change(2, &[Cell::Integer(42)], 1).unwrap();
+        assert_eq!(ov.finish(None, |_, _, _| panic!("overflow must not emit")), Err(Refusal::Overflow));
+        assert!(ov.is_overflow_pending());
+        assert!(ov.live_groups_checked().is_err());
+
+        ov.change(1, &[Cell::Integer(1)], -1).unwrap();
+        let mut rec = Vec::new();
+        ov.finish(None, |k, cells, w| rec.push((*k, cells.to_vec(), w))).unwrap();
+        assert!(!ov.is_overflow_pending());
+        assert_eq!(rec, vec![(2, vec![Cell::Integer(42)], 1)]);
+        assert_eq!(ov.live_groups_checked().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn delta_join_apply_batch_where_matches_cross_term_once_and_tracks_left_matched_counts() {
+        for kind in [Join::Inner, Join::Left, Join::Semi, Join::Anti] {
+            let mut join = DeltaJoin::<i32, i32>::new(kind);
+            let mut net: std::collections::BTreeMap<(Option<i32>, Option<i32>), i64> = Default::default();
+            // Simultaneous insert of left=5 and right=3 (fails right >= left) + right=7 (passes).
+            join.apply_batch_where(
+                [(Some(1), 5, 1)],
+                [(Some(1), 3, 1), (Some(1), 7, 1)],
+                |l, r| Ok(*r >= *l),
+                |l, r, w| {
+                    *net.entry((l.copied(), r.copied())).or_insert(0) += w;
+                    Ok(())
+                },
+            )
+            .unwrap();
+            net.retain(|_, w| *w != 0);
+            match kind {
+                Join::Inner | Join::Left => {
+                    assert_eq!(net, std::collections::BTreeMap::from([((Some(5), Some(7)), 1)]));
+                },
+                Join::Semi => {
+                    assert_eq!(net, std::collections::BTreeMap::from([((Some(5), None), 1)]));
+                },
+                Join::Anti => {
+                    assert!(net.is_empty());
+                },
+            }
+            // Simultaneous retraction of left=5 and right=7 returns net to empty.
+            join.apply_batch_where(
+                [(Some(1), 5, -1)],
+                [(Some(1), 7, -1)],
+                |l, r| Ok(*r >= *l),
+                |l, r, w| {
+                    *net.entry((l.copied(), r.copied())).or_insert(0) += w;
+                    Ok(())
+                },
+            )
+            .unwrap();
+            net.retain(|_, w| *w != 0);
+            assert!(net.is_empty());
         }
     }
 }

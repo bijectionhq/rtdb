@@ -5,7 +5,7 @@
 //! folds the groups of a join across them. Nothing here admits a row.
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
-    tuple_expr::{ScalarError, ScalarExpr, compare_values},
+    tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_values},
     tuple_predicate::TuplePredicate,
 };
 use crate::{
@@ -350,7 +350,7 @@ pub struct JoinReduction {
     /// Tested on each emitted pair after matching and before its group is admitted.
     matching: Option<TuplePredicate<Column>>,
     empty: Vec<MeasureFold>,
-    groups: BTreeMap<Vec<Value>, Vec<MeasureFold>>,
+    groups: BTreeMap<GroupKey, Vec<MeasureFold>>,
     limit: usize,
 }
 
@@ -391,15 +391,24 @@ impl JoinReduction {
                     if *scale > MAX_DECIMAL_PRECISION {
                         return Err(Anomaly::from_code(INVALID_PREDICATE, "A decimal sum scale exceeds 38"));
                     }
-                    empty.push(MeasureFold::DecimalSum { scale: *scale, total: None, overflow: false });
+                    empty.push(MeasureFold::decimal_sum(*scale));
                 }
                 ComputedMeasure::Min(_) => empty.push(MeasureFold::Min(None)),
                 ComputedMeasure::Max(_) => empty.push(MeasureFold::Max(None)),
             }
         }
         // The empty key's one group is bounded by the query's measures alone.
-        let groups = if by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
+        let groups = if by.is_empty() { BTreeMap::from([(GroupKey::empty(), empty.clone())]) } else { BTreeMap::new() };
         Ok(Self { mode, by, measures, on_predicate: None, matching: None, empty, groups, limit })
+    }
+
+    /// Omit the empty global group when `by` is empty and no pair matches
+    /// (`empty: "empty"`). Must be configured before folding any pairs.
+    pub fn omit_empty_global(mut self) -> Self {
+        if self.by.is_empty() {
+            self.groups.clear();
+        }
+        self
     }
 
     /// Require candidate right partners to satisfy `predicate` before matching.
@@ -619,7 +628,7 @@ impl JoinReduction {
     /// The groups in key order.
     pub fn finish(self) -> Vec<Group> {
         self.groups.into_iter().map(|(key, measures)| Group {
-            key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
+            key: key.into_values(), measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
 
@@ -627,7 +636,7 @@ impl JoinReduction {
     /// [`ComputedMeasure::CountDistinct`] sets) back to `budget`.
     pub fn finish_releasing(self, budget: &mut impl Admission) -> Vec<Group> {
         self.groups.into_iter().map(|(key, measures)| Group {
-            key,
+            key: key.into_values(),
             measures: measures.into_iter().map(|measure| measure.finish_releasing(budget)).collect(),
         }).collect()
     }
@@ -648,7 +657,7 @@ fn fold_pair(
     measures: &[ComputedMeasure],
     matching: Option<&TuplePredicate<Column>>,
     empty: &[MeasureFold],
-    groups: &mut BTreeMap<Vec<Value>, Vec<MeasureFold>>,
+    groups: &mut BTreeMap<GroupKey, Vec<MeasureFold>>,
     limit: usize,
     left: &JoinedRow,
     right: Option<&JoinedRow>,
@@ -1771,5 +1780,56 @@ mod tests {
         let err = empty_in_red.run(&row1, &[], 0, true, budget).unwrap_err();
         assert_eq!(err.code, SCALAR_OVERFLOW);
         empty_in_red.release(budget);
+    }
+
+    #[test]
+    fn decimal_sum_partial_cancellation_is_order_independent_and_cross_scale_group_keys_merge() {
+        let max_dec = 10_i128.pow(38) - 1;
+        let permutations = [
+            [max_dec, 100, -100],
+            [100, max_dec, -100],
+            [-100, max_dec, 100],
+        ];
+        for perm in permutations {
+            let rows: Vec<Row> = perm
+                .iter()
+                .enumerate()
+                .map(|(i, &unscaled)| {
+                    // Alternating scale 1 (12.5) and scale 2 (12.50) group keys must fold into ONE group.
+                    let key = if i % 2 == 0 {
+                        Value::Decimal { scale: 1, unscaled: 125 }
+                    } else {
+                        Value::Decimal { scale: 2, unscaled: 1250 }
+                    };
+                    BTreeMap::from([
+                        ("k".into(), key),
+                        ("amt".into(), Value::Decimal { scale: 2, unscaled }),
+                    ])
+                })
+                .collect();
+            let refs: Vec<&Row> = rows.iter().collect();
+            let budget = &mut Workspace::default();
+            let mut red = JoinReduction::new_expr(
+                Mode::Left,
+                vec![ScalarExpr::Column(Column { side: Side::Left, name: "k".into() })],
+                vec![ComputedMeasure::DecimalSum {
+                    expr: ScalarExpr::Column(Column { side: Side::Left, name: "amt".into() }),
+                    scale: 2,
+                }],
+                8,
+            )
+            .unwrap();
+            red.run(&refs, &[], 0, true, budget).unwrap();
+            let groups = red.finish_releasing(budget);
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].measures, vec![Value::Decimal { scale: 2, unscaled: max_dec }]);
+        }
+
+        // omit_empty_global omits empty zero row when no pairs fold, and emits once a pair folds.
+        let budget = &mut Workspace::default();
+        let empty_red = JoinReduction::new_expr(Mode::Left, vec![], vec![ComputedMeasure::Count], 8)
+            .unwrap()
+            .omit_empty_global();
+        assert!(empty_red.finish_releasing(budget).is_empty());
     }
 }

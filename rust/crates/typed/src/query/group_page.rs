@@ -7,7 +7,10 @@
 //! are distinct keys, and every NaN one value after `+inf`.
 //! The position is the last emitted key. The caller seals it with the input
 //! identity, so a resumed page sees the same groups in the same order.
-use super::Group;
+use super::{
+    Group,
+    tuple_expr::{compare_key, compare_values},
+};
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use std::cmp::Ordering;
@@ -64,8 +67,8 @@ pub(super) fn nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        (false, false) if descending => b.cmp(a),
-        (false, false) => a.cmp(b),
+        (false, false) if descending => compare_values(b, a),
+        (false, false) => compare_values(a, b),
     }
 }
 
@@ -92,8 +95,8 @@ pub fn sort_complete_groups(
     if groups.iter().any(|group| group.key.len() != keys || group.measures.len() != measures) {
         return Err(invalid("Every group shares the declared key and measure arity"));
     }
-    groups.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-    if groups.windows(2).any(|pair| pair[0].key == pair[1].key) {
+    groups.sort_unstable_by(|a, b| compare_key(&a.key, &b.key));
+    if groups.windows(2).any(|pair| compare_key(&pair[0].key, &pair[1].key).is_eq()) {
         return Err(invalid("A group page orders complete groups, one per key"));
     }
     // Distinct keys leave no tie, so sorting in place needs no scratch copy.
@@ -114,7 +117,7 @@ pub fn order_groups(
     let mut groups = sort_complete_groups(groups, width, order)?;
     let start = match after {
         None => 0,
-        Some(after) => 1 + groups.iter().position(|group| group.key == after)
+        Some(after) => 1 + groups.iter().position(|group| compare_key(&group.key, after).is_eq())
             .ok_or_else(|| invalid("Stale group continuation"))?,
     };
     let end = groups.len().min(start.saturating_add(size));

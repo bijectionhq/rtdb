@@ -489,6 +489,99 @@ pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, Scala
     Ok(compare_values(left, right))
 }
 
+/// Compare two composite key tuples componentwise under [`compare_values`].
+pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
+    left.iter()
+        .zip(right)
+        .map(|(a, b)| compare_values(a, b))
+        .find(|ord| ord.is_ne())
+        .unwrap_or_else(|| left.len().cmp(&right.len()))
+}
+
+/// Canonical value wrapper whose `Ord`/`Eq` follows the relation IR's total
+/// value order ([`compare_values`]: cross-scale decimals compare numerically
+/// equal, floats follow binary64 total order, and `Null` is lowest).
+///
+/// Shared across snapshot folding (`MeasureFold::CountDistinct`), incremental
+/// maintenance (`MaintainedRelation`), and group-key indexing so snapshot and
+/// maintained operators always agree on value equality.
+#[derive(Clone, Debug)]
+pub struct RelationValue(pub Value);
+
+impl RelationValue {
+    pub fn as_value(&self) -> &Value {
+        &self.0
+    }
+
+    pub fn into_inner(self) -> Value {
+        self.0
+    }
+
+    pub fn held_bytes(&self) -> usize {
+        self.0.held_bytes()
+    }
+}
+
+impl PartialEq for RelationValue {
+    fn eq(&self, other: &Self) -> bool {
+        compare_values(&self.0, &other.0).is_eq()
+    }
+}
+
+impl Eq for RelationValue {}
+
+impl PartialOrd for RelationValue {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RelationValue {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_values(&self.0, &other.0)
+    }
+}
+
+/// Composite group key comparing componentwise via [`RelationValue`] /
+/// [`compare_values`], ensuring numerically equal cross-scale decimals
+/// (`12.5` vs `12.50`) collapse into one group in both snapshot and maintained
+/// operators.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GroupKey(pub Vec<RelationValue>);
+
+impl GroupKey {
+    pub fn empty() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn from_values(values: Vec<Value>) -> Self {
+        Self(values.into_iter().map(RelationValue).collect())
+    }
+
+    pub fn to_values(&self) -> Vec<Value> {
+        self.0.iter().map(|v| v.0.clone()).collect()
+    }
+
+    pub fn into_values(self) -> Vec<Value> {
+        self.0.into_iter().map(|v| v.0).collect()
+    }
+
+    pub fn held_bytes(&self) -> u64 {
+        self.0
+            .iter()
+            .fold(std::mem::size_of::<Vec<RelationValue>>() as u64, |acc, v| {
+                acc.saturating_add(v.held_bytes() as u64)
+            })
+    }
+
+    pub fn checked_held_bytes(&self) -> Option<u64> {
+        let base = u64::try_from(std::mem::size_of::<Vec<RelationValue>>()).ok()?;
+        self.0.iter().try_fold(base, |acc, v| {
+            acc.checked_add(u64::try_from(v.held_bytes()).ok()?)
+        })
+    }
+}
+
 fn eval_apply<'v, C>(
     op: ScalarOp,
     args: &[ScalarExpr<C>],
