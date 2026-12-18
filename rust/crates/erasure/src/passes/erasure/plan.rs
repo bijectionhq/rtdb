@@ -458,7 +458,8 @@ impl<'a> ErasePlan<'a> {
     }
 
     /// The databases `issuer`'s erase can patch files of, following each child edge from the issuer and its loss
-    /// predecessors. A database stays listed under its parent while a child of its own lives.
+    /// predecessors. A database stays listed under its parent while a child of its own lives. Streams child pages
+    /// up to [`lineage::MAX_CLOSURE_MEMBERS`] and fails closed if exceeded.
     pub(crate) async fn scope(&self, issuer: Uuid) -> Result<Vec<Uuid>> {
         let store = self.storage.store().as_ref();
         let mut pending = vec![issuer];
@@ -471,7 +472,18 @@ impl<'a> ErasePlan<'a> {
         let (mut seen, mut scope) = (BTreeSet::new(), Vec::new());
         while let Some(database) = pending.pop() {
             if !seen.insert(database) { continue; }
-            pending.extend(lineage::children(store, database).await?);
+            if seen.len() > lineage::MAX_CLOSURE_MEMBERS {
+                return Err(lineage::reach_limit());
+            }
+            let mut after = None;
+            loop {
+                let page = lineage::children_page(store, database, after.as_ref()).await?;
+                pending.extend(page.children);
+                after = page.next;
+                if after.is_none() {
+                    break;
+                }
+            }
             scope.push(database);
         }
         Ok(scope)
@@ -616,7 +628,7 @@ impl<'a> ErasePlan<'a> {
         let mut probes = collection::BranchProbes::new(self.storage);
         let mut walk = BranchWalk::from_members(inside.iter().copied());
         let mut reached = BTreeSet::new();
-        while let Some(database) = walk.next_member() {
+        while let Some(database) = walk.next_member()? {
             if !inside.contains(&database)
                 && let Some(member) = self.member(database).await?
             {

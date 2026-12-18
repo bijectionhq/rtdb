@@ -13,7 +13,7 @@ use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
 
-use super::super::collection::{current_roots, db_root, reach_catalogs_in};
+use super::super::collection::{current_roots_unbounded, db_root, reach_catalogs_in};
 use super::{frames::Standing, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
@@ -55,8 +55,9 @@ fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
     claims.iter().any(|claim| match claim.claimant {
         Claimant::WriterEpoch { projected, .. } => projected >= reflected_at,
+        Claimant::LogTail { projected, .. } => projected > 0 && projected >= reflected_at,
         Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
-        Claimant::LogTail(_) | Claimant::Rewrite(_) => false,
+        Claimant::Rewrite(_) => false,
     })
 }
 
@@ -108,7 +109,7 @@ impl Collector {
             inherited.push(records.claims(ancestor).await?);
         }
         let disposed = self.storage.disposed(member).await?;
-        let roots = current_roots(store.as_ref(), member, disposed).await?.all;
+        let roots = current_roots_unbounded(store.as_ref(), member, disposed).await?.all;
         let ended = records.final_retirement(member).await?;
         if roots.is_empty() && ended.is_none() && !disposed {
             return Ok(Err(ImagesHeld::Unpublished));
@@ -175,8 +176,18 @@ impl Collector {
             reach_catalogs_in(&self.storage, &roots, &mut reach, false).await?;
             for (key, held) in unproven {
                 // A claim outlives an upload that never arrived, and the upload can still arrive.
-                if !reach.contains(&key) && (held == ImagesHeld::Upload || self.stores(&key).await?) {
-                    return Ok(Err(held));
+                if !reach.contains(&key) {
+                    if held == ImagesHeld::Upload {
+                        return Ok(Err(held));
+                    }
+                    if self.stores(&key).await? {
+                        if self.retired_sealed_object(&key).await? {
+                            // A late-completed ciphertext catalog page whose upload keyring is already tombstoned in
+                            // both regions cannot open once its recorded RetiredKeyLease expires below.
+                            continue;
+                        }
+                        return Ok(Err(held));
+                    }
                 }
             }
         }
@@ -201,11 +212,29 @@ impl Collector {
         let mut seen = BTreeSet::new();
         while let Some(database) = pending.pop() {
             if seen.insert(database) {
+                if seen.len() > rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
+                    return Err(rtdb_lineage::lineage::reach_limit());
+                }
                 pending.extend(rtdb_lineage::lineage::lineage(self.storage.store().as_ref(), database).await?.parent());
             }
         }
         seen.remove(&member);
         Ok(seen)
+    }
+
+    /// Whether `key` is a sealed unit whose publication keyring is confirmed retired in both regions (or already gone).
+    /// Fails closed (`Ok(false)`) for unsealed, corrupt, absent-keyring, live-keyring, or behind-recovery objects.
+    async fn retired_sealed_object(&self, key: &ObjectKey) -> Result<bool> {
+        if !rtdb_unit_store::unit_name::is_unit(key) {
+            return Ok(false);
+        }
+        let seal = match self.storage.units().seal_of(key).await {
+            Ok(seal) => seal,
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(true),
+            Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(self.storage.units().keys().settle(seal.ring()).await? == rtdb_unit_store::keyrings::KeyringRegions::Retired)
     }
 
     /// Whether the store holds `key`. A deletion takes the recovery region's copy before the serving one.
@@ -242,13 +271,15 @@ mod tests {
     #[test]
     fn only_an_upload_projected_at_or_past_the_reflection_is_proven() {
         let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, DATABASE, 20, false);
-        let writer = |projected| Claimant::WriterEpoch { epoch: 3, projected };
+        let writer = |projected| Claimant::WriterEpoch { epoch: 3, projected, expires: 0 };
         assert!(!judge(&[writer(19)]));
         assert!(judge(&[writer(20)]));
         assert!(!judge(&[writer(0)]), "an upload that names no version proves nothing");
         assert!(judge(&[writer(19), writer(21)]), "one content has one name, so either projection proves it");
-        assert!(!judge(&[Claimant::LogTail(25)]), "a fenced writer's record position says nothing of its content");
-        assert!(!judge(&[writer(19), Claimant::LogTail(25)]));
+        assert!(!judge(&[Claimant::LogTail { position: 25, projected: 0 }]), "a fenced writer's record position says nothing of its content");
+        assert!(!judge(&[writer(19), Claimant::LogTail { position: 25, projected: 0 }]));
+        assert!(!judge(&[Claimant::LogTail { position: 25, projected: 19 }]), "a census snapshot projected before reflection still holds");
+        assert!(judge(&[Claimant::LogTail { position: 25, projected: 20 }]), "a census snapshot projected at or past reflection proves its content");
         assert!(!judge(&[Claimant::Rewrite(Uuid::from_u128(9))]));
     }
 
@@ -271,6 +302,6 @@ mod tests {
             let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position, expires: 0 }]);
             assert!(!clean(&job, 20, DATABASE, 20, true));
         }
-        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: 3, projected: 20 }]), 20, DATABASE, 20, true));
+        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: 3, projected: 20, expires: 0 }]), 20, DATABASE, 20, true));
     }
 }

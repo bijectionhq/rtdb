@@ -75,12 +75,20 @@ impl PublishedCheckpoint {
 /// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch
 /// has ended. A repeat with the same bytes is a completed retry.
 pub async fn put_root(store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<()> {
+    put_root_leased(store, db, epoch, root, checkpoint, 0).await
+}
+
+/// [`put_root`] with a keeper-witnessed upload attempt lease (`expires`, Unix microseconds; `0` = unleased)
+/// so an overtaken root object whose `RootPublish` never landed can be reclaimed within the live writer epoch.
+pub async fn put_root_leased(
+    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint, expires: u64,
+) -> Result<()> {
     let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
     let RootBasis::Checkpoint(checkpoint) = &image.basis else { unreachable!("built on a checkpoint") };
     if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
         return Err(malformed("a root's checkpoint names other root bytes"));
     }
-    put_object(store, db, epoch, &image).await
+    put_object(store, db, epoch, expires, &image).await
 }
 
 /// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it
@@ -90,7 +98,7 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
     if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_), ColdRoot::Root(_))) {
         return Err(malformed("a parked root object requires a Checkpoint basis"));
     }
-    put_object(store, db, epoch, image).await
+    put_object(store, db, epoch, 0, image).await
 }
 
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
@@ -103,11 +111,11 @@ pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image:
     }
 }
 
-async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
+async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage) -> Result<()> {
     let bytes = image.object().encode()?;
     let root = root_object(db, image.through, epoch, &bytes)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0 }, None, root.key().clone()).await?;
+        .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
     root.write(store, bytes).await?;
     Ok(())
 }

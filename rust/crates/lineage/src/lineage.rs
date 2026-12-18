@@ -482,8 +482,12 @@ pub async fn has_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<b
 
 const CHILD_PAGE_SIZE: usize = 128;
 
-/// Bound on the evidence retained to decide a collection candidate. A full inventory cannot certify absence.
+/// Bound on the evidence retained in-memory by the fast-path reachability pass.
 pub const REACH_ENTRIES: usize = 16_384;
+
+/// Hard fail-closed ceiling on distinct members visited by a streaming large-lineage closure or ancestry walk.
+/// A closure reaching this ceiling refuses rather than silently truncating reachable ancestors or descendants.
+pub const MAX_CLOSURE_MEMBERS: usize = 262_144;
 
 pub fn reach_limit() -> Anomaly {
     Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "The collection reachability inventory is full")
@@ -570,6 +574,33 @@ pub async fn family_edges(
         (false, after) => after.map(|after| FamilyEdges::Disposing { after: Some(after) }),
     };
     Ok(FamilyEdgePage { members, visits, next })
+}
+
+/// One bounded page of live children under a parent database.
+pub struct ChildPage {
+    pub children: Vec<Uuid>,
+    pub next: Option<rtdb_blob::ListContinuation>,
+}
+
+/// Streams one bounded page of live un-unlinked children under `parent`, refusing non-advancing cursors.
+pub async fn children_page(
+    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+) -> Result<ChildPage> {
+    let directory = ObjectKey::new(format!("{}/{}/{CHILDREN}", Register::Lineage.root(), parent.simple()))?;
+    let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
+    if page.next.is_some() && page.next.as_ref() == after {
+        return Err(malformed());
+    }
+    let mut children = Vec::new();
+    for object in &page.entries {
+        let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+        let child = Uuid::try_parse(name).map_err(|_| malformed())?;
+        let recorded = lineage(store, child).await?;
+        if !recorded.unlinked && recorded.parent() == Some(parent) {
+            children.push(child);
+        }
+    }
+    Ok(ChildPage { children, next: page.next })
 }
 
 /// The children whose disposal has yet to unlink them.
@@ -680,7 +711,7 @@ impl<'a> Ancestry<'a> {
     /// Crosses the next birth; `None` at the founder. A parent already crossed is refused as a cycle.
     pub async fn parent(&mut self) -> Result<Option<Inherited>> {
         let Some(birth) = lineage(self.store, self.child).await?.born_of else { return Ok(None) };
-        if self.seen.len() == REACH_ENTRIES { return Err(reach_limit()); }
+        if self.seen.len() == MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
         if !self.seen.insert(birth.database) {
             return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
@@ -714,6 +745,39 @@ pub async fn admits_birth_owner(store: &UnitStore, owner: Uuid, child: Uuid) -> 
         if birth.birth != Birth::DeclaredLoss { break; }
     }
     Ok(false)
+}
+
+/// One bounded page of live birth-catalog references under a parent database.
+pub struct BirthCatalogPage {
+    pub entries: Vec<(Uuid, (u64, [u8; 32]))>,
+    pub next: Option<rtdb_blob::ListContinuation>,
+}
+
+/// Streams one bounded page of live birth-catalog references under `parent` (`CHILD_PAGE_SIZE`), refusing
+/// non-advancing cursors so wide lineages can probe and prune sharing edges in O(page) memory without hitting
+/// [`REACH_ENTRIES`].
+pub async fn live_birth_catalogs_page(
+    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+) -> Result<BirthCatalogPage> {
+    let directory = ObjectKey::new(format!("{}/{}/{BIRTH_ROOTS}", Register::Lineage.root(), parent.simple()))?;
+    let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
+    if page.next.is_some() && page.next.as_ref() == after {
+        return Err(malformed());
+    }
+    let mut entries = Vec::new();
+    for object in &page.entries {
+        let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+        let child = Uuid::try_parse(name).map_err(|_| malformed())?;
+        if let Some(root) = birth_root_reference(store, parent, child).await?
+            && super::lineage_secrets::has_birth(store, child).await?
+        {
+            let recorded = lineage(store, child).await?;
+            if recorded.birth_refused() { continue; }
+            if recorded.birth_admitted() && !admits_birth_owner(store, parent, child).await? { continue; }
+            entries.push((child, root));
+        }
+    }
+    Ok(BirthCatalogPage { entries, next: page.next })
 }
 
 /// Birth catalogs with a child whose birth record still exists and whose manifest has neither refused the birth nor

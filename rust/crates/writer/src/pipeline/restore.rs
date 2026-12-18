@@ -129,13 +129,13 @@ impl Forks<'_> {
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
-            let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?.digest;
+            let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: None, scope_change: None,
                 marker_commit_micros: time.0,
                 previous_marker,
             };
-            let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
+            let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
             let mut sections = vec![
                 rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
@@ -145,6 +145,10 @@ impl Forks<'_> {
             }
             let sections = rtdb_history::Entry::new(sections)?;
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
+            if let Err(error) = self.database.claim_committed_census(at_version, &stored_census).await {
+                tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                    "Could not claim a restore census at its version");
+            }
             if let Some(opening) = restore_opening
                 && let Some(seat) = self.database.db_log.seat()
                 && let Some((segment, segment_end)) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?.into_segment_or_loss()?
@@ -415,14 +419,14 @@ impl Forks<'_> {
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
-                let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?.digest;
+                let stored_census = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
                     marker_commit_micros: time.0,
                     previous_marker,
                 };
-                let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
+                let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
                 let mut sections = vec![
                     rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
@@ -443,6 +447,10 @@ impl Forks<'_> {
                 let seat = Self::reserve_restore_segment(log, working.version, at).await?;
                 let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
                 let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
+                if let Err(error) = self.database.claim_committed_census(version, &stored_census).await {
+                    tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                        "Could not claim a parked restore census at its version");
+                }
                 private = Some(seat);
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (frame.record, frame.accepted, restore_opening)

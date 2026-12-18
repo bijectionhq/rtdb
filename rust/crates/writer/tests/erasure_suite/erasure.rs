@@ -1560,7 +1560,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let store = cell.storage.store().as_ref();
     let collection = CollectionRecords::new(store);
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0 }, None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0, expires: 0 }, None, object.clone()).await.unwrap();
 
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
@@ -1844,7 +1844,7 @@ async fn an_unrooted_upload_holds_the_evidence_only_if_its_content_can_predate_t
     let (dirty, clean) = (object("before-the-erase"), object("after-the-erase"));
     for (key, projected) in [(&dirty, position - 1), (&clean, position)] {
         cell.plant(key, bytes::Bytes::from_static(b"upload")).await;
-        records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected }, None, key.clone()).await.unwrap();
+        records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected, expires: 0 }, None, key.clone()).await.unwrap();
     }
     let review = || async { Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap() };
     assert!(matches!(review().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
@@ -3356,7 +3356,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     // (1) Absent keyring: fenced epoch 1 claimed an object before creating its keyring.
     let absent_ring = KeyringId { lineage, keyring: [0xaa; 16] };
     let late_absent = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/late-absent", DATABASE.simple())).unwrap();
-    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0 }, Some(absent_ring), late_absent.clone()).await.unwrap();
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 0 }, Some(absent_ring), late_absent.clone()).await.unwrap();
 
     // (2) Missing object sharing a live keyring that still holds a live object.
     let live_key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/still-live", DATABASE.simple())).unwrap();
@@ -3366,7 +3366,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     live_pub.publish().await.unwrap();
     let live_ring = cell.storage.units().seal_of(&live_key).await.unwrap().ring();
     let missing_on_live = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/missing-on-live", DATABASE.simple())).unwrap();
-    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0 }, Some(live_ring), missing_on_live.clone()).await.unwrap();
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 0 }, Some(live_ring), missing_on_live.clone()).await.unwrap();
 
     cell.at(10_000);
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
@@ -3519,4 +3519,210 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     assert_eq!(lineage::birth_root_reference(store, OTHER, won_elsewhere).await.unwrap(), Some((at, root)));
     assert!(lineage_secrets::has_birth(store, won_elsewhere).await.unwrap());
     assert_eq!(lineage::birth_root_reference(store, DATABASE, won_here).await.unwrap(), Some((at, root)));
+}
+
+/// C14-1 (lane 14, unrun): an abandoned leased upload in a live writer epoch is reclaimed once its keeper-witnessed
+/// lease lapses without ending the writer epoch, recording `RetiredKeyLease` (`F13-Q13`) and unblocking
+/// `review_images` after `L_KEY`, while an active leased upload in the same epoch survives untouched.
+#[tokio::test]
+async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_ending_epoch() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_keys::names::LineageId;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let epoch = records.registered_epoch(DATABASE).await.unwrap();
+    let lineage = LineageId(*DATABASE.as_bytes());
+    let abandoned = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/c14-abandoned", DATABASE.simple())).unwrap();
+    let active = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/c14-active", DATABASE.simple())).unwrap();
+
+    // Abandoned upload projected before the erase, with lease expiring at 50_000.
+    let abandoned_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 50_000)
+        .projected_at(position - 1);
+    let (abandoned_keys, abandoned_store) = cell.storage.units().clone().confined_to(lineage).publication(abandoned_tag);
+    abandoned_store.put_unit(
+        &rtdb_unit_store::unit_name::UnitName::new(abandoned.clone()).unwrap(),
+        &rtdb_layout::FIXED,
+        bytes::Bytes::from_static(b"abandoned-pre-erase"),
+    ).await.unwrap();
+    abandoned_keys.publish().await.unwrap();
+
+    // Active upload projected at the erase, with lease expiring far in the future.
+    let active_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 500_000_000_000)
+        .projected_at(position);
+    let (active_keys, active_store) = cell.storage.units().clone().confined_to(lineage).publication(active_tag);
+    active_store.put_unit(
+        &rtdb_unit_store::unit_name::UnitName::new(active.clone()).unwrap(),
+        &rtdb_layout::FIXED,
+        bytes::Bytes::from_static(b"active-post-erase"),
+    ).await.unwrap();
+    active_keys.publish().await.unwrap();
+
+    let db_log = cell.logs.observer(DATABASE);
+    // Before lease lapse: abandoned upload holds ImagesHeld::Upload and survives collection.
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    assert!(cell.stored(&abandoned).await);
+    assert!(matches!(
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
+        ImageStanding::Owed { held: ImagesHeld::Upload, .. },
+    ));
+
+    // After keeper time passes abandoned lease expiry (still in the SAME live writer epoch):
+    cell.at(5_000_000);
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    assert!(!cell.stored(&abandoned).await, "abandoned live-epoch upload must be reclaimed once its lease lapses");
+    assert!(cell.stored(&active).await, "active leased upload in the same live epoch must stay");
+    assert!(matches!(
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
+        ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
+    ));
+
+    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    assert_eq!(
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
+        ImageStanding::Settled,
+    );
+    drop(writer);
+}
+
+/// C14-2 (lane 14, unrun): (a) a census snapshot committed in a live writer epoch hands off to a projected `LogTail`
+/// claim that does not block post-erase `review_images` and is reclaimed once a root covers its log position;
+/// (b) a late-completed ciphertext catalog page whose upload keyring is already `Retired` does not deadlock
+/// `review_images` on `ImagesHeld::Unregistered` and is swept by collection.
+#[tokio::test]
+async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_deadlock() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_keys::names::LineageId;
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope, RetiredKeyLease};
+    use rtdb_unit_store::publication::UploadTag;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let db_log = cell.logs.observer(DATABASE);
+    let lineage = LineageId(*DATABASE.as_bytes());
+
+    // (a) Projected LogTail claim representing a post-erase committed census snapshot at `through`.
+    let census_page = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/c14-census", DATABASE.simple())).unwrap();
+    let census_tag = UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position + 1);
+    let (census_keys, census_store) = cell.storage.units().clone().confined_to(lineage).publication(census_tag.clone());
+    census_store.put_unit(
+        &rtdb_unit_store::unit_name::UnitName::new(census_page.clone()).unwrap(),
+        &rtdb_layout::FIXED,
+        bytes::Bytes::from_static(b"census-snapshot"),
+    ).await.unwrap();
+    let census_ring = census_keys.ring();
+    census_keys.publish().await.unwrap();
+    records.claim_projected_log_tail(DATABASE, through, position, Some(census_ring), &[census_page.clone()]).await.unwrap();
+    census_tag.release_all().await.unwrap();
+
+    // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.
+    let db_hex: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter()
+        .map(|byte| format!("{byte:02x}")).collect();
+    let late_page = rtdb_blob::key::ObjectKey::new(format!("catalog/{db_hex}/c14-late-page")).unwrap();
+    let late_tag = UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position + 2);
+    let (late_keys, late_store) = cell.storage.units().clone().confined_to(lineage).publication(late_tag.clone());
+    late_store.put_unit(
+        &rtdb_unit_store::unit_name::UnitName::new(late_page.clone()).unwrap(),
+        &rtdb_layout::FIXED,
+        bytes::Bytes::from_static(b"late-catalog-page"),
+    ).await.unwrap();
+    let late_ring = late_keys.ring();
+    late_keys.publish().await.unwrap();
+    late_tag.release_all().await.unwrap();
+    cell.storage.units().keys().retire(late_ring).await.unwrap();
+    let now = cell.keeper_time(DATABASE).witness_scope().await.unwrap();
+    let lease_deadline = rtdb_log::WitnessedDeadline::after(now, rtdb_unit_store::keyrings::L_KEY).unwrap();
+    records.record_retired_key_leases(DATABASE, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now)).await.unwrap();
+
+    // Before L_KEY expires: review_images holds on KeyLease (NOT Unregistered and NOT Upload).
+    assert!(matches!(
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
+        ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
+    ));
+
+    // Collection in the SAME live writer epoch reclaims both the superseded census snapshot and the dead late catalog page.
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    assert!(!cell.stored(&census_page).await, "superseded census snapshot reclaimed in live writer epoch");
+    assert!(!cell.stored(&late_page).await, "late-completed retired-keyring catalog page swept by collection");
+
+    cell.advance_by(i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap() + 1_000);
+    assert_eq!(
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
+        ImageStanding::Settled,
+    );
+    drop(writer);
+}
+
+/// C14-4 (lane 14, unrun): wide fork fan-out sharing an ancestor file preserves reachable ancestor data across
+/// collection and paginated lineage enumeration without silent truncation.
+#[tokio::test]
+async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncation() {
+    use rtdb_lineage::{lineage, lineage_secrets};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=3)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let names = cell.erasure().object_names(DATABASE).await.unwrap();
+    let birth_top = rtdb_fold_persisted::catalog::root_key(
+        &rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
+        &names,
+    ).unwrap();
+
+    // Create multiple fork children referencing the same parent birth catalog, then supersede the parent's root.
+    let store = cell.store.as_ref();
+    let mut children = Vec::new();
+    for index in 1..=16u128 {
+        let fork = Uuid::from_u128(0xc1400 + index);
+        lineage_secrets::write_birth(store, fork, DATABASE).await.unwrap();
+        lineage::reference_birth_root(store, DATABASE, fork, at, root).await.unwrap();
+        lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(at, None, None), None).await.unwrap();
+        children.push(fork);
+    }
+
+    // Supersede parent's root; collection must keep the birth catalog pages and shared data for live children.
+    parent.transact(put_many(10, 4..=6)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE))
+        .collect_db(&cell.logs.observer(DATABASE))
+        .await
+        .unwrap();
+
+    assert!(cell.stored(&birth_top).await, "birth catalog top page must stay protected while fork children live");
+    let mut enumerated = Vec::new();
+    let mut after = None;
+    loop {
+        let page = lineage::children_page(store, DATABASE, after.as_ref()).await.unwrap();
+        enumerated.extend(page.children);
+        after = page.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    for fork in &children {
+        assert!(enumerated.contains(fork), "paginated lineage::children_page must include every child fork");
+    }
+    drop(parent);
 }

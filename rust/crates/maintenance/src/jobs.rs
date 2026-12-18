@@ -54,6 +54,10 @@ pub struct JobRoot {
     /// Preserves the legacy wire field of a Home job.
     #[serde(default, deserialize_with = "home_job_owner")]
     owner: Option<u32>,
+    /// Keeper-witnessed microsecond expiry for live-epoch upload claims created while building this job.
+    /// Zero means unbounded (reclaimed only once the writer epoch ends).
+    #[serde(default)]
+    pub upload_expires: u64,
 }
 
 fn home_job_owner<'de, D: serde::Deserializer<'de>>(source: D) -> std::result::Result<Option<u32>, D::Error> {
@@ -73,7 +77,18 @@ impl JobRoot {
 
     /// The job root of a root covering the version `frontier` at the log position `through`.
     pub fn covering(frontier: u64, through: u64, digest: [u8; 32], horizon: Timestamp, epoch: u64) -> Self {
-        Self { through, digest, horizon, epoch, frontier: (frontier != through).then_some(frontier), owner: None }
+        Self {
+            through, digest, horizon, epoch,
+            frontier: (frontier != through).then_some(frontier),
+            owner: None,
+            upload_expires: 0,
+        }
+    }
+
+    /// Attaches a keeper-witnessed upload-claim expiry to this planned root.
+    pub fn with_upload_expires(mut self, upload_expires: u64) -> Self {
+        self.upload_expires = upload_expires;
+        self
     }
 
     /// The top page of the database at the job's physical position.

@@ -1667,10 +1667,27 @@ impl<'a> CollectionRecords<'a> {
         }))
     }
 
-    /// Records `objects` as claimed by the log tail at `position` (`Claimant::LogTail(position)`).
+    /// Records `objects` as claimed by the log tail at `position` (`Claimant::LogTail { position, projected: 0 }`).
     pub async fn claim_log_tail(&self, database: Uuid, position: u64, objects: &[ObjectKey]) -> Result<()> {
+        self.claim_log_tail_with_ring(database, position, None, objects).await
+    }
+
+    /// Records `objects` as claimed by the log tail at `position`, preserving their publication `ring` so
+    /// late-arrival keyring retirement works even if an object is missing during orphan collection.
+    pub async fn claim_log_tail_with_ring(
+        &self, database: Uuid, position: u64, ring: Option<KeyringId>, objects: &[ObjectKey],
+    ) -> Result<()> {
+        self.claim_projected_log_tail(database, position, 0, ring, objects).await
+    }
+
+    /// Records `objects` as claimed by a committed log-tail record at `position` whose content reflects
+    /// `projected` (e.g. a committed census snapshot): clean for erases at or below `projected`, and automatically
+    /// collectable in live writer epochs once a published root covers `position`.
+    pub async fn claim_projected_log_tail(
+        &self, database: Uuid, position: u64, projected: u64, ring: Option<KeyringId>, objects: &[ObjectKey],
+    ) -> Result<()> {
         for object in objects {
-            self.claim(database, Claimant::LogTail(position), None, object.clone()).await?;
+            self.claim(database, Claimant::LogTail { position, projected }, ring, object.clone()).await?;
         }
         Ok(())
     }
@@ -1681,7 +1698,7 @@ impl<'a> CollectionRecords<'a> {
         Ok(claims
             .into_values()
             .flatten()
-            .filter(|claim| matches!(claim.claimant, Claimant::LogTail(_)))
+            .filter(|claim| matches!(claim.claimant, Claimant::LogTail { .. }))
             .collect())
     }
 
@@ -1777,8 +1794,43 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    async fn write_disposal_ready(&self, database: Uuid, record: DisposalSettled) -> Result<()> {
+        let key = CollectionKey::DisposalReady { database }.encode()?;
+        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        loop {
+            backoff.wait().await;
+            let observed = self.store.get_tagged(&key).await?;
+            match &observed {
+                None => {
+                    let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_disposal())?;
+                    if matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)) {
+                        return Ok(());
+                    }
+                }
+                Some((bytes, tag)) => {
+                    let current: DisposalSettled = serde_json::from_slice(bytes).map_err(|_| malformed_disposal())?;
+                    if current.end != record.end {
+                        return Err(malformed_disposal());
+                    }
+                    if current.lease_deadline >= record.lease_deadline {
+                        return Ok(());
+                    }
+                    let next = DisposalSettled {
+                        end: current.end,
+                        lease_deadline: current.lease_deadline.max(record.lease_deadline),
+                    };
+                    let encoded = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
+                    if matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
     /// The caller has completed the object sweep and released the lineage's references.
+    /// Retries are idempotent and monotonically advance `lease_deadline` if `RetiredKeyLeases` grew between passes.
     pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone, empty_log: bool) -> Result<bool> {
         let database = tombstone.database;
         let end = match tombstone.ending() {
@@ -1798,8 +1850,20 @@ impl<'a> CollectionRecords<'a> {
         if let Some(max_key_lease) = key_leases.max_deadline() {
             lease_deadline = lease_deadline.max(max_key_lease);
         }
-        self.write_disposal_completion(CollectionKey::DisposalReady { database }, DisposalSettled { end, lease_deadline }).await?;
+        self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await?;
         Ok(true)
+    }
+
+    /// Prepares the permanent disposal completion receipt for a declared-loss database once its lost log has settled,
+    /// folding any outstanding `RetiredKeyLeases` into `lease_deadline`.
+    pub async fn prepare_declared_loss_completion(
+        &self, database: Uuid, end: u64, log_deadline: rtdb_log::WitnessedDeadline,
+    ) -> Result<()> {
+        let mut lease_deadline = log_deadline;
+        if let Some(max_key_lease) = self.retired_key_leases(database).await?.max_deadline() {
+            lease_deadline = lease_deadline.max(max_key_lease);
+        }
+        self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await
     }
 
     /// Publishes only a previously prepared receipt, after the last tombstone and object roots have been removed.
@@ -2008,8 +2072,8 @@ mod tests {
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },
-            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12 }, ring: Some(ring), object: obj.clone() },
-            CollectionKey::Claim { database: db, claimant: Claimant::LogTail(9), ring: None, object: obj.clone() },
+            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },
+            CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: 12 }, ring: None, object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15, expires: 42 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
@@ -2023,9 +2087,9 @@ mod tests {
             assert_eq!(foreign.code.name, "rtdb/collection-key", "foreign database key must be refused at decode");
         }
 
-        let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
+        let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000.00000000000000000000/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
         assert_eq!(CollectionKey::parse(&foreign_root, db).unwrap_err().code.name, "rtdb/collection-key");
-        let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
+        let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001.00000000000000000000.00000000000000000000/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
         assert_eq!(CollectionKey::parse(&foreign_seal, db).unwrap_err().code.name, "rtdb/collection-key");
 
         let bad = [
@@ -2035,9 +2099,11 @@ mod tests {
             "collection/retired/11111111111111111111111111111111/42-0102030405060708",
             "collection/claims/11111111111111111111111111111111/erase-pending/-/data",
             "collection/claims/11111111111111111111111111111111/epoch.00000000000000000007/-/data",
+            "collection/claims/11111111111111111111111111111111/epoch.00000000000000000007.00000000000000000012/-/data",
+            "collection/claims/11111111111111111111111111111111/log-tail.00000000000000000009/-/data",
             "collection/loss-released/11111111111111111111111111111111",
         ];
-        assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001.00000000000000000000/-/s3://bucket/obj").is_err());
+        assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001.00000000000000000000.00000000000000000000/-/s3://bucket/obj").is_err());
         for key in bad {
             let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
             assert_eq!(err.code.name, "rtdb/collection-key", "{key} must be refused");
@@ -2336,8 +2402,8 @@ mod tests {
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };
         let obj = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
 
-        let ticket1 = records.claim(db, Claimant::WriterEpoch { epoch: 4, projected: 0 }, Some(ring), obj.clone()).await.unwrap();
-        let ticket2 = records.claim(db, Claimant::LogTail(11), None, obj.clone()).await.unwrap();
+        let ticket1 = records.claim(db, Claimant::WriterEpoch { epoch: 4, projected: 0, expires: 0 }, Some(ring), obj.clone()).await.unwrap();
+        let ticket2 = records.claim(db, Claimant::LogTail { position: 11, projected: 0 }, None, obj.clone()).await.unwrap();
         assert_eq!(ticket1.object(), &obj);
         assert_ne!(ticket1.claim_key(), ticket2.claim_key());
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 2);
@@ -2408,5 +2474,45 @@ mod tests {
             lease_deadline: until(300 + MAX_RETIRED_KEY_LEASES as i64 + 5),
         }]);
         assert!(collapsed.holds_unbounded(now(250)));
+    }
+
+    #[tokio::test]
+    async fn disposal_ready_retry_is_idempotent_and_monotone_across_key_lease_changes() {
+        use rtdb_log::WitnessedDeadline;
+
+        let until = WitnessedDeadline::from_micros;
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(19);
+        records.write_tombstone(db, None, DisposalEnd::Dropped { end: 10 }).await.unwrap();
+        let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
+        let seg = Uuid::from_u128(20);
+        records.record_segment_drop(db, seg, SegmentExtent { base: 1, end: 10, begins_log: true }).await.unwrap();
+        records.settle_segment_drop(db, seg, until(50)).await.unwrap();
+
+        // First prepare records key lease 100.
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(100) },
+        ], None).await.unwrap();
+        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+
+        // Retry after another key lease advances deadline to 200 succeeds and monotonically raises DisposalReady.
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(200) },
+        ], None).await.unwrap();
+        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+
+        // Retry after RetiredKeyLeases prunes the expired entry (so max_deadline drops to 120) keeps 200 without failing.
+        let pruned = RetiredKeyLeases {
+            entries: vec![RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 1 }, lease_deadline: until(120) }],
+        };
+        let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        let (_, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
+        let bytes = Bytes::from(serde_json::to_vec(&pruned).unwrap());
+        assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
+        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+
+        records.delete_tombstone(tombstone).await.unwrap();
+        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(200) }));
     }
 }

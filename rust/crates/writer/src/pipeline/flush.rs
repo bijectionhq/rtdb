@@ -50,6 +50,14 @@ pub const CATALOG_CODEC: u64 = 1;
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
 pub const DROP_ATTEMPTS: usize = 4;
 
+/// Maximum lifetime of a live-epoch writer upload claim before collection may reconcile it against
+/// reachability and unrooted log-tail records without waiting for the writer epoch to end.
+pub(crate) const WRITER_UPLOAD_LEASE: Duration = Duration::from_secs(15 * 60);
+
+/// Remaining lease margin required before appending a `Publish` or `RootPublish` naming leased uploads,
+/// preventing a late-completing writer from committing objects after collection could reclaim them.
+pub(crate) const UPLOAD_COMMIT_MARGIN: Duration = Duration::from_secs(5 * 60);
+
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
@@ -193,6 +201,7 @@ pub(super) struct Checkpoint {
     database: uuid::Uuid,
     scan: ChainScan,
     publication: Publication,
+    upload_expires: u64,
     store: Arc<UnitStore>,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Barrier>>,
@@ -203,6 +212,7 @@ pub(super) struct PreparedRoot {
     image: RootImage,
     chain: Digest,
     retirement: Option<RetirementWrite>,
+    upload_expires: u64,
 }
 
 /// The writer takes the keeper observation between groups so lane progress
@@ -349,7 +359,7 @@ impl Checkpoint {
         }
         let previous = basis.previous.map(|(_, root)| root);
         let retirement = image.retirement(&since, previous, basis.through.0, &self.store).await?.prepare(self.database)?;
-        Ok(PreparedRoot { basis, image, chain, retirement })
+        Ok(PreparedRoot { basis, image, chain, retirement, upload_expires: self.upload_expires })
     }
 }
 
@@ -378,6 +388,11 @@ impl Publications {
     pub fn publication(&self) -> Publication {
         let (keys, store) = self.units.publication(self.tag.clone());
         Publication { store, keys }
+    }
+
+    /// A fresh tracked clone of this publication's upload tag, for scopes that hand off claims before returning.
+    pub(crate) fn tracked_tag(&self) -> UploadTag {
+        self.tag.fresh_tracked()
     }
 }
 
@@ -413,6 +428,7 @@ pub(crate) struct CutUpload {
     /// Where the cut's objects are recorded unrooted, and the database they belong to.
     store: Arc<UnitStore>,
     database: uuid::Uuid,
+    upload_expires: u64,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
@@ -423,19 +439,20 @@ pub(crate) struct UploadedCut {
     pub(super) frontier: u64,
     pub(super) publications: Vec<PublishRecord>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
+    pub(super) upload_expires: u64,
 }
 
 impl CutUpload {
     pub(super) fn new(
         frontier: u64, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
         publications: Publications, memory: Arc<MemoryBudget>,
-        store: Arc<UnitStore>, database: uuid::Uuid,
+        store: Arc<UnitStore>, database: uuid::Uuid, upload_expires: u64,
     ) -> Self {
         Self {
             frontier, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
             allocations: Arc::clone(head.snapshot().shared_table_catalog()),
             meta: Arc::clone(&head.meta), erased,
-            publications, memory, store, database,
+            publications, memory, store, database, upload_expires,
             #[cfg(test)]
             gate: None,
         }
@@ -465,7 +482,12 @@ impl CutUpload {
                 records
             }
         };
-        Ok(UploadedCut { frontier: self.frontier, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
+        Ok(UploadedCut {
+            frontier: self.frontier,
+            publications,
+            keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner),
+            upload_expires: self.upload_expires,
+        })
     }
 }
 
@@ -491,6 +513,7 @@ pub(super) struct TablePlan {
 pub(super) struct PreparedTables {
     basis: TableBasis,
     entries: Vec<rtdb_history::Entry>,
+    upload_expires: u64,
 }
 
 impl TablePlan {
@@ -525,7 +548,7 @@ impl TablePlan {
         let entries = uploaded.publications.into_iter()
             .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
             .collect::<Result<Vec<_>>>()?;
-        Ok(PreparedTables { basis: self.basis, entries })
+        Ok(PreparedTables { basis: self.basis, entries, upload_expires: uploaded.upload_expires })
     }
 }
 
@@ -637,6 +660,7 @@ pub(super) struct PreparedPublication {
     keys: Vec<ObjectKey>,
     sections: rtdb_history::Entry,
     planned: rtdb_fold_core::erasure::LedgerMark,
+    upload_expires: u64,
 }
 
 impl PublicationBasis {
@@ -692,12 +716,15 @@ impl PublicationBasis {
         Ok(PreparedPublication {
             checkpoint: CheckpointOwner::Writer,
             request, epoch: self.epoch, predecessor, dependency, horizon: self.horizon, decision,
-            erase_basis, pages, rewrite, keys, sections, planned,
+            erase_basis, pages, rewrite, keys, sections, planned, upload_expires: 0,
         })
     }
 }
 
 impl PreparedPublication {
+    pub(super) fn with_upload_expires(&mut self, upload_expires: u64) {
+        self.upload_expires = upload_expires;
+    }
     pub(super) fn checkpoint_on_submitter(&mut self) {
         self.checkpoint = CheckpointOwner::Submitter;
     }
@@ -936,6 +963,7 @@ impl FlushWriter<'_> {
         let erased = self.database.erasure_reader.current();
         let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
+        let upload_expires = self.database.flush_read().upload_lease_expires().await;
         let state = self.database.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
@@ -945,10 +973,11 @@ impl FlushWriter<'_> {
             frozen,
             head,
             erased,
-            self.database.flush_read().publications()?,
+            self.database.flush_read().publications_leased(upload_expires)?,
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
             self.database.options.database,
+            upload_expires,
         );
         #[cfg(test)]
         let upload = CutUpload { gate: self.database.flush_cut.upload_gate.clone(), ..upload };
@@ -1036,6 +1065,12 @@ impl FlushWriter<'_> {
                 "The catalog or erase ledgers changed while preparing the flush tables"));
         }
         if !prepared.entries.is_empty() {
+            if !self.database.flush_read().has_upload_lease_margin(prepared.upload_expires).await? {
+                return Err(Anomaly::from_code(
+                    crate::errors::ROOT_OVERTAKEN,
+                    "The flush upload lease is too close to expiry to commit; the cut retries with a fresh upload",
+                ));
+            }
             self.database.writes().append_section_group(writer_epoch, prepared.entries).await?;
         }
         Ok(Some(RootCut::Flush { through: Version(cut.through()), meta: cut.meta }))
@@ -1057,8 +1092,10 @@ impl FlushWriter<'_> {
     pub(super) async fn publish_root(&mut self, writer_epoch: AppendAuthority, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
             let dropped = self.drop_inherited_sketches(writer_epoch).await?;
-            let (publish, retires) = self.stage_root(writer_epoch, &cut).await?;
-            if let Some(root_published) = self.append_root(writer_epoch, publish, retires, None, dropped).await? {
+            let Some((publish, retires, upload_expires)) = self.stage_root(writer_epoch, &cut).await? else {
+                continue;
+            };
+            if let Some(root_published) = self.append_root(writer_epoch, publish, retires, None, dropped, upload_expires).await? {
                 return Ok(root_published);
             }
         }
@@ -1099,7 +1136,7 @@ impl FlushWriter<'_> {
         Ok(())
     }
 
-    fn checkpoint(&self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Checkpoint> {
+    fn checkpoint(&self, writer_epoch: AppendAuthority, cut: &RootCut, upload_expires: u64) -> Result<Checkpoint> {
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -1124,7 +1161,9 @@ impl FlushWriter<'_> {
         Ok(Checkpoint {
             basis, catalogs: self.database.catalogs().clone(), since: state.root_catalog.clone(),
             database: self.database.options.database, scan: self.database.flush_read().chain_scan(through)?,
-            publication: self.database.flush_read().publications()?.publication(), store: Arc::clone(&self.database.store),
+            publication: self.database.flush_read().publications_leased(upload_expires)?.publication(),
+            upload_expires,
+            store: Arc::clone(&self.database.store),
             #[cfg(test)]
             gate: self.database.flush_cut.checkpoint_gate.clone(),
         })
@@ -1132,7 +1171,8 @@ impl FlushWriter<'_> {
 
     pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(Checkpoint, bool)> {
         let dropped = self.drop_inherited_sketches(writer_epoch).await?;
-        Ok((self.checkpoint(writer_epoch, cut)?, dropped))
+        let upload_expires = self.database.flush_read().upload_lease_expires().await;
+        Ok((self.checkpoint(writer_epoch, cut, upload_expires)?, dropped))
     }
 
     pub(super) async fn prepare_retention(
@@ -1167,24 +1207,32 @@ impl FlushWriter<'_> {
         if !self.database.flush_read().commit_retention(writer_epoch, &prepared).await? {
             return Ok(Some(CutWork::Retention(Box::new(prepared.pages))));
         }
+        let upload_expires = prepared.pages.upload_expires;
+        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+            return Ok(Some(CutWork::Image(retry)));
+        }
         let root = prepared.root;
         let read = self.database.flush_read();
         let retires = read.register_pending(writer_epoch, &root.root_publish, prepared.pages.retirement).await?;
-        read.store_certified(writer_epoch, &root, prepared.certificate).await?;
-        if self.append_root(writer_epoch, root.root_publish, retires, Some(&basis.erase), dropped).await?.is_none() {
+        read.store_certified(writer_epoch, &root, prepared.certificate, upload_expires).await?;
+        if self.append_root(writer_epoch, root.root_publish, retires, Some(&basis.erase), dropped, upload_expires).await?.is_none() {
             return Ok(Some(CutWork::Image(retry)));
         }
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         Ok(Some(CutWork::Segments(Box::new(self.segment_scan()?))))
     }
 
-    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(RootPublish, bool)> {
-        let pages = self.checkpoint(writer_epoch, cut)?.prepare().await?;
+    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<(RootPublish, bool, u64)>> {
+        let upload_expires = self.database.flush_read().upload_lease_expires().await;
+        let pages = self.checkpoint(writer_epoch, cut, upload_expires)?.prepare().await?;
         self.stage_prepared_root(writer_epoch, pages).await
     }
 
-    async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<(RootPublish, bool)> {
-        let PreparedRoot { basis, image, chain, retirement } = pages;
+    async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<Option<(RootPublish, bool, u64)>> {
+        let PreparedRoot { basis, image, chain, retirement, upload_expires } = pages;
+        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+            return Ok(None);
+        }
         let meta = basis.meta;
         let t_through = meta.head().system_time;
         let lane = self.database.reaction_history_after().await?;
@@ -1196,8 +1244,8 @@ impl FlushWriter<'_> {
         ).await?;
         let read = self.database.flush_read();
         let retires = read.register_pending(writer_epoch, &root_publish, retirement).await?;
-        read.put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
-        Ok((root_publish, retires))
+        read.put_root_object_leased(writer_epoch, root_publish.clone(), meta.fork_depth(), upload_expires).await?;
+        Ok(Some((root_publish, retires, upload_expires)))
     }
 
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
@@ -1212,9 +1260,13 @@ impl FlushWriter<'_> {
     /// did neither stays pending: a crash then leaves the register saying they are owed, and the next root runs them.
     async fn append_root(
         &mut self, writer_epoch: AppendAuthority, root_publish: RootPublish, retires: bool,
-        planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool,
+        planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool, upload_expires: u64,
     ) -> Result<Option<Lsn>> {
-        if !self.root_erasure_current(planned).await? { return Ok(None); }
+        if !self.root_erasure_current(planned).await?
+            || !self.database.flush_read().has_upload_lease_margin(upload_expires).await?
+        {
+            return Ok(None);
+        }
         let root = (root_publish.through.0, root_publish.root);
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
         self.database.seat.withheld_roots = self.database.withheld_root().into_iter().chain(std::iter::once(root)).collect();
@@ -1341,7 +1393,7 @@ impl FlushWriter<'_> {
         let compaction_horizon = self.database.flush_read().compaction_horizon();
         let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
-        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, .. } = prepared;
+        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact && compaction_horizon == horizon {
@@ -1354,12 +1406,18 @@ impl FlushWriter<'_> {
                 "An erase rewrite needs its output sketches at the new ordered prefix"));
         }
         if decision == Decision::Applied {
-            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
+            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+                return Err(Anomaly::from_code(
+                    crate::errors::ROOT_OVERTAKEN,
+                    "The derived job upload lease is too close to expiry to publish; re-plan at a fresh root",
+                ));
+            }
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
                 return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
+            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
@@ -1907,10 +1965,42 @@ impl FlushRead<'_> {
     }
 
 
+    /// Computes a keeper-witnessed upload-claim expiry (`WRITER_UPLOAD_LEASE`) for live-epoch writer uploads.
+    /// Returns `0` (unbounded) when no keeper witness is available so collection falls back to epoch end.
+    pub(crate) async fn upload_lease_expires(&self) -> u64 {
+        let Some(time) = self.database.keeper_time_source() else { return 0; };
+        match time.witness_scope().await {
+            Ok(now) => rtdb_log::WitnessedDeadline::after(now, WRITER_UPLOAD_LEASE)
+                .ok()
+                .and_then(|deadline| u64::try_from(deadline.as_micros()).ok())
+                .unwrap_or(0),
+            Err(_) => 0,
+        }
+    }
+
+    /// Pre-append lease fence: answers whether `expires` still retains at least `UPLOAD_COMMIT_MARGIN`
+    /// past a fresh keeper witness so a late-completing upload cannot be committed after collection may reclaim it.
+    pub(crate) async fn has_upload_lease_margin(&self, expires: u64) -> Result<bool> {
+        if expires == 0 {
+            return Ok(true);
+        }
+        let Some(time) = self.database.keeper_time_source() else {
+            return Err(no_writer());
+        };
+        let now = time.witness_scope().await?;
+        let min_needed = rtdb_log::WitnessedDeadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros();
+        Ok(i64::try_from(expires).ok().is_some_and(|exp| min_needed < exp))
+    }
+
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.
     pub fn retirement_owners(&self) -> Vec<RetirementOwner> {
 
         vec![self.job_root().map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)]
+    }
+
+    /// Async variant of [`Self::retirement_owners`] attaching a keeper-witnessed upload lease to the job root.
+    pub(super) async fn retirement_owners_leased(&self) -> Vec<RetirementOwner> {
+        vec![self.job_root_leased().await.map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)]
     }
 
     /// The root a writer plans jobs at: its newest published one.
@@ -1921,6 +2011,13 @@ impl FlushRead<'_> {
                 root.root_publish.frontier.0, root.root_publish.through.0, root.root_publish.root,
                 self.compaction_horizon(), writer_epoch.epoch.0,
             ))
+    }
+
+    /// Async variant of [`Self::job_root`] attaching a keeper-witnessed upload lease for worker uploads.
+    pub(super) async fn job_root_leased(&self) -> Option<JobRoot> {
+        let root = self.job_root()?;
+        let expires = self.upload_lease_expires().await;
+        Some(root.with_upload_expires(expires))
     }
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
@@ -1964,10 +2061,10 @@ impl FlushRead<'_> {
     }
 
     async fn store_certified(
-        &self, epoch: AppendAuthority, root: &RootRef, certificate: logkeeper_contract::Checkpoint,
+        &self, epoch: AppendAuthority, root: &RootRef, certificate: logkeeper_contract::Checkpoint, upload_expires: u64,
     ) -> Result<()> {
-        rtdb_fold_persisted::durable_roots::publication::put_root(
-            &self.database.store, self.database.options.database, epoch.epoch.0, root, certificate,
+        rtdb_fold_persisted::durable_roots::publication::put_root_leased(
+            &self.database.store, self.database.options.database, epoch.epoch.0, upload_expires, root, certificate,
         ).await
     }
 
@@ -1976,7 +2073,15 @@ impl FlushRead<'_> {
     /// the `RootPublish` is appended. The root object carries the checkpoint at `through` as its basis: one checkpoint
     /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other
     /// root lies in this writer's own segment, and its writer seals it.
-    pub(super) async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
+    pub(super) async fn put_root_object(
+        &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32,
+    ) -> Result<()> {
+        self.put_root_object_leased(writer_epoch, root_publish, depth, 0).await
+    }
+
+    pub(super) async fn put_root_object_leased(
+        &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, upload_expires: u64,
+    ) -> Result<()> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
         let boundary = self.database.state().cut.as_ref()
@@ -1985,24 +2090,35 @@ impl FlushRead<'_> {
         let root = RootRef { root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, boundary, &root).await?;
-        self.store_certified(writer_epoch, &root, checkpoint).await
+        self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     /// A database seated under no writer epoch has no publications (Pass L invariant 11): refused `rtdb/no-writer`.
     pub fn publications(&self) -> Result<Publications> {
-        Ok(self.publications_under(self.database.seat.phase.epoch().ok_or_else(no_writer)?))
+        self.publications_leased(0)
+    }
+
+    pub(crate) fn publications_leased(&self, upload_expires: u64) -> Result<Publications> {
+        Ok(self.publications_under_leased(self.database.seat.phase.epoch().ok_or_else(no_writer)?, upload_expires))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated. Each upload's claim names the version its content is taken from: the pending cut's while one is
     /// open, since its files and its root hold the state there, and the head's otherwise.
     pub fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
+        self.publications_under_leased(writer_epoch, 0)
+    }
+
+    pub(crate) fn publications_under_leased(&self, writer_epoch: AppendAuthority, upload_expires: u64) -> Publications {
         let state = self.database.state();
         let head = state.transactions.head().cut().basis.position();
         let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.position().min(head));
-        let tag = UploadTag::writer(
-            Arc::clone(&self.database.store), self.database.options.database, WriterEpoch::new(writer_epoch.epoch.0),
+        let tag = UploadTag::writer_leased(
+            Arc::clone(&self.database.store),
+            self.database.options.database,
+            WriterEpoch::new(writer_epoch.epoch.0),
+            upload_expires,
         ).projected_at(projected);
         Publications { units: self.database.options.units.clone(), tag }
     }

@@ -451,7 +451,7 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
     let key = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"tail")).await;
     let size = store.physical_size(&key).await.unwrap();
-    let claim = records.claim(CHILD, Claimant::LogTail(7), None, key.clone()).await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, key.clone()).await.unwrap();
     records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
     records.write_root_register(CHILD, 1, [], Some((7, [1; 32]))).await.unwrap();
     for epoch in [1, 2] {
@@ -743,7 +743,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     let collection = CollectionRecords::new(store);
     let object = ObjectKey::new(format!("~objects/{}/fork-birth-object", CHILD.simple())).unwrap();
     cell.raw.plant(&object, Bytes::from_static(b"birth-object")).await;
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0 }, None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0, expires: 0 }, None, object.clone()).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
@@ -890,7 +890,7 @@ async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
     records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
     let object = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
-    let claim = records.claim(CHILD, Claimant::LogTail(7), None, object).await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, object).await.unwrap();
 
     assert_eq!(verdict(&reclamation, CHILD, Ending::Recorded).await.unwrap(), DisposalVerdict::Sweep);
     records.release_claim_key(claim.claim_key()).await.unwrap();
@@ -955,7 +955,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, DROPPED, &tail, Bytes::from_static(b"lost tail")).await;
-    collection.claim(CHILD, Claimant::LogTail(7), None, tail.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, tail.clone()).await.unwrap();
 
     let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
     let lost = Head::End {
@@ -984,6 +984,74 @@ fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
         super::admit_reach_entries(super::REACH_ENTRIES - 2, 3).unwrap_err().kind,
         rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted),
     );
+}
+
+#[tokio::test]
+async fn lapsed_live_epoch_writer_upload_is_reclaimed_while_active_lease_is_kept() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    cell.world.lock().unwrap().set_time(1_000_000);
+    let collection = CollectionRecords::new(store.as_ref());
+    collection.write_root_register(CHILD, 4, [], None).await.unwrap();
+
+    let active = ObjectKey::new(format!("~objects/{}/active-upload", CHILD.simple())).unwrap();
+    let abandoned = ObjectKey::new(format!("~objects/{}/abandoned-upload", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &active, Bytes::from_static(b"active")).await;
+    cell.publish_unit(CHILD, CHILD, &abandoned, Bytes::from_static(b"abandoned")).await;
+
+    // World clock is at 1_000_000 us; active lease expires at 10_000_000, abandoned lease expired at 5.
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 4, projected: 1, expires: 10_000_000 }, None, active.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 4, projected: 1, expires: 5 }, None, abandoned.clone()).await.unwrap();
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let collected = reclamation.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!(collected.deleted, 1);
+    assert!(cell.raw.holds(&active).await, "live-epoch upload with active lease must stay");
+    assert!(!cell.raw.holds(&abandoned).await, "live-epoch upload whose lease lapsed must be reclaimed");
+    assert!(!collection.claims(CHILD).await.unwrap().contains_key(&abandoned));
+    assert!(collection.claims(CHILD).await.unwrap().contains_key(&active));
+    assert!(!collection.retired_key_leases(CHILD).await.unwrap().entries.is_empty(), "F13-Q13: L_KEY lease recorded");
+}
+
+#[tokio::test]
+async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
+    use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
+
+    let (keyrings, _recovery) = keyrings_with_interruptible_recovery().await;
+    let (cell, store) = fixture_with_keyrings(Arc::clone(&keyrings));
+    cell.create(CHILD).await;
+    let db_hex: String = rtdb_fold_persisted::catalog::database_id(CHILD).0.iter()
+        .map(|byte| format!("{byte:02x}")).collect();
+    let dead_page = ObjectKey::new(format!("catalog/{db_hex}/late-page")).unwrap();
+    let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);
+    let (keys, writer) = store.as_ref().clone().confined_to(LineageId(*CHILD.as_bytes())).publication(tag.clone());
+    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
+    let ring = keys.ring();
+    keys.publish().await.unwrap();
+    tag.release_all().await.unwrap();
+    keyrings.retire(ring).await.unwrap();
+    assert!(cell.raw.holds(&dead_page).await);
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let collected = reclamation.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!(collected.deleted, 1);
+    assert!(!cell.raw.holds(&dead_page).await, "dead late-completed ciphertext catalog page must be swept");
+    assert!(!CollectionRecords::new(store.as_ref()).retired_key_leases(CHILD).await.unwrap().entries.is_empty());
+}
+
+#[tokio::test]
+async fn settled_disposing_children_are_pruned_after_crash_retry() {
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let store_ref = store.as_ref();
+    lineage::hold_disposing_child(store_ref, DATABASE, CHILD).await.unwrap();
+    assert!(lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
+    assert!(!lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
 }
 
 mod erase_retirement {

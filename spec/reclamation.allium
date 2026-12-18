@@ -4,10 +4,10 @@
 -- Orphan collection keeps the parked predecessor and follows a moved edge for covered deletion.
 -- Unreadable moved targets or split successors prevent coverage from being established.
 -- Reclamation covers reachability-based collection, logical and physical erasure, and disposal.
--- Collection admits a bounded lineage inventory for its reader and birth-catalog decisions.
+-- Collection admits a bounded in-memory lineage inventory (`REACH_ENTRIES`) for its fast path, and falls back to paginated streaming closure (`live_birth_catalogs_page`, `children_page`) up to `MAX_CLOSURE_MEMBERS` without silently truncating reachable ancestors or descendants.
 -- Collection refuses rtdb.erasure/owner-reference when a member has a stored entry in the retired owner-reference directory.
 -- Its entries stay stored, and supply no reachability or permission to retire objects.
--- An exhausted inventory refuses the decision and never certifies that a candidate is unreachable.
+-- An exhausted closure cap (`MAX_CLOSURE_MEMBERS`) refuses the decision and never certifies that a candidate is unreachable.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
 -- Only a Gone disposal verdict over an observed disposal tombstone and complete sweep yields the CondemnedSeries required to destroy a database's generation series.
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
@@ -243,17 +243,18 @@ rule EraseImageRetirement {
     -- Every root the member keeps must reflect the erase: its registered roots, its fork-edge pins, and its newest or inherited birth root.
     -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
     -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
-    -- A writer's upload claim names the version its content was projected at; an unrooted upload is clean at or past the version that orders the erase.
-    -- A log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
-    -- A census snapshot that a mask record names is claimed again at that record's version once the record commits.
-    -- A live writer's snapshot or abandoned upload from before the erase stays protected, and holds the evidence until its epoch ends.
+    -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned live-epoch upload whose lease lapses reconciles against reachability and unrooted log-tail records without ending the writer epoch.
+    -- Writers enforce an `UPLOAD_COMMIT_MARGIN` pre-append fence before committing `Publish` or `RootPublish` naming leased uploads so a slow or paused upload cannot append after collection could reclaim it.
+    -- An unprojected log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
+    -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask, census register edit, or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
     -- The image review waits for a passed audit of the erase.
     -- An erase job's upload at a strictly later erase position (`at > position`) is clean only if no audit of this erase ever failed (`AuditFailed`, recorded before the pass plans a later erase); the erase's own stopped unaudited upload (`at == position`) holds until reconciled or reclaimed after its keeper-witnessed attempt lease lapses (F13-6).
     -- The review reads the erase-job claims and unbounded retired-key leases of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
     -- Every upload of an erase job is claimed before it is written, its patch files included, under a bounded keeper-witnessed attempt lease; multi-ring swaps settle landed, ambiguous, and moved/unsent rings independently.
-    -- When collection retires an absent upload-claim keyring it tombstones it in both key-home buckets before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) before removing its claim or retirement record, holding `ImagesHeld::KeyLease` until past (X08-3).
+    -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
-    -- A stored catalog page that no root, claim or retirement record names is a hold, since no owner would delete it.
+    -- A stored catalog page that no root, claim or retirement record names is a hold (`Unregistered`), except a sealed ciphertext page whose publication keyring is confirmed `KeyringRegions::Retired` in both regions (already bound by `RetiredKeyLeases`, and swept by collection).
+    -- Disposal completion writes `DisposalReady` monotonically via CAS across `RetiredKeyLeases` updates, issues completion receipts for `DeclaredLoss` once the lost log settles, and prunes settled `disposing-children` markers on parent collection retries.
     -- The result is recorded once as an erase progress fact (ImagesRetired), which a restart reads back; a settled disposal past its lease deadline is the same evidence.
     -- The follow-up of EraseFrameDestruction runs this review too, and ends only once both facts are recorded.
     -- State still held inside the margin raises rtdb_erasure_images_held_late_total with the hold (unaudited, unpublished, root, retired, upload, unregistered or key lease).

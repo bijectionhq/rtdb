@@ -7,7 +7,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
-use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringRegions, L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
@@ -136,24 +136,49 @@ impl<'a> EraseSwap<'a> {
         })
     }
 
+    async fn record_unbounded_key_lease(&self, issuer: Uuid) -> Result<()> {
+        let now = self.time.witness_scope().await?;
+        let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+        CollectionRecords::new(self.storage.store().as_ref())
+            .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
+            .await
+    }
+
+    async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<()> {
+        let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
+        match self.storage.units().keys().settle(ring).await? {
+            KeyringRegions::Retired => Ok(()),
+            KeyringRegions::Live if allow_live => Ok(()),
+            KeyringRegions::Absent => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
+            KeyringRegions::Behind => Err(rtdb_blob::error::Error::Remote {
+                key: key(),
+                message: "The recovery region has not settled the erase keyring's retirement".into(),
+            }.into()),
+            KeyringRegions::Live => Err(rtdb_blob::error::Error::Remote {
+                key: key(),
+                message: "The erase keyring became live during discard and must be retried".into(),
+            }.into()),
+        }
+    }
+
     /// Destroys the uploads of an attempt no keyring names. A later attempt writes its own, so these would only hold the
-    /// receipt of every erase whose rows they can contain. The attempt's keyrings cover nothing else, so they are retired
-    /// first and their `L_KEY` lease deadline is recorded before claims leave: whatever copy remains no longer opens.
+    /// receipt of every erase whose rows they can contain. The attempt's keyrings cover nothing else, so their `L_KEY`
+    /// lease deadline is recorded before retirement (`F13-Q13`), retired and settled across both regions, and refreshed
+    /// monotonically before objects and claims leave: whatever copy remains no longer opens.
     async fn discard(&self, issuer: Uuid, uploads: &UploadTag) -> Result<()> {
         let claimed = uploads.claimed()?;
         if claimed.is_empty() {
             return Ok(());
         }
         let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
-        for &ring in &rings {
-            self.storage.units().keys().retire(ring).await?;
-        }
         if !rings.is_empty() {
-            let now = self.time.witness_scope().await?;
-            let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
-            CollectionRecords::new(self.storage.store().as_ref())
-                .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
-                .await?;
+            // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
+            self.record_unbounded_key_lease(issuer).await?;
+            for &ring in &rings {
+                self.storage.units().keys().retire(ring).await?;
+                self.require_ring_settled(ring, false).await?;
+            }
+            self.record_unbounded_key_lease(issuer).await?;
         }
         for claim in &claimed {
             self.storage.object_retirement().retire(self.storage.store().as_ref(), &claim.object).await?;
@@ -242,8 +267,14 @@ impl<'a> EraseSwap<'a> {
             .filter_map(|claim| claim.ring)
             .filter(|ring| !live_upload_rings.contains(ring))
             .collect();
+        let has_sealed_discard = discardable.iter().any(|claim| claim.ring.is_some());
+        if has_sealed_discard {
+            // F13-Q13: record L_KEY lease before retiring or puncturing any upload keyring.
+            self.record_unbounded_key_lease(issuer).await?;
+        }
         for &ring in &retire_rings {
             self.storage.units().keys().retire(ring).await?;
+            self.require_ring_settled(ring, false).await?;
         }
         let mut key_retired = !retire_rings.is_empty();
         let mut releasable = BTreeSet::new();
@@ -252,10 +283,12 @@ impl<'a> EraseSwap<'a> {
                 match self.storage.units().seal_of(&claim.object).await {
                     Ok(seal) => {
                         self.storage.units().keys().puncture_object(&claim.object, seal).await?;
+                        self.require_ring_settled(ring, true).await?;
                         key_retired = true;
                         releasable.insert(claim.object.clone());
                     }
                     Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
+                        self.require_ring_settled(ring, true).await?;
                         key_retired = true;
                         releasable.insert(claim.object.clone());
                     }
@@ -270,11 +303,7 @@ impl<'a> EraseSwap<'a> {
             }
         }
         if key_retired {
-            let now = self.time.witness_scope().await?;
-            let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
-            CollectionRecords::new(self.storage.store().as_ref())
-                .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
-                .await?;
+            self.record_unbounded_key_lease(issuer).await?;
         }
         for object in &releasable {
             self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?;

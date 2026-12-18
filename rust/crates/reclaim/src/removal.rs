@@ -79,6 +79,36 @@ pub fn decide_object_removal(
     })
 }
 
+/// Decides whether one candidate object may be deleted given an already-verified reachability result `reached`
+/// from a complete streaming closure over a large sharing lineage (Pass D law 1, law 5).
+/// Callers MUST supply `reached = None` only after exhausting the entire sharing closure with zero truncation.
+pub fn decide_object_removal_from_reach(
+    database: Uuid,
+    key: &ObjectKey,
+    coverage: Coverage,
+    retirement_at: Option<u64>,
+    roots: &RootSet,
+    reached: Option<Uuid>,
+    claims: &Claims,
+    ended: bool,
+) -> RemovalDecision {
+    let coverage_known = coverage == Coverage::Known;
+    let unsettled = match retirement_at {
+        Some(at) => roots.holds_before(database, at),
+        None => false,
+    };
+    let unrooted_tail = claims.unrooted_tail.contains(key);
+    let live_claim = claims.by_object.get(key)
+        .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
+    match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {
+        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
+        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
+        kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
+        kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
+        kernel_step::Removal::Delete => RemovalDecision::Delete,
+    }
+}
+
 /// Whether one projected upload claim has ended and no longer protects its object.
 pub fn claim_collectable(
     claim: &ClaimEvidence,
@@ -87,7 +117,15 @@ pub fn claim_collectable(
     ended: bool,
 ) -> bool {
     let claimant = match claim.claimant {
-        ClaimantKind::WriterEpoch(epoch) => kernel_step::ClaimStep::WriterEpoch(epoch),
+        ClaimantKind::WriterEpoch { epoch, lapsed } => {
+            if lapsed && epoch != 0 {
+                // A keeper-witnessed lapsed upload attempt in a live writer epoch reconciles against
+                // reachability and unrooted log-tail records without waiting for the writer epoch to end.
+                kernel_step::ClaimStep::EraseJob { active: false }
+            } else {
+                kernel_step::ClaimStep::WriterEpoch(epoch)
+            }
+        }
         ClaimantKind::EraseJob { issuer, position, lapsed } => {
             kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }
         }
@@ -659,5 +697,22 @@ mod tests {
         assert!(!claim_collectable(&claim(false), &roots, &active, false), "live unlapsed attempt keeps its claim");
         assert!(claim_collectable(&claim(true), &roots, &active, false), "lapsed attempt reconciles against reachability");
         assert!(claim_collectable(&claim(false), &roots, &Claims::default(), false), "finished erase leaves claim collectable");
+    }
+
+    #[test]
+    fn live_writer_epoch_claim_becomes_collectable_once_upload_lease_lapses() {
+        let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
+        let roots = RootSet { registered_epoch: 5, has_live_roots: true, ..RootSet::default() };
+        let claims = Claims::default();
+        let claim = |epoch, lapsed| ClaimEvidence {
+            database: DB,
+            claimant: ClaimantKind::WriterEpoch { epoch, lapsed },
+            object: object.clone(),
+        };
+        assert!(!claim_collectable(&claim(5, false), &roots, &claims, false), "active live-epoch upload holds");
+        assert!(claim_collectable(&claim(5, true), &roots, &claims, false), "lapsed live-epoch upload reconciles");
+        assert!(claim_collectable(&claim(4, false), &roots, &claims, false), "ended writer epoch is collectable");
+        let unrooted_fork = RootSet { registered_epoch: 1, has_live_roots: false, ..RootSet::default() };
+        assert!(!claim_collectable(&claim(0, true), &unrooted_fork, &claims, false), "unrooted fork genesis never lapses");
     }
 }

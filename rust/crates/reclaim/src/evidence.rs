@@ -54,7 +54,7 @@ impl RootSet {
 /// Immutable claimant kind carried by a projected claim.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ClaimantKind {
-    WriterEpoch(u64),
+    WriterEpoch { epoch: u64, lapsed: bool },
     LogTail(u64),
     Rewrite(Uuid),
     EraseJob { issuer: Uuid, position: u64, lapsed: bool },

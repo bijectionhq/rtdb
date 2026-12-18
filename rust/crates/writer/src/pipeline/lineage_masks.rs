@@ -104,8 +104,8 @@ impl WriterCore {
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;
-            // The mask has committed. Without the claim the erase's image evidence waits for this writer epoch to end.
-            if let Err(error) = self.claim_committed_census(writer_epoch, version, &census).await {
+            // The mask has committed. Promote its log-tail claim to its committed projection version.
+            if let Err(error) = self.claim_committed_census(version, &census).await {
                 tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a masked census at its version");
             }
             return Ok(true);

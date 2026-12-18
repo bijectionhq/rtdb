@@ -1188,8 +1188,17 @@ impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
+        self.publish_job_leased(0, record, planned).await
+    }
+
+    async fn publish_job_leased(
+        &self, upload_expires: u64, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<CatalogDecision> {
         let request = PublicationRequest::prepare(record, planned)?;
-        self.offer_publication(request, Submission::Publication).await
+        self.offer_publication(request, |mut prepared, reply| {
+            prepared.with_upload_expires(upload_expires);
+            Submission::Publication(prepared, reply)
+        }).await
     }
 
     /// Keep the original, unwitnessed request across retries. A cut may change the
@@ -1256,9 +1265,9 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
 
     /// Home's root's jobs through the pipeline; a shard's into its own catalog, by its writer (SHARD-v2 §2, §5.1 K11).
     async fn publish_job(
-        &self, _root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+        &self, root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<CatalogDecision> {
-        WriterHandle::publish_job(self, record, planned).await
+        WriterHandle::publish_job_leased(self, root.upload_expires, record, planned).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {

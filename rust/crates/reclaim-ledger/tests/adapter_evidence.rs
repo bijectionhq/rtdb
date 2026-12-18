@@ -35,7 +35,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let claimed = CollectionRecords::new(&store).claims(database).await.unwrap();
     assert_eq!(
         claimed[&key].iter().map(|claim| (claim.claimant, claim.ring)).collect::<Vec<_>>(),
-        [(Claimant::WriterEpoch { epoch: 7, projected: 0 }, Some(publication.ring()))],
+        [(Claimant::WriterEpoch { epoch: 7, projected: 0, expires: 0 }, Some(publication.ring()))],
     );
     assert_ne!(raw.read(&at_rest, None, &ctx).await.unwrap(), evidence);
     assert_eq!(receipt_seals::restore(&store, "d", database, &retry).await.unwrap(), Some(evidence));

@@ -318,6 +318,7 @@ pub(in crate::pipeline) struct StoredCensus {
     pub(in crate::pipeline) digest: rtdb_value::hash::Digest,
     keys: Vec<rtdb_blob::key::ObjectKey>,
     ring: rtdb_keys::names::KeyringId,
+    at: u64,
 }
 
 impl WriterCore {
@@ -422,29 +423,51 @@ impl WriterCore {
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 
-    /// Writes `census`, the state the record at `at` leaves, for that record to name. The writer epoch holds the snapshot
-    /// beside the log tail, since a reader behind the next root replays the record from it.
+    /// Writes `census`, the state the record at `at` leaves, for that record to name. Hands claim custody from the
+    /// temporary leased writer-epoch upload tag over to `LogTail { position: at, projected: 0 }` carrying the
+    /// publication keyring so once a root covers `at` collection reclaims superseded snapshots without waiting for
+    /// the writer epoch to end.
     pub(in crate::pipeline) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<StoredCensus> {
-        let publication = self.flush_read().publications_under(writer_epoch).publication();
+        let upload_expires = self.flush_read().upload_lease_expires().await;
+        let tag = self.flush_read()
+            .publications_under_leased(writer_epoch, upload_expires)
+            .tracked_tag();
+        let (keys_ring, store) = self.options.units.publication(tag.clone());
         let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(
-            self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,
+            self.options.database, census, self.catalogs.lineage_keys.object_names(), &store,
         ).await?;
-        publication.keys.publish().await?;
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.options.database, at, &keys).await?;
-        Ok(StoredCensus { digest, keys, ring: publication.keys.ring() })
+        keys_ring.publish().await?;
+        let ring = keys_ring.ring();
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .claim_log_tail_with_ring(self.options.database, at, Some(ring), &keys)
+            .await?;
+        tag.release_all().await?;
+        Ok(StoredCensus { digest, keys, ring, at })
     }
 
-    /// Claims `census` as the state at `version`, once the record naming it committed there: the upload's own claim names
-    /// the state before that record, which an erase the record resolves is not yet out of.
+    /// Promotes `census`'s log-tail claim to record its committed projection `version` once the record naming it
+    /// committed there, then removes the unprojected placeholder claim so post-erase `review_images` sees the exact
+    /// projection version while superseded snapshots remain collectable in the live writer epoch.
     pub(in crate::pipeline) async fn claim_committed_census(
-        &self, writer_epoch: AppendAuthority, version: rtdb_value::coord::Version, census: &StoredCensus,
+        &self, version: rtdb_value::coord::Version, census: &StoredCensus,
     ) -> Result<()> {
+        if version.0 == 0 {
+            return Ok(());
+        }
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
-        let claimant = rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer_epoch.epoch.0, projected: version.0 };
+        records.claim_projected_log_tail(
+            self.options.database, census.at, version.0, Some(census.ring), &census.keys,
+        ).await?;
         for key in &census.keys {
-            records.claim(self.options.database, claimant, Some(census.ring), key.clone()).await?;
+            let placeholder = rtdb_reclaim_ledger::collection::CollectionKey::Claim {
+                database: self.options.database,
+                claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: census.at, projected: 0 },
+                ring: Some(census.ring),
+                object: key.clone(),
+            }.encode()?;
+            records.release_claim_key(&placeholder).await?;
         }
         Ok(())
     }
@@ -458,13 +481,18 @@ impl WriterCore {
         let previous = head.meta.census_register().version();
         let time = self.census_moment().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
-        let at = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next.0;
-        let digest = self.persist_census_snapshot(epoch, at, &census).await?.digest;
+        let at_lsn = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+        let version = self.state().stream.version(at_lsn)?;
+        let stored_census = self.persist_census_snapshot(epoch, at_lsn.0, &census).await?;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
         })?.into_untyped();
-        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(digest))?.into_untyped();
+        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest))?.into_untyped();
         self.writes().append_sections(epoch, rtdb_history::Entry::new(vec![edit, snapshot])?).await?;
+        if let Err(error) = self.claim_committed_census(version, &stored_census).await {
+            tracing::warn!(database = %self.options.database, code = %error.code.name,
+                "Could not claim a census register edit at its version");
+        }
         self.flush_writer().flush().await?;
         self.flush_writer().publish_catalog(epoch).await?;
         Ok(())

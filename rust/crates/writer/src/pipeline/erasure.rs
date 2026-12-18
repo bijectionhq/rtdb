@@ -245,7 +245,7 @@ impl ErasureWork<'_> {
             let erasure = self.database.erasure();
             let ledger = erasure.ledger();
             hot.require_standing().await?;
-            self.database.retire_staged_payload_keys_below(hot.epoch).await?;
+            self.database.retire_staged_payload_keys_below(hot.epoch, &rtdb_log::KeeperTime::new(hot.log)).await?;
             erasure.record_owed_entry(&ledger, hot.epoch, position).await?;
             if let Err(error) = erasure.publish_mask_in(&ledger, position, Some(hot)).await {
                 // A publication whose mark another publisher raised is released here: nothing else of an ended database

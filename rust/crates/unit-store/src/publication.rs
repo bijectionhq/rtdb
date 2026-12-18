@@ -93,6 +93,7 @@ pub struct UploadTag {
     origin: TagOrigin,
     projected: u64,
     expires: u64,
+    track: bool,
     claimed: Arc<parking_lot::Mutex<BTreeMap<ObjectKey, ObjectKey>>>,
 }
 
@@ -104,12 +105,40 @@ impl UploadTag {
             origin,
             projected: 0,
             expires: 0,
+            track: matches!(origin, TagOrigin::Job { .. }),
             claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
         }
     }
 
     pub fn writer(store: Arc<UnitStore>, database: Uuid, epoch: WriterEpoch) -> Self {
         Self::new(store, database, TagOrigin::Writer { epoch })
+    }
+
+    /// A writer upload tag carrying a keeper-witnessed attempt lease deadline (`expires`, Unix microseconds).
+    /// Collection reconciles the claim against reachability and unrooted log-tail records once a keeper witness
+    /// proves `lower >= expires`, bounding abandoned live-epoch uploads without deleting live in-flight work.
+    pub fn writer_leased(store: Arc<UnitStore>, database: Uuid, epoch: WriterEpoch, expires: u64) -> Self {
+        Self::writer(store, database, epoch).with_lease(expires)
+    }
+
+    /// Attaches a keeper-witnessed attempt lease deadline (`expires`, Unix microseconds; `0` = unleased).
+    pub fn with_lease(mut self, expires: u64) -> Self {
+        self.expires = expires;
+        self
+    }
+
+    /// Returns a child tag sharing the same origin, projection, and lease with a fresh tracked claim set.
+    /// Used for bounded upload scopes (census snapshots, flush cuts, checkpoints) that hand off or abandon claims.
+    pub fn fresh_tracked(&self) -> Self {
+        Self {
+            store: Arc::clone(&self.store),
+            database: self.database,
+            origin: self.origin,
+            projected: self.projected,
+            expires: self.expires,
+            track: true,
+            claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
+        }
     }
 
     /// This tag for uploads whose content is the database's state at `version`, with every erase its history orders at or
@@ -151,12 +180,18 @@ impl UploadTag {
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
         let (database, claimant) = match self.origin {
-            TagOrigin::Writer { epoch } => (self.database, Claimant::WriterEpoch { epoch: epoch.as_u64(), projected: self.projected }),
-            TagOrigin::Job { issuer, attempt } => (issuer, Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires }),
+            TagOrigin::Writer { epoch } => (
+                self.database,
+                Claimant::WriterEpoch { epoch: epoch.as_u64(), projected: self.projected, expires: self.expires },
+            ),
+            TagOrigin::Job { issuer, attempt } => (
+                issuer,
+                Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires },
+            ),
         };
         let claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
         let claimed = claim.publish(self.store.as_ref()).await?;
-        if matches!(self.origin, TagOrigin::Job { .. }) {
+        if self.track {
             self.claimed.lock().insert(claimed.claim_key().clone(), key.clone());
         }
         Ok(())

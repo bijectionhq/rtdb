@@ -28,5 +28,5 @@ pub use physical::{
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, claim_collectable, decide_object_removal,
-    rank_root_objects,
+    decide_object_removal_from_reach, rank_root_objects,
 };
