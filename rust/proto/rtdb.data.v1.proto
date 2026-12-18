@@ -19,6 +19,9 @@ import public "data/types.proto";
 //   /rtdb.data.v1.Data/Read             server stream: ReadRequest -> ReadReply
 //                                       pages at one cut through the terminal
 //                                       page, or one refusal
+//   /rtdb.data.v1.Data/PlanJoinOrder    unary: PlanJoinOrderRequest -> PlanJoinOrderReply
+//                                       bounded disclosure-safe multiway join-order
+//                                       plan at one admitted cut, or one refusal
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
 //   /rtdb.data.v1.Data/AdmitPublicationPart            unary: AdmitPublicationPartRequest -> AdmitPublicationPartReply
@@ -86,6 +89,7 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc ReadFenceActor(ReadFenceActorRequest) returns (ReadFenceActorReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
+  rpc PlanJoinOrder(PlanJoinOrderRequest) returns (PlanJoinOrderReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);
   rpc FamilyScan(stream FamilyScanCommand) returns (stream FamilyScanStep);

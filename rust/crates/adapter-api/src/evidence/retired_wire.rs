@@ -48,6 +48,7 @@ static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
         data::FamilyMemberPageReply,
         data::OwnerCounterPage,
         data::PlaceCensusReply,
+        data::PlanJoinOrderAnswer,
     ];
     let mut schemas = HashMap::new();
     for file in files.file {

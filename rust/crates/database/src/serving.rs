@@ -266,6 +266,16 @@ impl CommittedRead {
     fn into_answer(self) -> (crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>) { (self.rows, self.delivery) }
 }
 
+/// One bounded, disclosure-safe multiway join-order planning answer paired with its
+/// admitted cut, custody erasure dependency, replica route indicator, and plaintext delivery fence.
+pub struct PlannedJoinOrder {
+    pub cut: Cut,
+    pub choice: rtdb_typed::planning::PlanChoice<Vec<usize>>,
+    pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
+    pub custody_edep: Option<u64>,
+    pub served_by_replica: bool,
+}
+
 pub struct HostedDatabase {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
@@ -806,51 +816,141 @@ impl HostedDatabase {
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
     /// statistics under the same capture and delivery fencing as typed reads.
-    /// Returns only the validated permutation + disclosure-sanitized [`PlanReceipt`]
-    /// and its plaintext delivery handle; zero raw table counts or sketches leave the engine.
+    /// Returns only the admitted cut, validated permutation + disclosure-sanitized [`PlanReceipt`],
+    /// custody dependency, replica route flag, and plaintext delivery handle; zero raw table
+    /// counts or sketches leave the engine.
     pub async fn plan_join_order(
         &self,
         at: Option<u64>,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
         scope: &ReaderScope,
         cancellation: &CancellationToken,
-    ) -> Result<(
-        rtdb_typed::planning::PlanChoice<Vec<usize>>,
-        Arc<dyn crate::feeds::AdapterReadDelivery>,
-    )> {
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Result<PlannedJoinOrder> {
+        let cut = at.map_or(TypedCut::Head, TypedCut::Exact);
+        self.plan_join_order_cut(cut, request, scope, cancellation, report).await
+    }
+
+    /// Plan a bounded multiway join order at or above `min_cut`, waiting up to `min_cut.until`.
+    pub async fn plan_join_order_at_least(
+        &self,
+        min_cut: MinCut,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+        cancellation: &CancellationToken,
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Result<PlannedJoinOrder> {
+        self.plan_join_order_cut(TypedCut::AtLeast(min_cut), request, scope, cancellation, report).await
+    }
+
+    /// Plan a bounded multiway join order on a followed replica (`ReplicaRead`), waiting up to `until`.
+    pub async fn plan_join_order_replica(
+        &self,
+        read: ReplicaRead,
+        until: rtdb_effects::Tick,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+        cancellation: &CancellationToken,
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Result<PlannedJoinOrder> {
+        let min_cut = MinCut { position: read.applied_through(), until };
+        let at = match read.cut() {
+            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
+            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
+            ReplicaCut::Certified(basis) => {
+                if basis.database_id() != self.database_id() {
+                    return Err(Anomaly::from_code(
+                        rtdb_fold_persisted::errors::FOREIGN_BASIS,
+                        "The read index belongs to another database",
+                    ));
+                }
+                self.handle.push_certified(basis.position())?;
+                TypedCut::CertifiedApplied(min_cut)
+            }
+        };
+        self.plan_join_order_cut(at, request, scope, cancellation, report).await
+    }
+
+    async fn plan_join_order_cut(
+        &self,
+        at: TypedCut,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+        cancellation: &CancellationToken,
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Result<PlannedJoinOrder> {
+        rtdb_typed::planning::validate_join_order_request(request)?;
+        let untrusted_materialized = *scope != ReaderScope::Unrestricted
+            && request
+                .steps
+                .iter()
+                .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
+        let access = if untrusted_materialized {
+            rtdb_value::labels::RowAccess::Hidden
+        } else {
+            rtdb_value::labels::RowAccess::All
+        };
+        let may_probe = request.may_probe_stats(access)?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                if at.is_none() {
-                    self.handle.confirm_head_read().await?;
-                }
-                let admission = self.handle.admit_replica_read(at).await?;
+                let admission = match at {
+                    TypedCut::Head => {
+                        self.handle.confirm_head_read().await?;
+                        self.handle.admit_replica_read(None).await?
+                    }
+                    TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
+                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
+                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                        admission
+                    }
+                };
                 let admission = &admission;
-                let (choice, delivery) = self.handle.protected_answer(
+                let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
                     Arc::clone(&self.memory),
                     admission,
                     self.handle.current_head(),
                     None,
-                    None,
+                    Some(report),
                     |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
-                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
+                        let exact = match at {
+                            TypedCut::Head => None,
+                            TypedCut::Exact(position)
+                            | TypedCut::ExactApplied(MinCut { position, .. })
+                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),
+                            TypedCut::AtLeast(min_cut) => {
+                                min_cut.admits(&head)?;
+                                None
+                            }
+                        };
+                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                         let position = cut.basis.position();
                         admission.require_cut(position)?;
-                        let definitions = if position == head.cut().basis.position()
-                            && request.allow_cost_alternatives
-                            && !request.protected_order_fixed
-                            && !request.base_staged
-                            && request.steps.len() > 1
-                        {
+                        report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?)?;
+                        let definitions = if may_probe {
                             let mut budget = storage.read_budget()?;
                             Some(crate::feeds::registry_definitions(&head, &storage, cut, &mut budget).await?)
                         } else {
                             None
                         };
-                        crate::feeds::plan_join_order_at(&head, position, definitions.as_ref(), request, scope)
+                        let choice = crate::feeds::plan_join_order_at(
+                            &head,
+                            position,
+                            definitions.as_ref(),
+                            request,
+                            scope,
+                        )?;
+                        Ok((cut, choice, report.evidence().cover))
                     },
                 ).await?;
-                Ok((choice, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
+                Ok(PlannedJoinOrder {
+                    cut,
+                    choice,
+                    delivery: delivery as Arc<dyn crate::feeds::AdapterReadDelivery>,
+                    custody_edep,
+                    served_by_replica: self.handle.follows(),
+                })
             }).await.ok_or_else(interrupted)?
         }).await
     }

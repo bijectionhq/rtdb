@@ -494,3 +494,25 @@ message SealedReadReply {
     Refusal refusal = 2;
   }
 }
+
+// Disclosure-safe multiway join-order planning answer at one admitted cut.
+// Carries only the validated execution permutation and closed-vocabulary
+// PlanReceipt — zero raw table counts, cardinalities, or column sketches.
+message PlanJoinOrderAnswer {
+  Cut cut = 1;
+  // Validated permutation of 0..steps.len() honoring DAG parents and barriers.
+  repeated uint32 order = 2;
+  // Disclosure-safe PlanReceipt with domain == JOIN_ORDER.
+  PlanReceipt receipt = 3;
+  // Whether a read follower served this planning decision (false = writer).
+  optional bool served_by_replica = 4;
+  EdepEvidence edep_evidence = 5;
+}
+
+message PlanJoinOrderReply {
+  bytes database_id = 1;
+  oneof outcome {
+    PlanJoinOrderAnswer plan = 2;
+    Refusal refusal = 3;
+  }
+}

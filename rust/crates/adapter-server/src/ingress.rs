@@ -114,7 +114,10 @@ impl RoutedIngress {
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let read = request.uri().path() == DATA_READ;
-            let bounded = read || request.uri().path() == rtdb_adapter_api::data_paths::PLACE_CENSUS;
+            let bounded = read || matches!(
+                request.uri().path(),
+                rtdb_adapter_api::data_paths::PLACE_CENSUS | rtdb_adapter_api::data_paths::PLAN_JOIN_ORDER
+            );
             let family = read && family::requires_family_hits(request.headers());
             let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
             request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);

@@ -16,6 +16,7 @@ impl MemoryDatabase {
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
         scope: &ReaderScope,
     ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+        rtdb_typed::planning::validate_join_order_request(request)?;
         let selected = at.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
         let basis = self.open_retained(selected)?;
         let cut = basis.cut().position();
@@ -24,11 +25,19 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             family.closed_units(DatabaseId(self.id))
         };
+        let untrusted_materialized = *scope != ReaderScope::Unrestricted
+            && request
+                .steps
+                .iter()
+                .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
+        let access = if untrusted_materialized { RowAccess::Hidden } else { RowAccess::All };
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
         // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
         // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
         // eligible for public and scoped readers while governed tables always withhold stats.
-        rtdb_typed::planning::plan_join_order_from_source(&source, request, RowAccess::All)
+        let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
+        rtdb_typed::planning::validate_join_order_choice(request, &choice)?;
+        Ok(choice)
     }
 
     /// Reads one member of the caller's fixed family enumeration using the member's admitted scope.

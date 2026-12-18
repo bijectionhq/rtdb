@@ -549,3 +549,104 @@ message SealedReadRequest {
   // Opt-in keyless audit proofs for every returned row. Forbids staged overlays.
   bool require_audit_proof = 6;
 }
+
+// Disclosure properties of one input relation to bounded multiway join-order planning.
+message JoinOrderDisclosure {
+  bool per_row_admitted = 1;
+  bool clear_fields_only = 2;
+  bool erasure_unit_sensitive = 3;
+  bool expiry_enforced = 4;
+}
+
+enum JoinOrderValidTime {
+  JOIN_ORDER_VALID_TIME_UNSPECIFIED = 0;
+  JOIN_ORDER_VALID_TIME_ATEMPORAL = 1;
+  JOIN_ORDER_VALID_TIME_FIXED_INSTANT = 2;
+  JOIN_ORDER_VALID_TIME_MOVING_PRESENT = 3;
+  JOIN_ORDER_VALID_TIME_INTERVAL_OPEN = 4;
+  JOIN_ORDER_VALID_TIME_INTERVAL_CLOSED = 5;
+}
+
+enum JoinOrderMode {
+  JOIN_ORDER_MODE_UNSPECIFIED = 0;
+  JOIN_ORDER_MODE_INNER = 1;
+  JOIN_ORDER_MODE_LEFT = 2;
+  JOIN_ORDER_MODE_SEMI = 3;
+  JOIN_ORDER_MODE_ANTI = 4;
+}
+
+enum JoinOrderIndexShape {
+  JOIN_ORDER_INDEX_SHAPE_UNSPECIFIED = 0;
+  JOIN_ORDER_INDEX_SHAPE_NONE = 1;
+  JOIN_ORDER_INDEX_SHAPE_UNIQUE_EXACT_KEY = 2;
+  JOIN_ORDER_INDEX_SHAPE_ORDERED_FULL_KEY = 3;
+  JOIN_ORDER_INDEX_SHAPE_ORDERED_PREFIX_KEY = 4;
+  JOIN_ORDER_INDEX_SHAPE_MATERIALIZED_KEYED = 5;
+  JOIN_ORDER_INDEX_SHAPE_MATERIALIZED_UNKEYED = 6;
+}
+
+// Committed table join partner. Carries zero client-supplied row counts,
+// distinctness estimates, selectivity, or column sketches.
+message JoinOrderTableTarget {
+  Table table = 1;
+  string index = 2;
+  // Right join-key column names in index order (1..=8).
+  repeated string key_columns = 3;
+  JoinOrderIndexShape index_shape = 4;
+  optional string filter_column = 5;
+  bool has_residual_filter = 6;
+}
+
+// Already-materialized in-request intermediate right partner admitted by a
+// trusted caller. Never overrides committed tables; rejected if inconsistent.
+message JoinOrderMaterializedTarget {
+  uint64 rows = 1;
+  optional uint64 distinct_keys = 2;
+  optional uint64 max_key_fanout = 3;
+  JoinOrderIndexShape index_shape = 4;
+}
+
+message JoinOrderStepSpec {
+  // 0 = base relation, k = output relation of step k - 1 (each strictly <= step index).
+  repeated uint32 parents = 1;
+  // Additional 0-based earlier step ordinals (< step index) that must execute before this step.
+  repeated uint32 must_precede_by = 2;
+  // False iff this join step cannot commute across earlier or later steps.
+  bool commutes = 3;
+  JoinOrderMode mode = 4;
+  bool unique = 5;
+  JoinOrderDisclosure right_disclosure = 6;
+  JoinOrderValidTime right_valid_time = 7;
+  bool staged = 8;
+  optional string base_key_column = 9;
+  oneof target {
+    JoinOrderTableTarget table = 10;
+    JoinOrderMaterializedTarget materialized = 11;
+  }
+}
+
+// Bounded multiway join-order planning request served next to cut-consistent
+// snapshot statistics under Read authority, database identity, erasure masks,
+// and protected delivery fencing. Encoded budget is at most 64 KiB.
+message PlanJoinOrderRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  // Absent selects the writer's confirmed head (or a certified follower cut).
+  // Speculative reads are never eligible for committed snapshot planning.
+  oneof selector {
+    uint64 at = 4;
+    uint64 min_cut = 5;
+  }
+  // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
+  uint32 wait_millis = 6;
+  // Absent when base is a materialized intermediate relation rather than a committed table.
+  Table base_table = 7;
+  JoinOrderDisclosure base_disclosure = 8;
+  JoinOrderValidTime base_valid_time = 9;
+  bool base_staged = 10;
+  bool protected_order_fixed = 11;
+  bool allow_cost_alternatives = 12;
+  // 1..=7 steps in declared order.
+  repeated JoinOrderStepSpec steps = 13;
+}

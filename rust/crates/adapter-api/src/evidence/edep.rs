@@ -72,6 +72,7 @@ macro_rules! admit_coordinate_evidence {
 admit_coordinate_evidence!(
     wire::WitnessInvalidated,
     wire::PlaceCensusReply,
+    wire::PlanJoinOrderAnswer,
     wire::FamilyMemberPageReply,
     wire::OwnerCounterPage,
 );

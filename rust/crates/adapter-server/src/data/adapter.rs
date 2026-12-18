@@ -14,7 +14,7 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
-use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
+use crate::protocol::decode::data::{DecodedEraseStatus, DecodedPlanJoinOrder, DecodedRead};
 #[cfg(test)]
 use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
 #[cfg(test)]
@@ -847,6 +847,61 @@ impl ReadCall {
             }
         });
         Ok(AdapterRead { head_epoch: read.head_epoch, epochs: read.epochs, chunks: Box::pin(chunks), delivery: read.delivery })
+    }
+
+    /// Plans a bounded multiway join order at the admitted cut under the same authority,
+    /// replica suitability, cancellation, and post-snapshot scope recheck as typed reads.
+    pub(crate) async fn plan_join_order(
+        &self,
+        request: &DecodedPlanJoinOrder,
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Outcome<rtdb_database::serving::PlannedJoinOrder> {
+        self.bound_scope().await?;
+        let scope = self.reader_scope();
+        if scope != ReaderScope::Unrestricted {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported {
+                feature: rtdb_auth::ROW_VISIBILITY.into(),
+            }));
+        }
+        let database = self.database_id();
+        let until = self.monotonic.now().saturating_add(request.wait);
+        let planned = match (&self.database, request.at) {
+            (Reading::Replica { attachment, read, .. }, _) => attachment
+                .plan_join_order_replica(*read, until, &request.plan_request, &scope, &self.cancellation, report)
+                .await
+                .map_err(|error| read_cut_refusal(database, request.at.exact(), &error)),
+            (Reading::Catalog(_), typed_wire::planning::PlanSelector::AtLeast(position)) => {
+                let min_cut = MinCut { position, until };
+                self.attachment()
+                    .plan_join_order_at_least(min_cut, &request.plan_request, &scope, &self.cancellation, report)
+                    .await
+                    .map_err(|error| read_cut_refusal(database, None, &error))
+            }
+            (
+                Reading::Catalog(_),
+                typed_wire::planning::PlanSelector::Head | typed_wire::planning::PlanSelector::Exact(_),
+            ) => self
+                .attachment()
+                .plan_join_order(request.at.exact(), &request.plan_request, &scope, &self.cancellation, report)
+                .await
+                .map_err(|error| read_cut_refusal(database, request.at.exact(), &error)),
+        };
+        let planned = match planned {
+            Ok(planned) => planned,
+            Err(reason) => {
+                if let Err(refusal) = self.bound_scope().await {
+                    report.discard();
+                    return Err(refusal);
+                }
+                return Err(reason);
+            }
+        };
+        let snapshot = self.monotonic.now();
+        if let Err(refusal) = self.bound_scope_after_snapshot(snapshot).await {
+            report.discard();
+            return Err(refusal);
+        }
+        Ok(planned)
     }
 
     /// The row changes after the feed's position of each table its interests read, read at the head under the

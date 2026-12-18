@@ -26,6 +26,7 @@ use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
+    pub const PLAN_JOIN_ORDER: &str = "/rtdb.data.v1.Data/PlanJoinOrder";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
     pub const FAMILY_SCAN: &str = "/rtdb.data.v1.Data/FamilyScan";
@@ -251,6 +252,10 @@ where
             CheckedReplyCodec::new()).await
     }
 
+    unary!(
+        /// Bounded disclosure-safe multiway join-order planning at one admitted cut.
+        plan_join_order, data_paths::PLAN_JOIN_ORDER, data::PlanJoinOrderRequest, data::PlanJoinOrderReply
+    );
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);

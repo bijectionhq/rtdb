@@ -57,7 +57,7 @@ impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
 
 fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
-    require_read_frame_budget(bytes, M::resume_budget())?;
+    M::check_frame_budget(bytes)?;
     let request = if M::CHECK_FIELDS {
         let frame = frame.copy_to_bytes(bytes);
         check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
@@ -79,6 +79,10 @@ pub trait ReadFrame: Name + Default {
     const CHECK_FIELDS: bool = false;
 
     fn resume_budget() -> usize { 0 }
+
+    fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
+        require_read_frame_budget(bytes, Self::resume_budget())
+    }
 
     fn resume_bytes(&self) -> usize { 0 }
 
@@ -152,6 +156,24 @@ impl ReadFrame for proto::SealedReadRequest {
 
 impl ReadFrame for proto::SealedChangesRequest {
     const CHECK_FIELDS: bool = true;
+}
+
+impl ReadFrame for proto::PlanJoinOrderRequest {
+    const CHECK_FIELDS: bool = true;
+
+    fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
+        let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
+        require_limit(
+            bytes <= limit,
+            proto::refusal::LimitKind::ReadRequestBytes,
+            limit as u64,
+            "the join-order plan request exceeds its receive budget",
+        )
+    }
+
+    fn check_bytes(&self, bytes: usize) -> std::result::Result<(), Status> {
+        Self::check_frame_budget(bytes)
+    }
 }
 
 /// Inspect requests before Prost can discard retired fields.
@@ -413,6 +435,36 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
+        })
+    }
+}
+
+pub struct DecodedPlanJoinOrder {
+    pub name: String,
+    pub database: DatabaseId,
+    pub writer_epoch: Option<u64>,
+    pub at: typed_wire::planning::PlanSelector,
+    pub wait: Duration,
+    pub plan_request: rtdb_typed::planning::JoinOrderPlanRequest,
+}
+
+impl TryFrom<&proto::PlanJoinOrderRequest> for DecodedPlanJoinOrder {
+    type Error = Status;
+
+    fn try_from(request: &proto::PlanJoinOrderRequest) -> std::result::Result<Self, Status> {
+        request.check_bytes(request.encoded_len())?;
+        let database = database(&request.database_id)?;
+        let at = typed_wire::planning::PlanSelector::from_wire(request.selector.as_ref());
+        let plan_request = typed_wire::planning::plan_join_order_request_from_wire(request)
+            .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
+        let wait = Duration::from_millis(u64::from(request.wait_millis));
+        Ok(Self {
+            name: request.database.clone(),
+            database,
+            writer_epoch: request.writer_epoch,
+            at,
+            wait,
+            plan_request,
         })
     }
 }

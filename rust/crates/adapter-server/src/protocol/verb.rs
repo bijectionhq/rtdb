@@ -33,6 +33,7 @@ verbs! {
     SwapFenceLineage,
     ReadFenceActor,
     Read,
+    PlanJoinOrder,
     ReadIndex,
     FamilyRelayCapabilities,
     FamilyScan,

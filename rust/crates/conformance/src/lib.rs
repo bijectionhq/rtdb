@@ -53,14 +53,16 @@ pub enum HostedCase {
     FamilySubjectHits,
     /// Cross-pool family reads and descendant binding probes relayed through cell ingress.
     FamilyMemberRelay,
+    /// Remote costed join-order planning, disclosure precedence, history staleness, and receive budget.
+    PlanJoinOrder,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
         Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
-        Self::FamilySubjectHits, Self::FamilyMemberRelay,
+        Self::FamilySubjectHits, Self::FamilyMemberRelay, Self::PlanJoinOrder,
     ];
 
     pub const fn requires_family(&self) -> bool {
@@ -82,6 +84,7 @@ impl HostedCase {
             Self::UnitBindingAdoption => &["typed.unit-binding-adoption"],
             Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
+            Self::PlanJoinOrder => &[rtdb_adapter_api::typed::planning::PLAN_JOIN_ORDER_FEATURE],
         }
     }
 }

@@ -1614,6 +1614,38 @@ struct DurableSnapshotStats<'a> {
 }
 
 impl DurableSnapshotStats<'_> {
+    fn has_active_erasure(&self, table_ref: &TableRef) -> bool {
+        let snapshot = self.head.fold().snapshot();
+        let erasures = snapshot.lineage_erasures();
+        if erasures.table(table_ref).is_some()
+            || erasures.inherits_erase_of(table_ref)
+            || erasures.has_inherited_unit_masks()
+        {
+            return true;
+        }
+        if !erasures.has_closed_units() {
+            return false;
+        }
+        if snapshot.iter_segments(table_ref).next().is_some() {
+            return true;
+        }
+        snapshot.trie_entries(table_ref).into_iter().any(|trie| {
+            trie.may_contain_units(
+                table_ref,
+                erasures.closed_units().map(rtdb_value::unit_digest::UnitDigest),
+            )
+            .unwrap_or(true)
+        })
+    }
+
+    fn is_governed_or_restricted(&self, table_ref: &TableRef) -> bool {
+        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
+        let head_basis = self.head.cut().basis;
+        let governed = visibility_at_cut(self.head, table_ref, basis).is_some()
+            || (head_basis != basis && visibility_at_cut(self.head, table_ref, head_basis).is_some());
+        governed || self.scope.for_table(governed) != RowAccess::All
+    }
+
     fn hll_distinct(
         sketches: &BTreeMap<String, Vec<u8>>,
         column: &str,
@@ -1653,29 +1685,41 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         if access != RowAccess::All {
             return RelationStats::withheld_by_disclosure();
         }
+        let table_ref = probe.table.table_ref();
+        // Disclosure and reader scope take strict precedence over cut staleness (`F07-02`).
+        if self.is_governed_or_restricted(&table_ref) {
+            return RelationStats::withheld_by_disclosure();
+        }
+        let snapshot = self.head.fold().snapshot();
+        let meta = snapshot.table_catalog().metadata(&table_ref);
+        if let Some(defs) = self.definitions {
+            if let Some(defined) = defs.get(probe.table)
+                && (defined.def.valid_time || defined.def.expires)
+            {
+                return RelationStats::withheld_for_temporal_versions();
+            }
+        }
+        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
+            return RelationStats::withheld_for_temporal_versions();
+        }
         let head_cut = self.head.cut().basis.position();
         if self.cut != head_cut {
             return RelationStats::stale_for_cut(Some(head_cut));
         }
-        let table_ref = probe.table.table_ref();
-        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
-        let governed = visibility_at_cut(self.head, &table_ref, basis).is_some();
-        if governed || self.scope.for_table(governed) != RowAccess::All {
-            return RelationStats::withheld_by_disclosure();
+        if let Some(defs) = self.definitions
+            && !defs.contains_key(probe.table)
+        {
+            return RelationStats::UNAVAILABLE;
         }
-        if let Some(defs) = self.definitions {
-            let Some(defined) = defs.get(probe.table) else {
-                return RelationStats::UNAVAILABLE;
-            };
-            if defined.def.valid_time || defined.def.expires {
-                return RelationStats::withheld_for_temporal_versions();
-            }
-        }
-
-        let snapshot = self.head.fold().snapshot();
-        let meta = snapshot.table_catalog().metadata(&table_ref);
-        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
-            return RelationStats::withheld_for_temporal_versions();
+        if self.has_active_erasure(&table_ref) {
+            return RelationStats::from_catalog_sketch(
+                self.cut,
+                0,
+                None,
+                probe.index_shape,
+                None,
+                true,
+            );
         }
         let flushed = match meta {
             Some(m) => match u64::try_from(m.row_count) {
@@ -1711,13 +1755,11 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
 
         let sketches = snapshot.column_sketches(&table_ref);
         let inherited_drop = meta.is_some_and(|m| m.row_count > 0) && sketches.is_none();
-        let explicit_drop = meta.is_some_and(|m| {
-            m.row_count > 0 && m.sketches_dropped.is_some() && m.hlls.is_empty()
-        });
+        let explicit_drop = meta.is_some_and(|m| m.sketches_dropped.is_some() && m.hlls.is_empty());
         if inherited_drop || explicit_drop {
             return RelationStats::from_catalog_sketch(
                 self.cut,
-                rows,
+                0,
                 None,
                 probe.index_shape,
                 None,
@@ -1775,13 +1817,8 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         if access != RowAccess::All {
             return None;
         }
-        if self.cut != self.head.cut().basis.position() {
-            return None;
-        }
         let table_ref = table.table_ref();
-        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
-        let governed = visibility_at_cut(self.head, &table_ref, basis).is_some();
-        if governed || self.scope.for_table(governed) != RowAccess::All {
+        if self.is_governed_or_restricted(&table_ref) {
             return None;
         }
         if let Some(defs) = self.definitions {
@@ -1791,23 +1828,36 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
             }
         }
         let snapshot = self.head.fold().snapshot();
-        let meta = snapshot.table_catalog().metadata(&table_ref)?;
-        if meta.column_types.get(rtdb_typed::model::EXPIRES).is_some() {
+        let meta = snapshot.table_catalog().metadata(&table_ref);
+        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
             return None;
         }
-        let flushed = u64::try_from(meta.row_count).ok()?;
+        if self.cut != self.head.cut().basis.position() {
+            return None;
+        }
+        if self.has_active_erasure(&table_ref) {
+            return None;
+        }
+        let flushed = match meta {
+            Some(m) => Some(u64::try_from(m.row_count).ok()?),
+            None => None,
+        };
         let live: u64 = snapshot
             .iter_segments(&table_ref)
             .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))?;
-        let total_rows = flushed.checked_add(live)?;
+        if flushed.is_none() && live == 0 && self.definitions.is_none() {
+            return None;
+        }
+        let total_rows = flushed.unwrap_or(0).checked_add(live)?;
         if column == ID {
             return Some(total_rows);
         }
+        let meta = meta?;
         let sketches = snapshot.column_sketches(&table_ref)?;
-        if meta.row_count > 0 && meta.sketches_dropped.is_some() && meta.hlls.is_empty() {
+        if meta.sketches_dropped.is_some() && meta.hlls.is_empty() {
             return None;
         }
-        Self::hll_distinct(sketches, column, flushed, live, total_rows)
+        Self::hll_distinct(sketches, column, flushed.unwrap_or(0), live, total_rows)
     }
 }
 
@@ -1820,8 +1870,19 @@ pub fn plan_join_order_at(
     request: &rtdb_typed::planning::JoinOrderPlanRequest,
     scope: &ReaderScope,
 ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+    rtdb_typed::planning::validate_join_order_request(request)?;
+    // Untrusted/non-unrestricted callers cannot steer cost selection with client-supplied
+    // `JoinOrderTarget::Materialized` counts (`F07-02`).
+    let untrusted_materialized = *scope != ReaderScope::Unrestricted
+        && request
+            .steps
+            .iter()
+            .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
+    let access = if untrusted_materialized { RowAccess::Hidden } else { RowAccess::All };
     let source = DurableSnapshotStats { head, cut, definitions, scope };
-    rtdb_typed::planning::plan_join_order_from_source(&source, request, RowAccess::All)
+    let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
+    rtdb_typed::planning::validate_join_order_choice(request, &choice)?;
+    Ok(choice)
 }
 
 /// The defined `table` at the head, under which the typed change feed reads its rows.
@@ -7999,6 +8060,71 @@ mod covering_scan_tests {
         assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
             temporal_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::ValidTimeIncompatible,
+            )]
+        );
+
+        // 6. Active pre-compaction erasure mask on `t_small` fails closed with `StatisticsStale`
+        //    even while `meta.sketches_dropped` is still `None` (`F07-02`).
+        let mut active_erasure = rtdb_fold_core::erasure::LineageErasures::default();
+        active_erasure.add(&rtdb_fold_core::erasure::ErasedSubjects {
+            t_e: Timestamp(50),
+            version: 5,
+            tables: BTreeMap::from([(t_small.table_ref(), BTreeMap::from([(Iid([7; 16]), u64::MAX)]))]),
+            versions: BTreeMap::new(),
+        });
+        let erased_head = CapturedHead::from(
+            head.fold().with_lineage_erasures(Arc::new(active_erasure)),
+        );
+        let erased_plan = plan_join_order_at(&erased_head, 5, Some(&defs), &req, &ReaderScope::Unrestricted).unwrap();
+        assert_eq!(erased_plan.plan, vec![0, 1]);
+        assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            erased_plan.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::StatisticsStale,
+            )]
+        );
+
+        // 7. Untrusted (`PublicOnly`) caller with `Materialized` counts cannot steer costed order,
+        //    and invalid materialized counts refuse (`F07-02`).
+        let mut mat_req = req.clone();
+        mat_req.steps[1].target = JoinOrderTarget::Materialized {
+            rows: 5,
+            distinct_keys: Some(5),
+            max_key_fanout: Some(1),
+            index_shape: IndexShape::MaterializedKeyed,
+        };
+        let untrusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(untrusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            untrusted_mat.receipt.rejected,
+            vec![RejectedCandidate::new(
+                PhysicalStrategy::JoinOrderCosted,
+                RejectionReason::DisallowedByDisclosure,
+            )]
+        );
+        let trusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ReaderScope::Unrestricted).unwrap();
+        assert_eq!(trusted_mat.plan, vec![1, 0]);
+        assert_eq!(trusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+
+        let mut bad_mat = mat_req.clone();
+        bad_mat.steps[1].target = JoinOrderTarget::Materialized {
+            rows: 5,
+            distinct_keys: Some(9),
+            max_key_fanout: Some(1),
+            index_shape: IndexShape::MaterializedKeyed,
+        };
+        assert!(plan_join_order_at(&head, 5, Some(&defs), &bad_mat, &ReaderScope::Unrestricted).is_err());
+
+        // 8. Historical cut over a valid-time table reports `ValidTimeIncompatible`, not `StatisticsStale` (`F07-02`).
+        let historical_temporal = plan_join_order_at(&head, 4, Some(&temporal_defs), &req, &ReaderScope::Unrestricted).unwrap();
+        assert_eq!(historical_temporal.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
+        assert_eq!(
+            historical_temporal.receipt.rejected,
             vec![RejectedCandidate::new(
                 PhysicalStrategy::JoinOrderCosted,
                 RejectionReason::ValidTimeIncompatible,

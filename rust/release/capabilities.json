@@ -75,6 +75,7 @@
     "typed.place-set-literal-selection",
     "typed.place-set-row-witness",
     "typed.place-set-union",
+    "typed.plan-join-order",
     "typed.positioned-witness-events",
     "typed.primary-rows",
     "typed.purge-family-mask",
