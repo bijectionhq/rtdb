@@ -44,7 +44,12 @@ pub use founder_authority::{FounderRaise, OpenedFounder};
 mod loss;
 mod names;
 mod principal_receipt_births;
-pub use principal_receipt_births::{ReceiptBirth, ReceiptBirthOwner};
+pub use principal_receipt_births::{
+    MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth, ReceiptBirthOwner, ReceiptBirthSweepLease,
+    ReceiptBirthSweepOutcome, ReceiptBirthSweepTenure,
+};
+mod receipt_reclamation;
+pub use receipt_reclamation::{MAX_RECEIPT_RECLAIM_PAGE, ReceiptReclaimOutcome};
 mod quarantine;
 mod restore;
 mod reservation_limits;
@@ -312,7 +317,7 @@ impl ControlFamily {
                 GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 5,
             ),
             Self::PrincipalReceiptBirthFloor => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 1,
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 2,
             ),
             Self::AuthorityCut => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,

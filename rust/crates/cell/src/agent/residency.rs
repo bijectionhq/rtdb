@@ -140,6 +140,7 @@ impl NodeServing {
     pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 
     pub fn admission(&self) -> &Admission { &self.admission }
+    pub(super) fn control(&self) -> &Arc<crate::peer::control_client::ControlLifecycleClient> { &self.control }
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
     pub fn held_databases(&self) -> Vec<DatabaseId> { self.residency.holdings.lock().after(None).map(|(id, _)| id).collect() }
 
@@ -594,9 +595,10 @@ impl NodeServing {
         }
         let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
-        if let Some(root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await?
-            && let Some(witnessed_lo) = self.jobs.domain_jobs().witnessed_lo(db.0, root).await?
-            && let Err(error) = self.control.reclaim_expired_receipt_births(witnessed_lo, 64).await
+        if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))
+            .witness_scope()
+            .await
+            && let Err(error) = self.control.reclaim_expired_receipt_births(witnessed.witnessed_lower(), 64).await
         {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }

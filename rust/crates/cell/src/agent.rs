@@ -38,6 +38,9 @@ use residency::{JOB_RETRY_INTERVALS, NodeServing};
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a node waits to reach one control replica before it tries the next.
 const CONTROL_DIAL: Duration = Duration::from_secs(2);
+/// Cadence at which a live pool node reports X-7 keeper-witnessed lower bounds to Control even when zero databases are held.
+const IDLE_RECLAMATION_INTERVAL: Duration = Duration::from_secs(60);
+const IDLE_RECLAIM_LIMIT: u32 = 64;
 
 /// Hook handed to [`MembershipAgent`] so a foreign-tag `Displaced` transition immediately stops
 /// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
@@ -477,8 +480,38 @@ impl Agent {
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
+            self.run_idle_reclamation(cancellation.clone()),
             self.run_writer_tick(cancellation),
         );
+    }
+
+    /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
+    /// or installations are held on this pool node.
+    async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
+        let mut ticks = tokio::time::interval(IDLE_RECLAMATION_INTERVAL);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = ticks.tick() => {}
+            }
+            if self.presence.is_draining() {
+                continue;
+            }
+            let log = self.residency.seats().pool_log().database(uuid::Uuid::nil());
+            let Ok(witnessed) = rtdb_log::KeeperTime::new(&log).witness_scope().await else {
+                continue;
+            };
+            if let Err(error) = self
+                .residency
+                .control()
+                .reclaim_expired_receipt_births(witnessed.witnessed_lower(), IDLE_RECLAIM_LIMIT)
+                .await
+            {
+                tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
+            }
+        }
     }
 
     async fn run_writer_tick(&self, cancellation: CancellationToken) {

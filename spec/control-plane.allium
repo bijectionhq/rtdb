@@ -95,8 +95,14 @@
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
 -- The issued key in the row carries its own horizon, so the binding records none and no later request can extend, remove or introduce one.
 -- The same immutable claim records the first quorum position of the original log, the authenticated receipt namespace and the lineage-derived anchor.
--- A perpetual binding is never deleted. A bounded binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon.
--- Live data-pool nodes supply keeper-witnessed lower bounds (`ReclaimReceiptBirths`) and never a host wall clock. Both lookup and bind check `PrincipalReceiptBirthFloor` before and after touching `PrincipalReceiptBirth`, so a deleted or concurrently resurrected expired bounded binding refuses KeyExpired with prior use unknown and can never be misread as unused or rebound to another database.
+-- A perpetual binding is never deleted.
+-- A bounded binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon.
+-- Live data-pool nodes supply X-7 keeper-witnessed lower bounds (`ReclaimReceiptBirths` and `LifecycleRead::ForkTime` via `KeeperTime::witness_scope`), including when zero databases, writers, forks, or installations remain, and never a host wall clock.
+-- Control runs a cell-level bounded, restartable reclamation loop (`ControlPlane::run_reclamation` under `ControlRank::Reclamation`) keyed by a durable cursor and monotone owner tenure `(epoch, owner)` stored atomically inside `PrincipalReceiptBirthFloor`.
+-- Every `PrincipalReceiptBirth` deletion re-reads the candidate row, verifies its decoded bounded horizon is at or below the durable floor, re-verifies the exact floor row `(tag, write_id, tenure)`, and deletes conditionally via `delete_tagged` before committing the next cursor via CAS, so a stalled or retired owner cannot delete a successor's row or clobber its cursor.
+-- Even when zero data-pool nodes remain reachable, Control continues draining any remaining durable cursor behind an already-persisted `PrincipalReceiptBirthFloor`.
+-- The same cell-level reclamation loop advances each live, draining, or closed pool's monotone `ReceiptWatermark` via `receipt_watermark_cutoff` over the X-7 keeper-witnessed lower bound and conditionally deletes (`delete_tagged`) expired, settled `ControlFamily::Receipt` rows while preserving unfinished, move-referenced (`RouteState::Moving`), and active-fork (`ForkDisposition::{Attaching, Discarding}`) receipts.
+-- Both lookup and bind check `PrincipalReceiptBirthFloor` before and after touching `PrincipalReceiptBirth`, so a deleted or concurrently resurrected expired bounded binding refuses KeyExpired with prior use unknown and can never be misread as unused or rebound to another database.
 -- Retained bindings therefore grow only for perpetual keys and unexpired bounded keys.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.

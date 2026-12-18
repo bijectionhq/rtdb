@@ -788,12 +788,19 @@ impl Seats {
         self.log(child).fork_birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
     }
 
-    /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
+    /// The keepers' X-7 witnessed true-time interval (`earliest_end_us`, `latest_begin_us`),
+    /// checked against this cell under cluster consistency and the pool's clock bounds:
+    /// fork expiry and cell-level idle reclamation rely on it without needing any held database.
     pub async fn fork_time(&self) -> Result<(i64, i64)> {
-        let witness = self.own.clock.witness(&self.own.scope).await.map_err(log_error)?;
-        let time = witness.check(&self.own.scope.cell, self.own.verifier.as_ref()).map_err(|error| {
-            Anomaly::from_code(rtdb_cell_records::errors::WITNESS_UNCHECKED, format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
-        })?;
-        Ok((time.lo, time.hi))
+        let witnessed = rtdb_log::KeeperTime::new(&self.own.database(uuid::Uuid::nil()))
+            .witness_scope()
+            .await
+            .map_err(|error| {
+                Anomaly::from_code(
+                    rtdb_cell_records::errors::WITNESS_UNCHECKED,
+                    format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
+                )
+            })?;
+        Ok((witnessed.witnessed_lower().as_micros(), witnessed.upper().0))
     }
 }

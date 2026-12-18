@@ -8,6 +8,7 @@ mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
+mod reclamation;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -249,6 +250,7 @@ pub struct ControlPlane {
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
     dialer: Dialer,
+    dispatcher: Arc<ControlDispatcher>,
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
     instance: Uuid,
@@ -419,7 +421,7 @@ impl ControlPlane {
             HistoryPolicy::default(),
             MAX_FUTURE_SKEW_MILLIS,
             Arc::new(AllowAuthorized),
-            dispatcher,
+            Arc::clone(&dispatcher),
             legal_erasure_bound,
         );
         (Arc::new(Self {
@@ -431,6 +433,7 @@ impl ControlPlane {
             registers,
             heads,
             dialer,
+            dispatcher,
             desk,
             route_appender,
             instance,
@@ -1190,9 +1193,21 @@ impl ControlHandler {
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         records.require_active_authority_cut(cell).await?;
-        records.advance_receipt_birth_floor(cell, rtdb_value::timestamp::Timestamp(witnessed_lo_micros)).await?;
-        let deleted = records.reclaim_expired_receipt_births(cell, (limit as usize).min(256)).await?;
-        Ok(deleted as u64)
+        let bound = (limit as usize).min(rtdb_cell_records::records::MAX_RECEIPT_BIRTH_SWEEP_PAGE);
+        let witnessed_lo = rtdb_value::lapse::WitnessedLower::from_persisted_widened(
+            rtdb_value::timestamp::Timestamp(witnessed_lo_micros),
+        );
+        let outcome = records
+            .reclaim_expired_receipt_births_owned(
+                cell,
+                self.plane.instance,
+                Some(witnessed_lo),
+                bound,
+                bound,
+                false,
+            )
+            .await?;
+        Ok(outcome.deleted as u64)
     }
 
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {

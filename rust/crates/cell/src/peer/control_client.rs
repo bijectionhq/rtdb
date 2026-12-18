@@ -24,12 +24,12 @@ pub struct ControlLifecycleClient {
     records: ControlRecords,
     dialer: Dialer,
     wall: Arc<dyn WallClock>,
-    reclaimed_floor: AtomicI64,
+    reported_floor: AtomicI64,
 }
 
 impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
-        Self { records, dialer, wall, reclaimed_floor: AtomicI64::new(i64::MIN) }
+        Self { records, dialer, wall, reported_floor: AtomicI64::new(i64::MIN) }
     }
 
     pub async fn rotate_grant_root(
@@ -68,19 +68,20 @@ impl ControlLifecycleClient {
         }
     }
 
-    /// Reports a keeper-witnessed lower bound to Control and reclaims up to `limit` expired bounded
-    /// `PrincipalReceiptBirth` records behind that floor. Skips redundant calls once a floor is drained.
+    /// Reports an X-7 keeper-witnessed lower bound (`WitnessedLower`) to Control and runs one
+    /// bounded reclamation step behind the durable `PrincipalReceiptBirthFloor`. Control's durable
+    /// sweep cursor and `ControlPlane::run_reclamation` drain any remaining pages across restarts.
     pub async fn reclaim_expired_receipt_births(
-        &self, witnessed_lo: rtdb_value::timestamp::Timestamp, limit: u32,
+        &self, witnessed_lo: rtdb_value::lapse::WitnessedLower, limit: u32,
     ) -> Result<u64> {
-        if limit == 0 || witnessed_lo.0 <= self.reclaimed_floor.load(Ordering::Relaxed) {
+        if witnessed_lo.as_micros() <= self.reported_floor.load(Ordering::Relaxed) {
             return Ok(0);
         }
         let key = format!("receipt-birth-floor:{}", self.dialer.identity().scope().cell.as_str());
-        match self.ask(&key, peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.0, limit }).await? {
+        match self.ask(&key, peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.as_micros(), limit }).await? {
             Answer::ReceiptBirthsReclaimed(deleted) => {
-                if deleted < u64::from(limit) {
-                    self.reclaimed_floor.fetch_max(witnessed_lo.0, Ordering::Relaxed);
+                if limit == 0 || deleted < u64::from(limit) {
+                    self.reported_floor.fetch_max(witnessed_lo.as_micros(), Ordering::Relaxed);
                 }
                 Ok(deleted)
             }

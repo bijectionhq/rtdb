@@ -106,6 +106,14 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         });
     }
     {
+        let plane = Arc::clone(&plane);
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            plane.run_reclamation(cancellation).await;
+            Ok(())
+        });
+    }
+    {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
             appender.run(cancellation).await;

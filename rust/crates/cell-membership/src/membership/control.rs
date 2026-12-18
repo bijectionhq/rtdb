@@ -16,6 +16,7 @@ pub enum ControlRank<'a> {
     RouteAppender(&'a str),
     RegisterDisposal(&'a str),
     ClassBalance(&'a str),
+    Reclamation(&'a str),
 }
 
 pub enum ControlQuery<'a> {
@@ -64,6 +65,7 @@ impl Membership {
                     ControlRank::RouteAppender(pool) => (b"rtdb.cell.route-appender.v1\0", pool),
                     ControlRank::RegisterDisposal(subject) => (b"rtdb.cell.register-disposal.v1\0", subject),
                     ControlRank::ClassBalance(class) => (b"rtdb.cell.class-balancer.v1\0", class),
+                    ControlRank::Reclamation(cell) => (b"rtdb.cell.reclamation.v1\0", cell),
                 };
                 rtdb_domain::rendezvous::rank(domain, key, &live, |member| member.member.value.rank_id())
                     .into_iter().cloned().collect()
