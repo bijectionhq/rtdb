@@ -1930,6 +1930,59 @@ fn only_a_frameless_sources_retired_refusal_projects_its_re_evaluate_evidence() 
 }
 
 #[tokio::test]
+async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_not() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, memory);
+    let table = TableRef::new("public", "docs");
+    let id = EntityId::Integer(1);
+    let mut write = request(&[7; 16]).decode()?;
+    write.guards.push(Guard::Version {
+        table: table.clone(), id: id.clone(), valid_at: None, expect: super::Version::Present,
+    });
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let predecessor = state.cut();
+    let mut reads = ReadSet::empty(predecessor);
+    let mut budget = read_admission(4 << 20)?;
+    loop {
+        match state.resolve(&write, &reads, 1, Timestamp(20), &[LINEARIZABLE], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
+            Resolved::Answered(receipt) => {
+                assert_eq!(receipt.basis, predecessor.basis);
+                assert!(matches!(receipt.outcome, Outcome::Otherwise { failed } if failed == [0]));
+                break;
+            }
+            _ => panic!("a guard-only request must answer at the predecessor"),
+        }
+    }
+    write.then = Effects::rows(vec![RowEffect::Delete { table: table.clone(), ids: vec![id], valid: None }]);
+    let append = loop {
+        match state.resolve(&write, &reads, 1, Timestamp(20), &[LINEARIZABLE], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
+            Resolved::Decided(append, _) => break append,
+            _ => panic!("the selected empty fallback must decide the ticket"),
+        }
+    };
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)? else {
+        panic!("missing keyed fallback record");
+    };
+    assert!(record.effects().is_empty());
+    let applied = state.apply_staged(1, TransactionRecord::Tx(record))?;
+    let receipt = applied.receipt.unwrap();
+    assert_eq!(receipt.basis.position(), 1);
+    assert!(matches!(receipt.outcome, Outcome::Otherwise { failed } if failed == [0]));
+    let staged = applied.staged.unwrap();
+    assert!(staged.tables().contains_key(&receipts_table()));
+    assert!(!staged.tables().contains_key(&table));
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 

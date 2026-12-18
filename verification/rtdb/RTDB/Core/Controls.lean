@@ -250,6 +250,13 @@ theorem write_free_fallback_preserves_the_unassigned_time :
     Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42 none (.guardedWrite [] program) =
       .ok (.validated ⟨1, none, 42⟩) := rfl
 
+theorem keyed_empty_fallback_records_the_decision :
+    let program := Resolve.ProposedOp.assertElse (.assertion stagedDigest) (.write (counterWrite 9)) .empty
+    let ticket : RetryKey := ⟨"principal", "fallback"⟩
+    let selected := Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42
+      (some ticket) (.guardedWrite [] program)
+    selected.map Resolve.PreparedSubmission.batch? = .ok (some ⟨42, [], some ticket, none⟩) := rfl
+
 theorem validation_resend_checks_the_new_confirmed_prefix :
     let submission := Resolve.Submission.guardsOnly (V := Int64) [pointGuard 7 1]
     let retry := some (⟨"principal", "validate"⟩ : RetryKey)

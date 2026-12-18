@@ -695,6 +695,9 @@ theorem replay_recovers_the_committed_outcomes (port : ProgramPort S V) (frame :
       (replayOutcomes frame).map AddResult.ordinal = frame.program.ordinals :=
   ⟨recorded, results_follow_program_order port frame.program frame.original frame.run recorded⟩
 
+/-- Classification precedes arm selection. A native request with both
+    arms empty uses guardsOnly even if it supplies a retry key.
+    Session resolution misses are answered outside this append path. -/
 inductive Submission (V : Type) where
   | guardedWrite (guards : List Guard) (program : ProposedOp V)
   | guardsOnly (guards : List Guard)
@@ -720,7 +723,7 @@ private def validationAt (h : List (Option (Entry V))) (requested : Time) : Vali
   ⟨h.length, lastBatchTime h, requested⟩
 
 inductive PreparedSubmission (V : Type) where
-  | writes (atPos : Pos) (batch : { batch : Batch V // batch.ops ≠ [] })
+  | writes (atPos : Pos) (batch : { batch : Batch V // batch.ops ≠ [] ∨ batch.key.isSome = true })
   | validated (record : Validation)
 
 def PreparedSubmission.batch? : PreparedSubmission V → Option (Batch V)
@@ -735,9 +738,10 @@ def prepareSubmissionWithEraseRanges (port : ProgramPort S V) (m : Machine S (Ba
   | .guardsOnly _ => return .validated (validationAt h t)
   | .guardedWrite _ program =>
     let ops ← (runProgram port (fold m (h.filterMap id)) program).mapError .program
-    match ops with
-    | [] => return .validated (validationAt h t)
-    | first :: rest => return .writes (h.length + 1) ⟨⟨t, first :: rest, key, none⟩, by simp⟩
+    match ops, key with
+    | [], none => return .validated (validationAt h t)
+    | [], some ticket => return .writes (h.length + 1) ⟨⟨t, [], some ticket, none⟩, .inr rfl⟩
+    | first :: rest, k => return .writes (h.length + 1) ⟨⟨t, first :: rest, k, none⟩, .inl (by simp)⟩
 
 theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
     (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
@@ -751,13 +755,22 @@ theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m 
     cases done
     simp [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
 
-theorem write_free_selection_validates_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
-    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+theorem unkeyed_empty_selection_validates_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
     (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ())
     (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
-    prepareSubmissionWithEraseRanges port m projection h floor t key (.guardedWrite guards program) =
+    prepareSubmissionWithEraseRanges port m projection h floor t none (.guardedWrite guards program) =
       .ok (.validated ⟨h.length, lastBatchTime h, t⟩) := by
   simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, writeFree, Except.mapError, validationAt]
+  rfl
+
+theorem keyed_empty_selection_records (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : RetryKey)
+    (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ())
+    (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
+    prepareSubmissionWithEraseRanges port m projection h floor t (some key) (.guardedWrite guards program) =
+      .ok (.writes (h.length + 1) ⟨⟨t, [], some key, none⟩, .inr rfl⟩) := by
+  simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, writeFree, Except.mapError]
   rfl
 
 def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
@@ -773,13 +786,13 @@ theorem guards_only_validated_exactly_when_admitted (port : ProgramPort S V) (m 
       Guard.allow keyOf h floor guards = .ok () :=
   guards_only_validated_after_range_admission port m (.iidsOnly keyOf) h floor t key guards
 
-theorem write_free_selection_validates_at_confirmed_cut (port : ProgramPort S V) (m : Machine S (Batch V))
-    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+theorem unkeyed_empty_selection_validates_at_confirmed_cut (port : ProgramPort S V) (m : Machine S (Batch V))
+    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
     (guards : List Guard) (program : ProposedOp V) (admitted : Guard.allow keyOf h floor guards = .ok ())
     (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
-    prepareSubmission port m keyOf h floor t key (.guardedWrite guards program) =
+    prepareSubmission port m keyOf h floor t none (.guardedWrite guards program) =
       .ok (.validated ⟨h.length, lastBatchTime h, t⟩) :=
-  write_free_selection_validates_after_range_admission port m (.iidsOnly keyOf) h floor t key guards program
+  unkeyed_empty_selection_validates_after_range_admission port m (.iidsOnly keyOf) h floor t guards program
     admitted writeFree
 
 theorem validation_has_no_batch (record : Validation) :
