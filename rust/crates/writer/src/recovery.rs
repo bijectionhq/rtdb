@@ -115,6 +115,30 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
     }
 }
 
+/// At an exact segment boundary, authenticate the carried fence even if
+/// the root covers the tail. A nonempty predecessor owns its end record.
+/// An empty roll preserves the previous position, with a new base chain
+/// belonging only to the empty segment. A retained earlier checkpoint or
+/// birth image keeps its own chain in that case.
+pub(crate) fn check_boundary_image(
+    log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis, image: &ColdImage,
+) -> Result<()> {
+    let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &genesis.predecessor else {
+        return Ok(());
+    };
+    if *end != image.through { return Ok(()); }
+    let verifier = log.verifier.as_ref();
+    let same_segment = image.basis.checkpoint().is_some_and(|cp| cp.genesis().id() == *id);
+    if !genesis.well_formed_with_replication(verifier.replication())
+        || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, logkeeper_contract::Admit::Fenced, verifier).is_err()
+        || (same_segment && *chain != image.chain()) || (!same_segment && base <= end)
+    {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+            "The root image disagrees with the fenced predecessor"));
+    }
+    Ok(())
+}
+
 async fn walk_through_mode(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
@@ -146,9 +170,8 @@ async fn walk_through_mode(
                     image
                 };
                 check_replay_base(log, image)?;
-                if names(predecessor, image) == Some(false)
-                    || matches!(predecessor, Predecessor::Segment { end, chain, .. } if *end == image.through && *chain != image.chain())
-                {
+                check_boundary_image(log, &segment.genesis, image)?;
+                if names(predecessor, image) == Some(false) {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 if mode == WalkMode::WriterRecovery {

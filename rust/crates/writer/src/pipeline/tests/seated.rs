@@ -4057,6 +4057,19 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     assert_eq!(newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().as_ref(), Some(&recovered));
     let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert!(point.covers(hot.genesis.base), "a declared loss discards only the hot segment's records");
+    // Isolate the cross-check from signature verification. Equal chains
+    // cannot substitute a different segment at a nonempty predecessor.
+    let mut wrong = newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let RootBasis::Checkpoint(cp) = &mut wrong.basis else { unreachable!() };
+    let CheckpointEvidence::Sealed { genesis, .. } = &mut cp.evidence else { unreachable!() };
+    genesis.nonce ^= 1;
+    assert_eq!(wrong.chain(), recovered.chain);
+    assert!(crate::recovery::check_boundary_image(&handle, &hot.genesis, &wrong).is_err());
+    let mut malformed = hot.genesis.clone();
+    let Predecessor::Segment { base, .. } = &mut malformed.predecessor else { unreachable!() };
+    *base = Lsn(0);
+    let valid = newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert!(crate::recovery::check_boundary_image(&handle, &malformed, &valid).is_err());
     let after = handle.observe_head().await.unwrap();
     assert_eq!(after.head, observed.head, "recovery moves no head and appends to no segment");
 
