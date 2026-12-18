@@ -288,11 +288,15 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
             edit: rtdb_history::row_deadline::Edit::SetAtCommit { plus_micros: 10_000_000 },
         }),
     ]);
-    async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx::transact::Receipt> {
+    fn empty_fallback(key: u8) -> GuardedWrite {
         let mut sibling = put(key, 2, "unselected");
         sibling.guards.push(rtdb_tx::transact::Guard::Version {
             table: docs(), id: EntityId::Integer(2), valid_at: None, expect: rtdb_tx::transact::Version::Present,
         });
+        sibling
+    }
+    async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx::transact::Receipt> {
+        let sibling = empty_fallback(key);
         let mut writes = Vec::new();
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
         let time = writer.head().cut().system_time.0;
