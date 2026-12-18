@@ -7,34 +7,33 @@ namespace RTDB.System.Assumptions
 
 open Core
 
-private def authorKey {env : Environment} (encode : env.Principal → String)
-    (request : env.Request) (retryKey : String) : RetryKey :=
-  ⟨encode (env.authorization.presentedAs request), retryKey⟩
+open Core.Resolve.Retained
+
+private def authorRequest {env : Environment} (encode : env.Principal → Digest)
+    (author : env.Request) (request : Request) : Request :=
+  { request with slot := { request.slot with principal := some (encode (env.authorization.presentedAs author)) } }
 
 /-- Two author sessions provisioned with the database principal use one retry receipt key. -/
 theorem provisioned_retry_keeps_first_outcome
     {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
     (shared : Assumptions params env crashRestart storage objectStore deterministic)
-    (databasePrincipal : env.Principal) (encode : env.Principal → String)
+    (databasePrincipal : env.Principal) (encode : env.Principal → Digest)
     {first retry : env.Request} {firstCap retryCap : env.Capability}
     (firstAccepted : env.authorization.accepts firstCap first = true)
     (retryAccepted : env.authorization.accepts retryCap retry = true)
     (firstProvisioned : env.authorization.transportIdentity first = databasePrincipal)
     (retryProvisioned : env.authorization.transportIdentity retry = databasePrincipal)
-    {Result : Type} (receipts : Resolve.Receipt.State Result)
-    (retryKey : String) (retryExpiry now expires : Time)
-    {pos : Pos} {body : Digest} {result : Result} {writes : List (TableRef × Iid)}
-    (known : receipts (authorKey encode first retryKey) =
-      some (.intact pos expires body result writes))
-    (openWindow : now < expires) :
-    let ticket : Resolve.Receipt.Ticket := ⟨authorKey encode retry retryKey, retryExpiry⟩
-    Resolve.Receipt.answer receipts ticket now body = .original pos result ∧
-      ∀ p received affected, Resolve.Receipt.record receipts ticket now body p received affected = receipts := by
-  let ticket : Resolve.Receipt.Ticket := ⟨authorKey encode retry retryKey, retryExpiry⟩
+    {A : Type} (history : List (Event A)) (tx : Tx A) (duration : Nat)
+    (bound : tx.request = authorRequest (env := env) encode first tx.request)
+    (fresh : admissible (project history) tx.request.slot)
+    (live : lapsed (project history).floor tx.request.slot tx.time duration = false) :
+    observe (project (history ++ [.tx tx])) (.retry (authorRequest (env := env) encode retry tx.request))
+      duration true true = .original tx.pos tx.decision := by
   have samePrincipal := ((shared.aAuth retryCap retry retryAccepted).1.trans retryProvisioned).trans
     (((shared.aAuth firstCap first firstAccepted).1.trans firstProvisioned).symm)
-  have sameKey : ticket.key = authorKey encode first retryKey := by
-    simp [ticket, authorKey, samePrincipal]
-  exact Resolve.Receipt.retry_one_effect receipts ticket now body (sameKey.symm ▸ known) openWindow
+  have same : authorRequest (env := env) encode retry tx.request = tx.request := by
+    simpa [authorRequest, samePrincipal] using bound.symm
+  rw [same, checkpoint]
+  exact Core.Resolve.Retained.exact _ _ _ fresh live
 
 end RTDB.System.Assumptions

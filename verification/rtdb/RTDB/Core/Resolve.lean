@@ -1140,3 +1140,282 @@ theorem safe_resolution (mode : Mode) (safe : mode ≠ .blind) (trace : Reachabl
 
 end Maude
 end RTDB.Core.Resolve
+
+/- Receipt-bearing owner records, after canonical decoding and route selection.
+   Batch remains the logical operation projection. A is original answer evidence,
+   including the selected arm and any frame commitment, never the retry digest. -/
+namespace RTDB.Core.Resolve.Retained
+
+/-- Symbolic preimage of the anchored directory key. ticket is the payload or nonce, horizon the decoded header. Principal scopes typed keys, namespace scopes native keys. -/
+structure Slot where
+  anchor : Option UInt32
+  «namespace» : Option Digest
+  principal : Option Digest
+  publication : Bool
+  ticket : List UInt8
+  horizon : Option Time
+  deriving DecidableEq, Repr
+
+/-- Collision-free representation of the ordered comparison input.
+    canonical is native canonical bytes (session intent for resolved SQL)
+    or the Submit message. intent is the terminal commitment already bound
+    to custody and admission. Fences include expected incarnation. -/
+structure Request where
+  slot : Slot
+  canonical : List UInt8
+  lineage : Option (List UInt8)
+  manifest : Option Digest
+  intent : Option Digest
+  fences : List UInt8
+  custody : Option Nat
+  admission : Option Digest
+  deriving DecidableEq, Repr
+
+inductive Decision (A : Type) where
+  | applied (answer : A)
+  | refused (answer : A)
+  | sourcesRetired
+  deriving DecidableEq, Repr
+
+structure Tx (A : Type) where
+  request : Request
+  pos : Pos
+  time : Time
+  decision : Decision A
+  units : List Digest
+  deriving DecidableEq, Repr
+
+inductive Event (A : Type) where
+  | tx (record : Tx A)
+  | erase (unit : Digest)
+  | restore (after through : Pos)
+  | floor (effective : Time)
+  deriving DecidableEq, Repr
+
+inductive Query where
+  | status (slot : Slot)
+  | retry (request : Request)
+  | publish (slot : Slot) (intent : Digest)
+  deriving DecidableEq, Repr
+
+def Query.slot : Query → Slot
+  | .status k | .publish k _ => k
+  | .retry r => r.slot
+
+inductive Observation (A : Type) where
+  | unavailable
+  | behind
+  | miss
+  | expired
+  | unverifiable (pos : Pos)
+  | conflict
+  | original (pos : Pos) (decision : Decision A)
+  deriving DecidableEq, Repr
+
+structure Row (A : Type) where
+  pos : Pos
+  time : Time
+  body : Option (Tx A)
+
+structure State (A : Type) where
+  floor : Option Time
+  rows : Slot → Option (Row A)
+
+variable {A : Type}
+
+def reached (lo deadline : Option Time) : Bool :=
+  match lo, deadline with
+  | some t, some d => decide (d ≤ t)
+  | _, _ => false
+
+def lapsed (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat) : Bool :=
+  k.horizon.isNone && k.principal.isSome &&
+    reached lo (some (min tMax (recorded + min tMax (Int.ofNat duration))))
+
+def admissible (s : State A) (k : Slot) : Prop :=
+  reached s.floor k.horizon = false ∧ (s.rows k).isNone = true
+
+instance (s : State A) (k : Slot) : Decidable (admissible s k) := by
+  unfold admissible
+  infer_instance
+
+/-- At the serialized predecessor only, after route, identity and authority
+    checks. An observed miss alone cannot supply this ordering or window. -/
+def freshAt (s : State A) (k : Slot) (sample : Time) (window : Nat) : Prop :=
+  admissible s k ∧ match k.horizon with
+    | none => True
+    | some h =>
+      let lower := max sample (s.floor.getD sample)
+      lower < h ∧ h ≤ lower + Int.ofNat window
+
+def redact (s : State A) (covered : Tx A → Bool) : State A :=
+  { s with rows := fun k => (s.rows k).map fun row =>
+      { row with body := row.body.filter (fun tx => !(covered tx)) } }
+
+def step (s : State A) : Event A → State A
+  | .tx tx =>
+    if admissible s tx.request.slot then
+      { s with rows := fun k => if k = tx.request.slot then
+          some ⟨tx.pos, tx.time, some tx⟩ else s.rows k }
+    else s
+  | .erase u => redact s (fun tx => tx.units.contains u)
+  | .restore cap last => redact s (fun tx => decide (cap < tx.pos ∧ tx.pos ≤ last))
+  | .floor t => { s with floor := some (max t (s.floor.getD t)) }
+
+def project (events : List (Event A)) : State A :=
+  events.foldl step ⟨none, fun _ => none⟩
+
+def compareBody (q : Query) (tx : Tx A) : Observation A :=
+  match q with
+  | .status _ => .original tx.pos tx.decision
+  | .retry r => if r = tx.request then .original tx.pos tx.decision else .conflict
+  | .publish _ intent =>
+    match tx.request.intent with
+    | none => .unverifiable tx.pos
+    | some original => if original = intent then .original tx.pos tx.decision else .conflict
+
+/-- Availability here is the ability to read the row, after selecting a
+    trustworthy root. Bounded expiry needs only that root. -/
+def observe (s : State A) (q : Query) (duration : Nat) (available caughtUp : Bool) : Observation A :=
+  if !caughtUp then .behind else
+  if reached s.floor q.slot.horizon then .expired else
+  if !available then .unavailable else
+  match s.rows q.slot with
+  | none => .miss
+  | some row =>
+    let timed := match q with
+      | .status _ => false
+      | _ => lapsed s.floor q.slot row.time duration
+    if timed then .expired else
+    match row.body with
+    | none => .unverifiable row.pos
+    | some tx => compareBody q tx
+
+theorem checkpoint (xs ys : List (Event A)) :
+    project (xs ++ ys) = ys.foldl step (project xs) := by
+  simp [project, List.foldl_append]
+
+theorem recovered (xs ys : List (Event A)) (q : Query) (duration : Nat) (available caughtUp : Bool) :
+    observe (ys.foldl step (project xs)) q duration available caughtUp =
+      observe (project (xs ++ ys)) q duration available caughtUp := by
+  rw [checkpoint]
+
+theorem «exact» (s : State A) (tx : Tx A) (duration : Nat)
+    (fresh : admissible s tx.request.slot)
+    (openWindow : lapsed s.floor tx.request.slot tx.time duration = false) :
+    observe (step s (.tx tx)) (.retry tx.request) duration true true =
+      .original tx.pos tx.decision := by
+  simp [observe, Query.slot, step, fresh, fresh.1, openWindow, compareBody]
+
+theorem changed (s : State A) (tx : Tx A) (r : Request) (duration : Nat)
+    (fresh : admissible s tx.request.slot) (same : r.slot = tx.request.slot)
+    (different : r ≠ tx.request)
+    (live : lapsed s.floor tx.request.slot tx.time duration = false) :
+    observe (step s (.tx tx)) (.retry r) duration true true = .conflict := by
+  simp [observe, Query.slot, step, same, fresh, fresh.1, live, compareBody, different]
+
+theorem occupied_step (s : State A) (k : Slot) (e : Event A)
+    (used : (s.rows k).isSome = true) : ((step s e).rows k).isSome = true := by
+  cases e with
+  | tx tx =>
+    by_cases h : admissible s tx.request.slot
+    · by_cases eq : k = tx.request.slot
+      · simp [step, h, eq]
+      · simp [step, h, eq, used]
+    · simp [step, h, used]
+  | erase _ => simpa [step, redact] using used
+  | restore _ _ => simpa [step, redact] using used
+  | floor _ => exact used
+
+theorem occupied_suffix (s : State A) (k : Slot) (es : List (Event A))
+    (used : (s.rows k).isSome = true) : ((es.foldl step s).rows k).isSome = true := by
+  induction es generalizing s with
+  | nil => exact used
+  | cons e es ih => exact ih _ (occupied_step s k e used)
+
+theorem no_second_use (s : State A) (first later : Tx A) (es : List (Event A))
+    (fresh : admissible s first.request.slot) (same : later.request.slot = first.request.slot) :
+    let root := es.foldl step (step s (.tx first))
+    step root (.tx later) = root := by
+  intro root
+  have used : (root.rows later.request.slot).isSome = true := by
+    apply occupied_suffix
+    simp [step, fresh, same]
+  have blocked : ¬ admissible root later.request.slot := by
+    intro h
+    have empty := h.2
+    cases row : root.rows later.request.slot <;> simp [row] at used empty
+  simp [step, blocked]
+
+theorem restored (s : State A) (tx : Tx A) (cap last : Pos) (duration : Nat)
+    (fresh : admissible s tx.request.slot) (undo : cap < tx.pos ∧ tx.pos ≤ last)
+    (live : lapsed s.floor tx.request.slot tx.time duration = false) :
+    observe (step (step s (.tx tx)) (.restore cap last)) (.retry tx.request) duration true true =
+      .unverifiable tx.pos := by
+  simp [observe, Query.slot, step, fresh, fresh.1, redact, undo, undo.1, undo.2, live]
+
+theorem erased (s : State A) (tx : Tx A) (u : Digest) (duration : Nat)
+    (fresh : admissible s tx.request.slot) (touches : tx.units.contains u = true)
+    (live : lapsed s.floor tx.request.slot tx.time duration = false) :
+    observe (step (step s (.tx tx)) (.erase u)) (.retry tx.request) duration true true =
+      .unverifiable tx.pos := by
+  simp [observe, Query.slot, step, fresh, fresh.1, redact, touches, live]
+
+/-- A fixed owner decoder lowers each authenticated frame once. Unopened
+    evidence fails the entire recovery. A decoded non-owner contributes []. -/
+def installed {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
+    : List (Framed V) → Option (State A)
+  | [] => some root
+  | f :: fs =>
+    match decode f with
+    | none => none
+    | some es => installed (es.foldl step root) decode fs
+
+theorem installed_append {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
+    (xs ys : List (Framed V)) :
+    installed root decode (xs ++ ys) =
+      (installed root decode xs).bind (fun s => installed s decode ys) := by
+  induction xs generalizing root with
+  | nil => simp [installed]
+  | cons f fs ih => cases h : decode f <;> simp [installed, h, ih]
+
+theorem installed_checkpoint {V : Type} (xs : List (Event A))
+    (decode : Framed V → Option (List (Event A))) (frames : List (Framed V))
+    (groups : List (List (Event A))) (opened : frames.mapM decode = some groups) :
+    installed (project xs) decode frames = some (project (xs ++ groups.flatten)) := by
+  induction frames generalizing xs groups with
+  | nil =>
+    simp at opened
+    subst groups
+    simp [installed]
+  | cons f fs ih =>
+    cases h : decode f with
+    | none => simp [List.mapM_cons, h] at opened
+    | some es =>
+      cases rest : fs.mapM decode with
+      | none => simp [List.mapM_cons, h, rest] at opened
+      | some tail =>
+        simp [List.mapM_cons, h, rest] at opened
+        subst groups
+        simpa [installed, h, checkpoint, List.foldl_append] using ih (xs ++ es) tail rest
+
+theorem missing_intent (tx : Tx A) (intent : Digest) (missing : tx.request.intent = none) :
+    compareBody (.publish tx.request.slot intent) tx = .unverifiable tx.pos := by
+  simp [compareBody, missing]
+
+theorem different_slot (s : State A) (tx : Tx A) (other : Slot) (ne : other ≠ tx.request.slot) :
+    (step s (.tx tx)).rows other = s.rows other := by
+  by_cases h : admissible s tx.request.slot <;> simp [step, h, ne]
+
+theorem bounded_equality (s : State A) (q : Query) (d : Nat) (available : Bool)
+    (t : Time) (bound : q.slot.horizon = some t) (floor : s.floor = some t) :
+    observe s q d available true = .expired := by
+  simp [observe, bound, floor, reached]
+
+theorem key_only_after_lapse (s : State A) (tx : Tx A) (d : Nat)
+    (fresh : admissible s tx.request.slot) (late : lapsed s.floor tx.request.slot tx.time d = true) :
+    observe (step s (.tx tx)) (.retry tx.request) d true true = .expired ∧
+    observe (step s (.tx tx)) (.status tx.request.slot) d true true = .original tx.pos tx.decision := by
+  simp [observe, Query.slot, step, fresh, fresh.1, late, compareBody]
+
+end RTDB.Core.Resolve.Retained
