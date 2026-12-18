@@ -129,7 +129,12 @@ pub async fn load_cold_tries(
             let trie = if let Some(source) = &entry.source {
                 let original = Arc::new(source.file()?);
                 let file = snapshot.cold_successors.follow(&original).await?;
+                file.require_held_unit_evidence(table)?;
                 let mut trie = CatalogTrie::published(&file)?.with_fork_cap(entry_cap);
+                if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
+                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
+                        "A selected cold run requires sealed metadata identity and length"));
+                }
                 if file.metadata != original.metadata { trie = trie.with_followed_metadata(); }
                 if let Some(first) = entry.first { trie = trie.with_first(first); }
                 trie

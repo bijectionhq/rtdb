@@ -1616,7 +1616,8 @@ impl Committed {
                             if self.cut.is_some() || cold.through >= lsn.0 {
                                 return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
                             }
-                            self.transactions.head().catalog().verify_cold_manifest(cold).await?;
+                            // The ordered record embeds the checked manifest. Opening its objects is
+                            // a dependency of historical reads and collection, not of receipt recovery.
                         }
                         if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                             return Err(invalid("A publication drops versions a hold or the history floor still keeps"));

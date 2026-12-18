@@ -471,6 +471,9 @@ impl ColdReplacement {
         let source = run.source.as_ref().ok_or_else(|| missing("cold input descriptor"))?;
         let descriptor = publication::File::decode_descriptor_body(&source.descriptor)?;
         let trie = crate::CatalogTrie::published(&descriptor)?.with_first(run.first.ok_or_else(|| missing("cold first version"))?);
+        if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
+            return Err(missing("cold metadata identity and length"));
+        }
         if trie.run_index.is_some() || trie.metadata_file.view.is_some() || trie.key.level() <= 0 {
             return Err(invalid_publication("Cold input is not a graduated historical run"));
         }

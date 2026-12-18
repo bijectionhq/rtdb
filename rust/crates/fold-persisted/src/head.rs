@@ -687,9 +687,6 @@ impl HeadState {
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
     pub async fn apply_catalog_event(&self, at: Version, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
-        if let CatalogEvent::Publish(record) = event && let Some(cold) = record.cold_replacement() {
-            self.catalog().verify_cold_manifest(cold).await?;
-        }
         match self.with_staged_allocations()?.step_loaded(at, event, &PublishedSketches).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),

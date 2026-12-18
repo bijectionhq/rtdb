@@ -602,14 +602,22 @@ structure Basis where
 
 abbrev Objects := Name → Option (List File)
 
-def stepCold (basis : Basis) (objects : Objects) (h : Head) (atPos : Pos)
+/-- The ordered payload determines its own summary. Only predecessor facts are
+    replayed. A later ledger or object lookup cannot re-elect a winner. -/
+def replayCold (database table : Nat) (h : Head) (atPos : Pos)
     (r : Replacement) : Option Head :=
-  if r.database = basis.database ∧ r.table = basis.table ∧ r.root = basis.root ∧
-      r.erase = basis.erase ∧ r.ledger = basis.ledger ∧
-      objects r.key = some r.runs ∧ r.key ∉ h.archive.map Prod.fst ∧
+  if r.database = database ∧ r.table = table ∧
+      r.erase = h.hot.erased.headD 0 ∧ r.key ∉ h.archive.map Prod.fst ∧
       r.runs.all (fun file => h.hot.live.contains file) = true ∧
       decide h.hot atPos r.hot = .applied then
     some ⟨applyPublication h.hot atPos r.hot, (r.key, r.runs) :: h.archive⟩
+  else none
+
+def stepCold (basis : Basis) (objects : Objects) (h : Head) (atPos : Pos)
+    (r : Replacement) : Option Head :=
+  if r.root = basis.root ∧ r.erase = basis.erase ∧ r.ledger = basis.ledger ∧
+      objects r.key = some r.runs then
+    replayCold basis.database basis.table h atPos r
   else none
 
 def seal (h : Head) : Checkpoint × List Summary := (checkpoint h.hot, h.archive)
@@ -621,16 +629,19 @@ theorem reopen_seal (h : Head) : reopen (seal h) = h := by
 
 theorem replay_and_reopen (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Replacement)
     (next : Head) (applied : stepCold b o h p r = some next) :
-    stepCold b o (reopen (seal h)) p r = some (reopen (seal next)) ∧
+    replayCold b.database b.table (reopen (seal h)) p r = some (reopen (seal next)) ∧
     (r.key, r.runs) ∈ (reopen (seal next)).archive ∧
     o r.key = some r.runs ∧ r.first ∉ next.hot.live := by
   rw [reopen_seal, reopen_seal]
-  refine ⟨applied, ?_⟩
   unfold stepCold at applied
   split at applied
   · rename_i guard
-    cases applied
-    exact ⟨by simp, guard.2.2.2.2.2.1, by simp [applyPublication, Replacement.hot, Replacement.runs]⟩
+    refine ⟨applied, ?_⟩
+    unfold replayCold at applied
+    split at applied
+    · cases applied
+      exact ⟨by simp, guard.2.2.2, by simp [applyPublication, Replacement.hot, Replacement.runs]⟩
+    · contradiction
   · contradiction
 
 /-- A hot file is directly reachable. A cold read also needs the matching stored object. -/
@@ -645,11 +656,13 @@ theorem preserves_reachable_files (b : Basis) (o : Objects) (h : Head) (p : Pos)
     (applied : stepCold b o h p r = some next) :
     reachable o (reopen (seal next)) file ↔ reachable o h file := by
   rw [reopen_seal]
-  unfold stepCold at applied
-  split at applied
+  obtain ⟨replayed, _, stored, _⟩ := replay_and_reopen b o h p r next applied
+  rw [reopen_seal, reopen_seal] at replayed
+  unfold replayCold at replayed
+  split at replayed
   · rename_i checked
-    cases applied
-    obtain ⟨_, _, _, _, _, stored, _, exactRuns, _⟩ := checked
+    cases replayed
+    obtain ⟨_, _, _, _, exactRuns, _⟩ := checked
     have live : ∀ f ∈ r.runs, f ∈ h.hot.live := fun f member =>
       List.contains_iff_mem.mp (List.all_eq_true.mp exactRuns f member)
     have remaining : ∀ f, f ∈ (applyPublication h.hot p r.hot).live ↔
@@ -677,11 +690,65 @@ theorem cannot_replace_twice (b : Basis) (o : Objects) (h : Head) (p q : Pos)
     (applied : stepCold b o h p winner = some next)
     (same : rival.first = winner.first) : stepCold b o next q rival = none := by
   have gone := (replay_and_reopen b o h p winner next applied).2.2.2
-  simp [stepCold, Replacement.runs, same, gone]
+  simp [stepCold, replayCold, Replacement.runs, same, gone]
 
 theorem missing_manifest (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Replacement)
     (missing : o r.key = none) : stepCold b o h p r = none := by
   simp [stepCold, missing]
+
+theorem replay_rejects_rival (b : Basis) (o : Objects) (h : Head) (p q : Pos)
+    (winner rival : Replacement) (next : Head)
+    (applied : stepCold b o h p winner = some next) (same : rival.first = winner.first) :
+    replayCold b.database b.table next q rival = none := by
+  have gone := (replay_and_reopen b o h p winner next applied).2.2.2
+  simp [replayCold, Replacement.runs, same, gone]
+
+inductive Access where
+  | manifestMissing | manifestMismatch | metadataMissing | metadataMismatch
+  | patchMissing | denied | chainLimit | clipped | opened (file : File)
+  deriving DecidableEq
+
+/-- A scoped pointer selects an immutable patch. Each link supplies the next
+    metadata and data identities. A missing patch cannot fall back to its input. -/
+structure Storage where
+  manifests : Objects
+  successor : Nat → Name → Option Name
+  patch : Name → Option File
+  metadata : Name → Option Nat
+  permitted : Name → Bool
+
+def terminal (store : Storage) (file : File) : Access :=
+  match store.metadata file.name with
+  | none => .metadataMissing
+  | some digest => if digest = file.descriptor then .opened file else .metadataMismatch
+
+def follow (store : Storage) (scope : Nat) : Nat → File → Access
+  | 0, file =>
+    if !store.permitted file.name then .denied else
+    if (store.successor scope file.name).isSome then .chainLimit else terminal store file
+  | n + 1, file =>
+    if !store.permitted file.name then .denied else
+    match store.successor scope file.name with
+    | none => terminal store file
+    | some key =>
+      match store.patch key with
+      | none => .patchMissing
+      | some next => follow store scope n next
+
+def readRun (store : Storage) (scope cap fuel : Nat) (summary : Summary) (file : File) : Access :=
+  match store.manifests summary.1 with
+  | none => .manifestMissing
+  | some runs =>
+    if runs ≠ summary.2 ∨ file ∉ runs then .manifestMismatch
+    else if cap < file.first then .clipped
+    else follow store scope fuel file
+
+theorem two_links (s : Storage) (scope p q fuel : Nat) (a b c : File)
+    (allowA : s.permitted a.name = true) (allowB : s.permitted b.name = true)
+    (first : s.successor scope a.name = some p) (patchA : s.patch p = some b)
+    (second : s.successor scope b.name = some q) (patchB : s.patch q = some c) :
+    follow s scope (fuel + 2) a = follow s scope fuel c := by
+  simp [follow, allowA, allowB, first, second, patchA, patchB]
 
 private def run : File := ⟨7, 101, 202, 1, 2, true⟩
 private def winner : Replacement := ⟨1, 9, 41, 2, 0, [(1, 0)], 71, run, []⟩
@@ -697,6 +764,31 @@ example : stepCold basis uploads initial 3 { winner with erase := 1 } = none := 
 example : (stepCold basis uploads initial 3 winner).bind
     (fun h => stepCold basis uploads h 4 { winner with key := 72 }) = none := by decide
 
+private def rewritten : Storage where
+  manifests := fun k => if k = winner.key then some [run] else none
+  successor := fun scope k => if scope = 1 ∧ (k = 7 ∨ k = 8) then some (k + 1) else none
+  patch := fun k => some { run with name := k, descriptor := 200 + k }
+  metadata := fun k => if k = 7 then some 202 else if k = 9 then some 209 else none
+  permitted := fun _ => true
+
+private def selected (s : Storage) (scope : Nat) : Option Access := do
+  let next ← replayCold 1 9 (reopen (seal initial)) 3 winner
+  let summary ← (reopen (seal next)).archive.head?
+  return readRun s scope 2 2 summary run
+
+example : stepCold { basis with ledger := [(1, 1)] } uploads initial 3 winner = none ∧
+    selected rewritten 1 = some (.opened { run with name := 9, descriptor := 209 }) ∧
+    selected rewritten 2 = some (.opened run) := by decide
+
+example : selected { rewritten with manifests := fun _ => none } 1 = some .manifestMissing ∧
+    selected { rewritten with manifests := fun _ => some [] } 1 = some .manifestMismatch ∧
+    selected { rewritten with metadata := fun _ => none } 1 = some .metadataMissing ∧
+    selected { rewritten with metadata := fun _ => some 202 } 1 = some .metadataMismatch ∧
+    selected { rewritten with patch := fun _ => none } 1 = some .patchMissing ∧
+    selected { rewritten with permitted := fun k => k != 9 } 1 = some .denied := by decide
+
+#print axioms two_links
+#print axioms replay_rejects_rival
 #print axioms preserves_reachable_files
 #print axioms replay_and_reopen
 #print axioms cannot_replace_twice

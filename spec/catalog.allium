@@ -177,6 +177,12 @@ rule SupersedeTries {
 -- The checked replacement carries the exact nonempty set of retired names and their canonical source descriptors.
 -- Admission resolves the table oid in the named database, checks each live admission against the planning root and base,
 -- and rejects a changed mask, inherited cap, stale ledger, altered descriptor or mismatched immutable upload.
+-- Replay derives the summary from the ordered manifest, without requiring the planning ledger, root or uploaded bytes to remain available.
+-- The predecessor must still match each original input and its erase frontier.
+-- A root covering the decision carries the summary and retirement together.
+-- A selected historical run requires the matching manifest and its lineage-scoped successor chain.
+-- Full metadata reads verify the selected object's sealed digest and length before decoding or caching.
+-- Missing metadata, patches or keys block dependent reads and never select an alternative upload.
 rule PublishColdReplacement {
     when: ColdReplacementOrdered(cat, replacement)
     requires: not cat.retired

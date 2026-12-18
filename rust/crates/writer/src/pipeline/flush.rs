@@ -2773,7 +2773,21 @@ mod publication_tests {
 
     #[tokio::test]
     async fn uncheckpointed_offload_replays_one_winner_and_keeps_the_pinned_predecessor_readable() {
+        offload_recovery(OffloadLoss::MetadataAfterCheckpoint).await;
+    }
+
+    #[tokio::test]
+    async fn a_missing_manifest_blocks_the_read_but_not_recovery_of_the_ordered_winner() {
+        offload_recovery(OffloadLoss::ManifestBeforeCheckpoint).await;
+    }
+
+    enum OffloadLoss { ManifestBeforeCheckpoint, MetadataAfterCheckpoint }
+
+    async fn offload_recovery(loss: OffloadLoss) {
         use crate::pipeline::tests::visible_docs_at;
+        use rtdb_fold_persisted::persisted::{ColdReadWindow, load_cold_tries, read_metadata};
+        use rtdb_tx::replay::ReplayError;
+
         const DAY: i64 = 86_400_000_000;
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2810,7 +2824,10 @@ mod publication_tests {
         let JobReply::ColdOffloaded(other) = cell.jobs.build_reply(&request, &token).await.unwrap() else { panic!() };
         let cold = winner.publication.cold_replacement().unwrap();
         assert_ne!(other.publication.cold_replacement().unwrap().summary.manifest_key, cold.summary.manifest_key);
-        assert!(cell.reader(DATABASE).await.head().cold_archive(&table()).is_none());
+        let retention = writer.options.adapter_receipt_retention;
+        let earlier = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
+            .await.map_err(ReplayError::into_anomaly).unwrap();
+        assert!(earlier.transactions.head().cold_archive(&table()).is_none());
 
         let mut expired = request.clone();
         expired.root.upload_expires = 1;
@@ -2829,6 +2846,20 @@ mod publication_tests {
         for key in published_keys(&winner.publication).unwrap() {
             assert!(claims.iter().any(|claim| claim.object == key));
         }
+        let memory = MemoryBudget::new(8 << 20);
+        let window = ColdReadWindow::Range { from: Timestamp::MIN, to: Timestamp::MAX };
+        if let OffloadLoss::ManifestBeforeCheckpoint = loss {
+            cell.store.delete(&cold.summary.manifest_key).await.unwrap();
+            drop(writer);
+            let recovered = cell.reader(DATABASE).await;
+            assert!(recovered.state().holds_unrooted_publication());
+            let head = recovered.head();
+            assert_eq!(head.cold_archive(&table()).unwrap().manifests.as_slice(), std::slice::from_ref(&cold.summary));
+            let failure = load_cold_tries(head.snapshot(), &recovered.buffers(), &memory, &table(), window, None, None)
+                .await.err().unwrap();
+            assert!(failure.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            return;
+        }
         let replayed = cell.reader(DATABASE).await;
         assert!(replayed.state().holds_unrooted_publication());
         for reader in [&writer, &replayed] {
@@ -2845,10 +2876,40 @@ mod publication_tests {
         assert!(!reopened.state().holds_unrooted_publication());
         assert_eq!(reopened.head().cold_archive(&table()), writer.head().cold_archive(&table()));
         assert_eq!(visible_docs_at(&reopened, historical).await, before);
+        let end = reopened.state().head;
+        let birth = rtdb_fold_persisted::durable_roots::birth_object(&cell.store, DATABASE).await.unwrap().unwrap();
+        let initial = Committed::from_cold(DATABASE, writer.catalogs(), retention, &birth.decode().unwrap()).await.unwrap();
+        for start in [initial, earlier] {
+            let at_cut = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, Some(start))
+                .await.map_err(ReplayError::into_anomaly).unwrap();
+            let recovered = at_cut.transactions.head();
+            assert_eq!(at_cut.head, end);
+            assert_eq!(recovered.cut(), reopened.head().cut());
+            assert_eq!(recovered.meta.witnessed_lo(), reopened.head().meta.witnessed_lo());
+            assert_eq!(recovered.cold_archive(&table()), reopened.head().cold_archive(&table()));
+            assert_eq!(at_cut.holds_unrooted_publication(), reopened.state().holds_unrooted_publication());
+        }
         assert!(held.cold_archive(&table()).is_none());
         let pinned = held.catalog().tries(&table()).await.unwrap();
         assert!(pinned.files().iter().any(|file| winner.publication.publication().inputs.contains(&file.meta.object.name)));
         drop(pin);
+        let published = writer.flush_read().job_root().unwrap();
+        cell.child(DATABASE, published.through, published.digest).await;
+        let child = cell.reader(crate::test_support::CHILD).await;
+        assert_eq!(child.head().cold_archive(&table()), reopened.head().cold_archive(&table()));
+        let tries = load_cold_tries(child.head().snapshot(), &child.buffers(), &memory, &table(), window, None, None)
+            .await.unwrap();
+        let trie = &tries[0];
+        let key = trie.metadata_key();
+        read_metadata(&child.buffers(), key.clone(), Some(trie), &memory).await.unwrap();
+        let mut wrong = trie.clone();
+        wrong.metadata_file.expected.as_mut().unwrap().sha256[0] ^= 1;
+        assert!(read_metadata(&child.buffers(), key.clone(), Some(&wrong), &memory).await.is_err());
+        cell.store.delete(&key).await.unwrap();
+        for reader in [&child, &reopened] {
+            let failure = read_metadata(&reader.buffers(), key.clone(), Some(trie), &memory).await.err().unwrap();
+            assert!(failure.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+        }
     }
 
     #[tokio::test]

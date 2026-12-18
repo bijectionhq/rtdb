@@ -60,7 +60,11 @@ The worker builds a candidate in `TrieCatalog`.
 The ordered `PublishRecord` binds the immutable name, canonical manifest bytes, database, table, planning root, base, frontier, inputs and ledger mark.
 The catalog checks each original descriptor and admission before retiring the exact input set.
 The head fold adds the derived summary to the same successor, including SHA-256 over the canonical bytes.
+Only live admission consults the planning ledger and checks the immutable upload.
+Replay folds the ordered bytes even if storage later loses the manifest.
 A read checks the loaded manifest against the entire summary before using a run.
+After scoped successor resolution the full metadata reader opens the selected sealed object by digest and length.
+A missing dependency blocks that observation while the receipt fold and retirement remain in force.
 An opened pending root can skip this event only with both the exact summary and the input lifetimes closed at that version.
 The selector budgets 512 KiB for runs including source descriptors and overlays, and planning limits table names and ledger entries to 256 KiB.
 The encoded publication is capped at 1 MiB before framing, leaving room under the 4 MiB append bound even without compression.

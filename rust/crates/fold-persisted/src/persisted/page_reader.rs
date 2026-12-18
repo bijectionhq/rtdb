@@ -968,9 +968,14 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
     let length = trie.and_then(|trie| trie.metadata_file_size);
     let index = trie.and_then(|trie| trie.run_index.as_ref());
-    let (lease, cache_owned) = match length {
-        Some(length) => (storage.scan_known_range(&key, length, 0..length, memory).await?, false),
-        None => match storage.get(&key).await {
+    let (lease, cache_owned) = match (length, trie.and_then(CatalogTrie::metadata_object)) {
+        (Some(length), Some(expected)) => {
+            let size = usize::try_from(length).map_err(|_| invalid(crate::errors::PAGE_METADATA,
+                "Published metadata length exceeds the address space"))?;
+            (storage.get_sealed_exact_or(&key, &expected, size, memory).await?, false)
+        }
+        (Some(length), None) => (storage.scan_known_range(&key, length, 0..length, memory).await?, false),
+        (None, _) => match storage.get(&key).await {
             Ok(lease) => (lease, true),
             Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
             Err(error) => return Err(error.into()),
