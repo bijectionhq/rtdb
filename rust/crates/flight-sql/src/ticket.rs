@@ -10,7 +10,8 @@ use std::{mem::size_of, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_session::{connection::CallerOwner, session::QueryBasis};
+pub use rtdb_session::IidRange;
+use rtdb_session::{PartitionSliceSpec, connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
 use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -24,10 +25,55 @@ const INVALID_TICKET_CODE: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
+/// Authenticated disjoint partition slice embedded inside a parallel Flight SQL [`TicketBasis`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartitionSlice {
+    pub index: u32,
+    pub count: u32,
+    pub iid_range: Option<IidRange>,
+    pub erase_mask_digest: [u8; 32],
+}
+
+impl PartitionSlice {
+    /// Validates `count >= 1`, `index < count`, and `start <= end` when `iid_range` is present.
+    pub fn validate(&self) -> Result<(), Status> {
+        self.into_spec().validate().map_err(|_| invalid_ticket())
+    }
+
+    /// Generates `count` disjoint contiguous partition slices covering `[Iid::MIN, Iid::MAX]`,
+    /// each committed to `erase_mask_digest`.
+    pub fn disjoint_slices(count: u32, erase_mask_digest: [u8; 32]) -> Result<Vec<Self>, Status> {
+        PartitionSliceSpec::disjoint_slices(count, erase_mask_digest)
+            .map(|slices| slices.into_iter().map(Self::from_spec).collect())
+            .map_err(|_| invalid_ticket())
+    }
+
+    pub fn into_spec(self) -> PartitionSliceSpec {
+        PartitionSliceSpec {
+            index: self.index,
+            count: self.count,
+            iid_range: self.iid_range,
+            erase_mask_digest: self.erase_mask_digest,
+        }
+    }
+
+    pub fn from_spec(spec: PartitionSliceSpec) -> Self {
+        Self {
+            index: spec.index,
+            count: spec.count,
+            iid_range: spec.iid_range,
+            erase_mask_digest: spec.erase_mask_digest,
+        }
+    }
+}
+
 /// A Flight SQL query ticket.
-/// `Run` tickets are unbound across sessions/nodes in the pool. `Inspect` and `Transaction` tickets are session-bound.
+/// `Run` tickets are unbound across sessions/nodes in the pool. `PartitionRun` tickets are
+/// principal-bound across stateless analytical reader nodes in the pool. `Inspect` and
+/// `Transaction` tickets are session-bound.
 pub(crate) enum Ticket {
     Run(QueryRun),
+    PartitionRun(QueryRun),
     Inspect(Inspection),
     Transaction(TransactionQuery),
     Empty,
@@ -67,6 +113,10 @@ pub(crate) struct TicketBasis {
     pub timezone: String,
     pub snapshot_time: Option<Timestamp>,
     pub cut: Cut,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition: Option<PartitionSlice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_scope_digest: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +174,8 @@ pub(crate) struct Binding<'a> {
     pub keyring: &'a SessionStateKeyring,
     pub session: &'a str,
     pub owner: CallerOwner,
+    /// Stable principal receipt namespace authenticating cross-node parallel partition tickets.
+    pub principal_namespace: [u8; 32],
 }
 
 impl Binding<'_> {
@@ -139,15 +191,31 @@ impl Binding<'_> {
         PortableBinding::new("flight-ticket-run")
     }
 
+    fn partition_binding(&self) -> PortableBinding {
+        PortableBinding::new("flight-ticket-partition-run")
+            .for_principal(hex_bytes(&self.principal_namespace))
+    }
+
     fn empty_binding() -> PortableBinding {
         PortableBinding::new("flight-ticket-empty")
     }
+}
+
+fn hex_bytes(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 const TAG_EMPTY: u8 = 0;
 const TAG_RUN: u8 = 1;
 const TAG_INSPECT: u8 = 2;
 const TAG_TRANSACTION: u8 = 3;
+const TAG_PARTITION_RUN: u8 = 4;
 
 #[derive(Serialize, Deserialize)]
 struct EmptyPayload;
@@ -183,7 +251,7 @@ impl Ticket {
             ]
             .into_iter()
             .try_fold(0usize, wire::add)?,
-            Self::Run(run) => {
+            Self::Run(run) | Self::PartitionRun(run) => {
                 let cut = match &run.basis.cut {
                     Cut::Snapshot(token) => text(token.len())?,
                     Cut::Exact(_) => size_of::<LogCut>(),
@@ -191,12 +259,18 @@ impl Ticket {
                         .keys()
                         .try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?,
                 };
+                let partition = if run.basis.partition.is_some() {
+                    size_of::<PartitionSlice>() + 32
+                } else {
+                    0
+                };
                 [
                     text(run.database.len())?,
                     text(run.sql.len())?,
                     strings(&run.search_path)?,
                     text(run.basis.timezone.len())?,
                     cut,
+                    partition,
                 ]
                 .into_iter()
                 .try_fold(0usize, wire::add)?
@@ -208,7 +282,20 @@ impl Ticket {
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
         let (tag, body) = match self {
             Self::Empty => return Self::empty(binding.keyring, memory),
-            Self::Run(run) => (TAG_RUN, Self::seal_payload(run, binding, &Binding::run_binding())?),
+            Self::Run(run) => {
+                if run.basis.partition.is_some() {
+                    return Err(invalid_ticket());
+                }
+                (TAG_RUN, Self::seal_payload(run, binding, &Binding::run_binding())?)
+            }
+            Self::PartitionRun(run) => {
+                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
+                slice.validate()?;
+                if run.basis.exact_cut().is_none() {
+                    return Err(invalid_ticket());
+                }
+                (TAG_PARTITION_RUN, Self::seal_payload(run, binding, &binding.partition_binding())?)
+            }
             Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, binding, &binding.session_binding("flight-ticket-inspect"))?),
             Self::Transaction(query) => (TAG_TRANSACTION, Self::seal_payload(query, binding, &binding.session_binding("flight-ticket-transaction"))?),
         };
@@ -236,8 +323,22 @@ impl Ticket {
             TAG_RUN => {
                 let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
                 let run = sealed.open(binding.keyring, &Binding::run_binding()).map_err(|_| invalid_ticket())?;
+                if run.basis.partition.is_some() {
+                    return Err(invalid_ticket());
+                }
                 rtdb_value::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
                 Ok(Self::Run(run))
+            }
+            TAG_PARTITION_RUN => {
+                let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
+                let run = sealed.open(binding.keyring, &binding.partition_binding()).map_err(|_| invalid_ticket())?;
+                rtdb_value::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
+                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
+                slice.validate()?;
+                if run.basis.exact_cut().is_none() {
+                    return Err(invalid_ticket());
+                }
+                Ok(Self::PartitionRun(run))
             }
             TAG_INSPECT => {
                 let sealed = Sealed::<Inspection>::from_bytes(body.to_vec());
@@ -272,7 +373,13 @@ mod tests {
     use uuid::Uuid;
 
     fn binding<'a>(session: &'a str, owner: CallerOwner, keyring: &'a SessionStateKeyring) -> Binding<'a> {
-        Binding { keyring, session, owner }
+        Binding { keyring, session, owner, principal_namespace: [0x01; 32] }
+    }
+
+    fn principal_binding<'a>(
+        session: &'a str, owner: CallerOwner, principal_namespace: [u8; 32], keyring: &'a SessionStateKeyring,
+    ) -> Binding<'a> {
+        Binding { keyring, session, owner, principal_namespace }
     }
 
     fn run(cut: Cut, params: Option<Bytes>) -> Ticket {
@@ -285,6 +392,8 @@ mod tests {
                 timezone: "Europe/Paris".into(),
                 snapshot_time: Some(Timestamp(-1)),
                 cut,
+                partition: None,
+                reader_scope_digest: None,
             },
             params,
         })
@@ -355,5 +464,123 @@ mod tests {
         let legacy = Bytes::from_static(br#"{"type":"empty"}"#);
         let error = Ticket::decode(&legacy, &signer).err().unwrap();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn parallel_partition_tickets_round_trip_across_stateless_readers_for_same_principal_and_key_rotation() {
+        let memory = MemoryBudget::new(1 << 20);
+        let k1 = SessionStateKey::new(1, [0x31; 32]);
+        let k2 = SessionStateKey::new(2, [0x32; 32]);
+        let issuer_ring = SessionStateKeyring::new(k1.clone());
+        let reader_ring = SessionStateKeyring::new(k2).with_previous(k1);
+        let principal_a = [0xaa; 32];
+        let cut = LogCut::new([0x0b; 16], 42);
+        let erase_digest = [0xee; 32];
+        let scope_digest = [0xcc; 32];
+
+        let issuer = principal_binding("coord-session", CallerOwner::Authenticated(Uuid::from_bytes([1; 16])), principal_a, &issuer_ring);
+        let reader = principal_binding("reader-session", CallerOwner::Authenticated(Uuid::from_bytes([2; 16])), principal_a, &reader_ring);
+
+        let slices = PartitionSlice::disjoint_slices(4, erase_digest).unwrap();
+        assert_eq!(slices.len(), 4);
+        assert_eq!(slices[0].iid_range.unwrap().start, rtdb_value::id::Iid::MIN);
+        assert_eq!(slices[3].iid_range.unwrap().end, rtdb_value::id::Iid::MAX);
+
+        for slice in slices {
+            let ticket = Ticket::PartitionRun(QueryRun {
+                database: "analytics".into(),
+                sql: "SELECT _id, amount FROM orders".into(),
+                search_path: vec!["public".into()],
+                basis: TicketBasis {
+                    current_time: Instant::new(100, 0).unwrap(),
+                    timezone: "UTC".into(),
+                    snapshot_time: None,
+                    cut: Cut::Exact(cut),
+                    partition: Some(slice),
+                    reader_scope_digest: Some(scope_digest),
+                },
+                params: None,
+            });
+            let encoded = ticket.encode(&issuer, &memory).unwrap();
+            let Ok(Ticket::PartitionRun(decoded)) = Ticket::decode(&encoded, &reader) else {
+                panic!("expected PartitionRun ticket");
+            };
+            assert_eq!(decoded.basis.exact_cut(), Some(cut));
+            assert_eq!(decoded.basis.partition, Some(slice));
+            assert_eq!(decoded.basis.reader_scope_digest, Some(scope_digest));
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn partition_ticket_refuses_tampering_wrong_key_cross_principal_replay_and_out_of_bounds_slices() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x44; 32]));
+        let other_ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x99; 32]));
+        let principal_a = [0x11; 32];
+        let principal_b = [0x22; 32];
+        let owner = CallerOwner::Authenticated(Uuid::from_bytes([7; 16]));
+        let issuer = principal_binding("s1", owner, principal_a, &ring);
+        let cut = LogCut::new([0x0c; 16], 10);
+        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32]).unwrap()[0];
+
+        let run = QueryRun {
+            database: "analytics".into(),
+            sql: "SELECT * FROM events".into(),
+            search_path: vec!["public".into()],
+            basis: TicketBasis {
+                current_time: Instant::new(10, 0).unwrap(),
+                timezone: "UTC".into(),
+                snapshot_time: None,
+                cut: Cut::Exact(cut),
+                partition: Some(slice),
+                reader_scope_digest: Some([0x55; 32]),
+            },
+            params: None,
+        };
+
+        // Sealing a partitioned QueryRun under unbound Ticket::Run is refused.
+        assert_eq!(Ticket::Run(run.clone()).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let encoded = Ticket::PartitionRun(run.clone()).encode(&issuer, &memory).unwrap();
+
+        // Cross-principal replay is cryptographically refused.
+        let other_principal = principal_binding("s2", owner, principal_b, &ring);
+        assert_eq!(Ticket::decode(&encoded, &other_principal).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Wrong keyring is refused.
+        let wrong_ring = principal_binding("s1", owner, principal_a, &other_ring);
+        assert_eq!(Ticket::decode(&encoded, &wrong_ring).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Ciphertext tampering is refused.
+        let mut tampered = encoded.to_vec();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x55;
+        assert_eq!(Ticket::decode(&Bytes::from(tampered), &issuer).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Downgrading tag from TAG_PARTITION_RUN to TAG_RUN is refused.
+        let mut downgraded = encoded.to_vec();
+        downgraded[0] = TAG_RUN;
+        assert_eq!(Ticket::decode(&Bytes::from(downgraded), &issuer).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Out-of-bounds slices and non-Exact cuts are refused on encode.
+        for bad_slice in [
+            PartitionSlice { index: 0, count: 0, iid_range: None, erase_mask_digest: [0; 32] },
+            PartitionSlice { index: 2, count: 2, iid_range: None, erase_mask_digest: [0; 32] },
+            PartitionSlice {
+                index: 0,
+                count: 2,
+                iid_range: Some(IidRange { start: rtdb_value::id::Iid([9; 16]), end: rtdb_value::id::Iid([1; 16]) }),
+                erase_mask_digest: [0; 32],
+            },
+        ] {
+            let mut bad_run = run.clone();
+            bad_run.basis.partition = Some(bad_slice);
+            assert_eq!(Ticket::PartitionRun(bad_run).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+
+        let mut no_exact_cut = run;
+        no_exact_cut.basis.cut = Cut::Snapshot("tok".into());
+        assert_eq!(Ticket::PartitionRun(no_exact_cut).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }

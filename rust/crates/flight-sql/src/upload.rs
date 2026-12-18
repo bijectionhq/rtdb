@@ -73,6 +73,7 @@ impl Service {
             let mut upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
             match command {
                 Command::CommandStatementUpdate(CommandStatementUpdate { query, transaction_id }) => {
+                    self.require_writable()?;
                     drop(upload.first.take());
                     let retained = wire::add(128, query.capacity())?;
                     let grant = Arc::get_mut(&mut charge).expect("upload command owns its grant");
@@ -96,6 +97,7 @@ impl Service {
                     *prepared.params.lock().expect("prepared parameters lock") = params; Ok(Vec::new())
                 }
                 Command::CommandPreparedStatementUpdate(command) => {
+                    self.require_writable()?;
                     let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
                     drop(command);
                     drop(charge);
@@ -105,6 +107,7 @@ impl Service {
                     Ok(update_ack())
                 }
                 Command::CommandStatementIngest(mut command) => {
+                    self.require_writable()?;
                     validate_ingest(&command, &call.database)?;
                     let table = TableRef::new(command.schema.take().unwrap_or_else(|| "public".to_owned()), std::mem::take(&mut command.table));
                     let transaction_id = command.transaction_id.take();

@@ -4,6 +4,9 @@
 pub mod admission;
 pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_admitted, check_attachment};
 
+pub mod analytical;
+pub use analytical::{IidRange, PartitionSliceSpec, SlicedResultCursor};
+
 pub mod connection;
 pub mod host;
 pub mod key_births;

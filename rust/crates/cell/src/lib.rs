@@ -33,6 +33,7 @@
 pub mod edge;
 pub mod admin;
 pub mod agent;
+pub mod analytical_pool;
 pub mod control;
 pub mod databases;
 pub mod decide;

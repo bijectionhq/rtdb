@@ -50,6 +50,7 @@ pub(crate) struct Inner {
     pub prepared: Registry<Bytes, Prepared>,
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
+    analytical_memory: Option<Arc<MemoryBudget>>,
     pub status: watch::Sender<ServerStatus>,
 }
 
@@ -159,20 +160,48 @@ impl Service {
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
         let FlightPorts { forwarded_peer, chains } = ports;
+        let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), analytical_memory, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
+    pub(crate) fn is_stateless_analytical(&self) -> bool {
+        self.0.transport.is_stateless_analytical() || self.0.node.is_stateless_analytical()
+    }
+    pub(crate) fn require_writable(&self) -> Result<(), Status> {
+        if self.is_stateless_analytical() {
+            return Err(status(rtdb_value::error::Anomaly::from_code(
+                rtdb_session::errors::READ_ONLY_TX,
+                "Stateless analytical reader holds no writer tenure and refuses write statements",
+            )));
+        }
+        Ok(())
+    }
+    /// Isolated analytical memory budget for parallel `DoGet` reads.
+    pub(crate) fn analytical_memory(&self) -> Arc<MemoryBudget> {
+        self.0.analytical_memory.clone().unwrap_or_else(|| self.memory().scope())
+    }
+    pub(crate) fn parallel_slice_count(&self) -> u32 {
+        self.0.transport.effective_parallel_slices()
+    }
+    pub(crate) fn analytical_endpoints(&self) -> &[String] {
+        &self.0.transport.analytical_endpoints
+    }
     /// The largest request message the transport decodes.
     pub(crate) fn request_bytes(&self) -> usize {
         self.0.transport.maximum_message_bytes
     }
     pub(crate) fn ticket_binding<'a>(&'a self, call: &'a Call) -> crate::ticket::Binding<'a> {
-        crate::ticket::Binding { keyring: self.0.auth.keyring.keyring(), session: &call.session.id, owner: call.session.caller.owner }
+        crate::ticket::Binding {
+            keyring: self.0.auth.keyring.keyring(),
+            session: &call.session.id,
+            owner: call.session.caller.owner,
+            principal_namespace: call.session.caller.principal.receipt_namespace().into_bytes(),
+        }
     }
     fn fence_session(&self, session: &FlightClientSession) {
         session.close();
@@ -434,12 +463,16 @@ impl FlightService for Service {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
         let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
         let work = async {
-            let (schema, ticket) = match cmd {
-                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; rtdb_budget::future::boxed(|| self.query_info(&call, connection, command.transaction_id.as_ref(), &command.query, None, None)).await? }
-                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let params = prepared.params.lock().expect("parameters lock").clone(); let connection = self.scoped(&call, &prepared.scope).await?; let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None }; rtdb_budget::future::boxed(|| self.query_info(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params)).await? }
-                command => (self.metadata_schema(&command)?, command.into_any().encode_to_vec().into()),
+            let (schema, endpoints) = match cmd {
+                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None)).await? }
+                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let params = prepared.params.lock().expect("parameters lock").clone(); let connection = self.scoped(&call, &prepared.scope).await?; let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None }; rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params)).await? }
+                command => {
+                    let schema = self.metadata_schema(&command)?;
+                    let ticket: Bytes = command.into_any().encode_to_vec().into();
+                    (schema, vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }])
+                }
             };
-            Ok::<_, Status>(flight::FlightInfo { schema: wire::schema_message(&schema, self.memory())?, flight_descriptor: Some(descriptor), endpoint: vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }], total_records: -1, total_bytes: -1, ordered: false, app_metadata: Bytes::new() })
+            Ok::<_, Status>(flight::FlightInfo { schema: wire::schema_message(&schema, self.memory())?, flight_descriptor: Some(descriptor), endpoint: endpoints, total_records: -1, total_bytes: -1, ordered: false, app_metadata: Bytes::new() })
         };
         let mut result = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
         result.schema = wire::retain(result.schema, Arc::clone(&call._reservation));

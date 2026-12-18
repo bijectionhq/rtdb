@@ -713,6 +713,7 @@ impl SessionState {
 
     async fn execute_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
         self.revalidate().await?;
+        self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
         if self.auto_commit && !self.txn.is_open() {
@@ -734,6 +735,7 @@ impl SessionState {
         }
         let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments))?;
         self.revalidate().await?;
+        self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
         if matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some()) {

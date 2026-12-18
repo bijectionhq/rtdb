@@ -433,3 +433,11 @@ Any unresolved lookup keeps prior use unknown.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
 - `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
 - `transact`, `decide`, `log_entry`, `replay`, and `follower` sit at the top of the crate, calling downward into `model`, `family`, `ledger`, `time_window`, `adapter`, and `index_settlement` for conflict resolution, log-record emission, and replay application.
+
+## Parallel Flight SQL analytical tickets
+
+`rtdb_flight_sql::ticket::PartitionSlice` embeds `(index, count, iid_range, erase_mask_digest)` inside `TicketBasis` and is sealed exclusively under `Ticket::PartitionRun` (`TAG_PARTITION_RUN`) using the pool `SessionStateKeyring` with the caller's stable `Principal::receipt_namespace()` bound into AEAD AAD.
+The same principal can redeem its parallel partition tickets across any stateless analytical reader node sharing the pool keyring, while cross-principal replay, key mismatch, ciphertext tampering, tag downgrade, non-exact cuts, and out-of-bounds slices fail closed with `rtdb.flight-sql/invalid-ticket`.
+In `GetFlightInfo`, when `FlightTransport::effective_parallel_slices()` exceeds one for an eligible non-transaction read-only query, `Service::query_endpoints` emits `N` `FlightEndpoint` entries pinned to the same exact `Cut`, `reader_scope_digest`, and `erase_mask_digest`, targeting configured `FlightTransport::analytical_endpoints` round-robin (or local redemption when empty).
+In `DoGet`, `Service::redeem` and `Service::query_stream` verify the authenticated `PartitionSlice` ticket, enforce caller `reader_scope_digest`, check live erasure-mask equality (`rtdb/erased-since-basis`) and re-admit caller standing (`AnswerRelease`) before releasing every batch, and apply the disjoint partition filter under an isolated analytical `MemoryBudget`.
+`AnalyticalMode::StatelessReader` and `ServingRole::StatelessAnalytical` enforce read-only execution end to end across `rtdb-flight-sql`, `rtdb-session`, and `rtdb-database`, refusing all DML, update, and bulk-ingest statements with `rtdb.session/read-only-tx`.

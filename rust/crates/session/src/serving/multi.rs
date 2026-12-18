@@ -242,6 +242,7 @@ impl WritePort<'_> {
     pub async fn transact_at_epoch(
         &self, request: OrderedTransaction, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
+        self.0.placed.require_writable()?;
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(self.0.placed.handle().transact_at_epoch(request, epoch, expiry))
                 .await.ok_or_else(interrupted)?
@@ -324,6 +325,7 @@ impl QueryPort<'_> {
 impl WritePort<'_> {
     pub async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+        self.0.placed.require_writable()?;
         cancellation.run_until_cancelled(self.0.placed.serve(async {
             self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace).await
         })).await.ok_or_else(interrupted)?

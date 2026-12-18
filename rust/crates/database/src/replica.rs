@@ -381,6 +381,11 @@ impl AppliedHead {
     pub fn admits(&self, min_cut: u64) -> bool {
         self.head.is_some() && self.cut_position() >= min_cut
     }
+
+    /// Live erasure fingerprint of the applied head, when loaded.
+    pub fn erasure_fingerprint(&self) -> Option<[u8; 32]> {
+        self.head.as_ref().map(HeadState::erasure_fingerprint)
+    }
 }
 
 enum ReplicaCommand {
@@ -729,6 +734,26 @@ impl ReplicaHandle {
         self.commands.send(ReplicaCommand::Promote(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())
     }
+
+    /// Opens a stateless cut-pinned analytical reader view from this followed replica once it has applied `cut`.
+    pub async fn open_analytical_view(
+        &self,
+        cut: rtdb_value::coord::TimedCut,
+        until: Tick,
+        storage: crate::read_files::DatabaseFiles,
+        analytical_memory: Arc<rtdb_budget::memory::MemoryBudget>,
+        reader_scope: rtdb_value::labels::ReaderScope,
+    ) -> Result<crate::read_capture::StatelessAnalyticalReader> {
+        let head = self.admitted(cut.basis.position(), until).await?;
+        crate::read_capture::StatelessAnalyticalReader::open_at_cut(
+            crate::read_capture::CapturedHead::from(head),
+            storage,
+            cut,
+            analytical_memory,
+            reader_scope,
+        )
+        .await
+    }
 }
 
 async fn recv_push(push: &mut Option<PushSubscription>) -> PushRecv {
@@ -929,6 +954,12 @@ mod tests {
         let PushRecv::Batch(first) = sub.recv().await else { panic!("expected first batch") };
         assert_eq!(first.lsn, Lsn(1));
         assert_eq!(sub.try_coalesce_after(first), PushRecv::Batch(push_notification(db, 3, 2, 6)));
+    }
+
+    #[test]
+    fn applied_head_without_loaded_state_reports_no_erasure_fingerprint() {
+        let empty = applied(0, false);
+        assert_eq!(empty.erasure_fingerprint(), None);
     }
 }
 

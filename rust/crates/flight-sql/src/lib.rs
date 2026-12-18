@@ -14,9 +14,10 @@ mod state;
 mod ticket;
 pub mod errors;
 
-pub use config::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport};
+pub use config::{AnalyticalMode, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport};
 pub use ingest::IngestMode;
 pub use server::{ServerDriver, ServerHandle};
 pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};
+pub use ticket::{IidRange, PartitionSlice};
 
 

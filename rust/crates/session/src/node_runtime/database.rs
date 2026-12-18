@@ -83,6 +83,12 @@ impl Database {
 
     pub(crate) fn require_writable(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(closed()); }
+        if self.serving.placed().is_stateless_analytical() {
+            return Err(Anomaly::from_code(
+                crate::errors::READ_ONLY_TX,
+                "Stateless analytical reader holds no writer tenure and refuses write statements",
+            ));
+        }
         Ok(())
     }
 }

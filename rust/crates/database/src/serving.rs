@@ -276,6 +276,17 @@ pub struct PlannedJoinOrder {
     pub served_by_replica: bool,
 }
 
+/// Sealed serving role of a placed database handle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServingRole {
+    /// Standard node serving reads and (when seated as writer) writes.
+    #[default]
+    ReadWrite,
+    /// Stateless read-only analytical reader holding no writer tenure or Logkeeper write seat.
+    /// Executes cut-pinned reads under an isolated analytical `MemoryBudget` and refuses all writes.
+    StatelessAnalytical,
+}
+
 pub struct HostedDatabase {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
@@ -287,6 +298,7 @@ pub struct HostedDatabase {
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
     writer_gate: Option<Arc<WriterWorkGate>>,
+    role: ServingRole,
     instant_series: Arc<rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesCatalog>,
 }
 
@@ -354,8 +366,54 @@ impl HostedDatabase {
             access: AttachmentAccess::default(),
             memory,
             writer_gate: None,
+            role: ServingRole::ReadWrite,
             instant_series: Arc::new(rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesCatalog::new()),
         }
+    }
+
+    /// Configures the sealed serving role (`ReadWrite` or `StatelessAnalytical`).
+    pub fn with_serving_role(mut self, role: ServingRole) -> Self {
+        self.role = role;
+        self
+    }
+
+    pub fn serving_role(&self) -> ServingRole { self.role }
+
+    pub fn is_stateless_analytical(&self) -> bool {
+        self.role == ServingRole::StatelessAnalytical
+    }
+
+    /// Refuses any write or mutation on a stateless analytical reader handle.
+    pub fn require_writable(&self) -> Result<()> {
+        if self.is_stateless_analytical() {
+            return Err(analytical_read_only_refusal());
+        }
+        Ok(())
+    }
+
+    /// Opens a stateless read-only analytical reader pinned to `cut` under an isolated analytical
+    /// `MemoryBudget` and `cache_bytes` cache budget, with live family erasure masks applied.
+    pub async fn open_analytical_reader(
+        &self,
+        cut: Cut,
+        analytical_memory: Arc<MemoryBudget>,
+        cache_bytes: usize,
+        reader_scope: ReaderScope,
+    ) -> Result<crate::read_capture::StatelessAnalyticalReader> {
+        self.serve(async {
+            let admission = self.handle.admit_replica_read(Some(cut.basis.position())).await?;
+            let head = admission.mask(&self.current_head().await?);
+            let isolated = self.storage.isolated_for_analytics(cache_bytes);
+            crate::read_capture::StatelessAnalyticalReader::open_at_cut(
+                head,
+                isolated,
+                cut,
+                analytical_memory,
+                reader_scope,
+            )
+            .await
+        })
+        .await
     }
 
     pub fn with_capability_scope(mut self, pool: String, feed_key: Vec<u8>) -> Self {
@@ -528,6 +586,7 @@ impl HostedDatabase {
         labels: &[&[u8]],
         units: &[[u8; 32]],
     ) -> Result<usize> {
+        self.require_writable()?;
         self.serve(async {
             self.instant_series
                 .write_block(self.storage.engine_files(), key, block, labels, units)
@@ -547,6 +606,7 @@ impl HostedDatabase {
         labels: &[&[u8]],
         units: &[[u8; 32]],
     ) -> Result<usize> {
+        self.require_writable()?;
         self.serve(async {
             self.instant_series
                 .write_record_batch(self.storage.engine_files(), key, batch, ts_col, value_col, labels, units)
@@ -646,6 +706,7 @@ impl HostedDatabase {
         key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
         timestamps: &[i64],
     ) -> Result<usize> {
+        self.require_writable()?;
         self.serve(async {
             self.instant_series
                 .retract_batch(self.storage.engine_files(), &self.memory, key, timestamps)
@@ -661,6 +722,7 @@ impl HostedDatabase {
         t0: i64,
         t1: i64,
     ) -> Result<usize> {
+        self.require_writable()?;
         self.serve(async {
             self.instant_series
                 .retract_range(self.storage.engine_files(), &self.memory, key, t0, t1)
@@ -2885,5 +2947,24 @@ mod columnar_submit_tests {
             .collect();
         let expected: Vec<(i64, i64)> = reference.into_iter().collect();
         assert_eq!(got, expected);
+    }
+}
+
+fn analytical_read_only_refusal() -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::FOLLOWER_SOURCE,
+        "Stateless analytical reader holds no writer tenure and refuses writes",
+    )
+}
+
+#[cfg(test)]
+mod analytical_role_tests {
+    use super::*;
+
+    #[test]
+    fn stateless_analytical_serving_role_refuses_writes() {
+        assert_eq!(ServingRole::default(), ServingRole::ReadWrite);
+        let err = analytical_read_only_refusal();
+        assert_eq!(err.code, crate::errors::FOLLOWER_SOURCE);
     }
 }

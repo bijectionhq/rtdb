@@ -354,6 +354,131 @@ pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Dat
     rtdb_fold_persisted::read::open(head, cut, tables).await.map(DatabaseRead::from)
 }
 
+/// Checks that `actual` equals the ticket's committed `expected` erasure mask digest,
+/// refusing `rtdb/erased-since-basis` on mismatch.
+pub fn require_erasure_digest(actual: Option<[u8; 32]>, expected: [u8; 32]) -> Result<()> {
+    if actual != Some(expected) {
+        return Err(Anomaly::from_code(
+            rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+            "An erasure committed since this analytical query's ticket was issued; re-open the query",
+        ));
+    }
+    Ok(())
+}
+
+/// Stateless read-only cut-pinned analytical reader view (Passive Object).
+///
+/// Holds no writer tenure and no Logkeeper write seat. Executes cut-pinned reads directly
+/// from shared sealed object storage (`UnitStore` + `rtdb-read-tiers`) under an isolated
+/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit IFC [`rtdb_value::labels::ReaderScope`],
+/// and pinned live erasure mask digest.
+#[derive(Clone)]
+pub struct StatelessAnalyticalReader {
+    head: CapturedHead,
+    storage: DatabaseFiles,
+    cut: Cut,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    reader_scope: rtdb_value::labels::ReaderScope,
+    erase_mask_digest: [u8; 32],
+}
+
+impl StatelessAnalyticalReader {
+    /// Opens a stateless analytical reader pinned to `cut` over `head` and isolated `storage`.
+    ///
+    /// Verifies that `cut` belongs to `head`'s database, is not inside an undone restore interval,
+    /// and is retained above the history floor before pinning its live erasure mask digest.
+    pub async fn open_at_cut(
+        head: CapturedHead,
+        storage: DatabaseFiles,
+        cut: Cut,
+        memory: Arc<rtdb_budget::memory::MemoryBudget>,
+        reader_scope: rtdb_value::labels::ReaderScope,
+    ) -> Result<Self> {
+        require_database_id(head.cut(), cut.basis)?;
+        head.check_not_undone(cut.basis.position())?;
+        exact(&head, &storage, cut.basis).await?;
+        let erase_mask_digest = head.erasure_fingerprint();
+        Ok(Self { head, storage, cut, memory, reader_scope, erase_mask_digest })
+    }
+
+    /// Constructs a stateless analytical reader directly at `head`'s already-admitted cut.
+    pub fn from_head_cut(
+        head: CapturedHead,
+        storage: DatabaseFiles,
+        memory: Arc<rtdb_budget::memory::MemoryBudget>,
+        reader_scope: rtdb_value::labels::ReaderScope,
+    ) -> Self {
+        let cut = head.cut();
+        let erase_mask_digest = head.erasure_fingerprint();
+        Self { head, storage, cut, memory, reader_scope, erase_mask_digest }
+    }
+
+    pub fn database_id(&self) -> [u8; 16] { self.cut.basis.database_id() }
+    pub fn cut(&self) -> Cut { self.cut }
+    pub fn head(&self) -> &CapturedHead { &self.head }
+    pub fn storage(&self) -> &DatabaseFiles { &self.storage }
+    pub fn memory(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> { &self.memory }
+    pub fn reader_scope(&self) -> &rtdb_value::labels::ReaderScope { &self.reader_scope }
+    pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
+    pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
+
+    /// Refuses `rtdb/erased-since-basis` unless this reader's pinned erasure mask matches `expected`.
+    pub fn require_erasure_digest(&self, expected: [u8; 32]) -> Result<()> {
+        if self.erase_mask_digest != expected {
+            return Err(Anomaly::from_code(
+                rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The analytical reader's erasure state no longer matches the ticket's committed erasure mask; re-open the query",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuses `rtdb/erased-since-basis` if a live head's erasure mask has advanced past this reader's mask.
+    pub fn require_live_erasure(&self, live_head: &CapturedHead) -> Result<()> {
+        if live_head.erasure_fingerprint() != self.erase_mask_digest {
+            return Err(Anomaly::from_code(
+                rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "An erasure committed while streaming analytical results; re-open the query",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Allocates a read budget charged exclusively to this analytical reader's isolated memory budget.
+    pub fn read_budget(&self) -> Result<super::read_files::ReadBudget> {
+        self.storage.analytical_budget(&self.memory)
+    }
+
+    /// Opens `tables` at this reader's pinned cut after enforcing pending-erasure checks.
+    pub async fn open_tables(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
+        self.head.check_erasure_pending(self.cut, tables).await?;
+        self.head.read(self.cut, tables).await
+    }
+
+    /// Resolves an admitted cut over this reader's pinned head and isolated storage.
+    pub async fn open_admitted(&self, selector: ReadSelector) -> Result<AdmittedCut> {
+        admit(&self.head, &self.storage, selector).await
+    }
+
+    /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and IFC scope.
+    pub async fn point_histories(
+        &self,
+        entities: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
+    ) -> Result<super::read_files::PointHistories> {
+        self.storage
+            .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
+            .await
+    }
+
+    /// Typed refusal returned whenever a caller attempts a write or DML statement on a stateless analytical reader.
+    pub fn refuse_write(&self) -> Anomaly {
+        Anomaly::from_code(
+            crate::errors::FOLLOWER_SOURCE,
+            "Stateless analytical reader holds no writer tenure and refuses write statements",
+        )
+    }
+}
+
 fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
     if basis.database_id() != head.basis.database_id() {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
@@ -388,6 +513,114 @@ mod tests {
         let refused = within_residency(3, 2).unwrap_err();
         assert_eq!(refused.code.name, "rtdb/overloaded-awake-state");
         assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
+    }
+
+    #[tokio::test]
+    async fn stateless_analytical_reader_enforces_scope_erasure_mask_isolated_budget_and_read_only() -> Result<()> {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
+        use rtdb_format::event::StoredOperation;
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_value::{
+            labels::{LabelScope, ReaderScope, Visibility},
+            ordered::StructFields,
+            position::{TransactionKey, TxId},
+            time::Interval,
+            timestamp::Timestamp,
+            unit_digest::UnitDigest,
+            value::Value,
+        };
+
+        let database = [9u8; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let table = TableRef::new("public", "events");
+        let cut = Cut { basis: Basis::new(database, 1), system_time: Timestamp(100) };
+        let valid = Interval::from_micros(200, 300)?;
+        let mut batch = TransactionBuffer::new(
+            rows.snapshot(),
+            TransactionKey { tx_id: TxId(1), system_time: cut.system_time },
+            MemoryBudget::new(1 << 20),
+        )?;
+        batch.put(
+            table.clone(),
+            StructFields::from([
+                ("_id".into(), Value::I64(42)),
+                ("label".into(), Value::Binary(vec![7])),
+                (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"tenant-u".to_vec())])),
+            ]),
+            valid,
+        )?;
+        let iid = batch.last_buffered_event(&table).unwrap().iid;
+        rows.apply(&batch.stage()?)?;
+
+        let meta = base
+            .fold()
+            .meta
+            .advance(cut)?
+            .define(
+                table.clone(),
+                BranchTable { visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default() },
+                Timestamp::MIN,
+            )?;
+        let head_before_erase = CapturedHead::from(
+            base.fold().clone().with_snapshot(rows.snapshot()).with_meta(Arc::new(meta.clone())),
+        );
+        let mut mask = LineageErasures::default();
+        mask.close_units([UnitDigest::of(b"tenant-u").0], Timestamp(400));
+        let head_after_erase = CapturedHead::from(
+            base.fold()
+                .clone()
+                .with_snapshot(rows.snapshot())
+                .with_meta(Arc::new(meta))
+                .with_lineage_erasures(Arc::new(mask)),
+        );
+
+        let oltp_files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(
+            8 << 20,
+            rtdb_effects::system::monotonic(),
+        )));
+        let analytical_files = oltp_files.isolated_for_analytics(2 << 20);
+        let analytical_memory = MemoryBudget::new(512 << 10);
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
+
+        let reader = StatelessAnalyticalReader::open_at_cut(
+            head_after_erase.clone(),
+            analytical_files,
+            cut,
+            Arc::clone(&analytical_memory),
+            scope,
+        )
+        .await?;
+
+        assert_eq!(reader.database_id(), database);
+        assert_eq!(reader.cut(), cut);
+        assert_eq!(reader.erase_mask_digest(), head_after_erase.erasure_fingerprint());
+        assert!(reader.require_erasure_digest(head_after_erase.erasure_fingerprint()).is_ok());
+
+        // Erasure-mask mismatch and live erasure advancement refuse with ERASED_SINCE_BASIS.
+        let mismatch = reader.require_erasure_digest(head_before_erase.erasure_fingerprint()).unwrap_err();
+        assert_eq!(mismatch.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+        let advanced = reader.require_live_erasure(&head_before_erase).unwrap_err();
+        assert_eq!(advanced.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+
+        // IFC ReaderScope + live erasure mask hide the closed unit as a delete for scoped readers.
+        let histories = reader.point_histories([(table.clone(), iid)]).await?;
+        let events = histories.point(&table, iid)?;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].operation, StoredOperation::DELETE);
+
+        // Isolated analytical MemoryBudget refuses over-budget reservations without touching OLTP pool.
+        let mut budget = reader.read_budget()?;
+        budget.charge(256 << 10)?;
+        assert!(budget.charge(400 << 10).is_err());
+        assert_eq!(oltp_files.pool_retained_bytes(), 0);
+
+        // Writes are strictly refused with a typed Anomaly.
+        let write_err = reader.refuse_write();
+        assert_eq!(write_err.code, crate::errors::FOLLOWER_SOURCE);
+        Ok(())
     }
 }
 

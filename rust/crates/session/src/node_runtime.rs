@@ -94,6 +94,7 @@ pub struct Node {
     /// The cell's principal-scoped key bindings every name-only keyed request (Native Transact/TxStatus, SQL commit)
     /// resolves first; none outside a cell.
     key_births: Option<Arc<dyn crate::key_births::KeyBirths>>,
+    serving_role: rtdb_database::serving::ServingRole,
 }
 
 pub struct NodeDriver {
@@ -138,8 +139,44 @@ impl Node {
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let catalog_metrics = services.catalog_metrics;
-        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None, session_keyring, key_births: None };
+        let node = Self {
+            factory,
+            placement: Arc::new(placement),
+            run,
+            catalog_metrics,
+            scan_fragmenter,
+            shared_plans,
+            anchor_router: None,
+            session_keyring,
+            key_births: None,
+            serving_role: rtdb_database::serving::ServingRole::ReadWrite,
+        };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
+    }
+
+    /// Configures the sealed serving role (`ReadWrite` or `StatelessAnalytical`) for this node.
+    pub fn with_serving_role(mut self, role: rtdb_database::serving::ServingRole) -> Self {
+        self.serving_role = role;
+        self
+    }
+
+    pub fn serving_role(&self) -> rtdb_database::serving::ServingRole {
+        self.serving_role
+    }
+
+    pub fn is_stateless_analytical(&self) -> bool {
+        self.serving_role == rtdb_database::serving::ServingRole::StatelessAnalytical
+    }
+
+    /// Refuses write operations when this node operates in stateless analytical reader mode.
+    pub fn require_writable(&self) -> Result<()> {
+        if self.is_stateless_analytical() {
+            return Err(Anomaly::from_code(
+                crate::errors::READ_ONLY_TX,
+                "Stateless analytical reader holds no writer tenure and refuses write statements",
+            ));
+        }
+        Ok(())
     }
     pub(crate) fn with_session_keyring(mut self, keyring: Arc<crate::portable::SessionStateKeyring>) -> Self {
         self.session_keyring = Some(keyring);
@@ -243,6 +280,30 @@ impl Node {
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
             Default::default(), cancellation, self.run.query_owner(),
         ).map(StatementAdmission::over)
+    }
+
+    /// Admits a cut-pinned read-only analytical statement directly over a [`rtdb_database::read_capture::StatelessAnalyticalReader`],
+    /// binding its isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`.
+    pub fn admit_analytical_statement(
+        &self,
+        database: &str,
+        reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
+        read: HeldRead,
+        clock: Timestamp,
+        cpu: Option<&ReadCpuAllowance>,
+        cancellation: &CancellationToken,
+    ) -> Result<StatementAdmission> {
+        read.require_erasure(reader.erase_mask_digest())?;
+        self.admit_cell_statement(
+            database,
+            reader.storage(),
+            read,
+            Arc::clone(reader.memory()),
+            clock,
+            reader.reader_scope().clone(),
+            cpu,
+            cancellation,
+        )
     }
 
     /// How a statement on `held` is observed: through the node's configured observer and tracer, against the
@@ -405,6 +466,45 @@ mod query_owner_tests {
         assert!(child.is_cancelled());
         assert!(run.owners.iter().all(CancellationToken::is_cancelled));
         assert!(run.query_owner().child_token().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn stateless_analytical_node_refuses_writes_and_checks_erasure_digest() {
+        struct EmptyMetrics;
+        impl CatalogMetrics for EmptyMetrics {
+            fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
+                Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(())))
+            }
+        }
+
+        let options = NodeOptions {
+            execution_memory_bytes: 8 << 20,
+            ..NodeOptions::default()
+        };
+        let memory = MemoryBudget::new(options.execution_memory_bytes);
+        let services = NodeServices {
+            cpu: None,
+            entropy: Some(rtdb_effects::system::entropy()),
+            monotonic: rtdb_effects::system::monotonic(),
+            clock: rtdb_effects::system::wall(),
+            catalog_metrics: Arc::new(EmptyMetrics),
+            execution_observer: None,
+            tracer: None,
+            scan_fragmenter: None,
+            side_indexes: Arc::new(rtdb_query::SideIndexes::empty()),
+        };
+        let assembly = RuntimeAssembly {
+            write_resolver: |_| unreachable!("stateless analytical node never constructs a write resolver"),
+        };
+        let (node, driver) = Node::open_with_memory(options, services, memory, assembly).await.unwrap();
+        assert!(!node.is_stateless_analytical());
+        assert!(node.require_writable().is_ok());
+
+        let analytical = node.with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical);
+        assert!(analytical.is_stateless_analytical());
+        assert_eq!(analytical.require_writable().unwrap_err().code, crate::errors::READ_ONLY_TX);
+
+        driver.close_without_run().await.unwrap();
     }
 }
 

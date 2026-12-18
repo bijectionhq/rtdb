@@ -73,6 +73,15 @@ impl StatementAdmission {
         StatementBinding(self.read.binding())
     }
 
+    pub fn erasure_fingerprint(&self, name: &str) -> Result<Option<[u8; 32]>> {
+        let database = self.read.binding().catalog.database(name)?;
+        Ok(database.partitions().first().map(|partition| partition.read().head().erasure_fingerprint()))
+    }
+
+    pub fn require_erasure_digest(&self, name: &str, expected: [u8; 32]) -> Result<()> {
+        rtdb_database::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
+    }
+
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.read.binding().memory }
 
     pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
@@ -336,6 +345,22 @@ impl StatementRead {
     pub fn visible_cut(&self, name: &str) -> Result<Option<Cut>> {
         let database = self.0.catalog.database(name)?;
         Ok(database.partitions().first().map(|partition| partition.cut().basis))
+    }
+
+    pub fn erasure_fingerprint(&self, name: &str) -> Result<Option<[u8; 32]>> {
+        let database = self.0.catalog.database(name)?;
+        Ok(database.partitions().first().map(|partition| partition.read().head().erasure_fingerprint()))
+    }
+
+    pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
+        match self.0.visibility() {
+            rtdb_value::labels::ReadVisibility::Query(scope) => scope.read_fingerprint(),
+            rtdb_value::labels::ReadVisibility::Decision(decision) => decision.read_scope().read_fingerprint(),
+        }
+    }
+
+    pub fn require_erasure_digest(&self, name: &str, expected: [u8; 32]) -> Result<()> {
+        rtdb_database::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
     }
 
     pub fn binding(&self) -> StatementBinding<'_> {
@@ -841,6 +866,17 @@ impl ResultCursor {
 
     pub fn record_consumer_error(&self) {
         self.0.record_consumer_error();
+    }
+
+    /// Wraps this result cursor in a validated [`crate::PartitionSliceSpec`] under an isolated
+    /// analytical memory budget, enforcing live erasure digest checks before each batch.
+    pub fn into_sliced(
+        self,
+        database: impl Into<String>,
+        slice: crate::PartitionSliceSpec,
+        memory: Arc<MemoryBudget>,
+    ) -> Result<crate::SlicedResultCursor> {
+        crate::SlicedResultCursor::new(self, database, slice, memory)
     }
 }
 

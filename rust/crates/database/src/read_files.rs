@@ -83,6 +83,31 @@ impl DatabaseFiles {
         Admission::typed_read(self.0.read_memory()).map(ReadBudget)
     }
 
+    /// Builds an isolated analytical file view over the shared sealed [`rtdb_unit_store::unit_store::UnitStore`]
+    /// with its own dedicated [`BufferPool`] cache budget, so analytical scans never evict or starve OLTP RAM.
+    pub fn analytical_isolated(
+        store: Arc<rtdb_unit_store::unit_store::UnitStore>,
+        cache_bytes: usize,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    ) -> Self {
+        Self(Arc::new(BufferPool::new(store, cache_bytes, monotonic)))
+    }
+
+    /// Derives an isolated analytical file view sharing this handle's sealed object store and `rtdb-read-tiers`
+    /// backing store under a separate `cache_bytes` cache budget.
+    pub fn isolated_for_analytics(&self, cache_bytes: usize) -> Self {
+        Self::analytical_isolated(
+            Arc::clone(self.0.object_store()),
+            cache_bytes,
+            Arc::clone(self.0.monotonic()),
+        )
+    }
+
+    /// Creates a read budget funded strictly from an isolated analytical [`MemoryBudget`].
+    pub fn analytical_budget(&self, memory: &Arc<MemoryBudget>) -> Result<ReadBudget> {
+        ReadBudget::bounded(memory, memory.limit_bytes() as u64)
+    }
+
     pub async fn point_histories(
         &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
     ) -> Result<PointHistories> {
@@ -243,6 +268,27 @@ mod tests {
         assert_eq!(buffers.pool_retained_bytes(), 32 * mib);
         drop(second);
         assert_eq!(buffers.pool_retained_bytes(), 0);
+    }
+
+    #[test]
+    fn isolated_analytical_files_isolate_cache_and_memory_budgets_from_oltp() {
+        let mib = 1 << 20;
+        let oltp_buffers = Arc::new(BufferPool::in_memory(64 * mib, rtdb_effects::system::monotonic()));
+        let oltp_files = DatabaseFiles::from(Arc::clone(&oltp_buffers));
+        let analytical_files = oltp_files.isolated_for_analytics(8 * mib);
+
+        assert!(Arc::ptr_eq(oltp_files.engine_files().object_store(), analytical_files.engine_files().object_store()));
+        let analytical_memory = MemoryBudget::new(4 * mib);
+        let mut analytical_budget = analytical_files.analytical_budget(&analytical_memory).unwrap();
+        assert_eq!(analytical_budget.limit_bytes(), (4 * mib) as u64);
+
+        analytical_budget.charge((3 * mib) as u64).unwrap();
+        assert_eq!(analytical_memory.used_bytes(), 3 * mib);
+        assert_eq!(oltp_buffers.pool_retained_bytes(), 0);
+        assert!(analytical_budget.charge((2 * mib) as u64).is_err());
+
+        drop(analytical_budget);
+        assert_eq!(analytical_memory.used_bytes(), 0);
     }
 }
 

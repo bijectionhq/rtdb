@@ -249,6 +249,7 @@ impl Node {
     /// for this call, resubmitting within `min(statement_timeout, the key's horizon)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.require_writable()?;
         let monotonic = self.monotonic();
         let started = monotonic.now();
         if operations.uses_erasure(|writes| self.operations_erase(writes))? {
@@ -312,6 +313,7 @@ impl Node {
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
     async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
+        self.require_writable()?;
         self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
@@ -372,8 +374,15 @@ impl SessionPlacement {
 
     /// Refuses a write the principal's grant or capability cannot make on the session's database, as its submit would.
     pub(crate) fn authorize_write(&self) -> Result<()> {
+        self.node.require_writable()?;
+        self.database()?.require_writable()?;
         authorize_database_request(&self.identity, &self.database, Right::Write, self.node.now())?;
         self.node.authorize_attachment(&*self.database()?, Right::Write, &self.identity).map(|_| ())
+    }
+
+    pub(crate) fn require_writable(&self) -> Result<()> {
+        self.node.require_writable()?;
+        self.database()?.require_writable()
     }
 
     pub(crate) async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
