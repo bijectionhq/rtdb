@@ -1134,6 +1134,84 @@ impl MaterializedRight {
     }
 }
 
+
+impl JoinKey {
+    fn cmp_prefix(&self, other: &Self, width: usize) -> Ordering {
+        self.0.iter().zip(&other.0).take(width)
+            .map(|(a, b)| compare_values(a, b)).find(|c| c.is_ne()).unwrap_or(Ordering::Equal)
+    }
+}
+
+/// One range can enumerate values of its last indexed component under
+/// a common prefix. Null prefixes use a separate run seek.
+pub fn composite_group(probes: &[&JoinKey], width: usize, points: bool) -> Result<usize> {
+    if width == 0 || probes.iter().any(|k| k.0.len() < width) || !probes.is_sorted() {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composite probe order"));
+    }
+    Ok(probes.iter().take_while(|key| {
+        !key.0[..width].iter().any(Value::is_null)
+            && (points || key.cmp_prefix(probes[0], width - 1).is_eq())
+    }).count())
+}
+
+/// Keys retain even null suffixes here so an unmatched row still bounds
+/// the indexed prefix. Only complete prefixes can settle a batch. Preserve
+/// index order among equal full keys. The row payload stays opaque.
+pub fn composite_batch<T>(
+    probes: &[&JoinKey], width: usize, done: bool, keys: Vec<Option<JoinKey>>, rows: Vec<T>,
+) -> Result<(Vec<Option<JoinKey>>, Vec<T>, Option<JoinKey>)> {
+    let bad = || Anomaly::from_code(INVALID_PREDICATE, "Invalid composite batch");
+    let least = *probes.first().ok_or_else(bad)?;
+    if width == 0 || width > least.0.len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT
+        || !probes.is_sorted() || keys.iter().any(|k| k.as_ref().is_none_or(|k| k.0.len() != least.0.len()))
+        || !keys.is_sorted_by(|a, b| matches!((a, b), (Some(a), Some(b)) if a.cmp_prefix(b, width).is_le()))
+    {
+        return Err(bad());
+    }
+    let below = if done { None } else {
+        let last = keys.last().and_then(Option::as_ref).unwrap_or(least);
+        Some(probes.iter().copied().find(|p| p.cmp_prefix(last, width).is_ge()).ok_or_else(bad)?.clone())
+    };
+    let mut matched = Vec::new();
+    for (key, row) in keys.into_iter().zip(rows) {
+        let key = key.ok_or_else(bad)?;
+        if below.as_ref().is_some_and(|b| key.cmp_prefix(b, width).is_ge()) { break; }
+        if probes.binary_search(&&key).is_ok() {
+            matched.push((Some(key), row));
+        } else if width == least.0.len() {
+            return Err(bad());
+        }
+    }
+    if width < least.0.len() { matched.sort_by(|a, b| a.0.cmp(&b.0)); }
+    let (keys, rows) = matched.into_iter().unzip();
+    Ok((keys, rows, below))
+}
+
+/// A filtered page with no exact matches can still be inside the run.
+pub fn composite_run<T>(
+    probe: &JoinKey, width: usize, done: bool, keys: Vec<Option<JoinKey>>, rows: Vec<T>,
+) -> Result<(Vec<T>, bool)> {
+    let bad = || Anomaly::from_code(INVALID_PREDICATE, "Invalid composite run");
+    if width == 0 || width > probe.0.len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT {
+        return Err(bad());
+    }
+    let exact = width == probe.0.len() && !probe.0.iter().any(Value::is_null);
+    let mut kept = Vec::new();
+    let mut past = false;
+    for (key, row) in keys.into_iter().zip(rows) {
+        let key = key.ok_or_else(bad)?;
+        if key.0.len() != probe.0.len() || (exact && &key != probe) { return Err(bad()); }
+        if key.cmp_prefix(probe, width).is_gt() {
+            past = true;
+        } else if past {
+            return Err(bad());
+        } else if &key == probe {
+            kept.push(row);
+        }
+    }
+    Ok((kept, done || past))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};

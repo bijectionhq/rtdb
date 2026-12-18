@@ -14,6 +14,8 @@
 //!    zero mutation, making retried continuations idempotent and concurrent
 //!    reads race-free, and [`retained_groups_bytes`] accounts for its exact
 //!    retained memory footprint.
+pub mod equality;
+
 use super::{
     Group, NULL,
     equijoin::{JoinedRow, SIDE_LIMIT},

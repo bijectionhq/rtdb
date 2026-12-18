@@ -6,8 +6,13 @@
 -- Two-timeline intersection emits half-open matched intervals and, in left or anti mode, uncovered gap sub-intervals while coalescing adjacent semi-join matches; each emitted slice is charged to workspace state before allocation and released on refusal.
 -- A moving-present witness reports the slice in force at the instant and the earliest valid-time edge strictly after it (active end or next start), and an ordered section's netted next valid boundary excludes retracted, erased and already-expired slices.
 -- Splitting probes requires identical cuts, authority, staged inputs and ordering across the split.
--- Equality joins take two admitted ordered windows of at most 64 rows from one cut including staged edits.
--- Preserve both read witnesses including negative probes and reject incomplete right windows.
+-- Equality joins take two admitted ordered windows of at most 1024 rows from one cut including staged edits.
+-- Preserve both read witnesses including negative probes and settle only complete right runs or witnessed existence.
+-- A filtered unfinished run advances its seek without proving absence, yielding progress after eight empty pages.
+-- A partial index settles only complete indexed prefixes, ordered by full composite key then original ordinal.
+-- Only the accepted prefix of offered pairs advances delivery, and only settled left ordinals with no pair across any page count as omissions.
+-- A split replays at most one bounded window of admitted partners after its anchor, comparing the ordered digest before new delivery even across smaller grants and filtered progress.
+-- Repeated positions, shortened replay and altered prefix evidence refuse.
 -- Null and missing keys never match.
 -- Inner and left enumerate left then right ordinals, with a single absent partner for unmatched left rows in left mode.
 -- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
