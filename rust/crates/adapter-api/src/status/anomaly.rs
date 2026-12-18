@@ -220,6 +220,12 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
         }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::MemoryBudget))
+            if error.code.name == rtdb_typed::errors::READ_PAGE_BYTES.name => Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::PageBytes.into(),
+                limit: error.context.get("max-page-bytes").and_then(|value| value.as_u64()),
+                feed_item: None,
+            }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),

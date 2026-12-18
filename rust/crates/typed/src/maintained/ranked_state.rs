@@ -54,6 +54,13 @@ use super::{
 /// (protects sparse spatial region cuts from unbounded loops).
 pub const MAX_SEED_PAGES: usize = 64;
 
+/// Default initial page reservation tranche (64 KiB) so small ranked watches do not
+/// over-reserve the entire memory account before fetching a page.
+pub const INITIAL_SEED_PAGE_BYTES: u64 = 64 * 1024;
+
+/// Default initial page reservation tranche (16 KiB) for partner `Shape::Describe` probes.
+pub const INITIAL_DESCRIBE_PAGE_BYTES: u64 = 16 * 1024;
+
 /// Maximum ranked hits one non-spatial RTDB ranked page returns (`MAX_RANKED_HITS`).
 const RANKED_PAGE_LIMIT: usize = MAX_FUSE_WINDOW as usize;
 
@@ -588,6 +595,145 @@ impl RankedSeedSession {
         self.max_bytes.saturating_sub(self.retained_bytes)
     }
 
+    /// Tighten the session's byte ceiling after a live quota reduction.
+    ///
+    /// If already-retained seed buffers exceed `next_max_bytes`, all buffered rows are
+    /// immediately cleared and `Err(RefillReason::MemoryBound)` is returned.
+    pub fn tighten_max_bytes(&mut self, next_max_bytes: u64) -> Result<(), RefillReason> {
+        self.max_bytes = self.max_bytes.min(next_max_bytes);
+        if self.retained_bytes > self.max_bytes {
+            self.clear();
+            return Err(RefillReason::MemoryBound);
+        }
+        Ok(())
+    }
+
+    /// Suggest a bounded pre-fetch byte tranche for the next page on `leg_index`,
+    /// never exceeding `remaining_cap.min(self.remaining_bytes())` and avoiding
+    /// over-reserving the full account on small or sparse watches.
+    pub fn suggested_page_bytes(&self, leg_index: usize, remaining_cap: u64) -> u64 {
+        let cap = remaining_cap.min(self.remaining_bytes());
+        if cap == 0 {
+            return 0;
+        }
+        let Some(leg) = self.legs.get(leg_index) else {
+            return INITIAL_SEED_PAGE_BYTES.min(cap);
+        };
+        let (remaining_rows, observed_items) = match leg {
+            SeedLegState::PartnerDescribe { .. } => {
+                return INITIAL_DESCRIBE_PAGE_BYTES.min(cap);
+            }
+            SeedLegState::Spatial { limit, lookahead, items, .. } => {
+                let target = limit.saturating_add(*lookahead).saturating_add(1);
+                (target.saturating_sub(items.len()).max(1), items.len())
+            }
+            SeedLegState::Vector { limit, lookahead, items, .. } => {
+                let target = limit.saturating_add(*lookahead).saturating_add(1);
+                (target.saturating_sub(items.len()).max(1), items.len())
+            }
+            SeedLegState::Text { limit, lookahead, items, .. } => {
+                let target = limit.saturating_add(*lookahead).saturating_add(1);
+                (target.saturating_sub(items.len()).max(1), items.len())
+            }
+        };
+        if observed_items == 0 || self.retained_bytes == 0 {
+            return INITIAL_SEED_PAGE_BYTES.min(cap);
+        }
+        let total_items: usize = self.legs.iter().map(|leg| match leg {
+            SeedLegState::Spatial { items, .. } => items.len(),
+            SeedLegState::Vector { items, .. } => items.len(),
+            SeedLegState::Text { items, .. } => items.len(),
+            SeedLegState::PartnerDescribe { .. } => 0,
+        }).sum();
+        if total_items == 0 {
+            return INITIAL_SEED_PAGE_BYTES.min(cap);
+        }
+        let avg_row = (self.retained_bytes / (total_items as u64)).max(512);
+        let estimated = avg_row
+            .saturating_mul(remaining_rows as u64)
+            .saturating_add(4 * 1024);
+        estimated.clamp(INITIAL_DESCRIBE_PAGE_BYTES.min(cap), cap)
+    }
+
+    /// Checked estimate of additional bytes [`Self::finish`] will allocate beyond
+    /// [`Self::retained_bytes`] (e.g., fused top-k window metadata and joined partner
+    /// guard keys) so callers can pre-reserve before calling `finish()`.
+    pub fn estimated_finish_bytes(&self) -> Result<u64, RefillReason> {
+        let mut extra = match &self.spec {
+            RankedStateSpec::Spatial { .. }
+            | RankedStateSpec::Vector { .. }
+            | RankedStateSpec::Text { .. } => 0u64,
+            RankedStateSpec::Fused { legs, limit, .. } => {
+                let per_entry = u64::try_from(
+                    std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
+                        .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
+                        .and_then(|n| n.checked_add(128))
+                        .ok_or(RefillReason::MemoryBound)?,
+                )
+                .map_err(|_| RefillReason::MemoryBound)?;
+                // Account for `current_window` and `current_top` slot metadata (2 * limit).
+                let slots = u64::try_from(limit.checked_mul(2).ok_or(RefillReason::MemoryBound)?)
+                    .map_err(|_| RefillReason::MemoryBound)?;
+                slots.checked_mul(per_entry).ok_or(RefillReason::MemoryBound)?
+            }
+            RankedStateSpec::Joined { left, partner } => {
+                let left_extra = match left.as_ref() {
+                    RankedStateSpec::Fused { legs, limit, .. } => {
+                        let per_entry = u64::try_from(
+                            std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
+                                .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
+                                .and_then(|n| n.checked_add(128))
+                                .ok_or(RefillReason::MemoryBound)?,
+                        )
+                        .map_err(|_| RefillReason::MemoryBound)?;
+                        let slots = u64::try_from(limit.checked_mul(2).ok_or(RefillReason::MemoryBound)?)
+                            .map_err(|_| RefillReason::MemoryBound)?;
+                        slots.checked_mul(per_entry).ok_or(RefillReason::MemoryBound)?
+                    }
+                    _ => 0u64,
+                };
+                let mut distinct_keys = BTreeSet::new();
+                for leg in &self.legs {
+                    match leg {
+                        SeedLegState::Spatial { items, .. } => {
+                            for (_, _, entry) in items {
+                                if let Some(v) = partner.left_key_column.value(&entry.row) {
+                                    distinct_keys.insert(v);
+                                }
+                            }
+                        }
+                        SeedLegState::Vector { items, .. } => {
+                            for (_, _, entry) in items {
+                                if let Some(v) = partner.left_key_column.value(&entry.row) {
+                                    distinct_keys.insert(v);
+                                }
+                            }
+                        }
+                        SeedLegState::Text { items, .. } => {
+                            for (_, _, entry) in items {
+                                if let Some(v) = partner.left_key_column.value(&entry.row) {
+                                    distinct_keys.insert(v);
+                                }
+                            }
+                        }
+                        SeedLegState::PartnerDescribe { .. } => {}
+                    }
+                }
+                let mut key_bytes = 0u64;
+                for value in &distinct_keys {
+                    let b = u64::try_from(value.held_bytes())
+                        .map_err(|_| RefillReason::MemoryBound)?
+                        .checked_add(64)
+                        .ok_or(RefillReason::MemoryBound)?;
+                    key_bytes = key_bytes.checked_add(b).ok_or(RefillReason::MemoryBound)?;
+                }
+                left_extra.checked_add(key_bytes).ok_or(RefillReason::MemoryBound)?
+            }
+        };
+        extra = extra.checked_add(64).ok_or(RefillReason::MemoryBound)?;
+        Ok(extra)
+    }
+
     /// Return the next native RTDB read required at the held cut, or [`RankedSeedStep::Ready`].
     pub fn next_step(&self) -> RankedSeedStep {
         for (leg_index, leg) in self.legs.iter().enumerate() {
@@ -618,8 +764,8 @@ impl RankedSeedSession {
         leg_index: usize,
         described: &Described,
     ) -> Result<(), RefillReason> {
-        let Some(SeedLegState::PartnerDescribe { partner, version, done }) =
-            self.legs.get_mut(leg_index)
+        let Some(SeedLegState::PartnerDescribe { partner, done, .. }) =
+            self.legs.get(leg_index)
         else {
             self.clear();
             return Err(RefillReason::InvalidSeed);
@@ -635,14 +781,31 @@ impl RankedSeedSession {
             self.clear();
             return Err(RefillReason::IndexVersionChanged);
         }
-        let identity = partner_schema_identity(described, partner.right_index.as_deref())
-            .ok_or(RefillReason::IndexVersionChanged)?;
+        let Some(identity) = partner_schema_identity(described, partner.right_index.as_deref()) else {
+            self.clear();
+            return Err(RefillReason::IndexVersionChanged);
+        };
+        let meta_bytes = u64::try_from(std::mem::size_of::<RankedIndexVersion>())
+            .map_err(|_| RefillReason::MemoryBound)?;
+        let next_retained = match admit_bytes(self.retained_bytes, meta_bytes, self.max_bytes) {
+            Ok(next) => next,
+            Err(reason) => {
+                self.clear();
+                return Err(reason);
+            }
+        };
+        let Some(SeedLegState::PartnerDescribe { version, done, .. }) =
+            self.legs.get_mut(leg_index)
+        else {
+            unreachable!("validated PartnerDescribe leg above");
+        };
         *version = Some(RankedIndexVersion {
             table_generation: 0,
             projection_identity: identity,
             router_generation: None,
         });
         *done = true;
+        self.retained_bytes = next_retained;
         Ok(())
     }
 
@@ -3575,5 +3738,55 @@ mod tests {
             Err(RefillReason::IndexVersionChanged),
         );
         assert_eq!(drift_sess.retained_bytes(), 0);
+    }
+
+    #[test]
+    fn ranked_seed_session_bounds_initial_tranches_and_clears_on_live_tighten() {
+        let p = pred("docs", &[b"p1"]);
+        let spec = RankedStateSpec::Vector {
+            leg: VectorLegSpec {
+                predicate: p.clone(),
+                index: "vec".into(),
+                column: "emb".into(),
+                query_vector: vec![F32(1.0), F32(0.0)],
+                within: None,
+                tracks_counters: true,
+            },
+            limit: 4,
+            lookahead: 2,
+            projection: RankedProjection::all(),
+        };
+        // Large account (64 MiB) must still suggest a modest 64 KiB initial tranche rather than reserving 64 MiB.
+        let mut sess = RankedSeedSession::new(spec, 64 * 1024 * 1024).unwrap();
+        assert_eq!(sess.suggested_page_bytes(0, 64 * 1024 * 1024), INITIAL_SEED_PAGE_BYTES);
+
+        let a = vector_row(b"p1", b"a", [1.0, 0.0]);
+        sess.ingest_ranked_page(
+            0,
+            RankedPage {
+                rows: vec![((a, origin(1)), F64(0.0))],
+                resume: Some(cursor_at(F64(0.0), b"a", b"p1")),
+                footprint: ReadFootprint::from(&p),
+                meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            },
+            Some(VectorServed {
+                mode: Nearness::Exact,
+                exact: true,
+                bound: F64(2.0),
+                examined: 1,
+                beyond: 0,
+            }),
+        )
+        .unwrap();
+        let retained = sess.retained_bytes();
+        assert!(retained > 0);
+        // Tightening above current retained succeeds and caps subsequent suggestions.
+        sess.tighten_max_bytes(retained + 4096).unwrap();
+        assert_eq!(sess.max_bytes(), retained + 4096);
+        assert!(sess.suggested_page_bytes(0, 64 * 1024 * 1024) <= 4096);
+
+        // Tightening below already-retained bytes clears all buffered rows immediately.
+        assert_eq!(sess.tighten_max_bytes(retained - 1), Err(RefillReason::MemoryBound));
+        assert_eq!(sess.retained_bytes(), 0);
     }
 }

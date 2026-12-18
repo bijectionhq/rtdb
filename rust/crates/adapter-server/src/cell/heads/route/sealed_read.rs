@@ -35,7 +35,9 @@ impl BoundHeads {
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
         let page = async {
-            let mut read = AdapterRows::read_typed_columnar(sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.work.clone()).await.map_err(|error| {
+            let mut read = AdapterRows::read_typed_columnar_bounded(
+                sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.max_page_bytes, request.work.clone(),
+            ).await.map_err(|error| {
                 if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
                     Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
                 } else {

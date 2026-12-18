@@ -9,14 +9,159 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::{
-    filter::Predicate,
+    errors::read_page_bytes_exceeded,
+    filter::{Keyset, Predicate},
     maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
-    model::{F64, MAX_ANSWER_ROWS, Row, TableName},
-    read::Admission,
+    model::{ColumnDef, F64, IndexDef, MAX_ANSWER_ROWS, Row, TableName},
+    read::{Admission, Described, DescribedStage},
 };
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub(super) const MAX_RANKED_HITS: usize = 128;
+
+/// Fixed per-hit structural overhead accounted on materialized ranked and row pages.
+pub const RANKED_HIT_OVERHEAD_BYTES: u64 = 192;
+
+/// Checked byte estimate for one projected hit on a materialized output page.
+pub fn checked_projected_hit_bytes(row: &Row, project: &Projection) -> Option<u64> {
+    u64::try_from(project.held_bytes(row))
+        .ok()?
+        .checked_add(RANKED_HIT_OVERHEAD_BYTES)
+}
+
+/// Checked byte estimate for one already-projected row on a materialized output page.
+pub fn checked_row_page_bytes(row: &Row) -> Option<u64> {
+    u64::try_from(row.held_bytes())
+        .ok()?
+        .checked_add(RANKED_HIT_OVERHEAD_BYTES)
+}
+
+/// Checked byte estimate for a [`RankedPosition`] (without copying any row payload).
+pub fn checked_ranked_position_bytes(position: &RankedPosition) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<RankedPosition>()).ok()?;
+    total = total.checked_add(u64::try_from(position.id.len()).ok()?)?;
+    total = total.checked_add(u64::try_from(position.place.len()).ok()?)?;
+    if let Some(table) = &position.table {
+        total = total.checked_add(u64::try_from(table.schema.len()).ok()?)?;
+        total = total.checked_add(u64::try_from(table.name.len()).ok()?)?;
+    }
+    Some(total)
+}
+
+fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u64> {
+    let header = u64::try_from(size_of::<RankedCursor>()).ok()?;
+    let pos_heap = u64::try_from(position.id.len()).ok()?
+        .checked_add(u64::try_from(position.place.len()).ok()?)?
+        .checked_add(
+            position.table.as_ref().map_or(Some(0u64), |table| {
+                u64::try_from(table.schema.len())
+                    .ok()?
+                    .checked_add(u64::try_from(table.name.len()).ok()?)
+            })?,
+        )?;
+    header.checked_add(pos_heap)
+}
+
+/// Checked byte estimate for a [`RankedCursor`] carried on a materialized page.
+pub fn checked_ranked_cursor_bytes(cursor: &RankedCursor) -> Option<u64> {
+    checked_cursor_bytes_for_position(&cursor.position)
+}
+
+/// Checked byte estimate for a [`ReadFootprint`] carried on a materialized page.
+pub fn checked_footprint_bytes<D>(footprint: &ReadFootprint<D>) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<ReadFootprint<D>>()).ok()?;
+    total = total.checked_add(u64::try_from(footprint.table.schema.len()).ok()?)?;
+    total = total.checked_add(u64::try_from(footprint.table.name.len()).ok()?)?;
+    for place in &footprint.places {
+        total = total
+            .checked_add(u64::try_from(place.len()).ok()?)?
+            .checked_add(24)?;
+    }
+    for family in &footprint.families {
+        total = total
+            .checked_add(u64::try_from(family.len()).ok()?)?
+            .checked_add(24)?;
+    }
+    if footprint.derived.is_some() {
+        total = total.checked_add(256)?;
+    }
+    Some(total)
+}
+
+/// Checked byte estimate for [`RankedPageMeta`] (including optional [`TextServed`] statistics).
+pub fn checked_ranked_page_meta_bytes(meta: &RankedPageMeta) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<RankedPageMeta>()).ok()?;
+    if let Some(text) = &meta.text_served {
+        let freq_bytes = u64::try_from(text.statistics.frequencies.len())
+            .ok()?
+            .checked_mul(u64::try_from(size_of::<i128>()).ok()?)?;
+        total = total.checked_add(freq_bytes)?;
+    }
+    Some(total)
+}
+
+/// Checked byte estimate for a keyset continuation cursor on row pages.
+pub fn checked_keyset_bytes(keyset: &Keyset) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<Keyset>()).ok()?;
+    for value in &keyset.0 {
+        total = total.checked_add(u64::try_from(value.held_bytes()).ok()?)?;
+    }
+    Some(total)
+}
+
+/// Checked byte estimate for a materialized [`Described`] schema answer.
+pub fn checked_described_bytes(described: &Described) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<Described>()).ok()?;
+    total = total.checked_add(u64::try_from(described.def.table.schema.len()).ok()?)?;
+    total = total.checked_add(u64::try_from(described.def.table.name.len()).ok()?)?;
+    for col in &described.def.columns {
+        total = total
+            .checked_add(u64::try_from(size_of::<ColumnDef>()).ok()?)?
+            .checked_add(u64::try_from(col.name.len()).ok()?)?;
+        if let Some(backfill) = &col.backfill {
+            total = total.checked_add(u64::try_from(backfill.held_bytes()).ok()?)?;
+        }
+    }
+    for idx in &described.def.indexes {
+        total = total
+            .checked_add(u64::try_from(size_of::<IndexDef>()).ok()?)?
+            .checked_add(u64::try_from(idx.name.len()).ok()?)?
+            .checked_add(64)?;
+    }
+    for field in &described.uncovered_fields {
+        total = total
+            .checked_add(u64::try_from(size_of::<String>()).ok()?)?
+            .checked_add(u64::try_from(field.len()).ok()?)?
+            .checked_add(24)?;
+    }
+    for name in described.added.keys() {
+        total = total
+            .checked_add(u64::try_from(size_of::<String>()).ok()?)?
+            .checked_add(u64::try_from(name.len()).ok()?)?
+            .checked_add(32)?;
+    }
+    for stage in &described.staged {
+        total = total
+            .checked_add(u64::try_from(size_of::<DescribedStage>()).ok()?)?
+            .checked_add(u64::try_from(stage.name.len()).ok()?)?
+            .checked_add(u64::try_from(stage.owner.len()).ok()?)?;
+        if let Some(code) = &stage.stall_code {
+            total = total.checked_add(u64::try_from(code.len()).ok()?)?;
+        }
+    }
+    Some(total)
+}
+
+fn checked_cursor_overhead_for_row(table: Option<&TableName>, row: &Row) -> Option<u64> {
+    let mut total = u64::try_from(size_of::<RankedCursor>()).ok()?;
+    total = total.checked_add(u64::try_from(row.id.len()).ok()?)?;
+    total = total.checked_add(u64::try_from(row.place.len()).ok()?)?;
+    if let Some(table) = table {
+        total = total.checked_add(u64::try_from(table.schema.len()).ok()?)?;
+        total = total.checked_add(u64::try_from(table.name.len()).ok()?)?;
+    }
+    Some(total)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RankedPosition {
@@ -183,8 +328,10 @@ impl RankOrder {
 }
 
 struct Scored<R> {
-    /// What this hit charged, returned when a better one evicts it.
+    /// What this hit charged to the scan `Admission` budget, returned when evicted.
     bytes: u64,
+    /// Checked byte size of this projected hit on the materialized output page.
+    page_bytes: u64,
     order: RankOrder,
     position: RankedPosition,
     row: R,
@@ -219,6 +366,13 @@ pub struct RankedWindow<'q, R> {
     limit: usize,
     footprint: ReadFootprint,
     best: BinaryHeap<Scored<(Row, R)>>,
+    /// Optional caller output-page byte ceiling (never clamps internal corpus scan budget).
+    max_page_bytes: Option<u64>,
+    /// Sum of `page_bytes` across all hits currently held in `best`.
+    kept_page_bytes: u64,
+    /// Best-ranked candidate evicted or rejected due to `max_page_bytes`.
+    /// No candidate ranking at or after `byte_cutoff` can belong to the maximal fitting prefix.
+    byte_cutoff: Option<RankedPosition>,
 }
 
 enum After<'q> {
@@ -277,7 +431,18 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             order, cut, generation, ranking, after, project,
             limit: if limit == 0 { most } else { (limit as usize).min(most) },
             footprint, best: BinaryHeap::new(),
+            max_page_bytes: None,
+            kept_page_bytes: 0,
+            byte_cutoff: None,
         }
+    }
+
+    /// Bound the materialized output page (kept hits plus cursor, footprint, and metadata)
+    /// to at most `max_page_bytes`, returning a valid byte-bounded prefix or refusing
+    /// `READ_PAGE_BYTES` before copying an indivisible oversized hit.
+    pub(crate) fn with_max_page_bytes(mut self, max_page_bytes: Option<u64>) -> Self {
+        self.max_page_bytes = max_page_bytes;
+        self
     }
 
     pub(super) fn page_size(&self) -> usize { self.limit }
@@ -289,9 +454,14 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             && !self.beyond_page(score, id, place)
     }
 
-    /// Whether this and every later posting in rank order are past the lookahead.
+    /// Whether this and every later posting in rank order are past the lookahead or byte cutoff.
     pub fn beyond_page(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
         let score = score.into();
+        if let Some(cutoff) = &self.byte_cutoff
+            && self.order.compare_prefix(score, None, id, place, cutoff).is_gt()
+        {
+            return true;
+        }
         self.best.len() > self.limit && self.best.peek().is_some_and(|worst| {
             self.order.compare_prefix(score, None, id, place, &worst.position).is_gt()
         })
@@ -308,44 +478,147 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     ) -> Result<()> {
         let score = score.into();
         if !self.reaches(None, row, score, version) { return Ok(()); }
+        let page_bytes = checked_projected_hit_bytes(row, self.project).unwrap_or(u64::MAX);
+        if let Some(max_bytes) = self.max_page_bytes {
+            let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
+            let cursor_bytes = checked_cursor_overhead_for_row(None, row).unwrap_or(u64::MAX);
+            let row_cap = max_bytes
+                .checked_sub(footprint_bytes)
+                .and_then(|rem| rem.checked_sub(cursor_bytes));
+            if row_cap.is_none_or(|cap| page_bytes > cap) {
+                // Record only the lightweight position without copying the oversized row payload.
+                let position = self.position(None, row, score, version);
+                self.record_byte_cutoff(position, Some(budget));
+                return Ok(());
+            }
+        }
         // The heap at most triples its slots while it grows.
         let bytes = (3 * size_of::<Scored<(Row, R)>>()).saturating_add(row.id.len()).saturating_add(row.place.len())
             .saturating_add(self.project.held_bytes(row)) as u64;
         budget.charge(bytes)?;
         let position = self.position(None, row, score, version);
-        if let Some(evicted) = self.keep(Scored { bytes, order: self.order, position, row: (self.project.copy(row), extra.clone()) }) {
+        if let Some(evicted) = self.keep(Scored { bytes, page_bytes, order: self.order, position, row: (self.project.copy(row), extra.clone()) }) {
             budget.release(evicted.bytes);
+            self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
         }
+        self.kept_page_bytes = self.kept_page_bytes.saturating_add(page_bytes);
+        self.enforce_byte_cap(Some(budget));
         Ok(())
     }
 
-    /// Moves an image the fusion already holds into the page, so nothing is charged.
+    /// Moves an image the fusion already holds into the page, so nothing is charged to scan `Admission`.
     pub(super) fn add_fused(&mut self, table: &TableName, row: Row, extra: R, score: F64) {
         let version = (Version(0), 0);
         if !self.reaches(Some(table), &row, score.into(), version) { return; }
+        let page_bytes = checked_projected_hit_bytes(&row, self.project).unwrap_or(u64::MAX);
+        if let Some(max_bytes) = self.max_page_bytes {
+            let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
+            let cursor_bytes = checked_cursor_overhead_for_row(Some(table), &row).unwrap_or(u64::MAX);
+            let row_cap = max_bytes
+                .checked_sub(footprint_bytes)
+                .and_then(|rem| rem.checked_sub(cursor_bytes));
+            if row_cap.is_none_or(|cap| page_bytes > cap) {
+                let position = self.position(Some(table), &row, score.into(), version);
+                self.record_byte_cutoff::<crate::workspace::Workspace>(position, None);
+                return;
+            }
+        }
         let position = self.position(Some(table), &row, score.into(), version);
-        self.keep(Scored { bytes: 0, order: self.order, position, row: (self.project.apply(row), extra) });
+        if let Some(evicted) = self.keep(Scored { bytes: 0, page_bytes, order: self.order, position, row: (self.project.apply(row), extra) }) {
+            self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
+        }
+        self.kept_page_bytes = self.kept_page_bytes.saturating_add(page_bytes);
+        self.enforce_byte_cap::<crate::workspace::Workspace>(None);
+    }
+
+    fn compare_positions(&self, left: &RankedPosition, right: &RankedPosition) -> Ordering {
+        self.order.compare_position(
+            left.rank(), left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
+        )
+    }
+
+    fn record_byte_cutoff<A: Admission>(&mut self, candidate: RankedPosition, mut budget: Option<&mut A>) {
+        let tighter = self.byte_cutoff.as_ref()
+            .is_none_or(|existing| self.compare_positions(&candidate, existing).is_lt());
+        if tighter {
+            self.byte_cutoff = Some(candidate);
+        }
+        if let Some(cutoff) = self.byte_cutoff.clone() {
+            while let Some(worst) = self.best.peek() {
+                if self.compare_positions(&worst.position, &cutoff).is_lt() {
+                    break;
+                }
+                let popped = self.best.pop().expect("peeked element exists");
+                self.kept_page_bytes = self.kept_page_bytes.saturating_sub(popped.page_bytes);
+                if let Some(budget) = budget.as_deref_mut() {
+                    budget.release(popped.bytes);
+                }
+            }
+        }
+    }
+
+    fn enforce_byte_cap<A: Admission>(&mut self, mut budget: Option<&mut A>) {
+        let Some(max_bytes) = self.max_page_bytes else { return };
+        let footprint_bytes = checked_footprint_bytes(&self.footprint).unwrap_or(u64::MAX);
+        loop {
+            if self.best.is_empty() {
+                break;
+            }
+            let page_only_bytes = if self.best.len() > self.limit {
+                // Exclude the count-lookahead hit when checking whether the page hits fit.
+                let lookahead = self.best.peek().expect("full page has lookahead");
+                self.kept_page_bytes.saturating_sub(lookahead.page_bytes)
+            } else {
+                self.kept_page_bytes
+            };
+            let cursor_bytes = self.best.peek()
+                .and_then(|worst| checked_cursor_bytes_for_position(&worst.position))
+                .unwrap_or(u64::MAX);
+            let needed = footprint_bytes
+                .saturating_add(cursor_bytes)
+                .saturating_add(page_only_bytes);
+            if needed <= max_bytes {
+                break;
+            }
+            let evicted = self.best.pop().expect("non-empty heap");
+            self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
+            if let Some(budget) = budget.as_deref_mut() {
+                budget.release(evicted.bytes);
+            }
+            let tighter = self.byte_cutoff.as_ref()
+                .is_none_or(|existing| self.compare_positions(&evicted.position, existing).is_lt());
+            if tighter {
+                self.byte_cutoff = Some(evicted.position);
+            }
+        }
     }
 
     fn position(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> RankedPosition {
         RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from }
     }
 
-    /// Whether the row ranks after the cursor and within the page and its lookahead.
+    /// Whether the row ranks after the cursor and within the page, its lookahead, and any byte cutoff.
     fn reaches(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> bool {
         let compare = |position: &RankedPosition| self.order.compare_position(
             score, table, (&row.id, &row.place), (version, ordinal, row.valid.from), position,
         );
-        self.after.as_ref().is_none_or(|after| {
+        if self.after.as_ref().is_some_and(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
                 After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),
                 After::Slice(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position)
                     .then_with(|| row.valid.from.cmp(&position.valid_from)),
             };
-            order.is_gt()
-        })
-            && (self.best.len() <= self.limit || self.best.peek().is_none_or(|worst| compare(&worst.position).is_lt()))
+            !order.is_gt()
+        }) {
+            return false;
+        }
+        if let Some(cutoff) = &self.byte_cutoff
+            && !compare(cutoff).is_lt()
+        {
+            return false;
+        }
+        self.best.len() <= self.limit || self.best.peek().is_none_or(|worst| compare(&worst.position).is_lt())
     }
 
     /// Adds a hit that [`Self::reaches`] the page, and returns the one it evicts from a full page.
@@ -359,7 +632,18 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// The rank of the lookahead: a candidate with a strictly worse one can change neither the page nor whether it resumes.
     pub(super) fn lookahead(&self) -> Option<Rank> {
-        (self.best.len() > self.limit).then(|| self.best.peek().expect("a full page has a lookahead").position.rank())
+        let count_lookahead = (self.best.len() > self.limit)
+            .then(|| self.best.peek().expect("a full page has a lookahead").position.rank());
+        let byte_lookahead = self.byte_cutoff.as_ref().map(RankedPosition::rank);
+        match (count_lookahead, byte_lookahead) {
+            (Some(a), Some(b)) => Some(match self.order {
+                RankOrder::Ascending | RankOrder::Spatial => a.min(b),
+                RankOrder::Descending | RankOrder::Fused => a.max(b),
+            }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     }
 
     pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {
@@ -378,36 +662,111 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     pub(super) fn required_hits(&self, recall: f64) -> usize { (recall * self.limit as f64).ceil() as usize }
 
-    /// The page of a read that inspected every posting ranked up to `cut` and none after it. Hits after the cut,
-    /// staged ones included, wait for the next page, which resumes at the cut unless this page fills before it.
-    pub fn finish_cut(self, cut: Option<RankedPosition>) -> RankedPage<(Row, R)> {
-        let Some(cut) = cut else { return self.finish() };
+    /// Finalizes a page under `max_page_bytes`, attaching finalized footprint and side metadata
+    /// so every returned byte (rows, cursor, footprint, metadata, and `extra_side_bytes`) is
+    /// strictly bounded by `max_page_bytes`.
+    pub(crate) fn finish_bounded(
+        self,
+        cut: Option<RankedPosition>,
+        footprint: Option<ReadFootprint>,
+        meta: Option<RankedPageMeta>,
+        extra_side_bytes: u64,
+    ) -> Result<RankedPage<(Row, R)>> {
         let order = self.order;
-        let mut best: Vec<_> = self.best.into_sorted_vec().into_iter().filter(|scored| {
-            let position = &scored.position;
-            !order.compare_position(
-                position.rank(), position.table.as_ref(), (&position.id, &position.place),
-                (position.version, position.ordinal, position.valid_from), &cut,
-            ).is_gt()
-        }).collect();
-        let position = if best.len() > self.limit {
-            best.truncate(self.limit);
-            best.last().expect("a nonempty page").position.clone()
-        } else {
-            cut
-        };
-        RankedPage {
-            rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(),
-            resume: Some(RankedCursor { cut: self.cut, generation: self.generation, ranking: self.ranking, position }),
-            footprint: self.footprint,
-            meta: None,
-        }
-    }
-
-    pub fn finish(self) -> RankedPage<(Row, R)> {
+        let max_page_bytes = self.max_page_bytes;
+        let final_footprint = footprint.unwrap_or(self.footprint);
         let mut best = self.best.into_sorted_vec();
-        let resume = if best.len() > self.limit {
-            best.pop();
+        let mut byte_truncated = self.byte_cutoff.is_some();
+
+        if let Some(ref cut_pos) = cut {
+            best.retain(|scored| {
+                let position = &scored.position;
+                !order.compare_position(
+                    position.rank(), position.table.as_ref(), (&position.id, &position.place),
+                    (position.version, position.ordinal, position.valid_from), cut_pos,
+                ).is_gt()
+            });
+            if let Some(ref cutoff) = self.byte_cutoff {
+                let cutoff_after_cut = order.compare_position(
+                    cutoff.rank(), cutoff.table.as_ref(), (&cutoff.id, &cutoff.place),
+                    (cutoff.version, cutoff.ordinal, cutoff.valid_from), cut_pos,
+                ).is_gt();
+                if cutoff_after_cut {
+                    byte_truncated = false;
+                }
+            }
+        }
+
+        let mut has_more = best.len() > self.limit || byte_truncated;
+        if best.len() > self.limit {
+            best.truncate(self.limit);
+        }
+
+        if let Some(max_bytes) = max_page_bytes {
+            let footprint_bytes = checked_footprint_bytes(&final_footprint)
+                .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?;
+            let meta_bytes = match &meta {
+                Some(meta) => checked_ranked_page_meta_bytes(meta)
+                    .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?,
+                None => 0,
+            };
+            let fixed_side = footprint_bytes
+                .checked_add(meta_bytes)
+                .and_then(|n| n.checked_add(extra_side_bytes))
+                .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?;
+
+            if best.is_empty() {
+                if byte_truncated {
+                    return Err(read_page_bytes_exceeded(max_bytes));
+                }
+                let cut_cursor_bytes = match &cut {
+                    Some(pos) => checked_cursor_bytes_for_position(pos)
+                        .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?,
+                    None => 0,
+                };
+                let total = fixed_side
+                    .checked_add(cut_cursor_bytes)
+                    .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?;
+                if total > max_bytes {
+                    return Err(read_page_bytes_exceeded(max_bytes));
+                }
+            } else {
+                let mut rows_bytes: u64 = 0;
+                for scored in &best {
+                    rows_bytes = rows_bytes
+                        .checked_add(scored.page_bytes)
+                        .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?;
+                }
+                loop {
+                    let cursor_bytes = if has_more || cut.is_some() {
+                        let pos = if has_more {
+                            &best.last().expect("non-empty page").position
+                        } else {
+                            cut.as_ref().expect("checked is_some")
+                        };
+                        checked_cursor_bytes_for_position(pos)
+                            .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?
+                    } else {
+                        0
+                    };
+                    let total = fixed_side
+                        .checked_add(cursor_bytes)
+                        .and_then(|n| n.checked_add(rows_bytes))
+                        .ok_or_else(|| read_page_bytes_exceeded(max_bytes))?;
+                    if total <= max_bytes {
+                        break;
+                    }
+                    let dropped = best.pop().expect("non-empty page");
+                    rows_bytes = rows_bytes.saturating_sub(dropped.page_bytes);
+                    has_more = true;
+                    if best.is_empty() {
+                        return Err(read_page_bytes_exceeded(max_bytes));
+                    }
+                }
+            }
+        }
+
+        let resume = if has_more {
             Some(RankedCursor {
                 cut: self.cut,
                 generation: self.generation,
@@ -415,14 +774,32 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
                 position: best.last().expect("a nonempty page").position.clone(),
             })
         } else {
-            None
+            cut.map(|position| RankedCursor {
+                cut: self.cut,
+                generation: self.generation,
+                ranking: self.ranking,
+                position,
+            })
         };
-        RankedPage {
+
+        Ok(RankedPage {
             rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(),
             resume,
-            footprint: self.footprint,
-            meta: None,
-        }
+            footprint: final_footprint,
+            meta,
+        })
+    }
+
+    /// The page of a read that inspected every posting ranked up to `cut` and none after it. Hits after the cut,
+    /// staged ones included, wait for the next page, which resumes at the cut unless this page fills before it.
+    pub fn finish_cut(self, cut: Option<RankedPosition>) -> RankedPage<(Row, R)> {
+        self.finish_bounded(cut, None, None, 0)
+            .expect("unbounded ranked window finish never fails")
+    }
+
+    pub fn finish(self) -> RankedPage<(Row, R)> {
+        self.finish_bounded(None, None, None, 0)
+            .expect("unbounded ranked window finish never fails")
     }
 }
 
@@ -771,5 +1148,106 @@ mod tests {
         assert_eq!(check(cursor.cut, [8; 32], RANKING), stale);
         assert_eq!(check(Cut::new([2; 16], 5), GENERATION, RANKING), invalid);
         assert_eq!(check(cursor.cut, GENERATION, [10; 32]), invalid);
+    }
+
+    #[test]
+    fn a_ranked_window_rejects_an_indivisible_oversized_first_hit_before_copying_it() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let mut huge = row("p", "rank1", 0);
+        huge.columns = [("body".to_string(), Value::Utf8("x".repeat(128 << 10)))].into();
+        let mut tiny = row("p", "rank2", 0);
+        tiny.columns = [("body".to_string(), Value::Utf8("small".into()))].into();
+
+        // Even if the smaller rank-2 row arrives first, rank-1 (oversized) must NOT be skipped,
+        // and the oversized row payload is never copied into the scan Workspace budget.
+        let cap = 16 << 10;
+        let mut state = Workspace::default();
+        let mut window = RankedWindow::<()>::new(
+            RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 8, footprint.clone(),
+        ).unwrap().with_max_page_bytes(Some(cap));
+        window.add(&tiny, &(), F64(2.0), &mut state).unwrap();
+        let peak_after_tiny = state.peak();
+        window.add(&huge, &(), F64(1.0), &mut state).unwrap();
+        assert_eq!(state.charged(), 0, "evicting worse rank-2 after rank-1 cutoff releases all scan charges");
+        assert_eq!(state.peak(), peak_after_tiny, "oversized rank-1 is rejected pre-copy with zero extra peak allocation");
+        let err = window.finish_bounded(None, None, None, 0).unwrap_err();
+        assert_eq!(err.code, crate::errors::READ_PAGE_BYTES);
+        assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(cap));
+    }
+
+    #[test]
+    fn a_ranked_window_under_max_page_bytes_returns_a_bounded_prefix_and_resumes_exactly() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        // Feed 10 rows in scrambled order over a large corpus; each row is ~4 KiB.
+        let rows: Vec<_> = (0..10u32).map(|n| {
+            let mut r = row("p", &format!("doc-{n:02}"), 0);
+            r.columns = [("body".to_string(), Value::Utf8("a".repeat(4096)))].into();
+            (r, F64(f64::from(n)))
+        }).collect();
+        let scrambled = [7, 2, 9, 0, 5, 1, 8, 3, 6, 4];
+        // Budget allows ~2 rows plus cursor/footprint (~11 KiB).
+        let cap = 11 * 1024;
+        let mut collected = Vec::new();
+        let mut after: Option<RankedCursor> = None;
+        let mut pages = 0usize;
+        loop {
+            pages += 1;
+            let mut state = Workspace::default();
+            let mut window = RankedWindow::<()>::new(
+                RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, after.as_ref(), &project, 128, footprint.clone(),
+            ).unwrap().with_max_page_bytes(Some(cap));
+            for &idx in &scrambled {
+                let (r, score) = &rows[idx];
+                window.add(r, &(), *score, &mut state).unwrap();
+            }
+            let page = window.finish_bounded(None, None, None, 0).unwrap();
+            assert!(!page.rows.is_empty());
+            assert!(page.rows.len() <= 2);
+            for ((r, ()), score) in page.rows {
+                collected.push((r.id, score));
+            }
+            match page.resume {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+        }
+        assert!(pages >= 5, "small max_page_bytes must split into multiple byte-bounded pages");
+        let expected: Vec<_> = rows.iter().map(|(r, s)| (r.id.clone(), *s)).collect();
+        assert_eq!(collected, expected, "byte-bounded pagination must preserve exact rank order with zero gaps or duplicates");
+    }
+
+    #[test]
+    fn a_ranked_window_accounts_for_side_metadata_in_max_page_bytes() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let meta = RankedPageMeta {
+            index_version: RankedIndexVersion { table_generation: 1, projection_identity: [2; 32], router_generation: None },
+            text_served: Some(TextServed {
+                statistics: TextStatistics { documents: 100, length: 5000, frequencies: vec![10; 256] },
+                mode: TextCorpusMode::Exact,
+            }),
+        };
+        let meta_bytes = checked_ranked_page_meta_bytes(&meta).unwrap();
+        let fp_bytes = checked_footprint_bytes(&footprint).unwrap();
+        // A ceiling smaller than side metadata + one row must refuse READ_PAGE_BYTES cleanly.
+        let tight_cap = meta_bytes + fp_bytes;
+        let mut window = RankedWindow::<()>::new(
+            RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 8, footprint.clone(),
+        ).unwrap().with_max_page_bytes(Some(tight_cap));
+        window.add(&row("p", "d1", 0), &(), F64(5.0), &mut Workspace::unlimited()).unwrap();
+        let err = window.finish_bounded(None, Some(footprint), Some(meta), 0).unwrap_err();
+        assert_eq!(err.code, crate::errors::READ_PAGE_BYTES);
+        assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(tight_cap));
     }
 }

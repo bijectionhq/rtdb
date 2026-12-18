@@ -1,7 +1,6 @@
 //! Anomalies raised by the typed table engine.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
-use rtdb_value::error::{BusyKind, ConflictKind};
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind};
 
 pub const ORDERED_SUMMARY: Code = Code::new(
     "rtdb.adapter/ordered-summary",
@@ -25,3 +24,17 @@ pub const FENCE_REBUILD_UNKNOWN: Code = Code::new("rtdb/fence-rebuild-unknown", 
 pub const FENCE_REBUILD_CONFLICT: Code = Code::new("rtdb/fence-rebuild-conflict", Kind::Conflict(ConflictKind::FenceRebuildConflict));
 
 pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));
+pub const READ_PAGE_BYTES: Code = Code::new(
+    "rtdb.typed/read-page-bytes",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)),
+);
+
+/// Disclosure-safe refusal when a single indivisible hit or page metadata exceeds the
+/// caller's requested `max_page_bytes` ceiling. Reports only the caller's own ceiling.
+pub fn read_page_bytes_exceeded(limit: u64) -> Anomaly {
+    Anomaly::from_code(
+        READ_PAGE_BYTES,
+        "The read page exceeds the caller's max_page_bytes ceiling",
+    )
+    .with_context("max-page-bytes", limit.into())
+}

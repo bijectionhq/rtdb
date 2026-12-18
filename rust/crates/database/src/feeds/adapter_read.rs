@@ -97,7 +97,7 @@ pub struct IndexCoverageStats {
     pub plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>>,
 }
 
-/// Read options controlling audit-proof enforcement and covering/late-materialization execution.
+/// Read options controlling audit-proof enforcement, page byte ceilings, and covering/late-materialization execution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypedReadOptions {
     /// When `true`, forces base-table materialization so keyless audit proofs have full row images.
@@ -106,6 +106,9 @@ pub struct TypedReadOptions {
     pub record_answers: bool,
     /// Whether to populate zero-copy columnar Arrow batches.
     pub prefer_columnar: bool,
+    /// Optional caller ceiling on each materialized output page (rows plus side metadata).
+    /// Does not clamp internal corpus index scanning.
+    pub max_page_bytes: Option<u64>,
 }
 
 impl AdapterRows {
@@ -122,6 +125,26 @@ impl AdapterRows {
         record_answers: bool, work: impl Into<read::ReadReport>,
     ) -> Result<Self> {
         read_typed_columnar(head, storage, queries, at, scope, record_answers, work).await
+    }
+
+    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_typed_columnar_bounded(
+        head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
+        record_answers: bool, max_page_bytes: Option<u64>, work: impl Into<read::ReadReport>,
+    ) -> Result<Self> {
+        let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
+        let register = match at {
+            Some(position) => head.census_register_at(position).clone(),
+            None => head.census_register().clone(),
+        };
+        let options = TypedReadOptions {
+            record_answers,
+            prefer_columnar: true,
+            max_page_bytes,
+            ..Default::default()
+        };
+        read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
     }
 
     pub(crate) fn canonical_typed_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
@@ -389,7 +412,10 @@ async fn read_typed_at_mode_inner(
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
-    let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof } = options;
+    let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof, max_page_bytes } = options;
+    if max_page_bytes == Some(0) {
+        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "max_page_bytes must be positive"));
+    }
     for query in queries {
         if query.is_strict_scan() {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan requires the certified Data Read path"));
@@ -459,9 +485,11 @@ async fn read_typed_at_mode_inner(
     let (mut result, merged_work) = if redemption.is_some() {
         source.populate_table_zone_maps(queries, &definitions);
         #[allow(unused_mut)]
-        let mut result = read::TypedPages::plan(queries).evaluate(
-            &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
-        ).await?;
+        let mut result = read::TypedPages::plan(queries)
+            .with_max_page_bytes(max_page_bytes)
+            .evaluate(
+                &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
+            ).await?;
         let w = result.work.clone();
         (result, w)
     } else {
@@ -472,7 +500,8 @@ async fn read_typed_at_mode_inner(
         let fast_loop: Result<()> = async {
         for (index, query) in queries.iter().enumerate() {
             let mut handled = false;
-            if let Some(defined) = definitions.get(&query.predicate.table)
+            if max_page_bytes.is_none()
+                && let Some(defined) = definitions.get(&query.predicate.table)
                 && !query.is_describe()
                 && query.check(&defined.def).is_ok()
                 && query.predicate.families.is_empty()
@@ -709,9 +738,11 @@ async fn read_typed_at_mode_inner(
         } else {
             source.populate_table_zone_maps(&fallback_queries, &definitions);
             let fb_report = read::ReadReport::from(work.enabled());
-            match read::TypedPages::plan(&fallback_queries).evaluate(
-                &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, &fb_report,
-            ).await {
+            match read::TypedPages::plan(&fallback_queries)
+                .with_max_page_bytes(max_page_bytes)
+                .evaluate(
+                    &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, &fb_report,
+                ).await {
                 Ok(result) => result,
                 Err(error) => {
                     record_partial_adapter_work(work, queries.len(), &fast_results, &fallback_indices, &fb_report.refused());
@@ -6712,7 +6743,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -6730,7 +6761,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -6757,7 +6788,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_ge_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -6848,7 +6879,7 @@ mod covering_scan_tests {
                 std::slice::from_ref(&proj_q),
                 None,
                 &ReaderScope::Unrestricted,
-                TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true },
+                TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true, max_page_bytes: None },
                 ReadReport::default(),
             )
             .await
@@ -6868,7 +6899,7 @@ mod covering_scan_tests {
                 std::slice::from_ref(&proj_q),
                 None,
                 &ReaderScope::Unrestricted,
-                TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: true },
+                TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: true, max_page_bytes: None },
                 ReadReport::default(),
             )
             .await
@@ -6949,7 +6980,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -7003,7 +7034,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&residual_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -7060,7 +7091,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&staged_count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -7102,7 +7133,7 @@ mod covering_scan_tests {
                     let query = rows_at(ValidSelect::At(at), columns, limit);
                     let (answer, stats) = AdapterRows::read_typed_with_index_stats(
                         &head, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
-                        TypedReadOptions { require_audit_proof: audit, record_answers: true, prefer_columnar: false },
+                        TypedReadOptions { require_audit_proof: audit, record_answers: true, prefer_columnar: false, max_page_bytes: None },
                         ReadReport::default(),
                     ).await.unwrap();
                     assert_eq!(stats.plans[0].as_ref().unwrap().is_index_only(), covered);
@@ -7402,7 +7433,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -7492,7 +7523,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -7506,7 +7537,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -7798,17 +7829,17 @@ mod covering_scan_tests {
 
         let (cnt_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
 
@@ -7821,17 +7852,17 @@ mod covering_scan_tests {
         assert_eq!(ex_repeat, ex_warm);
         let (cnt_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(storage_pool.budget().section_decodes(), sec_decodes_after_warm);
@@ -7851,7 +7882,7 @@ mod covering_scan_tests {
 
         let (cnt_audit, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: false },
+            TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(cnt_audit.answers[0].answer, cnt_warm.answers[0].answer);
@@ -7862,7 +7893,7 @@ mod covering_scan_tests {
 
         let (late_audit, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: true },
+            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(late_audit.answers[0].answer, late_warm.answers[0].answer);

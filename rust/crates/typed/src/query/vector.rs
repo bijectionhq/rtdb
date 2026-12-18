@@ -7,7 +7,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}, read::Admission};
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
-use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
+use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};
 use rtdb_index::router::{FirstPageRecall, RouterCalibration, cosine_distance};
 
 impl Nearness {
@@ -144,6 +144,11 @@ pub(super) enum VectorBudget {
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
+    pub(crate) fn with_max_page_bytes(mut self, max_page_bytes: Option<u64>) -> Self {
+        self.window = self.window.with_max_page_bytes(max_page_bytes);
+        self
+    }
+
     pub(crate) fn without_router(mut self) -> Self {
         self.budget = VectorBudget::Exact;
         self
@@ -212,17 +217,39 @@ impl<R: Clone> VectorRanking<'_, R> {
     }
 
     pub fn finish(self) -> Answer<(Row, R)> {
-        Answer::Nearest {
-            page: self.window.finish(),
+        self.finish_bounded(None, None, 0)
+            .expect("unbounded vector finish never fails")
+    }
+
+    pub(crate) fn finish_bounded(
+        self,
+        footprint: Option<ReadFootprint>,
+        meta: Option<RankedPageMeta>,
+        extra_side_bytes: u64,
+    ) -> Result<Answer<(Row, R)>> {
+        let side = extra_side_bytes.saturating_add(std::mem::size_of::<VectorServed>() as u64);
+        Ok(Answer::Nearest {
+            page: self.window.finish_bounded(None, footprint, meta, side)?,
             served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
-        }
+        })
     }
 
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
-        let Some(bound) = omitted_bound else { return Ok(self.finish()); };
+        self.finish_calibrated_bounded(omitted_bound, None, None, 0)
+    }
+
+    pub(crate) fn finish_calibrated_bounded(
+        self,
+        omitted_bound: Option<f64>,
+        footprint: Option<ReadFootprint>,
+        meta: Option<RankedPageMeta>,
+        extra_side_bytes: u64,
+    ) -> Result<Answer<(Row, R)>> {
+        let Some(bound) = omitted_bound else { return self.finish_bounded(footprint, meta, extra_side_bytes); };
+        let side = extra_side_bytes.saturating_add(std::mem::size_of::<VectorServed>() as u64);
         if self.excludes_omitted(bound) {
             return Ok(Answer::Nearest {
-                page: self.window.finish(),
+                page: self.window.finish_bounded(None, footprint, meta, side)?,
                 served: VectorServed { mode: self.mode, exact: true, bound: F64(bound), examined: self.examined, beyond: self.beyond },
             });
         }
@@ -237,7 +264,7 @@ impl<R: Clone> VectorRanking<'_, R> {
             });
         }
         Ok(Answer::Nearest {
-            page: self.window.finish(),
+            page: self.window.finish_bounded(None, footprint, meta, side)?,
             served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined, beyond: self.beyond },
         })
     }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
-use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, Shape, Staged};
+use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, ReadFootprint, Shape, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName, Value}};
 use rtdb_index::router::cosine_distance;
 
@@ -154,6 +154,14 @@ impl Query {
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
         answers: impl IntoIterator<Item = Answer<(Row, R)>>,
     ) -> Result<Answer<(Row, R)>> {
+        self.fuse_rank_bounded(cut, generation, column, answers, None)
+    }
+
+    pub(crate) fn fuse_rank_bounded<R: Clone + Eq>(
+        &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
+        answers: impl IntoIterator<Item = Answer<(Row, R)>>,
+        max_page_bytes: Option<u64>,
+    ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, project, limit, after } = &self.shape else { unreachable!() };
         let ceilings = Self::fuse_ceilings(components, column)?;
         let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
@@ -210,17 +218,24 @@ impl Query {
                 RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
-        };
+        }.with_max_page_bytes(max_page_bytes);
         for ((table, ..), (row, extra), score, ranks) in candidates {
             window.add_fused(&table, row, (table.clone(), extra, ranks), score);
         }
-        let mut page = window.finish();
+        let mut final_footprint: ReadFootprint = (&self.predicate).into();
         if self.shares_fuse_selection() {
-            page.footprint.derived = footprints.iter().map(|footprint| footprint.derived.clone())
+            final_footprint.derived = footprints.iter().map(|footprint| footprint.derived.clone())
                 .reduce(|left, right| left.zip(right).map(|(left, right)| left.combine(right))).flatten();
         }
-        page.footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
-        let RankedPage { rows, resume, footprint, .. } = page;
+        final_footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
+        let side_bytes = footprints.iter()
+            .try_fold(0u64, |acc, fp| acc.checked_add(super::checked_footprint_bytes(fp)?))
+            .unwrap_or(u64::MAX)
+            .saturating_add(
+                (served.len() * std::mem::size_of::<Option<super::VectorServed>>()
+                    + truncated.len() * std::mem::size_of::<bool>()) as u64,
+            );
+        let RankedPage { rows, resume, footprint, .. } = window.finish_bounded(None, Some(final_footprint), None, side_bytes)?;
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
             (FusedHit { table, row: (row, extra), ranks }, score)
         }).collect();

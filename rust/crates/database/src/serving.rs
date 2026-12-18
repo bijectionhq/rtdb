@@ -803,15 +803,25 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), false).await.map(CommittedRead::into_answer)
+        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
     }
 
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
     pub async fn adapter_read_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
+        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None).await
+    }
+
+    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn adapter_read_columnar_bounded<'a>(
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
+        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        max_page_bytes: Option<u64>,
+    ) -> Result<CommittedRead> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true).await
+        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
     }
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
@@ -985,7 +995,7 @@ impl HostedDatabase {
                 "Global generations require unrestricted database read authority"));
         }
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false).await.map(CommittedRead::into_answer)
+        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None).await.map(CommittedRead::into_answer)
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
@@ -1037,14 +1047,23 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), false).await.map(CommittedRead::into_answer)
+        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
     }
 
     pub async fn adapter_read_at_least_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true).await
+        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn adapter_read_at_least_columnar_bounded<'a>(
+        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
+        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        max_page_bytes: Option<u64>,
+    ) -> Result<CommittedRead> {
+        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -1054,21 +1073,30 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
     }
 
     pub async fn adapter_read_replica_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn adapter_read_replica_bounded<'a>(
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken,
+        work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
+    ) -> Result<CommittedRead> {
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool,
+        prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
@@ -1082,7 +1110,7 @@ impl HostedDatabase {
                 TypedCut::CertifiedApplied(min_cut)
             }
         };
-        self.typed_read(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar).await
+        self.typed_read(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -1090,21 +1118,30 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
-        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), false).await
+        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), false, None).await
     }
 
     pub async fn adapter_read_speculative_columnar(
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
-        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true).await
+        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, None).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn adapter_read_speculative_columnar_bounded(
+        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        max_page_bytes: Option<u64>,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
+        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, max_page_bytes).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_speculative_mode(
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool,
+        prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         let work = &work;
         self.serve(async {
@@ -1126,7 +1163,7 @@ impl HostedDatabase {
                     // The writer's row cut includes the speculative suffix and excludes control-only log positions.
                     let cut = head.cut();
                     let register = head.census_register().clone();
-                    let options = crate::feeds::TypedReadOptions { prefer_columnar, ..Default::default() };
+                    let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
                     let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
@@ -1146,7 +1183,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
         at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool,
+        prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
@@ -1197,7 +1234,7 @@ impl HostedDatabase {
                         ).await
                     } else {
                         let options = crate::feeds::TypedReadOptions {
-                            record_answers: true, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit,
+                            record_answers: true, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
                         };
                         read_typed_at(
                             &head, &storage, &queries, cut, register, authority.scope, options, Some(&self.tokens), work,

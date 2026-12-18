@@ -480,6 +480,11 @@ message ReadRequest {
   // When present, the read requires these structural epochs at the cut it answers at, which a historical cut checks
   // against its own epochs; a mismatch is refused EpochMismatch, and a hit returns them in ReadPage.epochs.
   EpochExpectation expect_epochs = 17;
+  // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
+  // Must be positive when present; zero is refused InvalidRequest.
+  // Does not cap internal corpus index scanning; an indivisible hit or page metadata exceeding
+  // this ceiling is refused LimitExceeded { kind: LIMIT_KIND_PAGE_BYTES, limit }.
+  optional uint64 max_page_bytes = 18;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.
@@ -548,6 +553,9 @@ message SealedReadRequest {
   bool report_work = 5;
   // Opt-in keyless audit proofs for every returned row. Forbids staged overlays.
   bool require_audit_proof = 6;
+  // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
+  // Must be positive when present; zero is refused InvalidRequest.
+  optional uint64 max_page_bytes = 7;
 }
 
 // Disclosure properties of one input relation to bounded multiway join-order planning.

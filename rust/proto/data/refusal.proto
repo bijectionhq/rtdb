@@ -409,7 +409,7 @@ message Refusal {
     LIMIT_KIND_DEADLINES = 1;
     // Maximum armed row-level deadlines per row.
     LIMIT_KIND_ROW_DEADLINES = 2;
-    // Hard encoded byte limit of a positioned row, watch or replay delivery.
+    // Byte limit of a positioned row, read, watch or replay delivery.
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;

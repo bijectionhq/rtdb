@@ -299,6 +299,7 @@ pub struct DecodedSealedRead {
     pub queries: Vec<DecodedQuery>,
     pub work: rtdb_typed::read::ReadReport,
     pub require_audit_proof: bool,
+    pub max_page_bytes: Option<u64>,
 }
 
 pub struct DecodedPinFeed {
@@ -484,6 +485,8 @@ pub struct DecodedRead {
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
     /// The structural epochs the read requires at the cut it answers at.
     pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
+    /// Optional caller byte ceiling on each materialized output page.
+    pub max_page_bytes: Option<u64>,
 }
 
 impl DecodedRead {
@@ -562,6 +565,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             else { request.require_cut_evidence.then_some(requested_seal) };
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         require(epochs.is_none() || at != ReadAt::Speculative, "an epoch expectation requires a committed read")?;
+        require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
         Ok(Self {
             name: request.database.clone(),
             database,
@@ -576,6 +580,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
             queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
             epochs,
+            max_page_bytes: request.max_page_bytes,
         })
     }
 }
@@ -720,8 +725,16 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
             });
             require(!has_staged, "an audited sealed read forbids staged overlays").map_err(Malformed)?;
         }
+        require(request.max_page_bytes != Some(0), "max_page_bytes must be positive").map_err(Malformed)?;
         let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
-        Ok(Self { database, at: request.at, queries, work: request.report_work.into(), require_audit_proof: request.require_audit_proof })
+        Ok(Self {
+            database,
+            at: request.at,
+            queries,
+            work: request.report_work.into(),
+            require_audit_proof: request.require_audit_proof,
+            max_page_bytes: request.max_page_bytes,
+        })
     }
 }
 
@@ -1299,7 +1312,7 @@ mod tests {
             ..Default::default()
         };
         let mut request = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true, require_audit_proof: false,
+            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true, require_audit_proof: false, max_page_bytes: None,
         };
         let read = DecodedSealedRead::try_from(request.clone()).unwrap();
         assert_eq!(read.database, database);
@@ -1523,11 +1536,61 @@ mod tests {
             queries: vec![staged_query],
             report_work: false,
             require_audit_proof: true,
+            max_page_bytes: None,
         };
         assert!(matches!(
             DecodedSealedRead::try_from(sealed_staged),
             Err(SealedReadDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument
         ));
+    }
+
+    #[test]
+    fn read_and_sealed_read_reject_zero_max_page_bytes_and_preserve_positive_ceilings() {
+        let base_query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            ..Default::default()
+        };
+
+        let zero_read = proto::ReadRequest {
+            queries: vec![base_query.clone()],
+            max_page_bytes: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&zero_read).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        let bounded_read = proto::ReadRequest {
+            queries: vec![base_query.clone()],
+            max_page_bytes: Some(65_536),
+            ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&bounded_read).unwrap().max_page_bytes, Some(65_536));
+
+        let zero_sealed = proto::SealedReadRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            at: 1,
+            queries: vec![base_query.clone()],
+            report_work: false,
+            require_audit_proof: false,
+            max_page_bytes: Some(0),
+        };
+        assert!(matches!(
+            DecodedSealedRead::try_from(zero_sealed),
+            Err(SealedReadDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument
+        ));
+
+        let bounded_sealed = proto::SealedReadRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            at: 1,
+            queries: vec![base_query],
+            report_work: false,
+            require_audit_proof: false,
+            max_page_bytes: Some(32_768),
+        };
+        assert_eq!(DecodedSealedRead::try_from(bounded_sealed).unwrap().max_page_bytes, Some(32_768));
     }
 }
 

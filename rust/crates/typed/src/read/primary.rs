@@ -726,7 +726,7 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
 
 pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, system_time: Timestamp, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
-    budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
     let temporal = defined.def.valid_time;
     let spans_places = query.predicate.spans_places();
@@ -785,6 +785,7 @@ pub(super) async fn answer<S: SectionSource>(
         });
     }
     let mut page = Vec::new();
+    let mut kept_page_bytes: u64 = 0;
     let mut last = None;
     let mut erasure = AnswerErasure::default();
     let expiry = destinations.and_then(|_| candidates.iter()
@@ -811,7 +812,27 @@ pub(super) async fn answer<S: SectionSource>(
             let (answer, erasure) = progress.project(page, erasure);
             return Ok((answer, expiry, erasure));
         }
-        last = Some(keyset(&row));
+        let next_key = keyset(&row);
+        if let Some(cap) = max_page_bytes {
+            let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            let total = kept_page_bytes
+                .checked_add(row_bytes)
+                .and_then(|n| n.checked_add(cursor_bytes))
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            if total > cap {
+                if page.is_empty() {
+                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                }
+                let progress = PrimaryProgress::Successor(last.expect("a nonempty page has a last row"));
+                let (answer, erasure) = progress.project(page, erasure);
+                return Ok((answer, expiry, erasure));
+            }
+            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+        }
+        last = Some(next_key);
         page.push((project.apply(row.into_owned()), origin));
     }
     let progress = PrimaryProgress::end_of_window(more_keys, last)?;

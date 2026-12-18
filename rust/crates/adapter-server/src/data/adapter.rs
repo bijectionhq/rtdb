@@ -631,27 +631,27 @@ impl ReadCall {
         let (read, view, epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
-                let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar(
+                let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
-                    &scope, &self.cancellation, request.work.clone(),
+                    &scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
                 (rows, view, None, Some(proto::SpeculativeReadHeader {
                     generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
                 }))
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                let read = attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await
+                let read = attachment.adapter_read_replica_bounded(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
                     .map_err(retained_refusal)?;
                 (read.rows, read.delivery, Some(read.epochs), None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                let read = self.attachment().adapter_read_at_least_columnar(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
+                let read = self.attachment().adapter_read_at_least_columnar_bounded(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
                     .map_err(|error| read_cut_refusal(database, None, &error))?;
                 (read.rows, read.delivery, Some(read.epochs), None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                let read = self.attachment().adapter_read_columnar(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
+                let read = self.attachment().adapter_read_columnar_bounded(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
                     .map_err(retained_refusal)?;
                 (read.rows, read.delivery, Some(read.epochs), None)
             }

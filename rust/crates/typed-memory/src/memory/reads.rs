@@ -127,7 +127,7 @@ impl MemoryDatabase {
         );
         loop {
             let mut read = self.read_at(
-                std::slice::from_ref(&query), ceiling, scope, budget, now, None, report,
+                std::slice::from_ref(&query), ceiling, scope, budget, None, now, None, report,
             ).await?;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
                 Answer::Rows { rows, resume } => {
@@ -162,9 +162,10 @@ impl MemoryDatabase {
         Ok(AnswerObservation { sealed, recipe })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn read_at(
-        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
-        report: &read::ReadReport,
+        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, max_page_bytes: Option<u64>,
+        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
@@ -200,10 +201,12 @@ impl MemoryDatabase {
             None
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
-        let mut result = read::TypedPages::plan(queries).evaluate(
-            &mut source, &mut budget, definitions, cut, scope,
-            erasures, self.state.incarnation, clock, report,
-        ).await?;
+        let mut result = read::TypedPages::plan(queries)
+            .with_max_page_bytes(max_page_bytes)
+            .evaluate(
+                &mut source, &mut budget, definitions, cut, scope,
+                erasures, self.state.incarnation, clock, report,
+            ).await?;
         if let Some(([query], observation, request)) = &redemption {
             let defined = &definitions[&query.predicate.table];
             let answer = &mut result.answers[0];
@@ -257,11 +260,21 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
+        self.read_bounded(queries, at, scope, budget, None, now, clock).await
+    }
+
+    /// Evaluates typed queries at `at` while bounding each materialized output page to at most
+    /// `max_page_bytes` without clamping the internal corpus-scan `budget`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_bounded(
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        max_page_bytes: Option<u64>, now: Timestamp, clock: Option<read::WorkClock<'_>>,
+    ) -> Result<MemoryRead, read::ReadRefusal> {
         let report = read::ReadReport::from(clock.is_some());
         if at.is_none() && queries.iter().any(|query| matches!(query.shape, Shape::CountContributors(_))) {
             return Err(report.refusal(AnswerReadToken::invalid()));
         }
-        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now, clock, &report)
+        self.read_at(queries, at.unwrap_or(self.head), scope, budget, max_page_bytes, now, clock, &report)
             .await.map_err(|reason| report.refusal(reason))
     }
 }

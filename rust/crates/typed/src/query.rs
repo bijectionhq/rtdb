@@ -33,8 +33,11 @@ pub mod window;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{
-    Nearness, Rank, RankedCursor, RankedPage, RankedPageMeta, RankedPosition, RankedWindow,
-    ReadFootprint, TextServed, VectorServed,
+    Nearness, RANKED_HIT_OVERHEAD_BYTES, Rank, RankedCursor, RankedPage, RankedPageMeta,
+    RankedPosition, RankedWindow, ReadFootprint, TextServed, VectorServed,
+    checked_described_bytes, checked_footprint_bytes, checked_keyset_bytes,
+    checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,
+    checked_ranked_position_bytes, checked_row_page_bytes,
 };
 pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};

@@ -483,7 +483,7 @@ async fn unit_point_rows<S: SectionSource>(
 
 async fn unit_page<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
-    budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::UnitRows { project, limit, after } = &query.shape else { unreachable!() };
     let limit = effective_limit(*limit);
@@ -493,6 +493,7 @@ async fn unit_page<S: SectionSource>(
         lower = index::row_point(&index::units_key(unit, after)).1;
     }
     let mut page = Vec::new();
+    let mut kept_page_bytes: u64 = 0;
     let mut emitted = 0;
     let mut last = None;
     loop {
@@ -515,9 +516,33 @@ async fn unit_page<S: SectionSource>(
             if emitted == limit {
                 return Ok(Answer::Rows { rows: page, resume: last });
             }
+            let next_resume = Keyset(vec![TypedValue::Binary(key)]);
+            if let Some(cap) = max_page_bytes {
+                let mut key_bytes: u64 = 0;
+                for (row, _) in &slices {
+                    let rb = crate::query::checked_projected_hit_bytes(row, project)
+                        .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                    key_bytes = key_bytes
+                        .checked_add(rb)
+                        .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                }
+                let cursor_bytes = crate::query::checked_keyset_bytes(&next_resume)
+                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                let total = kept_page_bytes
+                    .checked_add(key_bytes)
+                    .and_then(|n| n.checked_add(cursor_bytes))
+                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                if total > cap {
+                    if page.is_empty() {
+                        return Err(crate::errors::read_page_bytes_exceeded(cap));
+                    }
+                    return Ok(Answer::Rows { rows: page, resume: last });
+                }
+                kept_page_bytes = kept_page_bytes.saturating_add(key_bytes);
+            }
             slices.sort_unstable_by_key(|(row, _)| row.valid.from);
             page.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
-            last = Some(Keyset(vec![TypedValue::Binary(key)]));
+            last = Some(next_resume);
             emitted += 1;
         }
         if exhausted { break; }
@@ -702,11 +727,19 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
 /// The typed read batch awaiting evaluation at an admitted source.
 pub struct TypedPages<'q> {
     queries: &'q [Query],
+    max_page_bytes: Option<u64>,
 }
 
 impl<'q> TypedPages<'q> {
     pub fn plan(queries: &'q [Query]) -> Self {
-        Self { queries }
+        Self { queries, max_page_bytes: None }
+    }
+
+    /// Bounds each materialized output page (rows plus side metadata) to at most
+    /// `max_page_bytes`, without clamping internal corpus index scanning.
+    pub fn with_max_page_bytes(mut self, max_page_bytes: Option<u64>) -> Self {
+        self.max_page_bytes = max_page_bytes;
+        self
     }
 
     /// The data and registry tables needed to capture the batch.
@@ -719,7 +752,12 @@ impl<'q> TypedPages<'q> {
         self, captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>,
         cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     ) -> Result<ReadResult> {
-        evaluate_pages(captured, admission, definitions, self.queries, cut, scope, erasures, incarnation, clock, report).await
+        if self.max_page_bytes == Some(0) {
+            return Err(invalid_predicate("max_page_bytes must be positive"));
+        }
+        evaluate_pages(
+            captured, admission, definitions, self.queries, cut, scope, erasures, incarnation, clock, report, self.max_page_bytes,
+        ).await
     }
 }
 
@@ -764,9 +802,11 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
     assert_eq!(TypedPages::plan(&queries).selected_tables(), BTreeSet::from([first, second, registry]));
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn evaluate_pages<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. })) {
         // A join's right reads depend on its left page, so each query of the batch is answered in turn at the cut.
@@ -776,12 +816,12 @@ async fn evaluate_pages<S: SectionSource>(
         for (number, query) in queries.iter().enumerate() {
             let item_report = ReadReport::from(clock.is_some());
             let result = if matches!(query.shape, Shape::SpatialJoin { .. }) {
-                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report).await
+                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes).await
             } else if matches!(query.shape, Shape::NearestJoin { .. }) {
-                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report).await
+                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes).await
             } else {
                 Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, &item_report,
+                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes,
                 )).await
             };
             let result = match result {
@@ -809,7 +849,7 @@ async fn evaluate_pages<S: SectionSource>(
     }
     if !queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. })) {
         let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
-        let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;
+        let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, max_page_bytes).await;
         report.record(&work);
         return result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work });
     }
@@ -829,7 +869,9 @@ async fn evaluate_pages<S: SectionSource>(
         }
     }
     let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); expanded.len()]);
-    let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock, &mut work).await;
+    // Each fusion component must rank its full component window before RRF; `max_page_bytes`
+    // bounds the fused output page and every non-fusion query answer below.
+    let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock, &mut work, None).await;
     let mut reports = work.into_iter();
     let mut merged_work = Vec::new();
     for query in queries {
@@ -847,7 +889,9 @@ async fn evaluate_pages<S: SectionSource>(
     let mut fuse_inputs = BTreeMap::new();
     for (number, query) in queries.iter().enumerate() {
         let Shape::Fuse { components, .. } = &query.shape else {
-            answers.push(individual.next().expect("each ordinary query has one answer"));
+            let answer = individual.next().expect("each ordinary query has one answer");
+            check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
+            answers.push(answer);
             continue;
         };
         let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
@@ -875,9 +919,13 @@ async fn evaluate_pages<S: SectionSource>(
         admission.charge(first)?;
         let mut fused = inputs[0].clone();
         let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
-        fused.answer = query.fuse_rank(cut, Some(generation.finalize().into()), column,
-            inputs.iter().map(|input| input.answer.clone()))?;
+        let fused_result = query.fuse_rank_bounded(
+            cut, Some(generation.finalize().into()), column,
+            inputs.iter().map(|input| input.answer.clone()),
+            max_page_bytes,
+        );
         admission.release(first);
+        fused.answer = fused_result?;
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
         answers.push(fused);
         fuse_inputs.insert(number, inputs);
@@ -892,6 +940,7 @@ async fn evaluate_pages<S: SectionSource>(
 async fn join_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { unreachable!() };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
@@ -916,7 +965,7 @@ async fn join_answer<S: SectionSource>(
     let mut parts = Vec::new();
     let sub_report = ReadReport::from(clock.is_some());
     let left = match Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, &sub_report,
+        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
     )).await {
         Ok(left) => left,
         Err(error) => {
@@ -976,7 +1025,7 @@ async fn join_answer<S: SectionSource>(
             Some(probe) => {
                 let sub_report = ReadReport::from(clock.is_some());
                 let read = match Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, &sub_report,
+                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
                 )).await {
                     Ok(read) => read,
                     Err(error) => {
@@ -1029,6 +1078,7 @@ async fn join_answer<S: SectionSource>(
     page.resume = None;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
+    check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
     answer.section_footprint = None;
     answer.row_erasure = None;
     let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
@@ -1044,6 +1094,7 @@ async fn join_answer<S: SectionSource>(
 async fn nearest_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { unreachable!() };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
@@ -1071,7 +1122,7 @@ async fn nearest_answer<S: SectionSource>(
     let sub_report = ReadReport::from(clock.is_some());
     let read = match Box::pin(evaluate_pages(
         captured, admission, definitions, std::slice::from_ref(&query.nearest_left()), cut, scope, erasures, incarnation, clock,
-        &sub_report,
+        &sub_report, max_page_bytes,
     )).await {
         Ok(read) => read,
         Err(error) => {
@@ -1098,7 +1149,7 @@ async fn nearest_answer<S: SectionSource>(
                 let sub_report = ReadReport::from(clock.is_some());
                 let read = match Box::pin(evaluate_pages(
                     captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock,
-                    &sub_report,
+                    &sub_report, max_page_bytes,
                 )).await {
                     Ok(read) => read,
                     Err(error) => {
@@ -1131,6 +1182,7 @@ async fn nearest_answer<S: SectionSource>(
     };
     page.rows = page.rows.into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
+    check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
     answer.section_footprint = None;
     answer.row_erasure = None;
     let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
@@ -1138,9 +1190,11 @@ async fn nearest_answer<S: SectionSource>(
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
+    max_page_bytes: Option<u64>,
 ) -> Result<Vec<TypedAnswer>> {
     if queries.iter().any(Query::is_strict_scan) {
         return Err(invalid_predicate("A strict scan requires the certified Data Read path"));
@@ -1236,16 +1290,18 @@ async fn answer_at<S: SectionSource>(
                         }
                     }
                     Shape::Text { .. } => {
-                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?;
-                        section_answers.insert(number, (Answer::Ranked(window.finish()), None));
+                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
+                            .with_max_page_bytes(max_page_bytes);
+                        section_answers.insert(number, (Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Spatial { .. } => {
-                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))?;
-                        section_answers.insert(number, (Answer::Ranked(window.finish()), None));
+                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))?
+                            .with_max_page_bytes(max_page_bytes);
+                        section_answers.insert(number, (Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Vector { .. } => {
                         let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
-                        section_answers.insert(number, (ranking.finish(), None));
+                        section_answers.insert(number, (ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
@@ -1300,7 +1356,7 @@ async fn answer_at<S: SectionSource>(
                 }
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let result = primary::answer(
-                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(),
+                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes,
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
@@ -1363,7 +1419,7 @@ async fn answer_at<S: SectionSource>(
                         work.path(AccessPath::UnitsSeek, None);
                         work.set_plan(scan.receipt);
                     }
-                    let answer = unit_page(captured, defined, query, unit, destinations, admission, telemetry.as_deref_mut()).await?;
+                    let answer = unit_page(captured, defined, query, unit, destinations, admission, telemetry.as_deref_mut(), max_page_bytes).await?;
                     if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                         telemetry.elapsed(clock, started);
                     }
@@ -1406,8 +1462,8 @@ async fn answer_at<S: SectionSource>(
                 }
                 let committed = admitted.map(|(_, (row, origin))| (row, origin));
                 let additions = &staged_additions[number];
-                let answer = row_answer_with_staged(query, &defined.def, committed, additions.iter().copied(),
-                    &AdapterOrigin::Staged, query.predicate.spans_places(), admission)?;
+                let answer = row_answer_with_staged_bounded(query, &defined.def, committed, additions.iter().copied(),
+                    &AdapterOrigin::Staged, query.predicate.spans_places(), admission, max_page_bytes)?;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
                     telemetry.elapsed(clock, started);
                 }
@@ -1451,7 +1507,7 @@ async fn answer_at<S: SectionSource>(
                             let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
                                 captured, &page_cut, defined, query, plan, &places, access, &mut erasure, admission,
-                                telemetry.as_deref_mut(), &mut work,
+                                telemetry.as_deref_mut(), &mut work, max_page_bytes,
                             ).await?;
                             row_erasures.insert(number, erasure);
                             answer
@@ -1500,8 +1556,8 @@ async fn answer_at<S: SectionSource>(
                             captured.open_ranked(&key, &places, admission).await?;
                             let additions = &staged_additions[number];
                             let answer = match &query.shape {
-                                Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
-                                Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
+                                Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut(), max_page_bytes).await?,
+                                Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut(), max_page_bytes).await?,
                                 _ => unreachable!(),
                             };
                             captured.finish_ranked();
@@ -1510,7 +1566,7 @@ async fn answer_at<S: SectionSource>(
                         Shape::Spatial { .. } => {
                             let places = section_places(&query.predicate, members);
                             let answer = spatial_answer(
-                                captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number], telemetry.as_deref_mut(),
+                                captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number], telemetry.as_deref_mut(), max_page_bytes,
                             ).await?;
                             (answer, None)
                         }
@@ -1678,7 +1734,15 @@ async fn answer_at<S: SectionSource>(
         let def = &defined.def;
         let membership = indexed[number].take();
         let (answer, section_footprint) = if query.is_describe() {
-            (Answer::Described(describe(captured, defined, cut.system_time).await?), None)
+            let described = describe(captured, defined, cut.system_time).await?;
+            if let Some(cap) = max_page_bytes {
+                let bytes = crate::query::checked_described_bytes(&described)
+                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                if bytes > cap {
+                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                }
+            }
+            (Answer::Described(described), None)
         } else if let Some(result) = section_answers.remove(&number) {
             result
         } else {
@@ -1693,18 +1757,18 @@ async fn answer_at<S: SectionSource>(
                     _ => None,
                 };
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
-                let answer = row_answer(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
+                let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
                     if !query.predicate.admits_place(&row.place) || !query.predicate.valid.admits(&row.valid) { return; }
                     let indexed = **origin != AdapterOrigin::Staged && seek.is_some();
                     if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
                         telemetry.examined(1, indexed);
                     }
-                }), admission)?;
+                }), admission, max_page_bytes)?;
                 telemetry.section(telemetry.index_entries > 0 && telemetry.access == AccessPath::OrderedIndexSeek);
                 telemetry.elapsed(clock, started);
                 answer
             } else {
-                row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places(), admission)?
+                row_answer_with_staged_bounded(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places(), admission, max_page_bytes)?
             };
             (answer, None)
         };
@@ -2242,10 +2306,11 @@ fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn spatial_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], mut work: Option<&mut QueryWork>,
+    additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Spatial { index, .. } = &query.shape else { unreachable!() };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
@@ -2256,7 +2321,8 @@ async fn spatial_answer<S: SectionSource>(
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
-    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?;
+    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?
+        .with_max_page_bytes(max_page_bytes);
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
     if let Some(work) = &mut work {
         let allow_cost = table_allow_cost_alternatives(
@@ -2356,24 +2422,29 @@ async fn spatial_answer<S: SectionSource>(
         budget.release(std::mem::replace(&mut sought, settled).iter().map(held).sum());
     }
     sought.sort_unstable();
-    let mut page = window.finish_cut(cut);
-    if access == RankedAccess::Unrestricted
+    let sought_bytes = sought.iter().fold(0u64, |acc, range| {
+        acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
+    });
+    let meta = if access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
         && !defined.def.valid_time
         && !defined.def.expires
         && query.staged.is_empty()
         && !query.predicate.has_membership()
     {
-        page.meta = Some(RankedPageMeta {
+        Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
                 projection_identity: key.identity,
                 router_generation: None,
             },
             text_served: None,
-        });
-    }
-    page.footprint = range_footprint(&query.predicate, key, sought);
+        })
+    } else {
+        None
+    };
+    let footprint = range_footprint(&query.predicate, key, sought);
+    let page = window.finish_bounded(cut, Some(footprint), meta, sought_bytes)?;
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok(Answer::Ranked(page))
 }
@@ -2501,12 +2572,13 @@ impl PartialOrd for OrderedEntry<'_> {
 async fn ordered_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
-    mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork,
+    mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
     let cut = at.cut;
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
     let mut rows = Vec::new();
+    let mut kept_page_bytes: u64 = 0;
     let mut bounds = Vec::new();
     for bound in places.iter().flat_map(|place| plan.ranges(place)) {
         budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<index::OrderedRun<'_>>()) as u64)?;
@@ -2596,7 +2668,31 @@ async fn ordered_answer<S: SectionSource>(
                             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                             return Ok((Answer::Rows { rows, resume: last }, footprint));
                         }
-                        last = Some(Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time));
+                        let next_key = Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time);
+                        if let Some(cap) = max_page_bytes {
+                            let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
+                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                            let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
+                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                            let fp_base = crate::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate))
+                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                            let total = kept_page_bytes
+                                .checked_add(row_bytes)
+                                .and_then(|n| n.checked_add(cursor_bytes))
+                                .and_then(|n| n.checked_add(fp_base))
+                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                            if total > cap {
+                                if rows.is_empty() {
+                                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                                }
+                                let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
+                                let footprint = range_footprint(&query.predicate, section, ranges);
+                                if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                                return Ok((Answer::Rows { rows, resume: last }, footprint));
+                            }
+                            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+                        }
+                        last = Some(next_key);
                         rows.push((project.apply(row), origin));
                     }
                 }
@@ -2609,22 +2705,25 @@ async fn ordered_answer<S: SectionSource>(
     Ok((Answer::Rows { rows, resume: None }, footprint))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn vector_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], work: Option<&mut QueryWork>,
+    additions: &[&Row], work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    vector_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+    vector_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work, max_page_bytes).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn vector_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+    max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Vector { index: name, near, after, .. } = &query.shape else { unreachable!() };
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
-        return Ok(ranking.finish());
+        return ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0);
     }
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
@@ -2673,16 +2772,20 @@ async fn vector_page<S: RankedPageSource>(
             work.path(AccessPath::VectorApproximate, Some(name));
             work.set_plan(rank_plan.receipt);
         }
-        let mut answer = vector_ann_answer(
+        let ranges_bytes = ranges.iter().fold(0u64, |acc, range| {
+            acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
+        });
+        let footprint = range_footprint(&query.predicate, key.clone(), ranges);
+        let answer = vector_ann_answer(
             captured, boundary, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
+            max_page_bytes, footprint, ranges_bytes,
         ).await?;
-        let Answer::Nearest { page, .. } = &mut answer else { unreachable!() };
-        page.footprint = range_footprint(&query.predicate, key, ranges);
         return Ok(answer);
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
-    let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
+    let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation)?;
+    let mut ranking = ranking.with_max_page_bytes(max_page_bytes);
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
     if captured.vector_routing() == VectorRouting::Exact || access != RankedAccess::Unrestricted { ranking = ranking.without_router(); }
     let exact_fallback = match rank_plan.plan {
@@ -2723,8 +2826,10 @@ async fn vector_page<S: RankedPageSource>(
         let candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
-    let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
-    if mode.requires_exact()
+    let ranges_bytes = ranges.iter().fold(0u64, |acc, range| {
+        acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
+    });
+    let meta = if mode.requires_exact()
         && access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
         && !defined.def.valid_time
@@ -2732,25 +2837,28 @@ async fn vector_page<S: RankedPageSource>(
         && query.staged.is_empty()
         && !query.predicate.has_membership()
     {
-        page.meta = Some(RankedPageMeta {
+        Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
                 projection_identity: key.identity,
                 router_generation: None,
             },
             text_served: None,
-        });
-    }
+        })
+    } else {
+        None
+    };
     // Explicitly exact requests and label-scoped reads never consult a learned router,
     // so router lifecycle transitions and calibrations cannot change their answer.
     // An approximate request that fell back only because no router is active yet still
     // watches routers so a subsequent activation wakes it.
     let exact_without_router = mode.requires_exact() || access.rows() != RowAccess::All;
-    page.footprint = if exact_without_router {
+    let footprint = if exact_without_router {
         ReadFootprint { derived: Some(DerivedFootprint::exact_vector_ranges(key, ranges)), ..(&query.predicate).into() }
     } else {
         range_footprint(&query.predicate, key, ranges)
     };
+    let Answer::Nearest { page, served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else { unreachable!() };
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
         work.section(work.index_entries > previous_entries);
@@ -2758,10 +2866,12 @@ async fn vector_page<S: RankedPageSource>(
     Ok(Answer::Nearest { page, served })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn vector_ann_answer<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, key: &SectionKey,
     flat: Vec<&[u8]>, routers: Vec<CommittedRouter>, budget: &mut S::Budget,
     additions: &[&Row], mut work: Option<&mut QueryWork>,
+    max_page_bytes: Option<u64>, footprint: ReadFootprint, ranges_bytes: u64,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
     let Shape::Vector { vector, .. } = &query.shape else { unreachable!() };
@@ -2778,7 +2888,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         }
     }
     let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation.finalize().into())?;
-    let mut ranking = ranking.calibrated();
+    let mut ranking = ranking.calibrated().with_max_page_bytes(max_page_bytes);
     for row in additions {
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
             work.examined(1, false);
@@ -2842,7 +2952,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     if awaiting_activation_calibration && ranking.passed_small_population_bound() {
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
-    let answer = ranking.finish_calibrated(omitted_bound)?;
+    let answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         let Answer::Nearest { served, .. } = &answer else { unreachable!() };
         work.ranked_candidates = served.examined;
@@ -2873,11 +2983,13 @@ async fn score_vector_candidates<S: RankedPageSource>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn text_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
+    max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+    text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work, max_page_bytes).await
 }
 
 /// The stored vector column a vector projection of `def` ranks.
@@ -2896,15 +3008,15 @@ pub async fn replay_ranked<S: RankedPageSource>(
     let additions: Vec<_> = admitted_staged_rows(query, cut.system_time, access, visibility).collect();
     let boundary = RankBoundary::Recorded(cut);
     match &query.shape {
-        Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
-        Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
+        Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
+        Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
         Shape::Fuse { .. } if query.shares_fuse_selection() => {
             let mut answers = Vec::new();
             for component in query.fuse_queries().expect("fusion has components") {
                 let staged: Vec<_> = admitted_staged_rows(&component, cut.system_time, access, visibility).collect();
                 answers.push(match component.shape {
-                    Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None).await?,
-                    Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None).await?,
+                    Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+                    Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
                     _ => unreachable!("fusion uses text and vector ranks"),
                 });
             }
@@ -2935,13 +3047,19 @@ impl RankBoundary {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn text_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+    max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
-        return Ok(Answer::Ranked(query.text_replay_window(cut.basis).finish()));
+        return Ok(Answer::Ranked(
+            query.text_replay_window(cut.basis)
+                .with_max_page_bytes(max_page_bytes)
+                .finish_bounded(None, None, None, 0)?,
+        ));
     }
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
     if let Some(work) = &mut work {
@@ -3076,7 +3194,7 @@ async fn text_page<S: RankedPageSource>(
         RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(),
             scored.ranking_digest(defined.def.valid_time && !matches!(valid, ValidSelect::At(_))))?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
-    };
+    }.with_max_page_bytes(max_page_bytes);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
     let mut ranked = scored.rank(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
     let mut certified_prefix = ranked.resumed();
@@ -3114,8 +3232,7 @@ async fn text_page<S: RankedPageSource>(
             }
         }
     }
-    let mut page = window.finish();
-    if unrestricted
+    let meta = if unrestricted
         && access == RowAccess::All
         && captured.visibility_column(&table).is_none()
         && !defined.def.valid_time
@@ -3124,7 +3241,7 @@ async fn text_page<S: RankedPageSource>(
         && !query.predicate.has_membership()
         && !text.has_patterns()
     {
-        page.meta = Some(RankedPageMeta {
+        Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
                 projection_identity: key.identity,
@@ -3138,12 +3255,17 @@ async fn text_page<S: RankedPageSource>(
                     TextCorpusMode::Exact
                 },
             }),
-        });
-    }
-    page.footprint.text_statistics_partition_limit = text_statistics_partition_limit;
-    page.footprint.derived = Some(ranked.footprint(
+        })
+    } else {
+        None
+    };
+    let epoch_side_bytes = epochs.as_ref().map_or(0u64, |map| (map.len() as u64).saturating_mul(128));
+    let mut footprint = ReadFootprint::from(&query.predicate);
+    footprint.text_statistics_partition_limit = text_statistics_partition_limit;
+    footprint.derived = Some(ranked.footprint(
         std::iter::once((&key, ranges)), certified_prefix, epochs,
     ));
+    let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;
     Ok(Answer::Ranked(page))
 }
 
@@ -3464,7 +3586,16 @@ pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
     additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R, include_place: bool,
     budget: &mut impl Admission,
 ) -> Result<Answer<(Row, R)>> {
-    row_answer(query, def, include_place, rows_with_staged(query, committed, additions, staged_origin), budget)
+    row_answer_with_staged_bounded(query, def, committed, additions, staged_origin, include_place, budget, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row_answer_with_staged_bounded<'r, R: Clone + 'r>(
+    query: &Query, def: &TableDef, committed: impl Iterator<Item = (&'r Row, &'r R)>,
+    additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R, include_place: bool,
+    budget: &mut impl Admission, max_page_bytes: Option<u64>,
+) -> Result<Answer<(Row, R)>> {
+    row_answer_bounded(query, def, include_place, rows_with_staged(query, committed, additions, staged_origin), budget, max_page_bytes)
 }
 
 pub(crate) fn rows_with_staged<'r, R: 'r>(
@@ -3502,9 +3633,10 @@ impl<R> Ord for ReplayRow<'_, '_, R> {
 fn row_page<'r, R: Clone + 'r>(
     selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[crate::filter::OrderKey], primary: bool, include_place: bool,
     valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
+    max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
     let before = budget.charged();
-    let page = select_page(selected, order, primary, include_place, valid_time, project, limit, after, budget);
+    let page = select_page(selected, order, primary, include_place, valid_time, project, limit, after, budget, max_page_bytes);
     if page.is_err() { budget.release(budget.charged() - before); }
     page
 }
@@ -3513,6 +3645,7 @@ fn row_page<'r, R: Clone + 'r>(
 fn select_page<'r, R: Clone + 'r>(
     selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[crate::filter::OrderKey], primary: bool, include_place: bool,
     valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
+    max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
     let held = |key: &Keyset| key.0.iter()
         .fold(std::mem::size_of::<ReplayRow<'_, '_, R>>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
@@ -3534,16 +3667,123 @@ fn select_page<'r, R: Clone + 'r>(
             *worst = candidate;
         }
     }
-    let more = first.len() > limit;
+    let mut more = first.len() > limit;
     if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
-    let mut first = first.into_sorted_vec();
-    let rows = first.iter().map(|entry| {
+    let first = first.into_sorted_vec();
+    let mut rows = Vec::with_capacity(first.len());
+    let mut kept_page_bytes: u64 = 0;
+    let mut resume_index: Option<usize> = None;
+    for (idx, entry) in first.iter().enumerate() {
+        if let Some(cap) = max_page_bytes {
+            let row_bytes = crate::query::checked_projected_hit_bytes(entry.row, project)
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            let cursor_bytes = crate::query::checked_keyset_bytes(&entry.key)
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            let total = kept_page_bytes
+                .checked_add(row_bytes)
+                .and_then(|n| n.checked_add(cursor_bytes))
+                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+            if total > cap {
+                if rows.is_empty() {
+                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                }
+                more = true;
+                break;
+            }
+            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+        }
         budget.charge((project.held_bytes(entry.row) + std::mem::size_of::<R>()) as u64)?;
-        Ok((project.copy(entry.row), entry.extra.clone()))
-    }).collect::<Result<_>>()?;
-    let resume = if more { Some(first.pop().expect("a full page").key) } else { None };
+        rows.push((project.copy(entry.row), entry.extra.clone()));
+        resume_index = Some(idx);
+    }
+    let resume = if more {
+        resume_index.map(|idx| first[idx].key.clone())
+    } else {
+        None
+    };
     for entry in first { budget.release(held(&entry.key)); }
     Ok(Answer::Rows { rows, resume })
+}
+
+fn check_materialized_answer_bytes(answer: &Answer<AdapterRow>, max_page_bytes: Option<u64>) -> Result<()> {
+    let Some(cap) = max_page_bytes else { return Ok(()) };
+    let exceeded = || crate::errors::read_page_bytes_exceeded(cap);
+    let page_bytes = |page: &RankedPage<AdapterRow>| -> Result<u64> {
+        let mut total = crate::query::checked_footprint_bytes(&page.footprint).ok_or_else(exceeded)?;
+        if let Some(cursor) = &page.resume {
+            let c = crate::query::checked_ranked_cursor_bytes(cursor).ok_or_else(exceeded)?;
+            total = total.checked_add(c).ok_or_else(exceeded)?;
+        }
+        if let Some(meta) = &page.meta {
+            let m = crate::query::checked_ranked_page_meta_bytes(meta).ok_or_else(exceeded)?;
+            total = total.checked_add(m).ok_or_else(exceeded)?;
+        }
+        for ((row, _), _) in &page.rows {
+            let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
+            total = total.checked_add(r).ok_or_else(exceeded)?;
+        }
+        Ok(total)
+    };
+    let total = match answer {
+        Answer::Rows { rows, resume } => {
+            let mut total = resume.as_ref().map_or(Ok(0u64), |k| crate::query::checked_keyset_bytes(k).ok_or_else(exceeded))?;
+            for (row, _) in rows {
+                let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
+                total = total.checked_add(r).ok_or_else(exceeded)?;
+            }
+            total
+        }
+        Answer::SectionRows { rows, .. } => {
+            let mut total = 256u64;
+            for (row, _) in rows {
+                let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
+                total = total.checked_add(r).ok_or_else(exceeded)?;
+            }
+            total
+        }
+        Answer::Ranked(page) => page_bytes(page)?,
+        Answer::Nearest { page, .. } => {
+            page_bytes(page)?.checked_add(std::mem::size_of::<crate::query::VectorServed>() as u64).ok_or_else(exceeded)?
+        }
+        Answer::Described(described) => crate::query::checked_described_bytes(described).ok_or_else(exceeded)?,
+        Answer::Joined { left, right, resume, .. } => {
+            let mut total = page_bytes(left)?;
+            for rp in right {
+                let rb = page_bytes(rp)?;
+                total = total.checked_add(rb).ok_or_else(exceeded)?;
+            }
+            if let Some(cursor) = resume {
+                let c = u64::try_from(std::mem::size_of::<JoinCursor>()).map_err(|_| exceeded())?;
+                total = total.checked_add(c).ok_or_else(exceeded)?;
+                if let Some(lc) = &cursor.left {
+                    total = total.checked_add(crate::query::checked_ranked_cursor_bytes(lc).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
+                }
+                if let Some(rc) = &cursor.right {
+                    total = total.checked_add(crate::query::checked_ranked_cursor_bytes(rc).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
+                }
+            }
+            total
+        }
+        Answer::Fused { page, footprints, .. } => {
+            let mut total = crate::query::checked_footprint_bytes(&page.footprint).ok_or_else(exceeded)?;
+            if let Some(cursor) = &page.resume {
+                total = total.checked_add(crate::query::checked_ranked_cursor_bytes(cursor).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
+            }
+            for fp in footprints {
+                total = total.checked_add(crate::query::checked_footprint_bytes(fp).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
+            }
+            for (hit, _) in &page.rows {
+                let r = crate::query::checked_row_page_bytes(&hit.row.0).ok_or_else(exceeded)?;
+                total = total.checked_add(r).ok_or_else(exceeded)?;
+            }
+            total
+        }
+        _ => 0,
+    };
+    if total > cap {
+        return Err(exceeded());
+    }
+    Ok(())
 }
 
 /// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds and the
@@ -3551,6 +3791,13 @@ fn select_page<'r, R: Clone + 'r>(
 pub(crate) fn row_answer<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     budget: &mut impl Admission,
+) -> Result<Answer<(Row, R)>> {
+    row_answer_bounded(query, def, include_place, visible, budget, None)
+}
+
+fn row_answer_bounded<'r, R: Clone + 'r>(
+    query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
+    budget: &mut impl Admission, max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     Ok(match &query.shape {
@@ -3560,7 +3807,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             } else {
                 (&[][..], true)
             };
-            row_page(selected, order, primary, include_place, def.valid_time, project, effective_limit(*limit), after.as_ref(), budget)?
+            row_page(selected, order, primary, include_place, def.valid_time, project, effective_limit(*limit), after.as_ref(), budget, max_page_bytes)?
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
@@ -3645,5 +3892,93 @@ mod ranked_access_tests {
         assert_eq!(scope(RowAccess::Hidden, Some(crate::model::PLACE)), (places.clone(), RankedAccess::Hidden));
         assert_eq!(RankedAccess::AdmittedPlaces.rows(), RowAccess::All);
         assert_eq!(RankedAccess::Versions(&labels).rows(), RowAccess::Labels(&labels));
+    }
+
+    #[test]
+    fn row_page_max_page_bytes_emits_bounded_prefix_with_keyset_resume_and_refuses_oversized_first_row() {
+        let rows: Vec<(Row, AdapterOrigin)> = (0u8..8)
+            .map(|idx| {
+                let row = Row {
+                    id: format!("row-{idx:02}").into_bytes(),
+                    place: b"public".to_vec(),
+                    units: Vec::new(),
+                    valid: crate::model::ValidTime { from: 0, to: None },
+                    expires: None,
+                    columns: [("body".to_owned(), TypedValue::Utf8("x".repeat(1024)))].into(),
+                };
+                (row, AdapterOrigin::Committed { database: None, position: u64::from(idx) + 1 })
+            })
+            .collect();
+
+        // Oversized first row refuses with READ_PAGE_BYTES and releases 100% of Admission bytes.
+        let mut budget = crate::workspace::Account::new(1 << 20);
+        let err = row_page(
+            rows.iter().map(|(r, o)| (r, o)),
+            &[],
+            true,
+            false,
+            false,
+            &Projection::All,
+            32,
+            None,
+            &mut budget,
+            Some(256),
+        )
+        .expect_err("ceiling below first row + keyset must refuse");
+        assert_eq!(err.code, crate::errors::READ_PAGE_BYTES);
+        assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(256));
+        assert_eq!(budget.charged(), 0);
+
+        // Positive ceiling fitting >=1 row emits a strict byte-bounded prefix with exact
+        // Keyset resume; paging recovers all 8 rows in order with zero skips or duplicates.
+        let cap = 3200u64;
+        let mut after: Option<Keyset> = None;
+        let mut recovered = Vec::new();
+        let mut pages = 0usize;
+        loop {
+            let mut page_budget = crate::workspace::Account::new(1 << 20);
+            let answer = row_page(
+                rows.iter().map(|(r, o)| (r, o)),
+                &[],
+                true,
+                false,
+                false,
+                &Projection::All,
+                32,
+                after.as_ref(),
+                &mut page_budget,
+                Some(cap),
+            )
+            .expect("bounded row_page must succeed when at least one row fits");
+            pages += 1;
+            let Answer::Rows { rows: emitted, resume } = answer else {
+                panic!("expected Answer::Rows");
+            };
+            assert!(!emitted.is_empty(), "bounded row page must make forward progress");
+            let total_bytes = emitted
+                .iter()
+                .try_fold(0u64, |acc, (row, _)| {
+                    acc.checked_add(crate::query::checked_row_page_bytes(row)?)
+                })
+                .and_then(|n| {
+                    let c = resume
+                        .as_ref()
+                        .map_or(Some(0), crate::query::checked_keyset_bytes)?;
+                    n.checked_add(c)
+                })
+                .expect("checked row page bytes");
+            assert!(total_bytes <= cap, "page bytes {total_bytes} exceeded cap {cap}");
+            for (row, _) in emitted {
+                recovered.push(row.id);
+            }
+            match resume {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+            assert!(pages <= 8);
+        }
+        assert!(pages > 1);
+        let expected: Vec<Vec<u8>> = (0u8..8).map(|idx| format!("row-{idx:02}").into_bytes()).collect();
+        assert_eq!(recovered, expected);
     }
 }

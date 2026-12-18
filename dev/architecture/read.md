@@ -907,6 +907,10 @@ Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.
 This contract is advertised as `typed.read-request-bytes`.
 The same byte limit bounds the sealed answer recipe, including its authentication framing, so every recipe issued for an answer fits the replay budget of a Submit.
+`ReadRequest.max_page_bytes` and `SealedReadRequest.max_page_bytes` let callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
+Zero `max_page_bytes` is refused `InvalidRequest`.
+When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
+This contract is advertised as `typed.read-page-bytes`.
 Reads without a place set or without access to the data table report zero member roots.
 A summary reports live inputs, and `rows_returned` counts row payloads rather than the contents of scalar or grouped results.
 `sections_read` counts contributing logical index views and is independent of files and compaction.
@@ -1018,6 +1022,7 @@ A native read passes its own budget, and a caller that runs passive operators ov
 `AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
 `JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
 `RankedWindow` charges a hit's projected copy before it makes it and returns the hit it evicts, so a page holds its hits, one lookahead and at most one copy more.
+Under `max_page_bytes`, `RankedWindow` checks projected hit bytes before copying, tracks the earliest excluded `byte_cutoff` position so rank order never skips an oversized hit, and returns either a valid byte-bounded prefix with its exact `RankedCursor` or `LimitExceeded(PageBytes)` when the next hit or page metadata alone exceeds the ceiling.
 A fused page charges the copies it takes of its components, which stay held as its inputs.
 A row page charges the cursor keys it selects by and its projected copy of each row, and returns the keys of the rows it does not answer.
 A row counts as `Row::held_bytes`, the memory it occupies, and never as the smaller measure of its submit envelope.
