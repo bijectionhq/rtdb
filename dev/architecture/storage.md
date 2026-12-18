@@ -163,6 +163,8 @@ A recovery region out of reach therefore shows as an overdue pending erase and a
 A keyring retirement still in flight leaves the recovery copy readable, and a fallback read may serve it, so an erase counts a retired keyring only once it settles retired, and collection keeps a retired keyring's record and fails its pass until it does.
 A publication whose keyring create met a stored keyring (an earlier attempt that the recovery region did not acknowledge) settles it and seals under the stored keyring.
 A generation `BucketKeyService` destroyed only in the serving region reads `Destroying`, and a series destruction destroys it again until both buckets hold its tombstone.
+`rtdb-keys::CompartmentKeyScope` maps each pure erasure compartment (`UnitDigest`) inside a fork family to one deterministic `KeyringId` (`compartment_keyring_id`, `PublicationKeys::for_compartment`), adopting existing object ordinals across publications so retiring that single keyring via `retire_compartment_key` crypto-shreds every cold Parquet run of the compartment in O(1).
+`CompartmentKeyScope::is_compartment_key_retired_in_all_regions` settles the keyring through `UnitKeyrings::settle` and returns `true` only on `KeyringRegions::Retired` (failing closed `false` for `Live`, `Behind`, or `Absent`), and `is_generation_retired_in_all_regions` similarly requires `replica_in_step` and `GenerationState::Destroyed` across both key buckets.
 
 ### What a rebuilt cell receives
 

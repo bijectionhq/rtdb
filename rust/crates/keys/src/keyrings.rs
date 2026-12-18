@@ -415,6 +415,28 @@ impl UnitKeyrings {
         }
     }
 
+    /// Creates (or settles if already live) the keyring `ring` in both key-home regions.
+    /// Refuses [`Error::KeyPunctured`] if the keyring or its lineage has already been retired.
+    pub async fn ensure_keyring(&self, ring: KeyringId) -> Result<()> {
+        let map_err = |error: keyhome::Error| {
+            let name = hex(&ring.keyring);
+            match error {
+                keyhome::Error::Punctured => Error::KeyPunctured { key: name },
+                keyhome::Error::Unavailable(message)
+                | keyhome::Error::Unsettled(message)
+                | keyhome::Error::Busy(message) => Error::Remote { key: name, message },
+                other => Error::Task(format!("Keyring {name} does not create: {other}")),
+            }
+        };
+        self.lineages.create(ring.lineage).await.map_err(map_err)?;
+        let keyring = Keyring::new().map_err(map_err)?;
+        self.keyrings
+            .create(ring.lineage, &keyring_name(ring.keyring), keyring)
+            .await
+            .map_err(map_err)?;
+        Ok(())
+    }
+
     /// Retires `ring` once collection has deleted every object it covers, so that no copy of them opens again.
     pub async fn retire(&self, ring: KeyringId) -> Result<()> {
         let slot = self.leases.slot(ring);
@@ -627,6 +649,38 @@ struct Objects {
     ordinals: BTreeMap<String, u16>,
 }
 
+/// Adopts already-published object ordinals from `held` when opening a shared compartment keyring
+/// so fresh cold runs allocate strictly non-colliding ordinals under the same keyring.
+fn adopt_existing_ordinals(
+    objects: &mut Objects,
+    held: &Keyring,
+    name: &str,
+    tentative_ordinal: u16,
+    id: &[u8; 16],
+) -> Result<u16> {
+    if held.objects().next().is_none() {
+        return Ok(tentative_ordinal);
+    }
+    objects.ordinals.remove(name);
+    for (existing_ordinal, existing_name) in held.objects() {
+        if let Ok(existing_u16) = u16::try_from(existing_ordinal) {
+            objects.ordinals.entry(existing_name.to_owned()).or_insert(existing_u16);
+        }
+    }
+    if let Some(&existing) = objects.ordinals.get(name) {
+        return Ok(existing);
+    }
+    let next = objects
+        .ordinals
+        .values()
+        .copied()
+        .max()
+        .map_or(Ok(0u16), |max| max.checked_add(1).ok_or(()))
+        .map_err(|()| Error::Task(format!("Publication keyring {} covers no more objects", hex(id))))?;
+    objects.ordinals.insert(name.to_owned(), next);
+    Ok(next)
+}
+
 /// Passive: one publication's keyring, as its writer fills it.
 ///
 /// The keyring is created, create-only, at the first upload; ordinals are assigned in upload order and travel in each
@@ -643,6 +697,23 @@ impl PublicationKeys {
     /// The keyring of a new publication of the fork family `lineage`; nothing is written until its first object is.
     pub fn new(keyrings: Arc<UnitKeyrings>, lineage: LineageId) -> Self {
         Self { keyrings, lineage, id: *uuid::Uuid::new_v4().as_bytes(), objects: tokio::sync::Mutex::default() }
+    }
+
+    /// The deterministic publication keyring for one pure erasure compartment (`compartment_unit`)
+    /// inside fork family `lineage`, so retiring that single keyring crypto-shreds every cold run
+    /// sealed under it in O(1) across both key-home regions.
+    pub fn for_compartment(
+        keyrings: Arc<UnitKeyrings>,
+        lineage: LineageId,
+        compartment_unit: rtdb_value::unit_digest::UnitDigest,
+    ) -> Self {
+        let ring = crate::compartment::compartment_keyring_id(lineage, compartment_unit);
+        Self {
+            keyrings,
+            lineage: ring.lineage,
+            id: ring.keyring,
+            objects: tokio::sync::Mutex::default(),
+        }
     }
 
     pub fn lineage(&self) -> LineageId {
@@ -684,6 +755,7 @@ impl PublicationKeys {
                 self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
                 let keyring = Keyring::new().map_err(failed)?;
                 let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
+                let ordinal = adopt_existing_ordinals(&mut objects, &held, name, ordinal, &self.id)?;
                 objects.created = true;
                 let (keyring, until) = if self.keyrings.now() >= until {
                     let assigned = self.keyrings.fresh_assignment(object, self.seal(ordinal)).await?;

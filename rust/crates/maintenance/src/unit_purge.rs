@@ -28,8 +28,13 @@ use rtdb_format::parquet::{
     ParquetEventFile, ParquetWriteOptions, write_patched_footer_padded,
     write_redacted_row_group_padded,
 };
+use rtdb_format::table_keys::TrieKey;
 use rtdb_format::zone_map::PageDirectoryZoneMaps;
-use rtdb_catalog::{CatalogTrie, FailSafe, SegmentEvidence, UnitSegmentIndex, UnitSet, proto::publication, read_unit_set, unit_fingerprint};
+use rtdb_catalog::{
+    CatalogTrie, ColdManifest, ColdManifestSummary, ColdRunEntry, FailSafe, SegmentEvidence,
+    UnitSegmentIndex, UnitSet, proto::publication, put_cold_manifest, read_cold_manifest,
+    read_unit_set, unit_fingerprint,
+};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::page_view::{
     PATCH_RATIO_DENOMINATOR, PageView, PatchPage, affected_pages_from_zone_maps,
@@ -581,6 +586,196 @@ where
     })
 }
 
+/// Per-run unit and zone-map evidence supplied to [`settle_cold_manifest_erasure`] when deciding
+/// whether a shared cold Parquet run can be redacted in place via [`PageView`].
+#[derive(Clone, Debug, Default)]
+pub struct ColdRunPatchEvidence {
+    pub zone_maps: Option<PageDirectoryZoneMaps>,
+    pub unit_set: Option<UnitSet>,
+}
+
+/// One shared cold run that could not be redacted in place via [`PageView`] and must be scheduled
+/// for a full-file erasure rewrite before its manifest can advance `erase_settled_through`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdFullRewriteRequest {
+    pub table: TableRef,
+    pub manifest_key: ObjectKey,
+    pub trie_key: TrieKey,
+    pub data_key: ObjectKey,
+    pub meta_key: ObjectKey,
+    pub reason: RewriteReason,
+}
+
+/// Result of settling physical erasures across one unsettled [`ColdManifest`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdManifestErasureResult {
+    /// Newly published immutable successor manifest and its summary when at least one run changed
+    /// (patched via `PageView`, cleared with zero rewrite, or dropped as a retired compartment).
+    pub replacement: Option<(ColdManifest, ColdManifestSummary)>,
+    /// `true` when every run in the manifest belonged to a retired compartment and was removed
+    /// without rewriting any S3 data, leaving the manifest empty so the caller should remove it.
+    pub manifest_emptied: bool,
+    /// Sealed `PageView` patch objects uploaded during this settlement pass.
+    pub published_patches: Vec<ObjectKey>,
+    /// Shared runs that triggered [`ParquetPatchOutcome::FullRewrite`] and remain unsettled until
+    /// their full-file erasure rewrite completes.
+    pub full_rewrites: Vec<ColdFullRewriteRequest>,
+    /// Count of runs already settled at or past `target_erase_cut`, skipped with zero I/O.
+    pub runs_skipped: usize,
+    /// Count of runs settled during this pass (clean check, in-place `PageView` patch, or
+    /// compartment crypto-shred drop).
+    pub runs_settled: usize,
+    /// Count of single-compartment runs dropped directly because their compartment key is retired
+    /// in every region.
+    pub runs_crypto_shredded: usize,
+}
+
+/// Settles physical erasure for one unsettled [`ColdManifest`] (`old_manifest_key`):
+///
+/// - Skips runs with `erase_settled_through >= target_erase_cut` with zero S3 data reads.
+/// - Drops single-compartment runs whose compartment unit is in `retired_compartments` (already
+///   retired in all regions) at or below `target_erase_cut` without rewriting Parquet data.
+/// - Invokes [`publish_parquet_row_group_patch`] on shared cold Parquet runs, updating each
+///   patched [`ColdRunEntry`]'s `page_view` and advancing `erase_settled_through`, or enqueuing a
+///   [`ColdFullRewriteRequest`] when [`ParquetPatchOutcome::FullRewrite`] is returned (keeping
+///   that run's `erase_settled_through` below `target_erase_cut` so the manifest stays pending).
+/// - Publishes the updated immutable [`ColdManifest`] under `new_manifest_key` via
+///   [`put_cold_manifest`] whenever at least one run changed.
+#[allow(clippy::too_many_arguments)]
+pub async fn settle_cold_manifest_erasure<E, P, R>(
+    store: &UnitStore,
+    memory: &Arc<MemoryBudget>,
+    table: &TableRef,
+    old_manifest_key: &ObjectKey,
+    new_manifest_key: ObjectKey,
+    target_erase_cut: Version,
+    closed_units: &BTreeSet<UnitDigest>,
+    retired_compartments: &BTreeSet<UnitDigest>,
+    max_patch_ratio_bps: u32,
+    options: ParquetWriteOptions,
+    mut load_evidence: E,
+    mut next_patch_key: P,
+    mut redact_row_group: R,
+) -> Result<ColdManifestErasureResult>
+where
+    E: FnMut(&ColdRunEntry) -> Result<ColdRunPatchEvidence>,
+    P: FnMut(&ColdRunEntry) -> Result<ObjectKey>,
+    R: FnMut(&ColdRunEntry, u32, arrow_array::RecordBatch) -> Result<arrow_array::RecordBatch>,
+{
+    let manifest = read_cold_manifest(store, old_manifest_key, memory).await?;
+    let closed_slice: Vec<[u8; 32]> = closed_units.iter().map(|unit| unit.0).collect();
+
+    let mut next_entries = Vec::with_capacity(manifest.entries.len());
+    let mut published_patches = Vec::new();
+    let mut full_rewrites = Vec::new();
+    let mut runs_skipped = 0usize;
+    let mut runs_settled = 0usize;
+    let mut runs_crypto_shredded = 0usize;
+    let mut changed = false;
+
+    for entry in manifest.entries {
+        if entry.erase_settled_through >= target_erase_cut {
+            runs_skipped += 1;
+            next_entries.push(entry);
+            continue;
+        }
+        if entry
+            .compartment_unit
+            .is_some_and(|unit| retired_compartments.contains(&unit))
+            && entry.trie_key.through() <= target_erase_cut
+        {
+            runs_crypto_shredded += 1;
+            runs_settled += 1;
+            changed = true;
+            continue;
+        }
+        if !entry.is_parquet() {
+            full_rewrites.push(ColdFullRewriteRequest {
+                table: table.clone(),
+                manifest_key: old_manifest_key.clone(),
+                trie_key: entry.trie_key.clone(),
+                data_key: entry.data_key.clone(),
+                meta_key: entry.meta_key.clone(),
+                reason: RewriteReason::MissingZoneMaps,
+            });
+            next_entries.push(entry);
+            continue;
+        }
+
+        let evidence = load_evidence(&entry)?;
+        let patch_key = next_patch_key(&entry)?;
+        let outcome = publish_parquet_row_group_patch(
+            store,
+            entry.data_key.clone(),
+            patch_key,
+            entry.page_view.as_ref(),
+            evidence.zone_maps.as_ref(),
+            evidence.unit_set.as_ref(),
+            &closed_slice,
+            max_patch_ratio_bps,
+            options,
+            |rg, batch| redact_row_group(&entry, rg, batch),
+        )
+        .await?;
+
+        match outcome {
+            ParquetPatchOutcome::Unchanged => {
+                next_entries.push(entry.with_erase_settled_through(target_erase_cut));
+                runs_settled += 1;
+                changed = true;
+            }
+            ParquetPatchOutcome::Patched { view, patch_key, .. } => {
+                let updated = entry.with_page_view(view)?.with_erase_settled_through(target_erase_cut);
+                next_entries.push(updated);
+                published_patches.push(patch_key);
+                runs_settled += 1;
+                changed = true;
+            }
+            ParquetPatchOutcome::FullRewrite(reason) => {
+                full_rewrites.push(ColdFullRewriteRequest {
+                    table: table.clone(),
+                    manifest_key: old_manifest_key.clone(),
+                    trie_key: entry.trie_key.clone(),
+                    data_key: entry.data_key.clone(),
+                    meta_key: entry.meta_key.clone(),
+                    reason,
+                });
+                next_entries.push(entry);
+            }
+        }
+    }
+
+    if next_entries.is_empty() {
+        return Ok(ColdManifestErasureResult {
+            replacement: None,
+            manifest_emptied: true,
+            published_patches,
+            full_rewrites,
+            runs_skipped,
+            runs_settled,
+            runs_crypto_shredded,
+        });
+    }
+
+    let replacement = if changed {
+        let next_manifest = ColdManifest::new(next_entries)?;
+        let next_summary = put_cold_manifest(store, new_manifest_key, &next_manifest).await?;
+        Some((next_manifest, next_summary))
+    } else {
+        None
+    };
+
+    Ok(ColdManifestErasureResult {
+        replacement,
+        manifest_emptied: false,
+        published_patches,
+        full_rewrites,
+        runs_skipped,
+        runs_settled,
+        runs_crypto_shredded,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::erasure::EraseInflight;
@@ -992,5 +1187,269 @@ mod tests {
             grown,
             ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth { page: 1, .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn settle_cold_manifest_erasure_patches_shared_parquet_drops_retired_compartment_and_enqueues_full_rewrite() {
+        use rtdb_format::{
+            EventFile,
+            batch::{EventBatch, copy_compaction_batch},
+            event::{EventPositionLayout, StoredEvent, StoredOperation},
+            parquet::{PARQUET_FILE, write_parquet_pages},
+            zone_map::{PageZoneMap, unit_bit},
+        };
+        use rtdb_value::{
+            calendar::CivilDate,
+            id::Iid,
+            logical::{LogicalType, ScalarType},
+            ordered::StructFields,
+            position::TxId,
+            time::{EventPosition, Interval},
+            value::Value,
+        };
+
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(64 * 1024 * 1024);
+        let table = TableRef::new("public", "cold_events");
+        let put_fields = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+            ("secret".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]);
+
+        let build_rg = |rg: u8, redact: bool| -> arrow_array::RecordBatch {
+            let events: Vec<StoredEvent> = (0..16usize)
+                .map(|idx| {
+                    let mut iid_bytes = [0u8; 16];
+                    iid_bytes[0] = rg;
+                    iid_bytes[15] = idx as u8;
+                    let operation = if redact {
+                        StoredOperation::Redacted
+                    } else {
+                        let text = format!(
+                            "cold-secret-rg{rg}-row{idx:03}-{:016x}-{:016x}",
+                            (idx as u64).wrapping_mul(999_983),
+                            (rg as u64 + 1).wrapping_mul(2_654_435_761),
+                        );
+                        StoredOperation::Put(StructFields::from([
+                            ("_id".into(), Value::I64((rg as i64) * 100 + idx as i64)),
+                            ("secret".into(), Value::Utf8(text)),
+                        ]))
+                    };
+                    StoredEvent {
+                        admission: None,
+                        position: Some(EventPosition { transaction: TxId((rg as i64) * 100 + idx as i64 + 1), ordinal: 0 }),
+                        origin: None,
+                        commit_position: 0,
+                        entity_key: None,
+                        iid: Iid(iid_bytes),
+                        system_from: Timestamp(1_000 + idx as i64),
+                        valid_time: Interval::ALL,
+                        recency: Some(Timestamp(2_000)),
+                        operation,
+                    }
+                })
+                .collect();
+            copy_compaction_batch(
+                &events,
+                Some(put_fields.clone()),
+                None,
+                true,
+                true,
+                Some(EventPositionLayout::Positioned),
+                &memory,
+            )
+            .unwrap()
+            .as_record_batch()
+            .clone()
+        };
+
+        let batches = [build_rg(0, false), build_rg(1, false), build_rg(2, false), build_rg(3, false)];
+        let options = ParquetWriteOptions::indexed_cold();
+        let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options).unwrap();
+
+        let shared_key = ObjectKey::new("tables/1/data/l02-r20240102-b02.parquet").unwrap();
+        let shared_unit = UnitName::new(shared_key.clone()).unwrap();
+        let _stored = store.put_unit(&shared_unit, &PARQUET_FILE, bytes::Bytes::from(parquet_bytes)).await.unwrap();
+
+        let salt = [0x44; 32];
+        let unit_rg1 = unit(10);
+        let bit_rg1 = unit_bit(&salt, &unit_rg1.0);
+        let unit_rg2 = (11u8..=255)
+            .map(unit)
+            .find(|u| unit_bit(&salt, &u.0) != bit_rg1)
+            .expect("distinct bloom bit for rg2");
+        let bit_rg2 = unit_bit(&salt, &unit_rg2.0);
+        let unit_other = (11u8..=255)
+            .map(unit)
+            .find(|u| (unit_bit(&salt, &u.0) & (bit_rg1 | bit_rg2)) == 0)
+            .expect("disjoint bloom bit for other rgs");
+        let zm_of = |u: &UnitDigest| PageZoneMap {
+            label_bloom_or_bitset: 0,
+            erasure_unit_bloom: unit_bit(&salt, &u.0),
+            all_erased_before_epoch: None,
+            min_valid_from: 0,
+            max_valid_to: 100,
+            flags: 0,
+            single_unit_salted_tag: None,
+        };
+        let zms = PageDirectoryZoneMaps {
+            zone_map_salt: salt,
+            pages: vec![zm_of(&unit_other), zm_of(&unit_rg1), zm_of(&unit_rg2), zm_of(&unit_other)],
+        };
+        let unit_set = UnitSet::of_units([unit_rg1, unit_rg2, unit_other]);
+
+        let shredded_tenant = UnitDigest::of(b"retired-compartment");
+        let date = CivilDate::from_epoch_day(19_724).unwrap();
+        let entry_settled = ColdRunEntry {
+            trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(10)).unwrap(),
+            data_key: ObjectKey::new("tables/1/data/l02-r20240101-b01.parquet").unwrap(),
+            meta_key: ObjectKey::new("tables/1/meta/l02-r20240101-b01.arrow").unwrap(),
+            min_system_from: Timestamp(100),
+            max_system_from: Timestamp(200),
+            min_recency: Timestamp(100),
+            max_recency: Timestamp(300),
+            byte_len: 4_096,
+            meta_byte_len: None,
+            data_sha256: None,
+            meta_sha256: None,
+            first: Some(Version(1)),
+            compartment_unit: None,
+            page_view: None,
+            erase_settled_through: Version(100),
+            iids: None,
+        };
+        let entry_shared = ColdRunEntry {
+            trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(20)).unwrap(),
+            data_key: shared_key.clone(),
+            meta_key: ObjectKey::new("tables/1/meta/l02-r20240102-b02.arrow").unwrap(),
+            min_system_from: Timestamp(300),
+            max_system_from: Timestamp(400),
+            min_recency: Timestamp(300),
+            max_recency: Timestamp(500),
+            byte_len: 8_192,
+            meta_byte_len: None,
+            data_sha256: None,
+            meta_sha256: None,
+            first: Some(Version(11)),
+            compartment_unit: None,
+            page_view: None,
+            erase_settled_through: Version(0),
+            iids: None,
+        };
+        let entry_shred = ColdRunEntry {
+            trie_key: TrieKey::new(2, Some(date), Vec::new(), Version(30)).unwrap(),
+            data_key: ObjectKey::new("tables/1/data/l02-r20240103-b03.parquet").unwrap(),
+            meta_key: ObjectKey::new("tables/1/meta/l02-r20240103-b03.arrow").unwrap(),
+            min_system_from: Timestamp(500),
+            max_system_from: Timestamp(600),
+            min_recency: Timestamp(500),
+            max_recency: Timestamp(700),
+            byte_len: 16_384,
+            meta_byte_len: None,
+            data_sha256: None,
+            meta_sha256: None,
+            first: Some(Version(21)),
+            compartment_unit: Some(shredded_tenant),
+            page_view: None,
+            erase_settled_through: Version(0),
+            iids: None,
+        };
+
+        let old_manifest_key = ObjectKey::new("tables/1/cold/m-0001.rcm").unwrap();
+        let initial_manifest = ColdManifest::new(vec![entry_settled, entry_shared, entry_shred]).unwrap();
+        put_cold_manifest(&store, old_manifest_key.clone(), &initial_manifest).await.unwrap();
+
+        let new_manifest_key = ObjectKey::new("tables/1/cold/m-0002.rcm").unwrap();
+        let patch_key = ObjectKey::new("tables/1/patches/p-0001.pages").unwrap();
+        let res = settle_cold_manifest_erasure(
+            &store,
+            &memory,
+            &table,
+            &old_manifest_key,
+            new_manifest_key.clone(),
+            Version(100),
+            &BTreeSet::from([unit_rg1]),
+            &BTreeSet::from([shredded_tenant]),
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |_entry| Ok(ColdRunPatchEvidence {
+                zone_maps: Some(zms.clone()),
+                unit_set: Some(unit_set.clone()),
+            }),
+            |_entry| Ok(patch_key.clone()),
+            |_entry, rg, _orig| {
+                assert_eq!(rg, 1);
+                Ok(build_rg(1, true))
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(!res.manifest_emptied);
+        assert_eq!(res.runs_skipped, 1);
+        assert_eq!(res.runs_crypto_shredded, 1);
+        assert_eq!(res.runs_settled, 2);
+        assert_eq!(res.published_patches, vec![patch_key]);
+        assert!(res.full_rewrites.is_empty());
+
+        let (updated_manifest, updated_summary) = res.replacement.expect("updated manifest published");
+        assert_eq!(updated_manifest.entries.len(), 2);
+        assert_eq!(updated_summary.erase_settled_through, Version(100));
+        let patched_entry = updated_manifest
+            .entries
+            .iter()
+            .find(|e| e.data_key == shared_key)
+            .expect("shared entry kept");
+        let view = patched_entry.page_view.as_ref().expect("PageView attached");
+        let composed = store.read_view(view).await.unwrap();
+        let mut reader = EventFile::open(Arc::from(composed.as_ref())).unwrap();
+        let rg1 = EventBatch::new(reader.read_page(1).unwrap()).unwrap();
+        assert!(matches!(rg1.read_event(0).unwrap().operation, StoredOperation::Redacted));
+
+        // Second erasure targeting RG 2 pushes cumulative ratio to 2/4 (50% > 25%) -> FullRewrite enqueued.
+        let res2 = settle_cold_manifest_erasure(
+            &store,
+            &memory,
+            &table,
+            &new_manifest_key,
+            ObjectKey::new("tables/1/cold/m-0003.rcm").unwrap(),
+            Version(150),
+            &BTreeSet::from([unit_rg2]),
+            &BTreeSet::new(),
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |entry| {
+                if entry.data_key == shared_key {
+                    Ok(ColdRunPatchEvidence {
+                        zone_maps: Some(zms.clone()),
+                        unit_set: Some(unit_set.clone()),
+                    })
+                } else {
+                    Ok(ColdRunPatchEvidence {
+                        zone_maps: Some(zms.clone()),
+                        unit_set: Some(UnitSet::default()),
+                    })
+                }
+            },
+            |_entry| Ok(ObjectKey::new("tables/1/patches/p-0002.pages").unwrap()),
+            |_entry, _rg, _orig| panic!("ratio overflow must short-circuit before redacting"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(res2.full_rewrites.len(), 1);
+        assert_eq!(res2.full_rewrites[0].data_key, shared_key);
+        assert_eq!(
+            res2.full_rewrites[0].reason,
+            RewriteReason::PatchRatioExceeded {
+                patched_pages: 2,
+                total_pages: 4,
+                max_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
+            }
+        );
+        // The already-clean entry advanced to 150 while the shared entry stayed at 100, so the
+        // manifest summary's min erase_settled_through remains 100 (< 150) until full rewrite lands.
+        let (_, summary2) = res2.replacement.expect("clean entry advanced");
+        assert_eq!(summary2.erase_settled_through, Version(100));
     }
 }
