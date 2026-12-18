@@ -293,7 +293,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
             "append-witness", "the sending seat admits the verified head before acknowledgement",
-            "seat.require_settlement(&packets)", ("Ok(())",),
+            "seat.require_settlement(&packets)", ("Ok(())",), occurrences=2,
         )
         self.check_rejected_replacements(
             "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
@@ -1934,6 +1934,9 @@ class WriterShellTests(ShellCase):
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
              "TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases }",
              "TransactionOrder::Bound { epoch }"),
+            ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
+             "work.can_use_append_witness(&p.durable, *lower, *ceiling, meta)",
+             "true"),
             ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
              "order: work.origin.transaction(),",
              "order: TransactionOrder::Local,"),

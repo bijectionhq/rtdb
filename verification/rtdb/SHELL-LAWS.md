@@ -6368,3 +6368,18 @@ The composed loss successor of "Revision R critical successor genesis" had no pr
 * Staging disposal follows the exact attempt through transfer or durable cancellation. A foreign receipt, an absent member in Writing or a failed provider probe supplies no release evidence.
 
 These are source bindings. The gate and mutation suite still need independent execution.
+
+### Recovery across packet and checkpoint boundaries
+
+* The keeper dependency shells require the certified response vector to select the cut and match the last signed span.
+  An interior commitment requires the path for its own position in the original packet.
+  No shell infers that plaintext is available from the existence of a commitment.
+* The writer keeps every packet's opening through deadline reservation, observation and installation.
+  After awaiting evidence the caller rechecks ownership before acknowledging.
+* Joined retries read the durable anchored receipt again.
+  A later erase in the same group can redact that answer.
+  A missing intent or unavailable body cannot authorize a fresh publication.
+* The restore chain stops strictly below the observed floor.
+  The archive fallback requires a signed version from the selected database.
+
+These bindings and their mutation controls are unexecuted.
