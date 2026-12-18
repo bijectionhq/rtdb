@@ -288,6 +288,88 @@ impl UnitSpace {
         Ok(unqualify_meta(&self.0.prefix, meta))
     }
 
+    /// Classify one authorized transfer after admission has closed.
+    pub async fn settle_attached(
+        &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, digest: [u8; 32], length: u64,
+    ) -> Result<logkeeper_proto::CancelSettlement> {
+        use crate::object::sha256;
+        let expected = ExpectedObject { sha256: digest, length: Some(length) };
+        // A stalled cancel must not hide an owned completion for the whole visit.
+        // Only positive ownership can stand alone. Re-read after a fence because
+        // an earlier miss may have raced the final commit.
+        use futures::future::{Either, select};
+        let lookup = || self.completed_fork(key, id, token, expected);
+        let (cancelled, concurrent) = {
+            let cancel = std::pin::pin!(self.cancel_fork(key, id, token));
+            let completion = std::pin::pin!(lookup());
+            match select(cancel, completion).await {
+                Either::Left((Ok(ForkCancellation::Fenced), _)) =>
+                    (Ok(ForkCancellation::Fenced), None),
+                Either::Left((result, pending)) => (result, Some(pending.await)),
+                Either::Right((Ok(Some(_)), _)) =>
+                    return Ok(logkeeper_proto::CancelSettlement::Committed),
+                Either::Right((Ok(None) | Err(_), pending)) => (pending.await, None),
+            }
+        };
+        let completed = match concurrent {
+            Some(result) => result,
+            None => lookup().await,
+        };
+        let provider_fenced = match cancelled {
+            Ok(ForkCancellation::Fenced) => true,
+            Ok(ForkCancellation::AllocationReleased | ForkCancellation::Unconfirmed) => false,
+            Err(error) => {
+                return match completed {
+                    Ok(Some(_)) => Ok(logkeeper_proto::CancelSettlement::Committed),
+                    Ok(None) | Err(_) => Err(error),
+                };
+            }
+        };
+        let (observed_present, content_matches, operation_matches) =
+            if completed?.is_some() {
+                (true, true, true)
+            } else if !provider_fenced {
+                // Provider cancellation is Unconfirmed and this exact fork upload is not confirmed
+                // committed: any non-owned observation stays Pending so an unfenced upload can
+                // never be dismissed while a late write could resurrect an erased key.
+                (false, false, false)
+            } else {
+                let ctx = ReadContext::foreground();
+                match self.head(key, &ctx).await {
+                    Ok(meta) => {
+                        if meta.size != length {
+                            (true, false, false)
+                        } else if let Some(digest) = meta.sha256 {
+                            (true, expected.check(key, digest, meta.size).is_ok(), false)
+                        } else {
+                            match self.get_tagged(key, &ctx).await? {
+                                Some((bytes, tag)) if tag == meta.tag => (
+                                    true,
+                                    expected.check(key, sha256(&bytes), bytes.len() as u64).is_ok(),
+                                    false,
+                                ),
+                                Some(_) => {
+                                    return Err(Error::Remote {
+                                        key: key.to_string(),
+                                        message: "Object tag changed during fork settlement read-back".into(),
+                                    });
+                                }
+                                None => (false, false, false),
+                            }
+                        }
+                    }
+                    Err(Error::MissingObject(_)) => (false, false, false),
+                    Err(error) => return Err(error),
+                }
+            };
+        Ok(logkeeper_proto::settle_cancelled_upload(
+            provider_fenced,
+            observed_present,
+            content_matches,
+            operation_matches,
+        ))
+    }
+
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
         token.verify_namespace(self.namespace())?;
         if token.id() != id || token.key() != &self.qualify(key)? {

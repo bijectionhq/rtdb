@@ -1442,81 +1442,8 @@ impl ProviderBackend {
             }
             ForkUploadFence::Attached(token) => token,
         };
-        let expected = rtdb_blob::ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
-        // A stalled cancel must not hide an owned completion for the whole visit.
-        // Only positive ownership can stand alone. Re-read after a fence because
-        // an earlier miss may have raced the final commit.
-        use futures::future::{Either, select};
-        let lookup = || self.units.completed_fork(&upload.key, upload.id, token, expected);
-        let (cancelled, concurrent) = {
-            let cancel = std::pin::pin!(self.units.cancel_fork(&upload.key, upload.id, token));
-            let completion = std::pin::pin!(lookup());
-            match select(cancel, completion).await {
-                Either::Left((Ok(rtdb_blob::ForkCancellation::Fenced), _)) =>
-                    (Ok(rtdb_blob::ForkCancellation::Fenced), None),
-                Either::Left((result, pending)) => (result, Some(pending.await)),
-                Either::Right((Ok(Some(_)), _)) =>
-                    return Ok(UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed)),
-                Either::Right((Ok(None) | Err(_), pending)) => (pending.await, None),
-            }
-        };
-        let completed = match concurrent {
-            Some(result) => result,
-            None => lookup().await,
-        };
-        let provider_fenced = match cancelled {
-            Ok(rtdb_blob::ForkCancellation::Fenced) => true,
-            Ok(rtdb_blob::ForkCancellation::AllocationReleased | rtdb_blob::ForkCancellation::Unconfirmed) => false,
-            Err(error) => {
-                return match completed {
-                    Ok(Some(_)) => Ok(UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed)),
-                    Ok(None) | Err(_) => Err(error),
-                };
-            }
-        };
-        let (observed_present, content_matches, operation_matches) =
-            if completed?.is_some() {
-                (true, true, true)
-            } else if !provider_fenced {
-                // Provider cancellation is Unconfirmed and this exact fork upload is not confirmed
-                // committed: any non-owned observation stays Pending so an unfenced upload can
-                // never be dismissed while a late write could resurrect an erased key.
-                (false, false, false)
-            } else {
-                let ctx = ReadContext::foreground();
-                match self.units.head(&upload.key, &ctx).await {
-                    Ok(meta) => {
-                        if meta.size != upload.length {
-                            (true, false, false)
-                        } else if let Some(digest) = meta.sha256 {
-                            (true, expected.check(&upload.key, digest, meta.size).is_ok(), false)
-                        } else {
-                            match self.units.get_tagged(&upload.key, &ctx).await? {
-                                Some((bytes, tag)) if tag == meta.tag => (
-                                    true,
-                                    expected.check(&upload.key, sha256(&bytes), bytes.len() as u64).is_ok(),
-                                    false,
-                                ),
-                                Some(_) => {
-                                    return Err(Error::Remote {
-                                        key: upload.key.to_string(),
-                                        message: "Object tag changed during fork settlement read-back".into(),
-                                    });
-                                }
-                                None => (false, false, false),
-                            }
-                        }
-                    }
-                    Err(Error::MissingObject(_)) => (false, false, false),
-                    Err(error) => return Err(error),
-                }
-            };
-        Ok(UploadOutcome::Transfer(logkeeper_proto::settle_cancelled_upload(
-            provider_fenced,
-            observed_present,
-            content_matches,
-            operation_matches,
-        )))
+        self.units.settle_attached(&upload.key, upload.id, token, upload.digest, upload.length)
+            .await.map(UploadOutcome::Transfer)
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {

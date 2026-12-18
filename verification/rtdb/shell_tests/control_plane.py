@@ -2465,7 +2465,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "rtdb_blob::ForkCancellation::Unconfirmed) => false,", ("rtdb_blob::ForkCancellation::Unconfirmed) => true,",)
+            "ForkCancellation::Unconfirmed) => false,", ("ForkCancellation::Unconfirmed) => true,",)
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
