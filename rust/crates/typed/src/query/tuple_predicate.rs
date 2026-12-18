@@ -4,7 +4,7 @@
 //! left partner tests like any other null. A condition that restricts which partners match belongs to the relation's
 //! own read instead, because under a left join the two answer differently. Computed scalar predicates evaluate through
 //! [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
-use super::tuple_expr::{ScalarError, ScalarExpr, compare_values};
+use super::tuple_expr::{MAX_EXPR_DEPTH, ScalarError, ScalarExpr, is_comparable_scalar, try_compare_values};
 use crate::{algebra::PredicateLogic, errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -52,37 +52,52 @@ impl<C> TuplePredicate<C> {
         }
     }
 
-    /// Refuses a predicate of more terms than a row filter may hold, an invalid scalar
-    /// expression, or a two-valued `Not` wrapping a three-valued scalar expression.
+    /// Refuses a predicate of more terms than a row filter may hold, excessive nesting
+    /// depth, an invalid scalar expression, or a two-valued `Not` wrapping a three-valued
+    /// scalar expression.
     pub fn check(&self) -> Result<()> {
-        if self.terms() > MAX_FILTER_TERMS {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "A tuple predicate holds too many terms"));
-        }
-        self.check_exprs()
+        let mut terms = 0usize;
+        self.check_within(&mut terms, 1)
     }
 
-    fn check_exprs(&self) -> Result<()> {
+    fn check_within(&self, terms: &mut usize, depth: usize) -> Result<()> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err(Anomaly::from_code(
+                INVALID_PREDICATE,
+                format!("A tuple predicate exceeds maximum nesting depth {MAX_EXPR_DEPTH}"),
+            ));
+        }
+        *terms = terms.saturating_add(1);
+        if *terms > MAX_FILTER_TERMS {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "A tuple predicate holds too many terms"));
+        }
+        let next_depth = depth.saturating_add(1);
         match self {
-            Self::Compare { .. } => Ok(()),
-            Self::Expr(expr) => expr.check().map_err(ScalarError::into_anomaly),
-            Self::All(terms) | Self::Any(terms) => terms.iter().try_for_each(Self::check_exprs),
+            Self::Compare { right, .. } => {
+                if let Operand::Value(value) = right
+                    && !is_comparable_scalar(value)
+                {
+                    return Err(Anomaly::from_code(
+                        INVALID_PREDICATE,
+                        format!("A tuple comparison does not apply to non-comparable value {value:?}"),
+                    ));
+                }
+                Ok(())
+            }
+            Self::Expr(expr) => expr.check_depth(depth).map_err(ScalarError::into_anomaly),
+            Self::All(children) | Self::Any(children) => {
+                children.iter().try_for_each(|child| child.check_within(terms, next_depth))
+            }
             Self::Not(term) => {
+                term.check_within(terms, next_depth)?;
                 if !term.is_two_valued() {
                     return Err(Anomaly::from_code(
                         INVALID_PREDICATE,
                         "Two-valued TuplePredicate::Not cannot wrap a three-valued scalar expression; use ScalarOp::Not inside Expr",
                     ));
                 }
-                term.check_exprs()
+                Ok(())
             }
-        }
-    }
-
-    fn terms(&self) -> usize {
-        match self {
-            Self::Compare { .. } | Self::Expr(_) => 1,
-            Self::All(terms) | Self::Any(terms) => terms.iter().fold(1, |count, term| count + term.terms()),
-            Self::Not(term) => 1 + term.terms(),
         }
     }
 
@@ -134,7 +149,7 @@ impl<C> TuplePredicate<C> {
                     Operand::Value(constant) => constant,
                     Operand::Column(column) => value(column),
                 };
-                Ok(op.holds(compare_values(value(left), right_val)))
+                Ok(op.holds(try_compare_values(value(left), right_val)?))
             }
             Self::Expr(expr) => expr.holds(value),
             Self::All(terms) => {
@@ -257,5 +272,27 @@ mod tests {
         });
         assert_eq!(three_valued_not.predicate_logic(), PredicateLogic::ThreeValuedBoolean);
         assert!(three_valued_not.check().is_ok());
+    }
+
+    #[test]
+    fn compare_refuses_cross_domain_and_predicate_enforces_max_depth() {
+        use crate::model::{F32, F64};
+        use crate::query::tuple_expr::MAX_EXPR_DEPTH;
+
+        let row = [Value::Int64(10), Value::Float64(F64(10.0)), Value::Decimal { scale: 2, unscaled: 1000 }];
+        let read = |column: &usize| &row[*column];
+        assert!(matches!(
+            compare(0, Compare::Eq, Operand::Column(1)).holds_checked(&read),
+            Err(ScalarError::Invalid(_))
+        ));
+        assert!(compare(0, Compare::Eq, Operand::Column(2)).holds_checked(&read).unwrap());
+        assert!(compare(0, Compare::Eq, Operand::Value(Value::Vector(vec![F32(1.0)]))).check().is_err());
+
+        let mut nested = compare(0, Compare::Eq, Operand::Value(Value::Int64(10)));
+        for _ in 1..MAX_EXPR_DEPTH {
+            nested = TuplePredicate::Not(Box::new(nested));
+        }
+        assert!(nested.check().is_ok());
+        assert!(TuplePredicate::Not(Box::new(nested)).check().is_err());
     }
 }

@@ -660,6 +660,12 @@ fn fold_pair(
     {
         return Ok(true);
     }
+    // Evaluate group keys BEFORE measures to match maintained/relational.rs and the guest
+    // relation evaluator on deterministic error ordering.
+    let key: Vec<Value> = by
+        .iter()
+        .map(|expr| expr.eval(&read).map_err(ScalarError::into_anomaly))
+        .collect::<Result<_>>()?;
     let mut measured = Vec::with_capacity(measures.len());
     for measure in measures {
         let value = match measure.expr() {
@@ -682,10 +688,6 @@ fn fold_pair(
         }
         measured.push(value);
     }
-    let key: Vec<Value> = by
-        .iter()
-        .map(|expr| expr.eval(&read).map_err(ScalarError::into_anomaly))
-        .collect::<Result<_>>()?;
     let Some(group) = admit_group(groups, key.iter(), empty, limit, budget)? else {
         return Ok(false);
     };
@@ -1694,5 +1696,80 @@ mod tests {
         assert_eq!(p2.pairs, vec![Pair { left: 1, right: None }]);
         assert_eq!(p2.resume, None);
         unkeyed.release(budget);
+    }
+
+    #[test]
+    fn fold_pair_evaluates_matching_then_group_keys_then_measures_and_propagates_empty_membership_errors() {
+        use super::ComputedMeasure;
+        use crate::errors::SCALAR_OVERFLOW;
+        use crate::query::tuple_expr::{CheckedDecimalCast, ScalarExpr, ScalarOp};
+
+        let left_rows: Vec<Row> = vec![
+            BTreeMap::from([
+                ("keep".into(), Value::Bool(false)),
+                ("x".into(), Value::Int64(i64::MAX)),
+                ("d".into(), Value::Decimal { scale: 2, unscaled: 5 }),
+            ]),
+            BTreeMap::from([
+                ("keep".into(), Value::Bool(true)),
+                ("x".into(), Value::Int64(i64::MAX)),
+                ("d".into(), Value::Decimal { scale: 2, unscaled: 5 }),
+            ]),
+        ];
+        let budget = &mut Workspace::default();
+        let overflow_key = ScalarExpr::Apply {
+            op: ScalarOp::Add,
+            args: vec![
+                ScalarExpr::Column(Column { side: Side::Left, name: "x".into() }),
+                ScalarExpr::Literal(Value::Int64(1)),
+            ],
+        };
+        let inexact_measure = ScalarExpr::CastDecimal {
+            value: Box::new(ScalarExpr::Column(Column { side: Side::Left, name: "d".into() })),
+            target: CheckedDecimalCast { precision: 4, scale: 1 },
+        };
+        let keep_pred = TuplePredicate::Expr(ScalarExpr::Column(Column { side: Side::Left, name: "keep".into() }));
+
+        // Row 0 is filtered out by `matching`, so neither overflow key nor inexact measure fires.
+        let mut filtered = JoinReduction::new_expr(
+            Mode::Left,
+            vec![overflow_key.clone()],
+            vec![ComputedMeasure::DecimalSum { expr: inexact_measure.clone(), scale: 1 }],
+            16,
+        )
+        .unwrap()
+        .matching(keep_pred.clone())
+        .unwrap();
+        let row0: Vec<&Row> = vec![&left_rows[0]];
+        assert_eq!(filtered.run(&row0, &[], 0, true, budget).unwrap(), Fold::Folded(1));
+        assert!(filtered.finish_releasing(budget).is_empty());
+
+        // Row 1 passes `matching`: group key (`SCALAR_OVERFLOW`) must fire BEFORE measure (`SCALAR_INEXACT`).
+        let mut ordered_err = JoinReduction::new_expr(
+            Mode::Left,
+            vec![overflow_key.clone()],
+            vec![ComputedMeasure::DecimalSum { expr: inexact_measure, scale: 1 }],
+            16,
+        )
+        .unwrap()
+        .matching(keep_pred)
+        .unwrap();
+        let row1: Vec<&Row> = vec![&left_rows[1]];
+        let err = ordered_err.run(&row1, &[], 0, true, budget).unwrap_err();
+        assert_eq!(err.code, SCALAR_OVERFLOW);
+        ordered_err.release(budget);
+
+        // Empty membership in `matching` still evaluates its tested expression and surfaces `SCALAR_OVERFLOW`.
+        let empty_in_matching = TuplePredicate::Expr(ScalarExpr::Membership {
+            value: Box::new(overflow_key),
+            members: vec![],
+        });
+        let mut empty_in_red = JoinReduction::new_expr(Mode::Left, vec![], vec![ComputedMeasure::Count], 16)
+            .unwrap()
+            .matching(empty_in_matching)
+            .unwrap();
+        let err = empty_in_red.run(&row1, &[], 0, true, budget).unwrap_err();
+        assert_eq!(err.code, SCALAR_OVERFLOW);
+        empty_in_red.release(budget);
     }
 }

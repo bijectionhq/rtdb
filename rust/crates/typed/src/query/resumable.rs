@@ -18,6 +18,7 @@ use super::{
     Group, NULL,
     equijoin::{JoinedRow, SIDE_LIMIT},
     group_page::{GroupOrder, GroupTerm, nulls_last, sort_complete_groups},
+    tuple_expr::compare_values,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
@@ -387,9 +388,10 @@ pub fn compare_group_keys(a: &[Value], b: &[Value]) -> Ordering {
         .unwrap_or_else(|| a.len().cmp(&b.len()))
 }
 
-/// Whether `row` belongs to the partition identified by `expected`.
+/// Whether `row` belongs to the partition identified by `expected` under exact
+/// relation-IR value equality (including cross-scale decimals and binary64 total order).
 pub fn matches_partition(row: &JoinedRow, field: &str, expected: &Value) -> bool {
-    row.get(field).unwrap_or(&NULL) == expected
+    compare_values(row.get(field).unwrap_or(&NULL), expected).is_eq()
 }
 
 /// One borrowed slice of an [`OrderedGroups`] snapshot.
@@ -466,7 +468,9 @@ impl OrderedGroups {
                 .binary_search_by(|group| compare_group_keys(&group.key, after))
                 .ok()
         } else {
-            self.groups.iter().position(|group| group.key == after)
+            self.groups
+                .iter()
+                .position(|group| compare_group_keys(&group.key, after).is_eq())
         };
         let index = found.ok_or_else(|| invalid("Stale group continuation"))?;
         Ok(index + 1)
@@ -735,5 +739,30 @@ mod tests {
         assert_eq!(ResumeStrategy::SeekProgressEmpty.as_str(), "seek_progress_empty");
         assert_eq!(ResumeFallback::CrossProcess.as_str(), "cross_process");
         assert_eq!(ResumeFallback::Evicted.as_str(), "evicted");
+    }
+
+    #[test]
+    fn matches_partition_and_ordered_groups_resume_use_exact_cross_scale_decimal_equality() {
+        let mut row = JoinedRow::new();
+        row.insert("price".into(), Value::Decimal { scale: 2, unscaled: 1250 });
+        assert!(matches_partition(&row, "price", &Value::Decimal { scale: 1, unscaled: 125 }));
+        assert!(!matches_partition(&row, "price", &Value::Decimal { scale: 2, unscaled: 1251 }));
+
+        let ordered = OrderedGroups::new(
+            vec![
+                group(&[Value::Decimal { scale: 2, unscaled: 1250 }], &[Value::Int64(20)]),
+                group(&[Value::Decimal { scale: 2, unscaled: 500 }], &[Value::Int64(10)]),
+            ],
+            (1, 1),
+            vec![GroupOrder { term: GroupTerm::Measure(0), descending: false }],
+        )
+        .unwrap();
+        // Resume cursor encoded at normalized scale 0 (`5`) matches stored scale 2 (`5.00`)
+        // even when `self.order` is non-empty (measure-ordered scan).
+        let after = [Value::Decimal { scale: 0, unscaled: 5 }];
+        let page = ordered.page(Some(&after), 4).unwrap();
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].key, vec![Value::Decimal { scale: 2, unscaled: 1250 }]);
+        assert_eq!(page.resume, None);
     }
 }

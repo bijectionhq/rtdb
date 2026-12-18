@@ -22,8 +22,17 @@ use std::cmp::Ordering;
 /// The most AST nodes one scalar expression may hold.
 pub const MAX_EXPR_NODES: usize = MAX_FILTER_TERMS;
 
+/// The maximum nesting depth one scalar expression or predicate tree may hold.
+pub const MAX_EXPR_DEPTH: usize = 64;
+
 /// The most `when` branches one `Case` expression may hold.
 pub const MAX_CASE_BRANCHES: usize = 64;
+
+/// Earliest UTC instant representable in relation-IR (`0001-01-01T00:00:00Z`), in microseconds.
+pub const MIN_TIMESTAMP_MICROS: i64 = -62_135_596_800_000_000;
+
+/// Latest UTC instant representable in relation-IR (`9999-12-31T23:59:59.999999Z`), in microseconds.
+pub const MAX_TIMESTAMP_MICROS: i64 = 253_402_300_799_999_999;
 
 /// A typed evaluation or validation error from a computed scalar expression.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -90,19 +99,30 @@ pub enum ScalarExpr<C> {
 }
 
 impl<C> ScalarExpr<C> {
-    /// Validate node budget, operator arities, case branch caps and cast domains.
+    /// Validate node budget, nesting depth, operator arities, membership domains,
+    /// case branch caps and cast domains.
     pub fn check(&self) -> Result<(), ScalarError> {
-        let mut nodes = 0usize;
-        self.check_within(&mut nodes)
+        self.check_depth(1)
     }
 
-    fn check_within(&self, nodes: &mut usize) -> Result<(), ScalarError> {
+    pub(crate) fn check_depth(&self, start_depth: usize) -> Result<(), ScalarError> {
+        let mut nodes = 0usize;
+        self.check_within(&mut nodes, start_depth)
+    }
+
+    fn check_within(&self, nodes: &mut usize, depth: usize) -> Result<(), ScalarError> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err(ScalarError::Invalid(format!(
+                "A scalar expression exceeds maximum nesting depth {MAX_EXPR_DEPTH}"
+            )));
+        }
         *nodes = nodes.saturating_add(1);
         if *nodes > MAX_EXPR_NODES {
             return Err(ScalarError::Invalid(format!(
                 "A scalar expression holds more than {MAX_EXPR_NODES} nodes"
             )));
         }
+        let next_depth = depth.saturating_add(1);
         match self {
             Self::Column(_) | Self::Literal(_) => Ok(()),
             Self::Apply { op, args } => {
@@ -128,7 +148,7 @@ impl<C> ScalarExpr<C> {
                     )));
                 }
                 for arg in args {
-                    arg.check_within(nodes)?;
+                    arg.check_within(nodes, next_depth)?;
                 }
                 Ok(())
             }
@@ -139,7 +159,26 @@ impl<C> ScalarExpr<C> {
                         "A scalar expression holds more than {MAX_EXPR_NODES} nodes"
                     )));
                 }
-                value.check_within(nodes)
+                let mut domain: Option<&Value> = None;
+                for member in members {
+                    if !is_comparable_scalar(member) {
+                        return Err(ScalarError::Invalid(format!(
+                            "Membership member is not a comparable scalar: {member:?}"
+                        )));
+                    }
+                    if !member.is_null() {
+                        if let Some(prev) = domain {
+                            if !same_value_domain(prev, member) {
+                                return Err(ScalarError::Invalid(format!(
+                                    "Membership members mix incompatible domains: {prev:?} and {member:?}"
+                                )));
+                            }
+                        } else {
+                            domain = Some(member);
+                        }
+                    }
+                }
+                value.check_within(nodes, next_depth)
             }
             Self::Case { branches, otherwise } => {
                 if branches.is_empty() || branches.len() > MAX_CASE_BRANCHES {
@@ -148,10 +187,10 @@ impl<C> ScalarExpr<C> {
                     )));
                 }
                 for branch in branches {
-                    branch.condition.check_within(nodes)?;
-                    branch.value.check_within(nodes)?;
+                    branch.condition.check_within(nodes, next_depth)?;
+                    branch.value.check_within(nodes, next_depth)?;
                 }
-                otherwise.check_within(nodes)
+                otherwise.check_within(nodes, next_depth)
             }
             Self::CastDecimal { value, target } => {
                 if !(1..=MAX_DECIMAL_PRECISION).contains(&target.precision) || target.scale > target.precision {
@@ -160,7 +199,7 @@ impl<C> ScalarExpr<C> {
                         target.precision, target.scale
                     )));
                 }
-                value.check_within(nodes)
+                value.check_within(nodes, next_depth)
             }
         }
     }
@@ -229,8 +268,22 @@ impl<C> ScalarExpr<C> {
             Self::Column(column) => Ok(read(column).clone()),
             Self::Literal(value) => Ok(value.clone()),
             Self::Membership { value, members } => {
+                // Always evaluate the tested expression first, even when `members` is empty,
+                // so checked arithmetic overflows, inexact casts, and non-comparable values
+                // surface identically to non-empty membership and the reference interpreter.
                 let tested = value.eval(read)?;
-                Ok(Value::Bool(members.iter().any(|member| compare_values(&tested, member).is_eq())))
+                if !is_comparable_scalar(&tested) {
+                    return Err(ScalarError::Invalid(format!(
+                        "Membership does not apply to non-comparable value {tested:?}"
+                    )));
+                }
+                let mut matched = false;
+                for member in members {
+                    if try_compare_values(&tested, member)?.is_eq() {
+                        matched = true;
+                    }
+                }
+                Ok(Value::Bool(matched))
             }
             Self::Case { branches, otherwise } => {
                 for branch in branches {
@@ -278,8 +331,16 @@ impl<C> ScalarExpr<C> {
     }
 
     /// Whether the expression evaluates to `Value::Bool(true)`.
+    /// `Value::Null` evaluates to `false`; non-boolean, non-null values refuse as
+    /// [`ScalarError::Invalid`].
     pub fn holds<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<bool, ScalarError> {
-        Ok(matches!(self.eval(read)?, Value::Bool(true)))
+        match self.eval(read)? {
+            Value::Bool(flag) => Ok(flag),
+            Value::Null => Ok(false),
+            other => Err(ScalarError::Invalid(format!(
+                "A boolean condition expects boolean or null, got {other:?}"
+            ))),
+        }
     }
 }
 
@@ -331,6 +392,49 @@ fn compare_decimals(left_unscaled: i128, left_scale: u8, right_unscaled: i128, r
     if right_unscaled > 0 { Ordering::Less } else { Ordering::Greater }
 }
 
+/// Whether `value` belongs to an ordered scalar domain admissible in relation-IR
+/// comparisons and membership tests. `Null` is admissible (it compares below every
+/// non-null value and equal to `Null`); vector, spatial, list, and struct values are not.
+pub fn is_comparable_scalar(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Null
+            | Value::Bool(_)
+            | Value::Int64(_)
+            | Value::Float64(_)
+            | Value::Utf8(_)
+            | Value::Binary(_)
+            | Value::Timestamp(_)
+            | Value::Id(_)
+            | Value::Decimal { .. }
+    )
+}
+
+/// Whether two values share one relation-IR comparison domain.
+/// `Null` is compatible with every comparable scalar domain; exact numerics (`Int64`
+/// and `Decimal`) share one exact numeric domain; binary64 (`Float64`) never compares
+/// with exact integers or decimals.
+pub fn same_value_domain(left: &Value, right: &Value) -> bool {
+    if !is_comparable_scalar(left) || !is_comparable_scalar(right) {
+        return false;
+    }
+    matches!(
+        (left, right),
+        (Value::Null, _)
+            | (_, Value::Null)
+            | (Value::Bool(_), Value::Bool(_))
+            | (Value::Int64(_), Value::Int64(_))
+            | (Value::Decimal { .. }, Value::Decimal { .. })
+            | (Value::Int64(_), Value::Decimal { .. })
+            | (Value::Decimal { .. }, Value::Int64(_))
+            | (Value::Float64(_), Value::Float64(_))
+            | (Value::Utf8(_), Value::Utf8(_))
+            | (Value::Binary(_), Value::Binary(_))
+            | (Value::Timestamp(_), Value::Timestamp(_))
+            | (Value::Id(_), Value::Id(_))
+    )
+}
+
 /// Total comparison order matching the relation IR:
 /// `Null` is lowest and equals `Null`; decimals compare numerically across scales;
 /// floats follow `F64`'s binary64 total order (`-0 < +0 < +inf < NaN`);
@@ -350,6 +454,18 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     }
 }
 
+/// Domain-checked relation-IR comparison for scalar comparisons and membership tests.
+/// Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
+/// instead of falling through to enum-discriminant order.
+pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, ScalarError> {
+    if !same_value_domain(left, right) {
+        return Err(ScalarError::Invalid(format!(
+            "Cannot compare values of incompatible domains: {left:?} and {right:?}"
+        )));
+    }
+    Ok(compare_values(left, right))
+}
+
 fn eval_apply<'v, C>(
     op: ScalarOp,
     args: &[ScalarExpr<C>],
@@ -362,7 +478,7 @@ fn eval_apply<'v, C>(
             }
             let left = args[0].eval(read)?;
             let right = args[1].eval(read)?;
-            let ord = compare_values(&left, &right);
+            let ord = try_compare_values(&left, &right)?;
             let holds = match op {
                 ScalarOp::Eq => ord.is_eq(),
                 ScalarOp::Ne => ord.is_ne(),
@@ -443,10 +559,17 @@ fn eval_apply<'v, C>(
                 return Ok(Value::Null);
             }
             match (a, b) {
-                (Value::Timestamp(instant), Value::Int64(micros)) => instant
-                    .checked_add(micros)
-                    .map(Value::Timestamp)
-                    .ok_or_else(|| ScalarError::OutOfRange("An instant addition leaves Int64 microseconds".into())),
+                (Value::Timestamp(instant), Value::Int64(micros)) => {
+                    let next = instant
+                        .checked_add(micros)
+                        .ok_or_else(|| ScalarError::OutOfRange("An instant addition leaves Int64 microseconds".into()))?;
+                    if !(MIN_TIMESTAMP_MICROS..=MAX_TIMESTAMP_MICROS).contains(&next) {
+                        return Err(ScalarError::OutOfRange(
+                            "An instant addition leaves UTC years 0001 through 9999".into(),
+                        ));
+                    }
+                    Ok(Value::Timestamp(next))
+                }
                 (a, b) => Err(ScalarError::Invalid(format!(
                     "AddMicros expects (Timestamp, Int64), got ({a:?}, {b:?})"
                 ))),
@@ -463,13 +586,28 @@ fn exact_of(value: &Value) -> Option<(i128, u8)> {
     }
 }
 
+fn normalize_decimal(mut unscaled: i128, mut scale: u8) -> (i128, u8) {
+    if unscaled == 0 {
+        return (0, 0);
+    }
+    while scale > 0 && unscaled % 10 == 0 {
+        unscaled /= 10;
+        scale -= 1;
+    }
+    (unscaled, scale)
+}
+
 fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
-    if scale > MAX_DECIMAL_PRECISION || !fits_decimal(unscaled, MAX_DECIMAL_PRECISION) {
+    if scale <= MAX_DECIMAL_PRECISION && fits_decimal(unscaled, MAX_DECIMAL_PRECISION) {
+        return Ok(Value::Decimal { scale, unscaled });
+    }
+    let (norm_unscaled, norm_scale) = normalize_decimal(unscaled, scale);
+    if norm_scale > MAX_DECIMAL_PRECISION || !fits_decimal(norm_unscaled, MAX_DECIMAL_PRECISION) {
         return Err(ScalarError::OutOfRange(format!(
             "A decimal result exceeds {MAX_DECIMAL_PRECISION} digits"
         )));
     }
-    Ok(Value::Decimal { scale, unscaled })
+    Ok(Value::Decimal { scale: norm_scale, unscaled: norm_unscaled })
 }
 
 fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarError> {
@@ -482,32 +620,45 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
         };
         return match op {
             ScalarOp::Multiply => {
-                let scale = x_s.checked_add(y_s).ok_or_else(|| {
+                if let Some(scale) = x_s.checked_add(y_s)
+                    && scale <= MAX_DECIMAL_PRECISION
+                    && let Some(product) = x_n.checked_mul(y_n)
+                    && fits_decimal(product, MAX_DECIMAL_PRECISION)
+                {
+                    return Ok(Value::Decimal { scale, unscaled: product });
+                }
+                let (nx, sx) = normalize_decimal(x_n, x_s);
+                let (ny, sy) = normalize_decimal(y_n, y_s);
+                let scale = sx.checked_add(sy).ok_or_else(|| {
                     ScalarError::OutOfRange("A decimal multiply scale exceeds 38".into())
                 })?;
-                let product = x_n
-                    .checked_mul(y_n)
+                let product = nx
+                    .checked_mul(ny)
                     .ok_or_else(|| ScalarError::OutOfRange("A decimal multiply leaves 38 digits".into()))?;
                 decimal_checked(product, scale)
             }
             ScalarOp::Add | ScalarOp::Subtract => {
-                let scale = x_s.max(y_s);
-                let left_factor = pow10(scale - x_s)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal rescale exceeds 38 digits".into()))?;
-                let right_factor = pow10(scale - y_s)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal rescale exceeds 38 digits".into()))?;
-                let left = x_n
-                    .checked_mul(left_factor)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal rescale exceeds 38 digits".into()))?;
-                let right = y_n
-                    .checked_mul(right_factor)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal rescale exceeds 38 digits".into()))?;
-                let combined = match op {
-                    ScalarOp::Add => left.checked_add(right),
-                    ScalarOp::Subtract => left.checked_sub(right),
-                    _ => unreachable!(),
+                let combine = |lx: i128, sx: u8, ry: i128, sy: u8| -> Option<(i128, u8)> {
+                    let scale = sx.max(sy);
+                    let left = lx.checked_mul(pow10(scale - sx)?)?;
+                    let right = ry.checked_mul(pow10(scale - sy)?)?;
+                    let combined = match op {
+                        ScalarOp::Add => left.checked_add(right)?,
+                        ScalarOp::Subtract => left.checked_sub(right)?,
+                        _ => unreachable!(),
+                    };
+                    Some((combined, scale))
+                };
+                if let Some((combined, scale)) = combine(x_n, x_s, y_n, y_s)
+                    && scale <= MAX_DECIMAL_PRECISION
+                    && fits_decimal(combined, MAX_DECIMAL_PRECISION)
+                {
+                    return Ok(Value::Decimal { scale, unscaled: combined });
                 }
-                .ok_or_else(|| ScalarError::OutOfRange("A decimal sum leaves 38 digits".into()))?;
+                let (nx, sx) = normalize_decimal(x_n, x_s);
+                let (ny, sy) = normalize_decimal(y_n, y_s);
+                let (combined, scale) = combine(nx, sx, ny, sy)
+                    .ok_or_else(|| ScalarError::OutOfRange("A decimal sum leaves 38 digits".into()))?;
                 decimal_checked(combined, scale)
             }
             ScalarOp::Divide => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
@@ -725,5 +876,195 @@ mod tests {
         assert!(not_gt.is_two_valued_bool());
         assert!(!col(0).is_two_valued_bool());
         assert!(!not_null_bool.is_two_valued_bool());
+    }
+
+    #[test]
+    fn empty_membership_evaluates_tested_value_and_propagates_errors() {
+        use crate::model::F32;
+
+        let row = [
+            Value::Int64(i64::MAX),
+            Value::Decimal { scale: 2, unscaled: 5 },
+            Value::Vector(vec![F32(1.0)]),
+            Value::Int64(7),
+        ];
+        let read = |at: &usize| &row[*at];
+
+        // Overflow inside empty membership must fail instead of folding to false.
+        let overflow_in_empty = ScalarExpr::Membership {
+            value: Box::new(apply(ScalarOp::Add, vec![col(0), lit(Value::Int64(1))])),
+            members: vec![],
+        };
+        assert!(overflow_in_empty.check().is_ok());
+        assert!(matches!(overflow_in_empty.eval(&read), Err(ScalarError::OutOfRange(_))));
+
+        // Inexact checked decimal cast inside empty membership must fail TypeInexact.
+        let inexact_in_empty = ScalarExpr::Membership {
+            value: Box::new(ScalarExpr::CastDecimal {
+                value: Box::new(col(1)),
+                target: CheckedDecimalCast { precision: 4, scale: 1 },
+            }),
+            members: vec![],
+        };
+        assert!(inexact_in_empty.check().is_ok());
+        assert!(matches!(inexact_in_empty.eval(&read), Err(ScalarError::TypeInexact(_))));
+
+        // Non-comparable scalar tested against empty membership refuses Invalid.
+        let vector_in_empty = ScalarExpr::Membership { value: Box::new(col(2)), members: vec![] };
+        assert!(matches!(vector_in_empty.eval(&read), Err(ScalarError::Invalid(_))));
+
+        // Valid scalar against empty membership evaluates to false.
+        let valid_empty = ScalarExpr::Membership { value: Box::new(col(3)), members: vec![] };
+        assert_eq!(valid_empty.eval(&read).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn holds_and_case_refuse_non_boolean_conditions() {
+        let row = [Value::Int64(1), Value::Utf8("true".into()), Value::Null, Value::Bool(false)];
+        let read = |at: &usize| &row[*at];
+        assert!(matches!(col(0).holds(&read), Err(ScalarError::Invalid(_))));
+        assert!(matches!(col(1).holds(&read), Err(ScalarError::Invalid(_))));
+        assert!(!col(2).holds(&read).unwrap());
+        assert!(!col(3).holds(&read).unwrap());
+
+        let bad_case = ScalarExpr::Case {
+            branches: vec![CaseBranch { condition: col(0), value: lit(Value::Int64(10)) }],
+            otherwise: Box::new(lit(Value::Int64(20))),
+        };
+        assert!(matches!(bad_case.eval(&read), Err(ScalarError::Invalid(_))));
+
+        // Null condition skips branch and falls through to otherwise without error.
+        let null_cond_case = ScalarExpr::Case {
+            branches: vec![CaseBranch {
+                condition: col(2),
+                value: apply(ScalarOp::Add, vec![lit(Value::Int64(i64::MAX)), lit(Value::Int64(1))]),
+            }],
+            otherwise: Box::new(lit(Value::Int64(99))),
+        };
+        assert_eq!(null_cond_case.eval(&read).unwrap(), Value::Int64(99));
+    }
+
+    #[test]
+    fn cross_domain_and_non_comparable_comparisons_refuse() {
+        use super::{is_comparable_scalar, same_value_domain, try_compare_values};
+        use crate::model::F32;
+
+        let row = [
+            Value::Int64(10),
+            Value::Float64(F64(10.0)),
+            Value::Decimal { scale: 2, unscaled: 1000 },
+            Value::Utf8("10".into()),
+            Value::Vector(vec![F32(1.0)]),
+            Value::Point { lon: F64(0.0), lat: F64(0.0) },
+            Value::Geometry(vec![1, 2, 3]),
+            Value::Null,
+        ];
+        let read = |at: &usize| &row[*at];
+
+        assert!(!is_comparable_scalar(&row[4]));
+        assert!(!is_comparable_scalar(&row[5]));
+        assert!(!is_comparable_scalar(&row[6]));
+        assert!(same_value_domain(&row[0], &row[2]));
+        assert!(same_value_domain(&row[0], &row[7]));
+        assert!(!same_value_domain(&row[0], &row[1]));
+        assert!(!same_value_domain(&row[2], &row[1]));
+        assert!(!same_value_domain(&row[0], &row[3]));
+
+        // Exact numeric cross-domain (Int64 vs Decimal) succeeds.
+        assert_eq!(try_compare_values(&row[0], &row[2]).unwrap(), Ordering::Equal);
+        assert_eq!(apply(ScalarOp::Eq, vec![col(0), col(2)]).eval(&read).unwrap(), Value::Bool(true));
+
+        // Int64 vs Float64 and Decimal vs Float64 refuse instead of enum-discriminant order.
+        for (a, b) in [(0, 1), (2, 1), (0, 3), (4, 4), (5, 5), (6, 6)] {
+            assert!(matches!(apply(ScalarOp::Eq, vec![col(a), col(b)]).eval(&read), Err(ScalarError::Invalid(_))));
+            assert!(matches!(apply(ScalarOp::Lt, vec![col(a), col(b)]).eval(&read), Err(ScalarError::Invalid(_))));
+        }
+
+        // Membership refuses cross-domain tested value and mixed-domain member lists.
+        let int_in_float = ScalarExpr::Membership {
+            value: Box::new(col(0)),
+            members: vec![Value::Float64(F64(10.0))],
+        };
+        assert!(matches!(int_in_float.eval(&read), Err(ScalarError::Invalid(_))));
+        let mixed_members = ScalarExpr::Membership {
+            value: Box::new(col(0)),
+            members: vec![Value::Int64(10), Value::Float64(F64(10.0))],
+        };
+        assert!(matches!(mixed_members.check(), Err(ScalarError::Invalid(_))));
+        let vec_member = ScalarExpr::Membership {
+            value: Box::new(col(7)),
+            members: vec![Value::Vector(vec![F32(1.0)])],
+        };
+        assert!(matches!(vec_member.check(), Err(ScalarError::Invalid(_))));
+        // Cross-scale Decimal + Int64 membership succeeds.
+        let exact_numeric_in = ScalarExpr::Membership {
+            value: Box::new(col(0)),
+            members: vec![Value::Decimal { scale: 2, unscaled: 1000 }],
+        };
+        assert!(exact_numeric_in.check().is_ok());
+        assert_eq!(exact_numeric_in.eval(&read).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn add_micros_enforces_utc_year_bounds() {
+        use super::{MAX_TIMESTAMP_MICROS, MIN_TIMESTAMP_MICROS};
+
+        let row = [Value::Timestamp(MIN_TIMESTAMP_MICROS), Value::Timestamp(MAX_TIMESTAMP_MICROS)];
+        let read = |at: &usize| &row[*at];
+
+        assert_eq!(
+            apply(ScalarOp::AddMicros, vec![col(0), lit(Value::Int64(0))]).eval(&read).unwrap(),
+            Value::Timestamp(MIN_TIMESTAMP_MICROS)
+        );
+        assert_eq!(
+            apply(ScalarOp::AddMicros, vec![col(1), lit(Value::Int64(0))]).eval(&read).unwrap(),
+            Value::Timestamp(MAX_TIMESTAMP_MICROS)
+        );
+        assert!(matches!(
+            apply(ScalarOp::AddMicros, vec![col(0), lit(Value::Int64(-1))]).eval(&read),
+            Err(ScalarError::OutOfRange(_))
+        ));
+        assert!(matches!(
+            apply(ScalarOp::AddMicros, vec![col(1), lit(Value::Int64(1))]).eval(&read),
+            Err(ScalarError::OutOfRange(_))
+        ));
+        assert!(matches!(
+            apply(ScalarOp::AddMicros, vec![col(1), lit(Value::Int64(i64::MAX))]).eval(&read),
+            Err(ScalarError::OutOfRange(_))
+        ));
+    }
+
+    #[test]
+    fn decimal_arithmetic_normalizes_trailing_zeros_before_overflow() {
+        let one_point_five_s20 = Value::Decimal { scale: 20, unscaled: 15 * 10i128.pow(19) };
+        let two_s20 = Value::Decimal { scale: 20, unscaled: 2 * 10i128.pow(20) };
+        let tiny_s20 = Value::Decimal { scale: 20, unscaled: 1 };
+        let one_s30 = Value::Decimal { scale: 30, unscaled: 10i128.pow(30) };
+        let hundred_m_s10 = Value::Decimal { scale: 10, unscaled: 10i128.pow(18) };
+        let row = [one_point_five_s20, two_s20, tiny_s20, one_s30, hundred_m_s10];
+        let read = |at: &usize| &row[*at];
+
+        let prod = apply(ScalarOp::Multiply, vec![col(0), col(1)]).eval(&read).unwrap();
+        assert_eq!(compare_values(&prod, &Value::Int64(3)), Ordering::Equal);
+        assert!(matches!(
+            apply(ScalarOp::Multiply, vec![col(2), col(2)]).eval(&read),
+            Err(ScalarError::OutOfRange(_))
+        ));
+        let sum = apply(ScalarOp::Add, vec![col(3), col(4)]).eval(&read).unwrap();
+        assert_eq!(compare_values(&sum, &Value::Int64(100_000_001)), Ordering::Equal);
+    }
+
+    #[test]
+    fn expr_check_enforces_max_depth() {
+        use super::MAX_EXPR_DEPTH;
+
+        let mut at_limit = lit(Value::Bool(true));
+        for _ in 1..MAX_EXPR_DEPTH {
+            at_limit = apply(ScalarOp::Not, vec![at_limit]);
+        }
+        assert!(at_limit.check().is_ok());
+
+        let over_limit = apply(ScalarOp::Not, vec![at_limit]);
+        assert!(matches!(over_limit.check(), Err(ScalarError::Invalid(_))));
     }
 }
