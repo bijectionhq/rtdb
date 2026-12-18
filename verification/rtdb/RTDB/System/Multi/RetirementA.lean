@@ -12,24 +12,25 @@ open RecoveredImage
 noncomputable section
 
 /-! RTDB segment retirement, oldest-first drop admission, journal settlement,
-    seal-pack evidence, and point-read routing on the corrected native recording
-    (segment 1 sealed at 3 with packet 2–3, successor segment 2 base 4, six catalog
-    files 5–10, RootPublish at 11, live terminal/sibling 12–13, claim/mark 14–15).
+    derived seal-pack publication, and point-read routing on the corrected native
+    recording (segment 1 sealed at 3 with packets 1 and 2–3, successor segment 2
+    base 4, six catalog files 5–10, RootPublish at 11, live terminal/sibling 12–13,
+    claim/mark 14–15).
 
     Premises:
     - X-1: authenticated batch seals, collision-free Merkle/chain commitments,
-      and faithful opening codecs (no plaintext or row payload bytes are inferred
-      from a seal pack alone).
+      and faithful opening codecs (`Archive.cut` returns keyless openings, not
+      encrypted row payload bytes).
     - X-2: linearizable head observation and tagged root-register publication.
-    - X-3: durable committed log history, root objects, pack objects, and ledger records.
+    - X-3: durable committed log, root objects, pack objects, manifest, and ledger.
     - X-4: explicit loss exclusion on the queried branch.
-    - X-6: key-home custody, separate publication keys for archive packs (`packKey ≠ K_S`),
-      and two-region key tombstone retirement for fresh operational reads only.
-    No lease-lapse, real-time, or liveness claim is made here. -/
+    - X-6: key-home custody, separate pack keys (`packKey ≠ K_S`), and two-region
+      key tombstones for fresh operational reads only.
+    No real-time lease-lapse or liveness claim is made. -/
 
 variable {R D : Type}
 
-/-! ## Retirement ledger and oldest-first tail sweep -/
+/-! ## Retirement ledger, lease distinction, and oldest-first tail sweep -/
 
 /-- Per-segment drop journal state (`reclaim-ledger/src/collection.rs`). -/
 inductive LedgerState where
@@ -54,20 +55,26 @@ def settleLedger : LedgerState → LedgerAck → LedgerState
   | .settled u, _ => .settled u
   | state, _ => state
 
+/-- Whether wall/witnessed time `now` has reached the recorded key-lease deadline.
+    Dropping a segment and settling its journal does NOT imply lease expiry. -/
+def leaseExpired (now leaseUntil : Nat) : Bool :=
+  decide (leaseUntil ≤ now)
+
 theorem ledger_settlement (lease : Nat) :
     beginLedger .absent = .pending ∧
     settleLedger (beginLedger .absent) .pending = .pending ∧
     settleLedger (beginLedger .absent) (.retired lease) = .settled lease ∧
     settleLedger .absent (.retired lease) = .absent ∧
-    settleLedger .withdrawn (.retired lease) = .withdrawn :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+    settleLedger .withdrawn (.retired lease) = .withdrawn ∧
+    leaseExpired 50 90 = false ∧
+    leaseExpired 90 90 = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- A fenced segment eligible for oldest-first tail retirement. -/
+/-- A fenced segment extent eligible for oldest-first tail retirement. -/
 structure TailSegment where
   id : Nat
   base : Nat
   «end» : Nat
-  parked : Bool
   deriving DecidableEq
 
 inductive StepDisposition where
@@ -77,8 +84,8 @@ inductive StepDisposition where
   deriving DecidableEq
 
 /-- `segment_log.rs::drop_covered`: attempts fenced tail segments oldest-first,
-    stopping immediately at the first segment above `min cpThrough dropLimit`
-    or whose drop returns `stillNeeded` or `pending`. -/
+    stopping at the first segment above `min cpThrough dropLimit` or returning
+    `stillNeeded` / `pending`. -/
 def dropTail (cpThrough dropLimit : Nat) (attempt : TailSegment → StepDisposition) :
     List TailSegment → List Nat
   | [] => []
@@ -104,17 +111,6 @@ theorem oldest_first_stops_at_blocked (cpThrough dropLimit : Nat)
     · simp [pend]
   · rfl
 
-theorem oldest_first_example :
-    let older : TailSegment := ⟨1, 1, 3, false⟩
-    let newer : TailSegment := ⟨2, 4, 11, false⟩
-    let pendingOld : TailSegment → StepDisposition := fun s =>
-      if s.id == 1 then .pending else .dropped
-    let bothReady : TailSegment → StepDisposition := fun _ => .dropped
-    dropTail 11 11 pendingOld [older, newer] = [] ∧
-    dropTail 11 2 bothReady [older, newer] = [] ∧
-    dropTail 11 11 bothReady [older, newer] = [1, 2] :=
-  ⟨rfl, rfl, rfl⟩
-
 /-- `cut_evidence.rs::below_archive_floor`: `through < recorded restorable floor`
     skips creating new archive packs for already-retired history. -/
 def keepPackAdmitted (restorableFloor : Option Nat) (through : Nat) : Bool :=
@@ -139,14 +135,15 @@ inductive KeyHomeStatus where
   | inaccessible
   deriving DecidableEq
 
-/-- Whether the point reader is pinned to an existing `HeadObservation` (`observed_frame_batch`)
-    or unpinned (`retained_frame_batch` / `acknowledged_frame_batch`). -/
-inductive NominationMode where
-  | pinned
-  | unpinned
+/-- Result of `segments.query(segment)` on an active-segment `Refusal::NotFound`
+    (`database_scope.rs:2625-2633`). -/
+inductive QueryAnswer where
+  | committed (commitPos : Nat)
+  | notFound
+  | outage
   deriving DecidableEq
 
-/-- Fresh `Hot` direct successor evidence inspected on active puncture
+/-- Fresh `Hot` direct successor evidence inspected on unpinned active puncture
     (`commitment.rs::fenced_active_end_on_puncture`). -/
 structure DirectSuccessor where
   sameDb : Bool
@@ -157,22 +154,21 @@ structure DirectSuccessor where
   verifiedContinuation : Bool
   deriving DecidableEq
 
-/-- Result of reading the nominated segment from keepers. -/
+/-- Keeper response for a nominated segment read. -/
 inductive KeeperAnswer (R : Type) where
   | held (opening : R)
   | uncommitted
   | trimmed (trimBase : Nat)
-  | notFound
+  | notFound (activeQuery : QueryAnswer)
   | declaredLoss
   | outage
   | punctured (key : KeyHomeStatus) (freshHead : Option DirectSuccessor)
 
-/-- Archive pack lookup outcome for the fallback path:
-    `none` = pack absent; `some none` = pack present but wrong genesis or tampered opening;
-    `some (some r)` = verified opening matching the nominated genesis. -/
+/-- Archive pack lookup outcome: `none` = absent; `some none` = wrong genesis or tampered
+    opening; `some (some r)` = verified opening matching nominated genesis (when nominated). -/
 abbrev ArchiveOutcome (R : Type) := Option (Option R)
 
-/-- Typed outcome of `cut_evidence` / `follower_cut_evidence` routing. -/
+/-- Typed outcome of `cut_evidence` / `follower_cut_evidence` routing and pinned reads. -/
 inductive PointOutcome (R : Type) where
   | held (opening : R)
   | uncommitted
@@ -180,65 +176,107 @@ inductive PointOutcome (R : Type) where
   | declaredLoss
   | failClosed
 
-def fallbackArchive (kept : ArchiveOutcome R) : PointOutcome R :=
-  match kept with
-  | some (some r) => .held r
-  | some none => .failClosed
-  | none => .releasedMissingPack
-
 /-- Resolves a stale active nomination (`segmentEnd = none`) on `Refusal::Punctured`
-    for unpinned point readers only, matching `commitment.rs::fenced_active_end_on_puncture`. -/
-def resolvedEndOnPuncture (mode : NominationMode) (segId segBase atPos : Nat)
+    for unpinned point readers only (`commitment.rs::fenced_active_end_on_puncture`). -/
+def resolvedEndOnPuncture (segId segBase atPos : Nat)
     (segmentEnd : Option Nat) (freshHead : Option DirectSuccessor) : Option Nat :=
   match segmentEnd with
   | some e => some e
   | none =>
-    match mode, freshHead with
-    | .unpinned, some s =>
+    match freshHead with
+    | some s =>
       if s.sameDb && s.predId == segId && s.predBase == segBase &&
           s.verifiedContinuation && decide (segBase ≤ atPos) &&
           decide (atPos ≤ s.predEnd) && decide (s.succBase = s.predEnd + 1) then
         some s.predEnd
       else none
-    | _, _ => none
+    | none => none
 
-/-- Full point-read router distinguishing:
-    1. archive-first (`belowLogFloor || !seated`), which answers a valid kept frame without
-       querying live keepers or checking live loss (`cut_evidence.rs:136-140`),
-    2. live keeper read and typed refusal classification (`database_scope.rs`, `commitment.rs`),
-    3. fresh archive fallback with exact nominated genesis verification (`cut_evidence.rs:165-171`). -/
-def routePointRead (belowLogFloor seated : Bool) (mode : NominationMode)
-    (segId segBase atPos : Nat) (segmentEnd : Option Nat)
-    (keeper : KeeperAnswer R) (kept : ArchiveOutcome R) : PointOutcome R :=
-  if belowLogFloor || !seated then
-    match kept with
-    | some (some r) => .held r
-    | some none => .failClosed
-    | none => .releasedMissingPack
-  else
-    match keeper with
-    | .held r => .held r
-    | .uncommitted => .uncommitted
-    | .trimmed trimBase =>
-      if decide (atPos < trimBase) then fallbackArchive kept else .failClosed
-    | .notFound =>
-      match segmentEnd with
-      | some e => if decide (e < atPos) then .uncommitted else .declaredLoss
-      | none => .declaredLoss
-    | .declaredLoss => .declaredLoss
-    | .outage => .failClosed
-    | .punctured key freshHead =>
-      match resolvedEndOnPuncture mode segId segBase atPos segmentEnd freshHead, key with
-      | none, _ => .failClosed
-      | some _, .tombstoned => fallbackArchive kept
-      | some _, .live => .declaredLoss
-      | some _, .missing => .declaredLoss
-      | some _, .unsettled => .failClosed
-      | some _, .inaccessible => .failClosed
+/-- Pinned reader (`commitment.rs::observed_frame_batch`): has NO fresh head read on active
+    puncture and NO archive pack fallback route. -/
+def classifyPinnedRead (atPos : Nat) (segmentEnd : Option Nat)
+    (keeper : KeeperAnswer R) : PointOutcome R :=
+  match keeper with
+  | .held r => .held r
+  | .uncommitted => .uncommitted
+  | .trimmed trimBase =>
+    if decide (atPos < trimBase) then .releasedMissingPack else .failClosed
+  | .notFound activeQuery =>
+    match segmentEnd with
+    | some e => if decide (e < atPos) then .uncommitted else .declaredLoss
+    | none =>
+      match activeQuery with
+      | .committed c => if decide (c < atPos) then .uncommitted else .declaredLoss
+      | .notFound => .declaredLoss
+      | .outage => .failClosed
+  | .declaredLoss => .declaredLoss
+  | .outage => .failClosed
+  | .punctured key _ =>
+    match segmentEnd, key with
+    | none, _ => .failClosed
+    | some _, .tombstoned => .releasedMissingPack
+    | some _, .live => .declaredLoss
+    | some _, .missing => .declaredLoss
+    | some _, .unsettled => .failClosed
+    | some _, .inaccessible => .failClosed
+
+private def fallbackAfterNone (missOutcome : PointOutcome R) (lateKept : ArchiveOutcome R) :
+    PointOutcome R :=
+  match lateKept with
+  | some (some r) => .held r
+  | some none => .failClosed
+  | none => missOutcome
+
+/-- Unpinned point-evidence router matching `cut_evidence.rs:134-172` and `follower_cut_evidence`:
+    1. Archive-first (`belowLogFloor || !seated`) checks `earlyKept`; on a miss (`none`) it
+       continues rather than stopping, so a seated live read or later `lateKept` can answer.
+    2. When seated, runs the unpinned live read (`commitment.rs::retained_frame_batch` /
+       `acknowledged_frame_batch`) including `segments.query` on active `NotFound` and direct
+       `Hot` successor resolution on active `Punctured`.
+    3. Only `Uncommitted` and authentic `Released` (`Trimmed` / two-region `Dropped`) fall
+       through to fresh `lateKept`; `Lost` and fail-closed errors never consult `lateKept`. -/
+def routePointRead (belowLogFloor seated : Bool) (segId segBase atPos : Nat)
+    (segmentEnd : Option Nat) (earlyKept : ArchiveOutcome R)
+    (keeper : KeeperAnswer R) (lateKept : ArchiveOutcome R) : PointOutcome R :=
+  match (if belowLogFloor || !seated then earlyKept else none) with
+  | some (some r) => .held r
+  | some none => .failClosed
+  | none =>
+    if !seated then
+      fallbackAfterNone .releasedMissingPack lateKept
+    else
+      match keeper with
+      | .held r => .held r
+      | .uncommitted => fallbackAfterNone .uncommitted lateKept
+      | .trimmed trimBase =>
+        if decide (atPos < trimBase) then fallbackAfterNone .releasedMissingPack lateKept
+        else .failClosed
+      | .notFound activeQuery =>
+        match segmentEnd with
+        | some e =>
+          if decide (e < atPos) then fallbackAfterNone .uncommitted lateKept
+          else .declaredLoss
+        | none =>
+          match activeQuery with
+          | .committed c =>
+            if decide (c < atPos) then fallbackAfterNone .uncommitted lateKept
+            else .declaredLoss
+          | .notFound => .declaredLoss
+          | .outage => .failClosed
+      | .declaredLoss => .declaredLoss
+      | .outage => .failClosed
+      | .punctured key freshHead =>
+        match resolvedEndOnPuncture segId segBase atPos segmentEnd freshHead, key with
+        | none, _ => .failClosed
+        | some _, .tombstoned => fallbackAfterNone .releasedMissingPack lateKept
+        | some _, .live => .declaredLoss
+        | some _, .missing => .declaredLoss
+        | some _, .unsettled => .failClosed
+        | some _, .inaccessible => .failClosed
 
 theorem point_race_controls (r : R) :
     let succ : DirectSuccessor := ⟨true, 1, 1, 3, 4, true⟩
-    let race := routePointRead false true .unpinned 1 1 2 none
+    let race := routePointRead (R := R) false true 1 1 2 none none
     -- Unpinned stale active stand after failover + two-region tombstone falls back to archive.
     race (.punctured .tombstoned (some succ)) (some (some r)) = .held r ∧
     -- Absent archive pack after drop refuses without fabricating evidence.
@@ -253,19 +291,33 @@ theorem point_race_controls (r : R) :
     race (.punctured .inaccessible (some succ)) (some (some r)) = .failClosed ∧
     -- Actual active puncture with no successor still fails closed.
     race (.punctured .tombstoned none) (some (some r)) = .failClosed ∧
-    -- Pinned `observed_frame_batch` does not re-read head and still fails closed.
-    routePointRead false true .pinned 1 1 2 none (.punctured .tombstoned (some succ))
-      (some (some r)) = .failClosed ∧
-    -- `Refusal::NotFound` stays typed loss even if a pack exists.
-    race .notFound (some (some r)) = .declaredLoss ∧
-    -- Archive-first (`at < log_floor` or unseated) answers kept frame without live loss query.
-    routePointRead true true .unpinned 1 1 2 none .declaredLoss (some (some r)) = .held r ∧
-    routePointRead false false .unpinned 1 1 2 none .declaredLoss (some (some r)) = .held r :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    -- Pinned `observed_frame_batch` has no fresh head read and no archive fallback route.
+    classifyPinnedRead (R := R) 2 none (.punctured .tombstoned (some succ)) = .failClosed ∧
+    classifyPinnedRead (R := R) 2 (some 3) (.punctured .tombstoned (some succ)) = .releasedMissingPack ∧
+    -- Active `NotFound` consults `segments.query`: above commit is uncommitted (can hit `lateKept`),
+    -- at-or-below commit or `NotFound` is declared loss, query outage fails closed.
+    race (.notFound (.committed 1)) none = .uncommitted ∧
+    race (.notFound (.committed 1)) (some (some r)) = .held r ∧
+    race (.notFound (.committed 2)) (some (some r)) = .declaredLoss ∧
+    race (.notFound .notFound) (some (some r)) = .declaredLoss ∧
+    race (.notFound .outage) (some (some r)) = .failClosed ∧
+    -- Archive-first hit answers without querying live loss; archive-first miss continues to live/lateKept.
+    routePointRead (R := R) true true 1 1 2 none (some (some r)) .declaredLoss none = .held r ∧
+    routePointRead (R := R) true true 1 1 2 none none (.punctured .tombstoned (some succ))
+      (some (some r)) = .held r ∧
+    routePointRead (R := R) false false 1 1 2 none none .declaredLoss (some (some r)) = .held r :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-! ## Authenticated openings, archive pack, and surviving successor suffix -/
+/-! ## Authenticated vectors, derived pre-drop pack, and archive manifest -/
 
 open Classical
+
+/-- Original signed batch vector for predecessor segment 1, singleton birth packet 1 (`batch1`). -/
+theorem birthVector (row : Nat → R) :
+    PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
+      ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
+      (NativeHistory.batch1 row) [row 1] :=
+  ⟨List.mem_cons_of_mem _ List.mem_cons_self, rfl, (show 1 - 0 ≤ 4096 by decide), rfl⟩
 
 /-- Original signed batch vector for predecessor segment 1, packet 2–3 (`batch3`).
     X-1 interprets `NativeHistory.signed` at the original writer signing event. -/
@@ -273,16 +325,29 @@ theorem oldVector (row : Nat → R) :
     PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
       ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
       (NativeHistory.batch3 row) [row 2, row 3] :=
-  ⟨NativeHistory.oldSigned row, rfl, by decide, rfl⟩
+  ⟨NativeHistory.oldSigned row, rfl, (show 3 - 1 ≤ 4096 by decide), rfl⟩
 
 /-- Original signed batch vector for successor segment 2, packet 12–13 (`batch13`). -/
 theorem liveVector (row : Nat → R) :
     PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
       ⟨NativeHistory.liveGen.writer, 2, NativeHistory.liveGen.base⟩
       (NativeHistory.batch13 row) [row 12, row 13] :=
-  ⟨NativeHistory.liveSigned row, rfl, by decide, rfl⟩
+  ⟨NativeHistory.liveSigned row, rfl, (show 13 - 11 ≤ 4096 by decide), rfl⟩
 
-/-- Keyless seal-pack evidence built from segment 1 while `K_1` was live, and stored under a
+/-- Pre-drop build of a seal pack slice from a sealed segment while its wrapping key `K_S` is
+    still live (`cut_evidence.rs::keep_packs`). Binds every opening slot to `s.log S` and to
+    the original signed batch vector before `dropKey` runs. -/
+structure PreDropBuild (row : Nat → R) (s : Sys Nat Nat R Nat) (S : Nat) (g : Genesis Nat Nat)
+    (first last : Nat) (batch : BatchSeal (NativeHistory.Digest R)) (openings : List R) : Prop where
+  gen : s.gen S = some g
+  keyLive : ∃ k, s.keys S = .live k
+  sealed : ∃ sr, s.sealed S = some sr ∧ last ≤ sr.E
+  span : g.base ≤ first ∧ first = batch.previousLast + 1 ∧ batch.last = last ∧ first ≤ last
+  fromLog : ∀ (i : Nat) (hi : i < openings.length), openings[i]'hi = s.log S (first + i)
+  vector : PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
+    ⟨g.writer, S, g.base⟩ batch openings
+
+/-- Keyless seal-pack evidence built from segment 1 while `K_1` was live and stored under a
     separate publication key (`packKey ≠ 1`). `Archive.cut` supplies the keyless opening and
     batch inclusion witness, not encrypted row payload bytes. -/
 structure Pack (R : Type) where
@@ -290,7 +355,7 @@ structure Pack (R : Type) where
   segment : Nat
   base : Nat
   packKey : Nat
-  seal : BatchSeal (NativeHistory.Digest R)
+  batch : BatchSeal (NativeHistory.Digest R)
   openings : List R
 
 def Pack.Valid (row : Nat → R) (p : Pack R) : Prop :=
@@ -299,37 +364,177 @@ def Pack.Valid (row : Nat → R) (p : Pack R) : Prop :=
   p.base = NativeHistory.oldGen.base ∧
   p.packKey ≠ 1 ∧
   PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
-    ⟨p.writer, p.segment, p.base⟩ p.seal p.openings
+    ⟨p.writer, p.segment, p.base⟩ p.batch p.openings
 
+/-- Pre-drop pack for birth packet 1–1 derived from `(NativeHistory.published row).log 1`. -/
+def birthPack (row : Nat → R) : Pack R :=
+  ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base, 100,
+   NativeHistory.batch1 row, [(NativeHistory.published row).log 1 1]⟩
+
+/-- Pre-drop pack for authorization+sibling packet 2–3 derived from `(NativeHistory.published row).log 1`. -/
 def pack (row : Nat → R) : Pack R :=
   ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base, 101,
-   NativeHistory.batch3 row, [row 2, row 3]⟩
+   NativeHistory.batch3 row,
+   [(NativeHistory.published row).log 1 2, (NativeHistory.published row).log 1 3]⟩
+
+theorem build_birthPack (row : Nat → R) :
+    PreDropBuild row (NativeHistory.published row) 1 NativeHistory.oldGen 1 1
+      (birthPack row).batch (birthPack row).openings := by
+  refine ⟨rfl, ⟨1, rfl⟩, ⟨NativeHistory.«seal», rfl, show 1 ≤ 3 by decide⟩,
+    ⟨show 1 ≤ 1 by decide, rfl, rfl, show 1 ≤ 1 by decide⟩, ?_, birthVector row⟩
+  intro i hi
+  change i < 1 at hi
+  have : i = 0 := by omega
+  subst this
+  rfl
+
+theorem build_pack (row : Nat → R) :
+    PreDropBuild row (NativeHistory.published row) 1 NativeHistory.oldGen 2 3
+      (pack row).batch (pack row).openings := by
+  refine ⟨rfl, ⟨1, rfl⟩, ⟨NativeHistory.«seal», rfl, show 3 ≤ 3 by decide⟩,
+    ⟨show 1 ≤ 2 by decide, rfl, rfl, show 2 ≤ 3 by decide⟩, ?_, oldVector row⟩
+  intro i hi
+  change i < 2 at hi
+  have casesI : i = 0 ∨ i = 1 := by omega
+  rcases casesI with rfl | rfl <;> rfl
+
+theorem birthPack_valid (row : Nat → R) : (birthPack row).Valid row :=
+  ⟨rfl, rfl, rfl, show (100 : Nat) ≠ 1 by decide, (build_birthPack row).vector⟩
 
 theorem pack_valid (row : Nat → R) : (pack row).Valid row :=
-  ⟨rfl, rfl, rfl, by decide, oldVector row⟩
+  ⟨rfl, rfl, rfl, show (101 : Nat) ≠ 1 by decide, (build_pack row).vector⟩
+
+/-- Archive publication entry (`cut_evidence.rs:616-619`, `seal_archive.rs`):
+    pack object stored -> publication key names published -> manifest indexed,
+    bounded below by `retiredThrough` (restorable floor expiry). -/
+structure PublishedPack (R : Type) where
+  objectStored : Bool
+  keysPublished : Bool
+  manifestIndexed : Bool
+  retiredThrough : Nat
+  first : Nat
+  last : Nat
+  data : Pack R
+
+def PublishedPack.readableAt (pp : PublishedPack R) (pos : Nat) : Bool :=
+  pp.objectStored && pp.keysPublished && pp.manifestIndexed &&
+    decide (pp.retiredThrough < pos) && decide (pp.first ≤ pos) && decide (pos ≤ pp.last)
+
+def publishedBirthPack (row : Nat → R) : PublishedPack R :=
+  ⟨true, true, true, 0, 1, 1, birthPack row⟩
+
+def publishedPack (row : Nat → R) : PublishedPack R :=
+  ⟨true, true, true, 0, 2, 3, pack row⟩
+
+/-- Complete manifest coverage of segment `seg`'s extent `[seg.base ..= seg.«end»]`:
+    every physical position in the segment is readable from a published, valid pack
+    for `seg` derived pre-drop from `s`. Prevents a partial slice (e.g. `batch1` alone)
+    from authorizing a full segment drop. -/
+def ManifestCovers (row : Nat → R) (s : Sys Nat Nat R Nat) (g : Genesis Nat Nat)
+    (seg : TailSegment) (manifest : List (PublishedPack R)) : Prop :=
+  s.gen seg.id = some g ∧ seg.base = g.base ∧ seg.base ≤ seg.«end» ∧
+  ∀ p, seg.base ≤ p → p ≤ seg.«end» →
+    ∃ pp ∈ manifest,
+      pp.readableAt p = true ∧
+      pp.data.segment = seg.id ∧
+      pp.data.writer = g.writer ∧ pp.data.base = g.base ∧
+      (∃ key, s.keys seg.id = .live key ∧ pp.data.packKey ≠ key) ∧
+      PreDropBuild row s seg.id g pp.first pp.last pp.data.batch pp.data.openings
+
+theorem seg1_manifest_covers (row : Nat → R) :
+    ManifestCovers row (NativeHistory.published row) NativeHistory.oldGen ⟨1, 1, 3⟩
+      [publishedBirthPack row, publishedPack row] := by
+  refine ⟨rfl, rfl, show 1 ≤ 3 by decide, ?_⟩
+  intro p lo hi
+  have casesP : p = 1 ∨ p = 2 ∨ p = 3 := by omega
+  rcases casesP with rfl | rfl | rfl
+  · exact ⟨publishedBirthPack row, List.mem_cons_self, rfl, rfl,
+      rfl, rfl, ⟨1, rfl, show (100 : Nat) ≠ 1 by decide⟩, build_birthPack row⟩
+  · exact ⟨publishedPack row, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl,
+      rfl, rfl, ⟨1, rfl, show (101 : Nat) ≠ 1 by decide⟩, build_pack row⟩
+  · exact ⟨publishedPack row, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl,
+      rfl, rfl, ⟨1, rfl, show (101 : Nat) ≠ 1 by decide⟩, build_pack row⟩
+
+/-- Neither shortening the nominated extent nor relabelling a signed
+    packet supplies the original predecessor manifest. -/
+theorem manifest_substitutions (row : Nat → R) :
+    let covers := ManifestCovers row (NativeHistory.published row) NativeHistory.oldGen
+    let wrong := { publishedPack row with data := { pack row with base := 2 } }
+    ¬ covers ⟨1, 2, 3⟩ [publishedPack row] ∧
+    ¬ covers ⟨1, 1, 3⟩ [publishedBirthPack row, wrong] := by
+  constructor
+  · intro h
+    exact (show (2 : Nat) ≠ 1 by decide) h.2.1
+  · intro h
+    obtain ⟨pp, mem, readable, _, _, base, _⟩ :=
+      h.2.2.2 2 (show 1 ≤ 2 by decide) (show 2 ≤ 3 by decide)
+    rcases List.mem_cons.mp mem with rfl | tail
+    · change false = true at readable
+      cases readable
+    · rcases List.mem_cons.mp tail with rfl | empty
+      · exact (show (2 : Nat) ≠ 1 by decide) base
+      · cases empty
+
+/-- Read-time point opening verifier parameterized by an arbitrary observed signature
+    predicate `authentic` and keyless opening projection `project : R → O` (separating
+    opening verification from full application payload bytes). -/
+def verifyPointOpening {O : Type} (project : R → O)
+    (authentic : Nat → Nat → BatchSeal (NativeHistory.Digest R) → Prop)
+    (header : Path.PublicHeader Nat) (b : BatchSeal (NativeHistory.Digest R))
+    (pos : Nat) (openings : List R) (path : Path.Witness (NativeHistory.Digest R)) :
+    Option O :=
+  if ∃ r, openings[pos - (b.previousLast + 1)]? = some r ∧
+      Path.Verifies NativeHistory.hash authentic header b pos r path then
+    (openings[pos - (b.previousLast + 1)]?).map project
+  else none
 
 def archiveReadAt (row : Nat → R) (pos : Nat) : Option (Pack R) → Option R
   | none => none
   | some p =>
-    if p.Valid row ∧ p.seal.previousLast < pos ∧ pos ≤ p.seal.last then
-      p.openings[pos - (p.seal.previousLast + 1)]?
+    if p.Valid row ∧ p.batch.previousLast < pos ∧ pos ≤ p.batch.last then
+      p.openings[pos - (p.batch.previousLast + 1)]?
     else none
+
+/-- Reads position `pos` through a published manifest entry; refuses unindexed,
+    key-unpublished, unstored, or floor-expired entries before verifying the pack. -/
+def manifestReadAt (row : Nat → R) (pos : Nat) (pp : PublishedPack R) : Option R :=
+  match pp.readableAt pos with
+  | true => archiveReadAt row pos (some pp.data)
+  | false => none
 
 def archiveRead (row : Nat → R) (kept : Option (Pack R)) : Option R :=
   archiveReadAt row 2 kept
 
 def archived (row : Nat → R) : Option R :=
-  archiveRead row (some (pack row))
+  manifestReadAt row 2 (publishedPack row)
 
 theorem missing (row : Nat → R) : archiveRead row none = none := rfl
 
 theorem present (row : Nat → R) : archiveRead row (some (pack row)) = archived row := rfl
 
 theorem archived_eq (row : Nat → R) : archived row = some (row 2) := by
-  dsimp only [archived, archiveRead, archiveReadAt]
-  have ok : (pack row).Valid row ∧ (pack row).seal.previousLast < 2 ∧ 2 ≤ (pack row).seal.last :=
+  change (if (pack row).Valid row ∧ (pack row).batch.previousLast < 2 ∧ 2 ≤ (pack row).batch.last
+    then (pack row).openings[2 - ((pack row).batch.previousLast + 1)]? else none) = some (row 2)
+  have ok : (pack row).Valid row ∧ (pack row).batch.previousLast < 2 ∧ 2 ≤ (pack row).batch.last :=
     ⟨pack_valid row, (NativeHistory.old_held row).2.1, (NativeHistory.old_held row).2.2⟩
   rw [if_pos ok] <;> rfl
+
+/-- No pack is readable before object upload, key-name publication, or manifest indexing,
+    nor after restorable-floor expiry (`retiredThrough ≥ pos`). -/
+theorem publication_lifecycle_refusals (row : Nat → R) :
+    manifestReadAt row 2 { publishedPack row with objectStored := false } = none ∧
+    manifestReadAt row 2 { publishedPack row with keysPublished := false } = none ∧
+    manifestReadAt row 2 { publishedPack row with manifestIndexed := false } = none ∧
+    manifestReadAt row 2 { publishedPack row with retiredThrough := 2 } = none ∧
+    archiveRead row (some (birthPack row)) = none := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+  dsimp only [archiveRead, archiveReadAt]
+  refine if_neg ?_
+  rintro ⟨_, _, hle⟩
+  change (2 : Nat) ≤ 1 at hle
+  omega
+
+/-! ## Operational live reads, surviving successor suffix, and 01 openings -/
 
 /-- Operational live read from a Logkeeper state. Requires the segment to be undropped,
     non-lost, with a live wrapping key `K_S`, and `p` within the segment's committed span. -/
@@ -423,9 +628,24 @@ theorem live_position (row : Nat → R) :
     (NativeHistory.live_kept row)
   exact ⟨live_eq row, path, point, point.offset⟩
 
+/-- Keyless opening projection verified from the pre-drop pack under `PacketOpening.Position`. -/
+theorem archived_opening_projected {O : Type} (row : Nat → R) (project : R → O) :
+    ∃ path : Path.Witness (NativeHistory.Digest R), path.index = 0 ∧
+      verifyPointOpening project (NativeHistory.signed row)
+        ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
+        (NativeHistory.batch3 row) 2 (pack row).openings path = some (project (row 2)) := by
+  obtain ⟨_, path, point, idx⟩ := archived_position row
+  refine ⟨path, idx, ?_⟩
+  unfold verifyPointOpening
+  have ok : ∃ r, (pack row).openings[2 - ((NativeHistory.batch3 row).previousLast + 1)]? = some r ∧
+      Path.Verifies NativeHistory.hash (NativeHistory.signed row)
+        ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
+        (NativeHistory.batch3 row) 2 r path :=
+    ⟨row 2, rfl, point.verified⟩
+  rw [if_pos ok] <;> rfl
+
 /-! ## Pack tampering, sibling replay, and segment-local chain verification -/
 
-/-- Changing the leaf at position 2 breaks the original batch Merkle root and is refused. -/
 theorem wrong_leaf_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 2) :
     archiveRead row (some { pack row with openings := [bad, row 3] }) = none := by
   dsimp only [archiveRead, archiveReadAt]
@@ -434,7 +654,6 @@ theorem wrong_leaf_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 2) :
   have eq := (oldVector row).unique NativeHistory.free vec
   exact diff (List.cons.inj eq).1.symm
 
-/-- Changing the unrelated sibling at position 3 breaks the batch Merkle root and is refused. -/
 theorem wrong_sibling_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 3) :
     archiveRead row (some { pack row with openings := [row 2, bad] }) = none := by
   dsimp only [archiveRead, archiveReadAt]
@@ -443,14 +662,12 @@ theorem wrong_sibling_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 3)
   have eq := (oldVector row).unique NativeHistory.free vec
   exact diff (List.cons.inj (List.cons.inj eq).2).1.symm
 
-/-- A pack naming another segment, reusing segment 1's wrapping key `K_1`, or carrying a
-    replaced plaintext root is refused even when tip, interval, and chain digests match. -/
 theorem substituted_pack_refused (row : Nat → R) (otherRoot : NativeHistory.Digest R)
     (diffRoot : otherRoot ≠ (NativeHistory.batch3 row).plainRoot) :
     archiveRead row (some { pack row with segment := 2 }) = none ∧
     archiveRead row (some { pack row with packKey := 1 }) = none ∧
     archiveRead row (some { pack row with
-      seal := { NativeHistory.batch3 row with plainRoot := otherRoot } }) = none := by
+      batch := { NativeHistory.batch3 row with plainRoot := otherRoot } }) = none := by
   refine ⟨?_, ?_, ?_⟩
   · dsimp only [archiveRead, archiveReadAt]
     refine if_neg ?_
@@ -476,8 +693,6 @@ theorem substituted_pack_refused (row : Nat → R) (otherRoot : NativeHistory.Di
     · exact (show (1 : Nat) ≠ 2 by decide) (congrArg Prod.fst h)
     · exact (show (1 : Nat) ≠ 2 by decide) (congrArg Prod.fst h)
 
-/-- Even with identical content, a valid path for sibling position 3 cannot replay at 2,
-    and a valid path for sibling position 13 cannot replay at 12 (A1). -/
 theorem sibling_path_rejected (row : Nat → R) :
     (∀ (v : R) (q : Path.Witness (NativeHistory.Digest R)),
       Path.Verifies NativeHistory.hash (NativeHistory.signed row)
@@ -503,8 +718,6 @@ theorem sibling_path_rejected (row : Nat → R) :
   · have rej := pt12.reject_sibling (show (13 : Nat) ≠ 12 by decide) hq
     exact ⟨idx12 ▸ rej.1, rej.2⟩
 
-/-- Segment-local chain projection (`chain_base(S)`) requires a real segment-local signature
-    check and binds candidate packet bytes at both archived point 2 and live point 12. -/
 theorem local_chain_verified (row : Nat → R)
     (seed1 seed2 : NativeHistory.Digest R)
     {check : Nat → Nat → BatchSeal (NativeHistory.Digest R) → Prop}
@@ -529,66 +742,124 @@ theorem local_chain_verified (row : Nat → R)
   exact ⟨⟨p2, pt2.local_verified seed1 issued1, idx2⟩,
     ⟨p12, pt12.local_verified seed2 issued2, idx12⟩⟩
 
-/-! ## Gated retirement of 02's `drop_steps` with 03's winner and operational absence -/
+/-! ## Disjoint Hot vs Cold retirement gates, coupled dropTail, and race theorem -/
 
-/-- All RTDB gates required before authorizing Logkeeper's `drop_steps` on a live writer's
-    fenced predecessor (`flush.rs::drop_prepared_segments`, `segment_log.rs::drop_covered`,
-    `cut_evidence.rs::drop_journalled_segment`). -/
+/-- Live-writer retirement gate (`flush.rs::drop_prepared_segments`, `segment_log.rs::drop_covered`,
+    `cut_evidence.rs::drop_journalled_segment`): requires an actual installed `Hot` successor
+    (`succId ≠ seg.id`, no `seg.id + 1` assumption), exact sealed predecessor `E = seg.end`,
+    verified covering checkpoint backed by the promoted 03 register winner at `cp.through`,
+    reader floor coverage, no older pending drop, live `K_S`, and complete pre-drop manifest
+    coverage of `[seg.base ..= seg.end]`. -/
 structure LiveDropGate (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
-    (seg : TailSegment) (cp : Checkpoint (NativeHistory.Digest R) R) (reg : Register D)
-    (readerFloor : Nat) (olderPending : Bool) (kept : Option (Pack R)) : Prop where
+    (seg : TailSegment) (gPred : Genesis Nat Nat) (succId : Nat)
+    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
+    (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) : Prop where
+  isHot : s.head = .hot succId
+  distinctSucc : succId ≠ seg.id
+  succInstalled : ∃ gSucc t, s.gen succId = some gSucc ∧ s.installed succId = some t ∧
+    gSucc.base = seg.«end» + 1
   sealed : ∃ sr, s.sealed seg.id = some sr ∧ sr.E = seg.«end»
-  handoff : ∃ g, s.gen (seg.id + 1) = some g ∧ g.base = seg.«end» + 1
+  cpEvidence : cp.evidence = .sealed seg.id
+  cpExact : cp.through = seg.«end»
   verifiedCp : cp.Verified NativeHistory.link NativeHistory.seed s
-  covered : seg.«end» ≤ cp.through
-  promoted : reg.winner = some catalog
+  promoted : (regAt cp.through).winner = some catalog
   readerCovered : seg.«end» ≤ readerFloor
   noOlderPending : olderPending = false
   keyLive : ∃ k, s.keys seg.id = .live k
-  packReady : ∃ pk, kept = some pk ∧ pk.Valid row ∧ pk.segment = seg.id
+  manifestCovered : ManifestCovers row s gPred seg manifest
 
-/-- A parked (`Cold`) predecessor authorizes retirement from its own sealed checkpoint
-    independently of a live writer's register winner, while still enforcing coverage,
-    reader floor, oldest-first ordering, live key, and pre-drop pack publication. -/
+/-- Parked (`Cold`) retirement gate: requires actual `Head.cold cp.through cp.root` provenance
+    bound to the exact sealed segment and verified checkpoint, independent of a live writer's
+    root register, while still enforcing reader floor, oldest-first order, live key, and
+    complete pre-drop manifest coverage. -/
 structure ParkedDropGate (row : Nat → R) (s : Sys Nat Nat R Nat)
-    (seg : TailSegment) (cp : Checkpoint (NativeHistory.Digest R) R)
-    (readerFloor : Nat) (olderPending : Bool) (kept : Option (Pack R)) : Prop where
-  isParked : seg.parked = true
+    (seg : TailSegment) (gPred : Genesis Nat Nat)
+    (cp : Checkpoint (NativeHistory.Digest R) R)
+    (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) : Prop where
+  isCold : s.head = .cold cp.through cp.root
   sealed : ∃ sr, s.sealed seg.id = some sr ∧ sr.E = seg.«end»
+  cpEvidence : cp.evidence = .sealed seg.id
+  cpExact : cp.through = seg.«end»
   verifiedCp : cp.Verified NativeHistory.link NativeHistory.seed s
-  covered : seg.«end» ≤ cp.through
   readerCovered : seg.«end» ≤ readerFloor
   noOlderPending : olderPending = false
   keyLive : ∃ k, s.keys seg.id = .live k
-  packReady : ∃ pk, kept = some pk ∧ pk.Valid row ∧ pk.segment = seg.id
+  manifestCovered : ManifestCovers row s gPred seg manifest
+
+/-- Live (`Hot`) and parked (`Cold`) drop authority are strictly disjoint on every state. -/
+theorem hot_cold_gates_disjoint (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
+    (seg : TailSegment) (gPred : Genesis Nat Nat) (succId : Nat)
+    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
+    (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R))
+    (hLive : LiveDropGate row catalog s seg gPred succId cp regAt readerFloor olderPending manifest) :
+    ¬ ParkedDropGate row s seg gPred cp readerFloor olderPending manifest := by
+  intro hParked
+  have eq := hLive.isHot.symm.trans hParked.isCold
+  cases eq
+
+/-- On the actual `Hot` recording `NativeHistory.published row`, the parked Cold gate is refused. -/
+theorem hot_refuses_parked_gate (row : Nat → R)
+    (seg : TailSegment) (gPred : Genesis Nat Nat)
+    (cp : Checkpoint (NativeHistory.Digest R) R)
+    (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) :
+    ¬ ParkedDropGate row (NativeHistory.published row) seg gPred cp
+        readerFloor olderPending manifest := by
+  intro hParked
+  have eq : Head.hot 2 = Head.cold cp.through cp.root := hParked.isCold
+  cases eq
+
+/-- Conditional Cold retirement theorem: any state with actual `Head.cold cp.through cp.root`
+    authority backed by a verified sealed checkpoint, live key, complete pre-drop manifest,
+    reader coverage, and no pending older drop satisfies `ParkedDropGate` without requiring
+    a live writer's promoted register winner. -/
+theorem parked_gate_conditional (row : Nat → R) (s : Sys Nat Nat R Nat)
+    (seg : TailSegment) (gPred : Genesis Nat Nat)
+    (cp : Checkpoint (NativeHistory.Digest R) R)
+    (readerFloor : Nat) (manifest : List (PublishedPack R))
+    (hCold : s.head = .cold cp.through cp.root)
+    (hSealed : ∃ sr, s.sealed seg.id = some sr ∧ sr.E = seg.«end»)
+    (hEv : cp.evidence = .sealed seg.id)
+    (hExact : cp.through = seg.«end»)
+    (hVer : cp.Verified NativeHistory.link NativeHistory.seed s)
+    (hFloor : seg.«end» ≤ readerFloor)
+    (hKey : ∃ k, s.keys seg.id = .live k)
+    (hMan : ManifestCovers row s gPred seg manifest) :
+    ParkedDropGate row s seg gPred cp readerFloor false manifest :=
+  ⟨hCold, hSealed, hEv, hExact, hVer, hFloor, rfl, hKey, hMan⟩
 
 theorem live_drop_admitted (row : Nat → R) (catalog : D) :
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
-      (NativeHistory.root row) (NativePublication.register row catalog) 3 false (some (pack row)) :=
-  ⟨⟨NativeHistory.«seal», rfl, rfl⟩, ⟨NativeHistory.liveGen, rfl, rfl⟩,
-   NativeHistory.verified row, Nat.le_refl 3, NativePublication.won row catalog,
-   Nat.le_refl 3, rfl, ⟨1, rfl⟩, ⟨pack row, rfl, pack_valid row, rfl⟩⟩
+    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+      (NativeHistory.root row)
+      (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+      3 false [publishedBirthPack row, publishedPack row] :=
+  ⟨rfl, show (2 : Nat) ≠ 1 by decide, ⟨NativeHistory.liveGen, NativeHistory.installedAt, rfl, rfl, rfl⟩,
+   ⟨NativeHistory.«seal», rfl, rfl⟩, rfl, rfl, NativeHistory.verified row,
+   NativePublication.won row catalog, Nat.le_refl 3, rfl, ⟨1, rfl⟩, seg1_manifest_covers row⟩
 
-theorem parked_drop_independent (row : Nat → R) :
-    ParkedDropGate row (NativeHistory.published row) ⟨1, 1, 3, true⟩
-      (NativeHistory.root row) 3 false (some (pack row)) :=
-  ⟨rfl, ⟨NativeHistory.«seal», rfl, rfl⟩, NativeHistory.verified row, Nat.le_refl 3,
-   Nat.le_refl 3, rfl, ⟨1, rfl⟩, ⟨pack row, rfl, pack_valid row, rfl⟩⟩
-
-/-- Withheld publication, lagging reader floor, pending older segment, or absent archive pack
-    each block live retirement before Logkeeper's `drop_steps` is authorized. -/
+/-- Withheld 03 publication, lagging reader floor, pending older segment, absent manifest,
+    or a partial manifest covering only `batch1` (`1..1`, omitting `2..3`) each block live drop. -/
 theorem drop_refusals (row : Nat → R) (catalog : D) :
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
+    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
         (NativeHistory.root row)
-        ((NativePublication.record row catalog (.afterSwap [.armed, .owed])).localRoots 3)
-        3 false (some (pack row))) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
-        (NativeHistory.root row) (NativePublication.register row catalog) 2 false (some (pack row))) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
-        (NativeHistory.root row) (NativePublication.register row catalog) 3 true (some (pack row))) ∧
-    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
-        (NativeHistory.root row) (NativePublication.register row catalog) 3 false none) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
+        (NativePublication.record row catalog (.afterSwap [.armed, .owed])).localRoots
+        3 false [publishedBirthPack row, publishedPack row]) ∧
+    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+        (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        2 false [publishedBirthPack row, publishedPack row]) ∧
+    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+        (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 true [publishedBirthPack row, publishedPack row]) ∧
+    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+        (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 false []) ∧
+    (¬ LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+        (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 false [publishedBirthPack row]) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro g
     have hw := g.promoted
     change (none : Option D) = some catalog at hw
@@ -601,20 +872,88 @@ theorem drop_refusals (row : Nat → R) (catalog : D) :
     have ho := g.noOlderPending
     cases ho
   · intro g
-    obtain ⟨_, hnone, _, _⟩ := g.packReady
-    cases hnone
+    obtain ⟨_, hmem, _⟩ := g.manifestCovered.2.2.2 2 (show 1 ≤ 2 by decide) (show 2 ≤ 3 by decide)
+    cases hmem
+  · intro g
+    obtain ⟨pp, hmem, hread, _⟩ := g.manifestCovered.2.2.2 2 (show 1 ≤ 2 by decide) (show 2 ≤ 3 by decide)
+    have hpp : pp = publishedBirthPack row := by
+      rcases List.mem_cons.mp hmem with rfl | hnil
+      · rfl
+      · cases hnil
+    subst hpp
+    change false = true at hread
+    cases hread
 
-/-- Coupled gated retirement, exact 03 winner at through 3 (polymorphic in catalog identity `D`),
-    journal settlement, cryptographic erasure of segment 1 (`¬ SegmentOpenable` and `¬ Opens`),
-    absence of any operational predecessor read, and surviving successor-only suffix `4..13`. -/
+/-- Disposition of a single journalled drop attempt driven directly by gate admission
+    and regional key-home acknowledgement (`cut_evidence.rs::drop_journalled_segment`). -/
+def journalledDisposition (admitted : Prop) (prior : LedgerState) (ack : LedgerAck) :
+    StepDisposition × LedgerState :=
+  if admitted then
+    let next := settleLedger (beginLedger prior) ack
+    match next with
+    | .settled _ => (.dropped, next)
+    | _ => (.pending, next)
+  else (.stillNeeded, prior)
+
+theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
+    let gate := LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+      NativeHistory.oldGen 2 (NativeHistory.root row)
+      (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+      3 false [publishedBirthPack row, publishedPack row]
+    let seg1 : TailSegment := ⟨1, 1, 3⟩
+    let seg2 : TailSegment := ⟨2, 4, 11⟩
+    let settledRun := journalledDisposition gate .absent (.retired lease)
+    let pendingRun := journalledDisposition gate .absent .pending
+    let blockedRun := journalledDisposition False .absent (.retired lease)
+    settledRun = (.dropped, .settled lease) ∧
+    pendingRun = (.pending, .pending) ∧
+    blockedRun = (.stillNeeded, .absent) ∧
+    dropTail 11 11 (fun s => if s.id == 1 then pendingRun.1 else .dropped) [seg1, seg2] = [] ∧
+    dropTail 11 11 (fun s => if s.id == 1 then settledRun.1 else .dropped) [seg1, seg2] = [1, 2] := by
+  have hGate := live_drop_admitted row catalog
+  have hSettled : journalledDisposition
+      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+        NativeHistory.oldGen 2 (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 false [publishedBirthPack row, publishedPack row])
+      .absent (.retired lease) = (.dropped, .settled lease) := by
+    unfold journalledDisposition
+    rw [if_pos hGate] <;> rfl
+  have hPending : journalledDisposition
+      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩
+        NativeHistory.oldGen 2 (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 false [publishedBirthPack row, publishedPack row])
+      .absent .pending = (.pending, .pending) := by
+    unfold journalledDisposition
+    rw [if_pos hGate] <;> rfl
+  have hBlocked : journalledDisposition False .absent (.retired lease) = (.stillNeeded, .absent) := by
+    unfold journalledDisposition
+    rw [if_neg (show ¬ False from fun h => h)]
+  refine ⟨hSettled, hPending, hBlocked, ?_, ?_⟩
+  · dsimp only
+    rw [hPending] <;> rfl
+  · dsimp only
+    rw [hSettled] <;> rfl
+
+/-- Coupled retirement, 03 winner, gated `dropTail`/journal settlement, cryptographic erasure
+    of segment 1 (`¬ SegmentOpenable`, `¬ Opens`), absence of operational predecessor reads,
+    and surviving successor-only suffix `4..13` (polymorphic in `D`, no `DecidableEq`). -/
 theorem retired_successor (row : Nat → R) (catalog : D) (lease : Nat) :
-    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3, false⟩
-      (NativeHistory.root row) (NativePublication.register row catalog) 3 false (some (pack row)) ∧
+    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+      (NativeHistory.root row)
+      (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+      3 false [publishedBirthPack row, publishedPack row] ∧
     NativePublication.publicationGate (NativePublication.record row catalog (.afterSwap [.current])) ∧
     (NativePublication.register row catalog).winner = some catalog ∧
     Steps NativeHistory.link NativeHistory.seed (NativeHistory.published row) (NativeHistory.retired row) ∧
     Steps NativeHistory.link NativeHistory.seed (NativeHistory.retired row) (NativeHistory.restart row) ∧
-    settleLedger (beginLedger .absent) (.retired lease) = .settled lease ∧
+    journalledDisposition
+      (LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+        (NativeHistory.root row)
+        (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+        3 false [publishedBirthPack row, publishedPack row])
+      .absent (.retired lease) = (.dropped, .settled lease) ∧
     (NativeHistory.restart row).keys 1 = .deleted ∧
     (NativeHistory.restart row).dropped 1 = true ∧
     (∀ p, ¬ SegmentOpenable (NativeHistory.restart row) 1 p) ∧
@@ -630,7 +969,7 @@ theorem retired_successor (row : Nat → R) (catalog : D) (lease : Nat) :
    NativePublication.won row catalog,
    NativeHistory.drop_steps row,
    NativeHistory.resume_steps row,
-   rfl,
+   (gated_tail_and_journal row catalog lease).1,
    rfl,
    rfl,
    fun _ => key_deleted_not_openable rfl,
@@ -641,16 +980,85 @@ theorem retired_successor (row : Nat → R) (catalog : D) (lease : Nat) :
    rfl,
    suffix_eq row⟩
 
+/-- Coupled active-puncture race theorem: starts with a stale unpinned active nomination
+    (`segmentEnd = none`, archive initially absent), retires segment 1 under `LiveDropGate` +
+    `drop_steps` + `publishedPack`, then routes the stale read through direct `Hot` successor
+    verification and fresh archive lookup to `some (row 2)` tied to `PacketOpening.Position`,
+    while missing pack refuses and tampered leaf fails closed. -/
+theorem coupled_active_puncture_race (row : Nat → R) (catalog : D) (bad : R) (diff : bad ≠ row 2) :
+    let succ : DirectSuccessor := ⟨true, 1, 1, 3, 4, true⟩
+    let staleRead := routePointRead (R := R) false true 1 1 2 none none
+      (.punctured .tombstoned (some succ))
+    let keptValid : ArchiveOutcome R := some (manifestReadAt row 2 (publishedPack row))
+    let keptTampered : ArchiveOutcome R :=
+      some (archiveRead row (some { pack row with openings := [bad, row 3] }))
+    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+      (NativeHistory.root row)
+      (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+      3 false [publishedBirthPack row, publishedPack row] ∧
+    (NativeHistory.restart row).keys 1 = .deleted ∧
+    (NativeHistory.restart row).dropped 1 = true ∧
+    staleRead keptValid = .held (row 2) ∧
+    staleRead none = .releasedMissingPack ∧
+    staleRead keptTampered = .failClosed ∧
+    ∃ path, PacketOpening.Position NativeHistory.link NativeHistory.seed
+      NativeHistory.hash (NativeHistory.signed row)
+      (NativeHistory.restart row) (NativeHistory.restart row)
+      1 NativeHistory.oldGen (NativeHistory.oldPackets row)
+      2 (NativeHistory.batch3 row) (row 2) path ∧ path.index = 0 := by
+  obtain ⟨hArch, path, pt, idx⟩ := archived_position row
+  have hBad := wrong_leaf_refused row bad diff
+  refine ⟨live_drop_admitted row catalog, rfl, rfl, ?_, rfl, ?_, path, pt, idx⟩
+  · change fallbackAfterNone .releasedMissingPack (some (archived row)) = .held (row 2)
+    rw [hArch] <;> rfl
+  · change fallbackAfterNone .releasedMissingPack
+      (some (archiveRead row (some { pack row with openings := [bad, row 3] }))) = .failClosed
+    rw [hBad] <;> rfl
+
+/-- Digest-specific binding through `NativePublication.Names`: derives the winning register
+    from the committed `RootPublish` frame at `history (published row) 11` via `fromRecord`,
+    feeds it into `LiveDropGate`, and excludes any rival catalog `other ≠ catalog`. -/
+theorem named_retirement (row : Nat → R) (catalog other : D) (diff : other ≠ catalog)
+    (decodeRoot : R → Option (Nat × Nat × D))
+    (names : NativePublication.Names row catalog decodeRoot) :
+    NativePublication.fromRecord row decodeRoot = some (NativePublication.register row catalog) ∧
+    ¬ NativePublication.Names row other decodeRoot ∧
+    (NativePublication.fromRecord row decodeRoot).bind Register.winner ≠ some other ∧
+    LiveDropGate row catalog (NativeHistory.published row) ⟨1, 1, 3⟩ NativeHistory.oldGen 2
+      (NativeHistory.root row)
+      (NativePublication.record row catalog (.afterSwap [.current])).localRoots
+      3 false [publishedBirthPack row, publishedPack row] :=
+  ⟨(NativePublication.bound row catalog decodeRoot names).1,
+   (NativePublication.only_catalog row catalog decodeRoot names other diff).1,
+   (NativePublication.only_catalog row catalog decodeRoot names other diff).2,
+   live_drop_admitted row catalog⟩
+
 /-- Concrete specialization to `NativeHistory.atLsn`: binds archived point 2 to the authorization
-    frame, live point 12 to the terminal frame, and suffix `4..13` to the ten surviving successor
-    frames, while the bounded checkpoint root holds `none` beyond physical position 3. -/
+    frame, live point 12 to the terminal frame, suffix `4..13` to the surviving successor frames,
+    `RootPublish` at 11 via `NativePublication.Names`, and confirms `(root atLsn)` is `none`
+    beyond position 3. -/
 theorem concrete_atLsn_points :
+    let decodeAtLsn : Option NativeHistory.Frame → Option (Nat × Nat × Nat) := fun
+      | some f => match f.kind with
+        | .rootPublish through frontier => some (through, frontier, 43)
+        | _ => none
+      | none => none
+    NativePublication.Names NativeHistory.atLsn 43 decodeAtLsn ∧
+    NativePublication.fromRecord NativeHistory.atLsn decodeAtLsn =
+      some (NativePublication.register NativeHistory.atLsn 43) ∧
     archived NativeHistory.atLsn = some (some ⟨1, 2, 42, .authorization, 40, 0, 41, 100, 3⟩) ∧
     live NativeHistory.atLsn = some (some ⟨2, 12, 52, .terminal, 43, 120, 51, 200, 13⟩) ∧
     suffix NativeHistory.atLsn = ((NativeHistory.frames.drop 3).take 10).map some ∧
     (NativeHistory.root NativeHistory.atLsn).root 12 = none ∧
     (NativeHistory.root NativeHistory.atLsn).root 15 = none := by
-  refine ⟨archived_eq NativeHistory.atLsn, live_eq NativeHistory.atLsn, ?_, rfl, rfl⟩
+  let decodeAtLsn : Option NativeHistory.Frame → Option (Nat × Nat × Nat) := fun
+    | some f => match f.kind with
+      | .rootPublish through frontier => some (through, frontier, 43)
+      | _ => none
+    | none => none
+  have hNames : NativePublication.Names NativeHistory.atLsn 43 decodeAtLsn := rfl
+  refine ⟨hNames, (NativePublication.bound NativeHistory.atLsn 43 decodeAtLsn hNames).1,
+    archived_eq NativeHistory.atLsn, live_eq NativeHistory.atLsn, ?_, rfl, rfl⟩
   rw [suffix_eq NativeHistory.atLsn] <;> rfl
 
 end
@@ -658,12 +1066,20 @@ end
 #print axioms suffix_eq
 #print axioms archived_position
 #print axioms live_position
+#print axioms archived_opening_projected
+#print axioms publication_lifecycle_refusals
 #print axioms wrong_leaf_refused
 #print axioms substituted_pack_refused
 #print axioms sibling_path_rejected
 #print axioms local_chain_verified
+#print axioms hot_cold_gates_disjoint
+#print axioms hot_refuses_parked_gate
+#print axioms parked_gate_conditional
 #print axioms drop_refusals
+#print axioms gated_tail_and_journal
 #print axioms retired_successor
+#print axioms coupled_active_puncture_race
+#print axioms named_retirement
 #print axioms concrete_atLsn_points
 
 end RTDB.System.Multi.RetirementA
