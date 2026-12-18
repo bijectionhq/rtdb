@@ -190,12 +190,22 @@ pub(crate) async fn decided_row_deadline_roots(
     if through.is_some_and(|end| end < append.at) {
         return Ok(annex.row_deadlines);
     }
-    let segment = match crate::database_scope::resolve_history_holding(segments, segment_keys, db, head, append.at).await? {
-        crate::HistoryHolding::Segment { segment, .. } => segment,
+    let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, segment_keys, db, head, append.at).await? {
+        crate::HistoryHolding::Segment { segment, end } => (segment, end),
         crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
-        crate::HistoryHolding::Lost(_) => return Err(Refusal::NotFound),
+        crate::HistoryHolding::Lost(loss) => return Err(loss.into_refusal()),
     };
-    let batch = segments.plain_batch(&segment, append.at).await?;
+    let batch = match segments.plain_batch(&segment, append.at).await {
+        Ok(batch) => batch,
+        Err(refusal) => match crate::database_scope::classify_segment_read_refusal_with_keys::<logkeeper_contract::PlainBatch>(
+            segments, segment_keys, db, &segment, append.at, segment_end, refusal,
+        ).await? {
+            crate::HistoryRead::Held(batch) => batch,
+            crate::HistoryRead::Uncommitted => return Err(Refusal::NotFound),
+            crate::HistoryRead::Released(_) => return Err(Refusal::Busy),
+            crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),
+        },
+    };
     let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
     let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;
     let commit = batch.commits.get(index).ok_or(Refusal::Corrupted)?;
@@ -219,5 +229,117 @@ mod tests {
         for invalid in ["", "réfresh", "a/b", "a b"] {
             assert!(!valid_role(invalid));
         }
+    }
+
+    #[tokio::test]
+    async fn decided_row_deadline_roots_fails_closed_without_key_service_and_surfaces_history_lost() {
+        use std::sync::Arc;
+        use std::time::Duration;
+        use bytes::Bytes;
+        use logkeeper_contract::{
+            Birth, CellId, Next, NodeId, NoRoots, Replication, Scope, SealEnvelope, Sealed,
+            SegmentKeys as _, WriteError, Writer as _,
+        };
+        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemorySegmentKeys};
+        use crate::{CellLimits, PoolLog};
+
+        let db = uuid::Uuid::from_u128(905);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let keys = world.lock().unwrap().segment_keys();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults = Arc::new(FaultLog::new(inner));
+        let db_log = PoolLog::over(
+            Arc::clone(&faults), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+
+        let cold = db_log.heads.birth(
+            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = first.value.segment().unwrap();
+        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [7; 32])])
+            .unwrap().await.unwrap();
+        let Sealed::Hot { head: second, writer: _w2 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+
+        let mut annex = HeadAnnex::default();
+        annex.row_deadline_append = RowDeadlineAppend::new(
+            Lsn(1),
+            [7; 32],
+            RowDeadlineRoots { slots: Some([1; 32]), fired: None },
+        );
+
+        // 1. Absent key service (`None`) on Punctured predecessor fails closed with `Unreachable` (never `Busy`).
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            decided_row_deadline_roots(
+                faults.as_ref(), None, &db_log.db, &second.value, None, &annex, Replication::Standard,
+            ).await,
+            Err(Refusal::Unreachable)
+        );
+
+        // 2. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Refusal::NotFound`.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+        let lost = decided_row_deadline_roots(
+            faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+        ).await.unwrap_err();
+        assert_eq!(crate::log_error(lost.clone()).code, crate::errors::HISTORY_LOST);
+        assert_eq!(crate::log_anomaly(lost).code, crate::errors::HISTORY_LOST);
+
+        // 3. Punctured predecessor with still-live key -> `HISTORY_LOST` (`UncoveredTombstone`).
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        let uncovered = decided_row_deadline_roots(
+            faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+        ).await.unwrap_err();
+        assert_eq!(crate::log_error(uncovered).code, crate::errors::HISTORY_LOST);
+
+        // 4. Punctured predecessor with absent key -> `HISTORY_LOST` (`AbsentSegmentKey`).
+        let empty_keys = MemorySegmentKeys::for_domain(logkeeper_testkit::test_domain());
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        let absent = decided_row_deadline_roots(
+            faults.as_ref(), Some(&empty_keys), &db_log.db, &second.value, None, &annex, Replication::Standard,
+        ).await.unwrap_err();
+        assert_eq!(crate::log_error(absent).code, crate::errors::HISTORY_LOST);
+
+        // 5. One-region partial tombstone (`Unsettled`) -> `Refusal::Busy` (retryable, neither lost nor dropped).
+        keys.mark_unsettled_retirement(&db_log.db, s1.id);
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            decided_row_deadline_roots(
+                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+            ).await,
+            Err(Refusal::Busy)
+        );
+
+        // 6. Positively retired key (`Tombstoned`) -> `Refusal::Busy` (`Released::Dropped`).
+        keys.delete(&db_log.db, s1.id).await.unwrap();
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            decided_row_deadline_roots(
+                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+            ).await,
+            Err(Refusal::Busy)
+        );
+
+        // 7. Uncommitted position on active Hot segment (`at > query.commit`) still returns `Refusal::NotFound`
+        // so `settle_acknowledged_row_deadline_append` retries genuinely in-flight commit beacons.
+        annex.row_deadline_append = RowDeadlineAppend::new(
+            Lsn(2),
+            [8; 32],
+            RowDeadlineRoots { slots: Some([2; 32]), fired: None },
+        );
+        assert_eq!(
+            decided_row_deadline_roots(
+                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+            ).await,
+            Err(Refusal::NotFound)
+        );
     }
 }

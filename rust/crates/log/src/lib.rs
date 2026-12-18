@@ -25,8 +25,10 @@ pub mod terminal_register;
 pub mod time;
 
 pub use database_scope::{
-    DatabaseLog, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease, PoolLog,
-    QuorumFenced, SegmentKeyState, SegmentRetirementProbe, fenced_end, fork_child,
+    DatabaseLog, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
+    LiveSegmentReachability, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS, MAX_TERMINAL_KEY_DELETES_PER_PASS,
+    PoolLog, PreBarrierRetirement, QuorumFenced, SegmentKeyState, SegmentRetirementProbe, fenced_end,
+    fork_child,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};

@@ -302,30 +302,16 @@ impl crate::segment_log::SeatedLog {
         let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        let live_bounds = self.log.clock_bounds();
-        let rate_only = ClockBounds {
-            max_behind_us: 0,
-            max_ahead_us: 0,
-            max_rate_ppm: live_bounds.max_rate_ppm,
-        };
-        let _ = stamps.online_bounds(
+        let round = stamps.verify_online_round(
             &stand.segment.genesis.header(),
             nonce,
             self.log.verifier.as_ref(),
             round_duration_us,
-            rate_only,
+            self.log.policy_floor(),
         ).map_err(unwitnessed)?;
-        let online = stamps.online_bounds(
-            &stand.segment.genesis.header(),
-            nonce,
-            self.log.verifier.as_ref(),
-            round_duration_us,
-            live_bounds,
-        ).map_err(unwitnessed)?;
-        if let Some(signed) = stamps.clock_bounds() {
-            self.log.observe_clock_bounds(signed);
-        }
-        Ok(online)
+        self.log.observe_clock_bounds(round.signed_bounds());
+        let round = round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)?;
+        Ok(round.online_bounds())
     }
 }
 
@@ -402,28 +388,15 @@ impl KeeperTime {
         let timer = RoundTimer::start();
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
         let round_duration_us = timer.elapsed_us();
-        let live_bounds = self.log.clock_bounds();
-        let rate_only = ClockBounds {
-            max_behind_us: 0,
-            max_ahead_us: 0,
-            max_rate_ppm: live_bounds.max_rate_ppm,
-        };
-        let _ = witnessed.online_bounds(
+        let round = witnessed.verify_online_round(
             &self.log.db.cell,
             self.log.verifier.as_ref(),
             round_duration_us,
-            rate_only,
+            self.log.policy_floor(),
         ).map_err(unwitnessed)?;
-        let bounds = witnessed.online_bounds(
-            &self.log.db.cell,
-            self.log.verifier.as_ref(),
-            round_duration_us,
-            live_bounds,
-        ).map_err(unwitnessed)?;
-        if let Some(signed) = witnessed.clock_bounds() {
-            self.log.observe_clock_bounds(signed);
-        }
-        self.advance_online(bounds)
+        self.log.observe_clock_bounds(round.signed_bounds());
+        let round = round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)?;
+        self.advance_online(round.online_bounds())
     }
 
     fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {

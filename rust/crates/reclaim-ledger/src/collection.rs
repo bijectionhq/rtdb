@@ -808,6 +808,83 @@ pub enum LostLog {
     Settled(rtdb_log::WitnessedDeadline),
 }
 
+/// Maximum unsettled segment drops retried in one bounded `finish_segment_drops` pass
+/// (F07-03 / F09-03 Track D). Remaining unsettled `Pending` rows beyond this cap stay counted in
+/// the returned `pending` count so `DuePurpose::Collect` stays armed under backlog.
+pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
+
+/// Whether the durable drop journal alone proves a gap-free `Settled` prefix covering every
+/// position from an authenticated local log start (`begins_log == true`) through `barrier_end`
+/// (with `barrier` itself `Settled` at `[barrier_base..=barrier_end]` and zero `Pending` or
+/// `Withdrawn` rows at or below `barrier_base`).
+///
+/// Fast-path guard for purged-barrier recovery: returns `true` on normal logs where all segments
+/// before `barrier` already settled oldest-first, avoiding any key-home `list()` scan; returns
+/// `false` whenever an earlier segment (such as a live `S1` behind a purged `S2`) is missing from
+/// the journal or unsettled.
+pub fn journal_tiles_predecessor_prefix(
+    retirements: &[(Uuid, SegmentRetirement)],
+    barrier: Uuid,
+    barrier_base: u64,
+    barrier_end: u64,
+) -> bool {
+    if barrier_base == 0 || barrier_end < barrier_base - 1 {
+        return false;
+    }
+    if retirements.iter().any(|(segment, record)| {
+        !matches!(record.state, SegmentRetirementState::Settled(_))
+            && (*segment == barrier || record.extent.base < barrier_base || record.extent.end < barrier_base)
+    }) {
+        return false;
+    }
+    let Some((_, barrier_row)) = retirements.iter().find(|(segment, _)| *segment == barrier) else {
+        return false;
+    };
+    if barrier_row.extent.base != barrier_base
+        || barrier_row.extent.end != barrier_end
+        || !matches!(barrier_row.state, SegmentRetirementState::Settled(_))
+    {
+        return false;
+    }
+    if barrier_row.extent.begins_log {
+        return true;
+    }
+    let Some(prefix_end) = barrier_base.checked_sub(1) else {
+        return false;
+    };
+    if prefix_end == 0 {
+        return false;
+    }
+    let mut prefix: Vec<_> = retirements
+        .iter()
+        .filter(|(segment, record)| *segment != barrier && record.extent.end <= prefix_end)
+        .copied()
+        .collect();
+    prefix.sort_unstable_by_key(|(_, record)| (record.extent.base, record.extent.end, !record.extent.begins_log));
+    let Some((_, first)) = prefix.first() else {
+        return false;
+    };
+    if !first.extent.begins_log {
+        return false;
+    }
+    let Some(mut through) = first.extent.base.checked_sub(1) else {
+        return false;
+    };
+    for (_, record) in prefix {
+        let Some(next) = through.checked_add(1) else {
+            return false;
+        };
+        if record.extent.base != next || record.extent.end > prefix_end {
+            return false;
+        }
+        if !matches!(record.state, SegmentRetirementState::Settled(_)) {
+            return false;
+        }
+        through = record.extent.end;
+    }
+    through == prefix_end
+}
+
 /// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.
 fn tiled_log_deadline(
     end: u64, mut retirements: Vec<(Uuid, SegmentRetirement)>,
@@ -1381,22 +1458,34 @@ impl<'a> CollectionRecords<'a> {
             }
         }
         // Process oldest-first by extent so live drop retries never tombstone a newer segment ahead
-        // of an older unsettled one (monotone-drop order).
+        // of an older unsettled one (monotone-drop order). Cap active retries per pass so large
+        // backlogs stay bounded while still counting every remaining unsettled `Pending` row.
         entries.sort_unstable_by_key(|(segment, record)| (record.extent.base, record.extent.end, *segment));
         let mut dropped = Vec::new();
         let mut pending = 0;
+        let mut attempted_retries = 0;
         let mut blocked_live_retry = false;
         for (segment, retirement) in entries {
             let id = SegmentId(segment.as_u128());
+            if matches!(retirement.state, SegmentRetirementState::Pending)
+                && attempted_retries >= MAX_SEGMENT_DROP_RETRIES_PER_PASS
+            {
+                pending += 1;
+                blocked_live_retry = true;
+                continue;
+            }
             let effective_coverage = (!blocked_live_retry).then_some(coverage).flatten();
             let disposition = match retirement.state {
                 SegmentRetirementState::Withdrawn => Ok(DropDisposition::StillNeeded),
                 SegmentRetirementState::Settled(_) => Ok(DropDisposition::Dropped),
-                SegmentRetirementState::Pending => self.resume_segment_drop(log, id, retirement.extent, effective_coverage)
-                    .await.map_err(|error| match error {
-                        DropCoveredError::Evidence(error) => error,
-                        DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
-                    }),
+                SegmentRetirementState::Pending => {
+                    attempted_retries += 1;
+                    self.resume_segment_drop(log, id, retirement.extent, effective_coverage)
+                        .await.map_err(|error| match error {
+                            DropCoveredError::Evidence(error) => error,
+                            DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
+                        })
+                }
             };
             match disposition {
                 Ok(DropDisposition::Dropped) => dropped.push(id),
@@ -1451,6 +1540,30 @@ impl<'a> CollectionRecords<'a> {
         &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent,
     ) -> Result<DropDisposition> {
         self.reconcile_segment_drop(log, segment, extent).await
+    }
+
+    /// Settles a journalled segment retirement row (including a previously `Withdrawn` row) ONLY
+    /// after domain-scoped two-region retirement observation (`SegmentKeyState::Tombstoned`) proves
+    /// the key is permanently tombstoned in both key-home regions.
+    ///
+    /// Used after bounded pre-barrier orphan retirement behind a positively tombstoned and
+    /// keeper-purged barrier segment. Returns `Ok(DropDisposition::Pending)` without mutating the
+    /// journal if regional tombstone confirmation is absent or unsettled.
+    pub async fn settle_pre_barrier_drop(
+        &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent,
+    ) -> Result<DropDisposition> {
+        let Some(acknowledgement) = log.confirm_tombstoned_segment_drop(segment).await? else {
+            return Ok(DropDisposition::Pending);
+        };
+        let id = Uuid::from_u128(segment.0);
+        let (retirement, _) = self.begin_segment_drop(log.database(), id, extent).await?;
+        if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
+            return Ok(DropDisposition::Dropped);
+        }
+        // Clear any prior `SegmentDropSenders::Refused` (`Withdrawn`) state before settling.
+        self.register_segment_drop_sender(log.database(), id, SegmentDropRequest::Terminal).await?;
+        self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
+        Ok(DropDisposition::Dropped)
     }
 
     async fn reconcile_segment_drop(&self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent) -> Result<DropDisposition> {
@@ -1513,6 +1626,9 @@ impl<'a> CollectionRecords<'a> {
                 pending.push((candidate, extent));
             }
         }
+        // `terminal_segments` walks newest-first from the final head; delete keys oldest-first so
+        // an interrupted disposal pass retires older predecessors before newer segments.
+        pending.reverse();
         for (candidate, extent) in pending {
             let acknowledgement = log.drop_terminal_segment(&candidate).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
@@ -2054,6 +2170,128 @@ mod tests {
         assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Pending)]), None);
         assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Settled(until(9)))]), Some(until(9)));
         assert_eq!(tiled_log_deadline(10, vec![lost(SegmentRetirementState::Settled(until(9)))]), None, "the sealed predecessor is not dropped");
+    }
+
+    #[test]
+    fn journal_tiles_predecessor_prefix_separates_tiled_history_from_purged_barrier_gaps() {
+        let until = rtdb_log::WitnessedDeadline::from_micros;
+        let row = |id: u128, base, end, begins_log, state| {
+            (Uuid::from_u128(id), SegmentRetirement {
+                format: COLLECTION_FORMAT,
+                extent: SegmentExtent { base, end, begins_log },
+                state,
+            })
+        };
+        // Single settled segment starting the log tiles cleanly.
+        assert!(journal_tiles_predecessor_prefix(
+            &[row(1, 1, 5, true, SegmentRetirementState::Settled(until(10)))],
+            Uuid::from_u128(1), 1, 5,
+        ));
+        // Contiguous settled prefix from `begins_log: true` through barrier tiles cleanly.
+        assert!(journal_tiles_predecessor_prefix(
+            &[
+                row(1, 1, 5, true, SegmentRetirementState::Settled(until(10))),
+                row(2, 6, 10, false, SegmentRetirementState::Settled(until(12))),
+            ],
+            Uuid::from_u128(2), 6, 10,
+        ));
+        // Fork child starting at base > 1 tiles cleanly when its first local segment has `begins_log: true`.
+        assert!(journal_tiles_predecessor_prefix(
+            &[
+                row(1, 50, 60, true, SegmentRetirementState::Settled(until(10))),
+                row(2, 61, 70, false, SegmentRetirementState::Settled(until(12))),
+            ],
+            Uuid::from_u128(2), 61, 70,
+        ));
+        // Unrecorded S1 behind purged S2 (`begins_log: false`) does NOT tile.
+        assert!(!journal_tiles_predecessor_prefix(
+            &[row(2, 6, 10, false, SegmentRetirementState::Settled(until(12)))],
+            Uuid::from_u128(2), 6, 10,
+        ));
+        // Pending or Withdrawn S1 behind settled S2 does NOT tile.
+        for state in [SegmentRetirementState::Pending, SegmentRetirementState::Withdrawn] {
+            assert!(!journal_tiles_predecessor_prefix(
+                &[
+                    row(1, 1, 5, true, state),
+                    row(2, 6, 10, false, SegmentRetirementState::Settled(until(12))),
+                ],
+                Uuid::from_u128(2), 6, 10,
+            ));
+        }
+        // `begins_log: false` even at base 1 never closes the prefix (P6-10-ended-log-keys).
+        assert!(!journal_tiles_predecessor_prefix(
+            &[row(1, 1, 5, false, SegmentRetirementState::Settled(until(10)))],
+            Uuid::from_u128(1), 1, 5,
+        ));
+    }
+
+    #[tokio::test]
+    async fn finish_segment_drops_bounds_retries_per_pass_and_preserves_pending_backlog() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use logkeeper_contract::{CellId, ClockBounds, DbId, DomainId, PoolId, PoolName, Scope, SegmentId};
+        use rtdb_log::{
+            CellLimits, PoolLog,
+            database_scope::{KeyTombstone, SegmentKeyReconciliation},
+        };
+
+        struct CountingPendingReconciler {
+            calls: AtomicUsize,
+            seen: std::sync::Mutex<Vec<SegmentId>>,
+        }
+        impl SegmentKeyReconciliation for CountingPendingReconciler {
+            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.seen.lock().unwrap().push(segment);
+                Box::pin(async { KeyTombstone::Pending })
+            }
+            fn unretired(&self, _db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+        }
+
+        let db = Uuid::from_u128(906);
+        let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
+        let scope = Scope {
+            cell: CellId::new("test").unwrap(),
+            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
+        };
+        let reconciler = Arc::new(CountingPendingReconciler {
+            calls: AtomicUsize::new(0),
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let log = PoolLog::over(
+            Arc::clone(&clock),
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            CellLimits::TEST_DEFAULT,
+            scope,
+        )
+        .with_segment_key_reconciliation(Arc::clone(&reconciler) as Arc<dyn SegmentKeyReconciliation>)
+        .database(db);
+
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let total = MAX_SEGMENT_DROP_RETRIES_PER_PASS + 5;
+        for i in 1..=total {
+            let base = (i as u64 - 1) * 10 + 1;
+            let end = base + 9;
+            records.record_outstanding_segment_drop(
+                db,
+                Uuid::from_u128(i as u128),
+                SegmentExtent { base, end, begins_log: i == 1 },
+            ).await.unwrap();
+        }
+        let pending = records.reconcile_segment_drops(&log).await.unwrap();
+        assert_eq!(pending, total, "every unsettled row beyond the per-pass retry cap stays counted");
+        assert_eq!(
+            reconciler.calls.load(Ordering::SeqCst),
+            MAX_SEGMENT_DROP_RETRIES_PER_PASS,
+            "one pass retries at most MAX_SEGMENT_DROP_RETRIES_PER_PASS rows",
+        );
+        let expected_order: Vec<_> = (1..=MAX_SEGMENT_DROP_RETRIES_PER_PASS)
+            .map(|i| SegmentId(i as u128))
+            .collect();
+        assert_eq!(*reconciler.seen.lock().unwrap(), expected_order, "oldest-first order preserved");
     }
 
     #[test]
@@ -2681,6 +2919,10 @@ mod tests {
         }
         fn delete<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
             unimplemented!("clock-only witness test harness")
         }
         fn list<'a>(&'a self, _: logkeeper_contract::DbId)

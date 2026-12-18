@@ -38,7 +38,10 @@ pub use profile::{
     Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,
     RetentionHolds, StageExpiry, VersionEntry, VersionInventory, VersionPage, Versioning,
 };
-pub use publish::{Published, publish, publish_file, publish_staged};
+pub use publish::{
+    EndedUploadObservation, Published, publish, publish_file, publish_staged,
+    settle_ended_upload_observation,
+};
 pub use read_lease::ReadLease;
 pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
 pub use spaces::{
@@ -245,6 +248,11 @@ mod tests {
             let _ = self.inner.cancel_fork(token).await?;
             Ok(ForkCancellation::Unconfirmed)
         }
+        async fn completed_fork(
+            &self, token: &ForkUploadToken, expected: ExpectedObject,
+        ) -> Result<Option<BlobMeta>> {
+            self.inner.completed_fork(token, expected).await
+        }
     }
 
     /// An unknown create is sent again and settled by content, whether or not an earlier send landed. Controls: another
@@ -413,6 +421,53 @@ mod tests {
         let sibling_token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
         store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
         assert!(matches!(publish_staged(&store, &sibling_token, digest, 5).await, Err(Error::Remote { .. })));
+
+        // Shared pure ended-upload classifier matches logkeeper_proto::settle_staged_upload across all 4 states.
+        let tag = Tag("\"t-owned\"".into());
+        assert_eq!(
+            settle_ended_upload_observation(
+                &key,
+                EndedUploadObservation::Present {
+                    tag: tag.clone(),
+                    content_matches: true,
+                    operation_matches: true,
+                },
+                "closed",
+                "absent",
+            )
+            .unwrap(),
+            CreateOutcome::Created(tag.clone()),
+        );
+        assert!(matches!(
+            settle_ended_upload_observation(
+                &key,
+                EndedUploadObservation::Present {
+                    tag: tag.clone(),
+                    content_matches: true,
+                    operation_matches: false,
+                },
+                "closed",
+                "absent",
+            ),
+            Err(Error::Closed(_))
+        ));
+        assert!(matches!(
+            settle_ended_upload_observation(
+                &key,
+                EndedUploadObservation::Present {
+                    tag,
+                    content_matches: false,
+                    operation_matches: true,
+                },
+                "closed",
+                "absent",
+            ),
+            Err(Error::ConflictingObject(_))
+        ));
+        assert!(matches!(
+            settle_ended_upload_observation(&key, EndedUploadObservation::Absent, "closed", "absent"),
+            Err(Error::Remote { .. })
+        ));
     }
 
     /// Fork transfers keep unknown replies unresolved (so fork-staging drain settles them only after

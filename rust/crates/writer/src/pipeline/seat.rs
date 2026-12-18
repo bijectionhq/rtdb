@@ -865,8 +865,17 @@ impl SeatLifecycle<'_> {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,
                 "An active writer reopens only through a fresh database"));
         }
+        let installed_version = {
+            let installed = won.writer.installed_head();
+            if !installed.value.segment().is_some_and(|segment| segment.id == won.segment().id) {
+                return Err(rtdb_log::no_writer());
+            }
+            installed.version
+        };
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
-        if !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false) {
+        if observed.head.version < installed_version
+            || !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false)
+        {
             return Err(rtdb_log::no_writer());
         }
         // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
@@ -1084,19 +1093,33 @@ impl SeatLifecycle<'_> {
                 Some(parked) => parked,
                 None => log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)?,
             };
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             match parked {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
+                    crate::recovery::walk_covered_predecessors(&log, self.database.store.as_ref(), &segment, None).await?;
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
-                    self.database.write_view().drop_parked_history(&log, &segment, checkpoint).await?;
+                    let walked_unretired = crate::recovery::walk_covered_predecessors(
+                        &log, self.database.store.as_ref(), &segment, None,
+                    ).await?;
+                    let older_outstanding = records.outstanding_segment_drops(log.database()).await?
+                        .into_iter()
+                        .any(|(_, record)| record.extent.end < segment.genesis.base.0);
+                    if walked_unretired || older_outstanding {
+                        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                        records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                    } else {
+                        self.database.write_view().drop_parked_history(&log, &segment, checkpoint).await?;
+                    }
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, .. }) => {
-                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    crate::recovery::walk_covered_predecessors(&log, self.database.store.as_ref(), &segment, None).await?;
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
                     records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { .. }) => {
                     let header = checkpoint.genesis();
-                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
                         base: header.base.0,
                         end: checkpoint.through.0,
@@ -1193,7 +1216,7 @@ impl SeatLifecycle<'_> {
         };
         match rolled {
             Ok(Some(end)) => {
-                let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
+                let head = seat.installed_head().ok_or_else(rtdb_log::no_writer)?;
                 self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
                 // An interrupted append may have left this epoch recovering. Settle the durable prefix
                 // after the roll before reporting a serving writer that can cover the old segment.

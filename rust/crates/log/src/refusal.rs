@@ -44,7 +44,7 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::RESUMING, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HISTORY_LOST, crate::errors::RESUMING, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
         .find(|known| judge_code(known) == code);
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn log_refusal_codes_round_trip_with_distinct_names_and_original_details() {
         for code in [
-            REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HISTORY_LOST, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ] {
             let name = judge_code(&code);
@@ -236,6 +236,16 @@ mod tests {
                 Anomaly::from_code(code, "keeper refused"),
             );
         }
+        let loss = crate::HistoryLoss {
+            from: logkeeper_contract::Lsn(1),
+            to: logkeeper_contract::Lsn(3),
+            evidence: crate::HistoryLossEvidence::AbsentSegmentKey {
+                segment: logkeeper_contract::SegmentId(9),
+            },
+        };
+        let refusal = loss.into_refusal();
+        assert_eq!(log_error(refusal.clone()).code, crate::errors::HISTORY_LOST);
+        assert_eq!(log_anomaly(refusal).code, crate::errors::HISTORY_LOST);
     }
 
     #[test]

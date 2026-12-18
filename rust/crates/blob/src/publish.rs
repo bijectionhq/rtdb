@@ -2,7 +2,10 @@ use crate::Tag;
 use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_proto::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
+use logkeeper_proto::{
+    Attempt, ImmutableSettlement, MutationSends, Sent, StagedUploadSettlement, settle_immutable,
+    settle_staged_upload,
+};
 use rtdb_value::position::PhysicalObjectVersion;
 
 use crate::{
@@ -105,15 +108,64 @@ pub async fn publish_file(
     create_content(store, key, Bytes::from(bytes), digest).await
 }
 
-/// Completes a staged upload and verifies stored content identity on `Occupied` or settles an
-/// unknown completion outcome (`Error::Remote`, `Error::Io`, or `OutcomeUnknown`) strictly via
-/// operation- and content-bound [`BlobStore::completed`]. Definite refusals (`PermissionDenied`,
-/// `Closed`, `ForeignUploadToken`, `IoLaneFull`, `MissingObject`, etc.) are returned immediately
-/// without reading back, so an aborted or unauthorized token never succeeds merely because
-/// matching bytes exist. On an unknown completion, `Ok(Published)` is returned only when
-/// `store.completed(token)` proves THIS exact upload token published the object with matching
-/// size and SHA-256; rival bytes at the key surface `Error::ConflictingObject`, while absence,
-/// unreadable keys, or matching bytes published by another upload preserve the unknown error.
+/// Provider-gathered evidence from reading back a target object after an ended-session completion
+/// reply (such as GCS `404`/`410`, S3 `NoSuchUpload`, Azure `InvalidBlockList`, or a completed
+/// local upload handle).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EndedUploadObservation {
+    /// Target key is absent, disappeared during read-back, or changed ETag/generation mid-read.
+    Absent,
+    /// Target key is present with `tag`, `content_matches` (expected size + digest + provider
+    /// checksum), and `operation_matches` (carries THIS exact upload's `rtdb_upload_op`).
+    Present { tag: Tag, content_matches: bool, operation_matches: bool },
+}
+
+/// Pure shared ended-upload settlement over [`logkeeper_proto::settle_staged_upload`]:
+/// - [`StagedUploadSettlement::Owned`] -> `Ok(CreateOutcome::Created(tag))`
+/// - [`StagedUploadSettlement::OtherOperation`] -> `Err(Error::Closed(..))`
+/// - [`StagedUploadSettlement::Conflict`] -> `Err(Error::ConflictingObject(..))`
+/// - [`StagedUploadSettlement::Unsettled`] -> `Err(Error::Remote { .. })`
+///
+/// Provider adapters gather provider-specific facts (HTTP status, ETag stability, CRC32C,
+/// `rtdb_upload_op`, SHA-256) and delegate classification here so no competing decision tables
+/// exist across `memory`, `gcs`, `s3`, `azure`, and `store-fs`.
+pub fn settle_ended_upload_observation(
+    key: &ObjectKey,
+    observation: EndedUploadObservation,
+    closed_message: impl Into<String>,
+    absent_message: impl Into<String>,
+) -> Result<CreateOutcome> {
+    let (observed_present, content_matches, operation_matches, tag) = match observation {
+        EndedUploadObservation::Absent => (false, false, false, None),
+        EndedUploadObservation::Present { tag, content_matches, operation_matches } => {
+            (true, content_matches, operation_matches, Some(tag))
+        }
+    };
+    match settle_staged_upload(observed_present, content_matches, operation_matches) {
+        StagedUploadSettlement::Owned => Ok(CreateOutcome::Created(
+            tag.expect("StagedUploadSettlement::Owned requires an observed object tag"),
+        )),
+        StagedUploadSettlement::OtherOperation => Err(Error::Closed(closed_message.into())),
+        StagedUploadSettlement::Conflict => Err(Error::ConflictingObject(key.to_string())),
+        StagedUploadSettlement::Unsettled => Err(Error::Remote {
+            key: key.to_string(),
+            message: absent_message.into(),
+        }),
+    }
+}
+
+/// Completes a staged upload, keeping two regimes strictly separate:
+/// - **Immutable content convergence (`CreateOutcome::Occupied`)**: the provider definitively
+///   reported `412`/`Occupied` (this completion changed nothing); service-level policy settles
+///   via [`settle_immutable`] (`verify_occupied`).
+/// - **Operation-bound unknown settlement (`Error::is_unknown_write`)**: the provider reply was
+///   lost or uncertain; settlement routes through [`BlobStore::completed`] and
+///   [`settle_staged_upload`], returning `Ok(Published)` iff [`StagedUploadSettlement::Owned`]
+///   (THIS exact upload token committed matching size, tag, and SHA-256), `ConflictingObject`
+///   on rival bytes, and preserving the original unknown error on `OtherOperation`, `Unsettled`,
+///   or interrupted read-back.
+/// - **Definite refusals** (`PermissionDenied`, `Closed`, `ForeignUploadToken`, `IoLaneFull`,
+///   `MissingObject`, etc.) fail immediately without reading back.
 pub async fn publish_staged(
     store: &dyn BlobStore,
     token: &UploadToken,
@@ -128,26 +180,52 @@ pub async fn publish_staged(
         Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
         Err(error) if error.is_unknown_write() => match store.completed(token).await {
             Ok(Some(meta)) => {
-                if meta.size != expected_size
-                    || meta.sha256.is_some_and(|stored| stored != expected_digest)
-                {
-                    return Err(Error::ConflictingObject(token.key().to_string()));
-                }
-                if meta.sha256.is_some() {
-                    Ok(Published {
+                let (observed_present, content_matches) = if meta.size != expected_size {
+                    (true, false)
+                } else if let Some(stored) = meta.sha256 {
+                    (true, stored == expected_digest)
+                } else {
+                    let ctx = ReadContext::foreground();
+                    match store.get_tagged(token.key(), &ctx).await {
+                        Ok(Some((bytes, tag))) if tag == meta.tag => {
+                            (true, bytes.len() as u64 == expected_size && sha256(&bytes) == expected_digest)
+                        }
+                        Ok(_) | Err(_) => (false, false),
+                    }
+                };
+                match settle_staged_upload(observed_present, content_matches, true) {
+                    StagedUploadSettlement::Owned => Ok(Published {
                         digest: expected_digest,
                         size: expected_size,
                         tag: meta.tag,
                         version: meta.version,
-                    })
-                } else {
-                    verify_occupied(store, token.key(), expected_digest, expected_size).await
+                    }),
+                    StagedUploadSettlement::Conflict => {
+                        Err(Error::ConflictingObject(token.key().to_string()))
+                    }
+                    StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Unsettled => {
+                        Err(error)
+                    }
                 }
             }
-            Ok(None) => match verify_occupied(store, token.key(), expected_digest, expected_size).await {
-                Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
-                _ => Err(error),
-            },
+            Ok(None) => {
+                // Provider reports this token did not publish the object: distinguish rival bytes
+                // (Conflict) from OtherOperation / Unsettled / interrupted read-back (preserve unknown).
+                let (observed_present, content_matches) =
+                    match verify_occupied(store, token.key(), expected_digest, expected_size).await {
+                        Ok(_) => (true, true),
+                        Err(Error::ConflictingObject(_)) => (true, false),
+                        Err(_) => (false, false),
+                    };
+                match settle_staged_upload(observed_present, content_matches, false) {
+                    StagedUploadSettlement::Conflict => {
+                        Err(Error::ConflictingObject(token.key().to_string()))
+                    }
+                    StagedUploadSettlement::Owned
+                    | StagedUploadSettlement::OtherOperation
+                    | StagedUploadSettlement::Unsettled => Err(error),
+                }
+            }
             Err(_) => Err(error),
         },
         Err(error) => Err(error),

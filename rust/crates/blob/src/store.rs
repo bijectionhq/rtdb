@@ -96,12 +96,17 @@ pub trait BlobStore: Send + Sync {
     /// `IoLaneFull`, etc.).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome>;
 
-    /// Revokes a staged upload so no future [`Self::complete`] can publish it. Returns
-    /// [`AbortOutcome::Revoked`] when this call cancelled an active upload, or
-    /// [`AbortOutcome::AlreadyEnded { completed }`] when the upload was already cancelled,
-    /// expired, or consumed by completion, with `completed` populated via exact operation- and
-    /// content-bound verification (`Self::completed`). Interrupted cancellations (`5xx` / timeout)
-    /// return `Error::Remote`.
+    /// Revokes a staged upload so no future [`Self::complete`] can publish it. Returns:
+    /// - [`AbortOutcome::Revoked`] when this call cancelled an active upload and the provider
+    ///   fences any late completion (`Memory`, `Fs`, GCS `499`);
+    /// - [`AbortOutcome::AlreadyEnded { completed }`] when the provider confirms the upload
+    ///   ended and cannot land late (including `completed: Some(meta)` when THIS exact single-use
+    ///   upload committed the verified object on any provider);
+    /// - [`AbortOutcome::Unconfirmed`] when THIS upload is not observed as completed and the
+    ///   provider cannot rule out a racing or delayed write (S3 `AbortMultipartUpload` racing
+    ///   `CompleteMultipartUpload`, Azure delayed `Put Block`/`Put Block List` or zero-byte
+    ///   `<BlockList/>`, or GCS contradictory `2xx` with no owned object).
+    /// Interrupted cancellations (`5xx` / timeout) return `Error::Remote`.
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome>;
 
     /// Checks whether the exact staged attempt identified by `token` (bound to its operation
@@ -123,6 +128,15 @@ pub trait BlobStore: Send + Sync {
     /// Cancels the exact attached handle and reports the strength of the resulting fence.
     async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkCancellation> {
         Err(Error::Unsupported("This provider offers no fork upload cancellation".into()))
+    }
+
+    /// Checks whether the exact fork upload identified by `token` (bound to `token.id()`'s
+    /// operation identity and `expected`'s size and SHA-256) already committed the occupying
+    /// object, returning its verified metadata if so.
+    async fn completed_fork(
+        &self, _token: &ForkUploadToken, _expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        Err(Error::Unsupported("This provider offers no fork upload completion check".into()))
     }
 }
 
@@ -208,6 +222,12 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
         (**self).cancel_fork(token).await
+    }
+
+    async fn completed_fork(
+        &self, token: &ForkUploadToken, expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        (**self).completed_fork(token, expected).await
     }
 }
 

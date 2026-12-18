@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BoxFuture, DbId, DbRef, HeadVersion, Key32, ListedSegmentKey, SegmentId, SegmentKey, SegmentKeyError, SegmentKeys,
+    BoxFuture, DbId, DbRef, DomainId, HeadVersion, Key32, ListedSegmentKey, SegmentId, SegmentKey, SegmentKeyError,
+    SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
 };
 use rtdb_effects::Effects;
 use rtdb_effects::deterministic::{
@@ -110,6 +111,29 @@ impl SegmentKeys for FaultySegmentKeys {
                 ));
             }
             Ok(())
+        })
+    }
+
+    fn observe_retirement<'a>(
+        &'a self,
+        domain: &'a DomainId,
+        db: DbId,
+        segment: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<SegmentKeyRetirement, SegmentKeyObservationError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "observe_retirement", format!("{}/{:?}", db.0, segment));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
+            let state = self.inner.observe_retirement(domain, db, segment).await?;
+            if lose_ack {
+                return Err(SegmentKeyObservationError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost observe_retirement ack".into(),
+                ));
+            }
+            Ok(state)
         })
     }
 

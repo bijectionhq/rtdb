@@ -300,7 +300,7 @@ impl Seats {
             Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
                     "A self-seal was refused before any fence; the writer reopens on its segment");
-                let head = kept.log.head().await.map_err(log_error)?;
+                let head = kept.writer.installed_head().clone();
                 Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
             }
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),

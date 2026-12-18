@@ -33,7 +33,23 @@ impl ByReachability {
         }
         if let Some(checkpoint) = head.value.checkpoint() {
             match log.probe_parked_retirement(checkpoint).await.map_err(rtdb_log::log_error)? {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(mut current) }) => {
+                    while matches!(current.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. }) {
+                        match log.probe_predecessor_retirement(&current).await.map_err(rtdb_log::log_error)? {
+                            None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => break,
+                            Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
+                                current = older;
+                            }
+                            Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
+                            Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
+                                return Err(rtdb_log::log_error(
+                                    rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
+                                ));
+                            }
+                        }
+                    }
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
                     return Err(rtdb_log::log_error(

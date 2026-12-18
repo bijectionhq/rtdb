@@ -707,7 +707,7 @@ impl BlobStore for FsBlobStore {
             let staged = stage_path(&root, generation);
             fs::metadata(&staged).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
-                    Error::MissingObject(key.to_string())
+                    Error::Closed(format!("staged upload for {key} was aborted or already ended"))
                 } else {
                     Error::io(&staged, error)
                 }
@@ -811,13 +811,49 @@ impl BlobStore for FsBlobStore {
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
         let stage_id = fork_stage_id(token, &self.namespace)?;
         let root = self.root.clone();
-        let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
+        let apple_sync = self.apple_sync;
         let _ = self.io.run(&ReadContext::foreground(), move || {
             let _guard = lock.lock();
             abort_stage(&root, stage_id, apple_sync)
         }).await?;
         Ok(ForkCancellation::Fenced)
+    }
+
+    async fn completed_fork(
+        &self,
+        token: &ForkUploadToken,
+        expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        let stage_id = fork_stage_id(token, &self.namespace)?;
+        let root = self.root.clone();
+        let key = token.key().clone();
+        let lock = self.cas_lock.clone();
+        self.io
+            .run(&ReadContext::foreground(), move || {
+                let _guard = lock.lock();
+                let caller = Arc::new(());
+                let expected_tag = object_metadata::tag(stage_id);
+                let meta = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+                    Ok(meta) if meta.tag == expected_tag => meta,
+                    Ok(_) | Err(Error::MissingObject(_)) => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                if expected.length.is_some_and(|length| meta.size != length) {
+                    return Ok(None);
+                }
+                let path = root.join(key.as_str());
+                let bytes = match fs::read(&path) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(error) => return Err(Error::io(&path, error)),
+                };
+                if expected.check(&key, sha256(&bytes), bytes.len() as u64).is_err() {
+                    return Ok(None);
+                }
+                Ok(Some(meta))
+            })
+            .await
     }
 }
 

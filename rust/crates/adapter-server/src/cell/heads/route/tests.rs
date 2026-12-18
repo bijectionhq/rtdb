@@ -1378,13 +1378,14 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let verifier: Arc<dyn logkeeper_contract::IdentityVerifier> = fixture.memory.identities();
     let first = 9i64.to_be_bytes();
-    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
     let first_roll = fixture.log.head(&address).await.unwrap().unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    writer.append(Lsn(2), vec![evidence_record(writer.segment().id, &19i64.to_be_bytes())], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(2), vec![evidence_record(writer.segment().id, &19i64.to_be_bytes())], AppendKind::Other, verifier).await.unwrap();
     let replacement = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, first_roll.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
@@ -1644,16 +1645,19 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let writer = writer.unwrap();
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
-    let end = writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &bytes)]).unwrap().await.unwrap();
+    let records = vec![evidence_record(segment.id, &bytes)];
+    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let end = writer.send(Lsn(1), records).unwrap()
+        .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let root = Bytes::from_static(b"root at 1");
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let digest = rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &bytes).bytes).unwrap();
-    let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
+    let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain(), last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let checkpoint = parked.value.checkpoint().unwrap();
     let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
-    fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address.clone(), through: Lsn(1), chain: end.chain, basis: basis.clone() });
+    fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address.clone(), through: Lsn(1), chain: end.chain(), basis: basis.clone() });
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
     fixture.registers.control_records().keep_parked_seal(&Cell::new("cell"), db,
         &rtdb_cell_records::records::ParkedSeal::Exact {
@@ -1711,7 +1715,12 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let at = writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap().end;
+    let writer_ref = writer.as_ref().unwrap();
+    let writer_segment = writer_ref.segment().clone();
+    let records = vec![evidence_record(writer_segment.id, &9i64.to_be_bytes())];
+    let expected = logkeeper_contract::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records, None).unwrap();
+    let at = writer_ref.send(Lsn(1), records).unwrap()
+        .resolve_verified(&writer_segment, &expected, &*fixture.memory.identities()).await.unwrap().end();
     let continuation = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, hot.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let segment = continuation.value.segment().unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
@@ -1863,7 +1872,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let cold = fixture.log.head(&database).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&database, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other, fixture.memory.identities()).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = Arc::clone(&fixture.heads);
     let before = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
@@ -2121,14 +2130,15 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let verifier: Arc<dyn logkeeper_contract::IdentityVerifier> = fixture.memory.identities();
     for at in 1_u64..=3 {
-        writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other).await.unwrap();
+        writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     }
     let seals = fixture.log.seals_after(&segment, Lsn(0), 3).await.unwrap();
     writer.roll(segment.id, None).await.unwrap();
     let successor = writer.segment();
     assert_eq!(successor.genesis.base, Lsn(4));
-    writer.append(Lsn(4), vec![evidence_record(successor.id, &4_u64.to_be_bytes())], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(4), vec![evidence_record(successor.id, &4_u64.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     let fields = RestoredControlFields {
         marker_position: Lsn(5),
         marker_version: rtdb_value::coord::Version(5),
@@ -2142,7 +2152,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         [0xb1; 32],
         b"restore payload",
     );
-    writer.append(Lsn(5), vec![restore_record], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(5), vec![restore_record], AppendKind::Other, verifier).await.unwrap();
     let restore_seals = fixture.log.seals_after(&successor, Lsn(3), 2).await.unwrap();
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);

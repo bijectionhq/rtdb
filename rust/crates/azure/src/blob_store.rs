@@ -21,15 +21,15 @@ use http::{Method, Request, header::HeaderMap};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
-    ChildTail, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
-    ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
-    Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
-    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
-    UploadOperationId, UploadToken, VersionEntry, VersionInventory,
+    ChildTail, CreateOutcome, DeleteOutcome, Durability, EndedUploadObservation, EraseOutcome,
+    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
+    ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
+    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
+    StorageRoot, Tag, TaggedObject, UploadOperationId, UploadToken, VersionEntry, VersionInventory,
     VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
-    sha256, strong_entity_tag,
+    settle_ended_upload_observation, sha256, strong_entity_tag,
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
@@ -1124,29 +1124,22 @@ impl BlobStore for AzureBlobStore {
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let payload = self.decode_token(token)?;
-        if payload.block_ids.is_empty() {
-            if let Some(meta) = self.completed(token).await? {
-                return Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) });
-            }
-            // Azure accepts `<BlockList/>` with no uncommitted blocks, so abort cannot revoke a
-            // zero-byte staged token while the blob is absent.
-            return Err(Error::Remote {
-                key: token.key().to_string(),
-                message: "Azure cannot revoke a zero-byte staged upload without uncommitted blocks".into(),
-            });
+        if !payload.block_ids.is_empty() {
+            let key = token.key().clone();
+            let store = self.clone();
+            let block_ids = payload.block_ids;
+            let _ = self.io.run_async(&ReadContext::foreground(), async move {
+                let ids: HashSet<_> = block_ids.iter().map(String::as_str).collect();
+                store.discard_uncommitted(&key, |id| ids.contains(id)).await
+            }).await?;
         }
-        let key = token.key().clone();
-        let store = self.clone();
-        let block_ids = payload.block_ids;
-        let revoked = self.io.run_async(&ReadContext::foreground(), async move {
-            let ids: HashSet<_> = block_ids.iter().map(String::as_str).collect();
-            store.discard_uncommitted(&key, |id| ids.contains(id)).await
-        }).await?;
-        if revoked {
-            return Ok(AbortOutcome::Revoked);
+        // Only verified completion of THIS single-use upload_op settles termination on Azure.
+        // Otherwise a delayed Put Block / Put Block List (or zero-byte `<BlockList/>`) cannot be
+        // fenced (matching cancel_fork), so non-owned aborts stay Unconfirmed.
+        match self.completed(token).await? {
+            Some(meta) => Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) }),
+            None => Ok(AbortOutcome::Unconfirmed),
         }
-        let completed = self.completed(token).await?;
-        Ok(AbortOutcome::AlreadyEnded { completed })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -1201,6 +1194,27 @@ impl BlobStore for AzureBlobStore {
             // A delayed Put Block can recreate the same uncommitted ID after the block-list check.
             Ok(ForkCancellation::Unconfirmed)
         }).await
+    }
+
+    async fn completed_fork(
+        &self,
+        token: &ForkUploadToken,
+        expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        let _ = self.fork_block_run(token)?;
+        let Some(expected_size) = expected.length else {
+            return Err(Error::Task(format!(
+                "fork upload completion check for {} requires expected length",
+                token.key()
+            )));
+        };
+        self.verify_owned_upload(
+            token.key(),
+            UploadOperationId::from_uuid(token.id().0),
+            expected.sha256,
+            expected_size,
+        )
+        .await
     }
 
 }
@@ -1276,40 +1290,51 @@ impl AzureBlobStore {
         text: &str,
     ) -> Result<CreateOutcome> {
         let ctx = ReadContext::foreground();
-        let (meta, observed_op) = match self.head_with_operation(key, &ctx).await {
-            Ok(found) => found,
-            Err(Error::MissingObject(_)) => {
-                return Err(Error::Remote {
-                    key: key.to_string(),
-                    message: format!("Azure staged block list ended and blob is absent: {text}"),
-                });
-            }
+        let (observation, absent_message) = match self.head_with_operation(key, &ctx).await {
+            Err(Error::MissingObject(_)) => (
+                EndedUploadObservation::Absent,
+                format!("Azure staged block list ended and blob is absent: {text}"),
+            ),
             Err(error) => return Err(error),
+            Ok((meta, observed_op)) => {
+                if meta.size != expected_size {
+                    (
+                        EndedUploadObservation::Present {
+                            tag: meta.tag,
+                            content_matches: false,
+                            operation_matches: false,
+                        },
+                        String::new(),
+                    )
+                } else {
+                    match self.get_tagged(key, &ctx).await? {
+                        None => (
+                            EndedUploadObservation::Absent,
+                            format!("Azure staged block list ended and blob disappeared during read-back: {text}"),
+                        ),
+                        Some((_, tag)) if tag != meta.tag => (
+                            EndedUploadObservation::Absent,
+                            "Azure blob ETag changed during ended-upload verification".into(),
+                        ),
+                        Some((bytes, _)) => (
+                            EndedUploadObservation::Present {
+                                tag: meta.tag,
+                                content_matches: bytes.len() as u64 == expected_size
+                                    && sha256(&bytes) == expected_digest,
+                                operation_matches: observed_op == Some(operation_id),
+                            },
+                            String::new(),
+                        ),
+                    }
+                }
+            }
         };
-        if meta.size != expected_size {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else {
-            return Err(Error::Remote {
-                key: key.to_string(),
-                message: format!("Azure staged block list ended and blob disappeared during read-back: {text}"),
-            });
-        };
-        if tag != meta.tag {
-            return Err(Error::Remote {
-                key: key.to_string(),
-                message: "Azure blob ETag changed during ended-upload verification".into(),
-            });
-        }
-        if bytes.len() as u64 != expected_size || sha256(&bytes) != expected_digest {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        if observed_op == Some(operation_id) {
-            return Ok(CreateOutcome::Created(meta.tag));
-        }
-        Err(Error::Closed(format!(
-            "Azure staged block list ended for {key} without creating the occupying blob"
-        )))
+        settle_ended_upload_observation(
+            key,
+            observation,
+            format!("Azure staged block list ended for {key} without creating the occupying blob"),
+            absent_message,
+        )
     }
     fn fork_block_run(&self, token: &ForkUploadToken) -> Result<Uuid> {
         token.verify_namespace(&self.namespace)?;

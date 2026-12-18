@@ -49,8 +49,16 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     // Staged upload: invisible until complete; aborted stage cannot complete.
     let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
     assert!(matches!(store.read(&k2, None, &ctx).await, Err(Error::MissingObject(_))));
-    assert_eq!(store.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
-    assert_eq!(store.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
+    let first_abort = store.abort(&aborted).await.unwrap();
+    assert!(
+        matches!(first_abort, AbortOutcome::Revoked | AbortOutcome::Unconfirmed),
+        "first abort of an uncompleted upload must be Revoked (fencing store) or Unconfirmed (S3/Azure): {first_abort:?}"
+    );
+    let second_abort = store.abort(&aborted).await.unwrap();
+    assert!(
+        matches!(second_abort, AbortOutcome::AlreadyEnded { completed: None } | AbortOutcome::Unconfirmed),
+        "second abort of an uncompleted upload must not fabricate completion: {second_abort:?}"
+    );
     assert!(store.complete(&aborted).await.is_err());
 
     let staged = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();

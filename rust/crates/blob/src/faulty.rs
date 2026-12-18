@@ -215,4 +215,15 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         }
         Ok(out)
     }
+
+    async fn completed_fork(
+        &self, token: &ForkUploadToken, expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        let lose_ack = self.before("completed_fork", token.key().to_string()).await?;
+        let out = self.inner.completed_fork(token, expected).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("completed_fork", token.key().to_string()));
+        }
+        Ok(out)
+    }
 }

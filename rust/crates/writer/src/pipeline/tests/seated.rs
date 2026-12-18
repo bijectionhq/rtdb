@@ -143,6 +143,9 @@ impl Mem {
     fn lose_member(&self, segment: SegmentId) { self.world().lose_member(segment) }
     fn set_time(&self, micros: i64) { self.world().set_time(micros) }
     fn set_clock_bounds(&self, bounds: logkeeper_contract::ClockBounds) { self.world().set_clock_bounds(bounds) }
+    fn set_keeper_clock_bounds(&self, keeper: logkeeper_contract::KeeperId, bounds: logkeeper_contract::ClockBounds) {
+        self.world().set_keeper_clock_bounds(keeper, bounds)
+    }
     fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
     fn limit_appends(&self, writer: KeyDigest, appends: usize) { self.world().limit_appends(writer, appends) }
     fn accept_on_minority(&self, segment: SegmentId, record: KeeperRecord) { self.world().accept_on_minority(segment, record) }
@@ -650,8 +653,14 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
             keeper: Some(Refusal::NotFound),
         }),
     );
-    // Once K_S is positively tombstoned, the probe reports Tombstoned.
+    // Once K_S is positively tombstoned, the probe reports Tombstoned (with best-effort opened
+    // genesis when keepers still hold it, and opened: None when keepers purged or lost genesis).
     handle.segment_keys.delete(&checkpoint.genesis().db, checkpoint.genesis().id()).await.unwrap();
+    assert!(matches!(
+        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        Some(SegmentRetirementProbe::Tombstoned { opened: Some(_) }),
+    ));
+    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
     assert_eq!(
         handle.probe_parked_retirement(checkpoint).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: None }),
@@ -3788,6 +3797,123 @@ async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and
     assert_eq!(successor.applied_head().await.unwrap().meta.witnessed_lo(), Some(Timestamp(25_000_000)));
 }
 
+#[tokio::test(start_paused = true)]
+async fn receipt_witness_closes_c05_9_mixed_fleet_exact_horizon_and_unpublished_root() {
+    use crate::pipeline::writer::ReceiptWitness;
+    use logkeeper_contract::ClockBounds;
+
+    let tight = ClockBounds::DEFAULT; // behind 500ms, ahead 1.5s, 500ppm
+    let wide_10s = ClockBounds::new(500_000, 10_000_000, 500).unwrap();
+    let wide_20s = ClockBounds::new(500_000, 20_000_000, 500).unwrap();
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    world.set_clock_bounds(tight);
+    world.set_time(10_000_000);
+    let handle = world.log_with_bounds(&cell, KEY, DATABASE, tight);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = handle
+        .heads
+        .birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root))
+        .await
+        .unwrap();
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+
+    writer.transact(put(1, 1, "initial")).await.unwrap();
+    let members = segment(&handle).await.genesis.header().members;
+
+    // 1. C05-9 mixed fleet: k0/k1 signed (21.5s, 1.5s), k2 signed (30.0s, 10.0s), policy_floor = 1.5s.
+    //    Fleet clock_bounds rises to 10.0s without smearing onto policy_floor (F12-08), so sampled,
+    //    sealed, committed, and published lower bounds ALL agree on 20.0s (upper = 22.0s):
+    //    - horizon 20.0s + 1us -> RetrySoon;
+    //    - horizon 30.0s > upper -> NotDue;
+    //    - horizon 15.0s <= 20.0s -> Advanced with durable witnessed_lo == 20.0s;
+    //    - repeat at 15.0s or exact 20.0s -> NotDue.
+    world.set_time(21_500_000);
+    world.set_keeper_clock_bounds(members[2].keeper, wide_10s);
+    world.skew(members[2].keeper, 8_500_000);
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(20_000_001)).await.unwrap(),
+        ReceiptWitness::RetrySoon,
+    );
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(30_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+    assert!(matches!(
+        writer.advance_receipt_witness(Timestamp(15_000_000)).await.unwrap(),
+        ReceiptWitness::Advanced(_),
+    ));
+    assert_eq!(handle.policy_floor(), tight);
+    assert_eq!(handle.clock_bounds(), wide_10s);
+    assert_eq!(
+        writer.applied_head().await.unwrap().meta.witnessed_lo(),
+        Some(Timestamp(20_000_000)),
+    );
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(15_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(20_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+
+    // 2. Exact horizon equality at raw 26.5s (lower = 25.0s, upper = 27.0s under 1.5s policy_floor):
+    //    25.0s + 1us -> RetrySoon, exact 25.0s -> Advanced, repeat -> NotDue.
+    world.set_time(26_500_000);
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(25_000_001)).await.unwrap(),
+        ReceiptWitness::RetrySoon,
+    );
+    assert!(matches!(
+        writer.advance_receipt_witness(Timestamp(25_000_000)).await.unwrap(),
+        ReceiptWitness::Advanced(_),
+    ));
+    assert_eq!(
+        writer.applied_head().await.unwrap().meta.witnessed_lo(),
+        Some(Timestamp(25_000_000)),
+    );
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(25_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+
+    // 3. In-memory witnessed_lo >= horizon without a covering published root publishes a root
+    //    and returns Advanced; the next call sees the published root and returns NotDue.
+    world.set_time(40_000_000);
+    writer.transact(put(2, 2, "w1")).await.unwrap();
+    writer.transact(put(3, 3, "w2")).await.unwrap();
+    assert!(
+        writer
+            .applied_head()
+            .await
+            .unwrap()
+            .meta
+            .witnessed_lo()
+            .is_some_and(|lo| lo >= Timestamp(30_000_000))
+    );
+    assert!(matches!(
+        writer.advance_receipt_witness(Timestamp(30_000_000)).await.unwrap(),
+        ReceiptWitness::Advanced(_),
+    ));
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(30_000_000)).await.unwrap(),
+        ReceiptWitness::NotDue,
+    );
+
+    // 4. Explicit policy_floor widening to 20s keeps advance_receipt_witness conservative
+    //    (preserving strongest required policy) and the writer serving cleanly.
+    handle.widen_policy_floor(wide_20s);
+    world.set_time(55_000_000);
+    assert_eq!(
+        writer.advance_receipt_witness(Timestamp(40_000_000)).await.unwrap(),
+        ReceiptWitness::RetrySoon,
+    );
+    writer.transact(put(4, 4, "after")).await.unwrap();
+}
+
 /// The flush cut that is `segment`'s first record, from the writer's retained records.
 fn first_cut(writer: &WriterCore, segment: &SegmentRef) -> Option<rtdb_fold_persisted::sections::FlushCut> {
     let state = writer.state();
@@ -4749,4 +4875,116 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     second.flush_writer().flush().await.unwrap().expect("the flush loop completes the boundary cut");
     assert!(!log.holds_key(s1.id), "S1 retires once the boundary root registers");
     assert_eq!(super::visible_docs(&second).await, 2);
+}
+
+#[tokio::test]
+async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_held_or_stale_owner_keys() {
+    use rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+
+    // Build S1 -> S2 -> S3 with live keys on all three segments.
+    let mut w1 = wake(&cell, &handle, cold).await;
+    w1.apply_transaction(&put(1, 1, "on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut w2, _) = resealed(&cell, &log, &handle, w1).await;
+    w2.apply_transaction(&put(2, 2, "on S2")).await.unwrap();
+    let s2 = segment(&handle).await;
+    let (mut w3, _) = resealed(&cell, &log, &handle, w2).await;
+    w3.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
+    let s3 = segment(&handle).await;
+    assert!(log.holds_key(s1.id) && log.holds_key(s2.id) && log.holds_key(s3.id));
+
+    // Hold drops behind a suspension `drop_limit` fence while publishing root R3 covering S1..=S3.
+    let w3_epoch = w3.authority().unwrap();
+    w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
+        scope: rtdb_store::register::ScopeRef {
+            database_id: rtdb_store::register::Db(DATABASE),
+            writer_epoch: w3_epoch.epoch.0,
+        },
+        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        retired_through: 0,
+    };
+    w3.flush_writer().flush().await.unwrap().expect("publishes covering root R3 under suspension hold");
+    assert!(log.holds_key(s1.id) && log.holds_key(s2.id), "drop_limit holds S1 and S2 live");
+
+    // Simulate C12-14: out-of-order regional tombstone + keeper purge of S2 while K_{S1} stays live.
+    let publish = w3.state().newest_root().unwrap().root_publish.clone();
+    let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
+    handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
+    assert!(log.holds_key(s1.id), "S1 remains live behind purged S2");
+    assert!(!log.holds_key(s2.id), "S2 is regionally tombstoned and purged on keepers");
+    assert!(log.holds_key(s3.id), "S3 remains live and readable");
+
+    // Negative control 1 (reachable / drop_limit hold): while drop_limit < S2.end, pre-barrier
+    // retirement MUST NOT delete K_{S1}.
+    w3.flush_writer().drop_covered_segments(w3_epoch).await.unwrap();
+    assert!(log.holds_key(s1.id), "drop_limit hold protects K_{{S1}} behind purged S2");
+
+    // Fail over to w4: covered-root recovery serves immediately without scanning/deleting K_{S1},
+    // leaving stand.tail = [S3] directly above the purged barrier S2.
+    let (mut w4, _) = fail_over(&cell, &log, [2; 32]).await;
+    let w4_epoch = w4.authority().unwrap();
+    assert_eq!(super::visible_docs(&w4).await, 3, "covered-root recovery serves without blocking on purged S2");
+    assert!(log.holds_key(s1.id), "failover recovery alone never scans or deletes K_{{S1}}");
+
+    // Negative control 2 (stale writer ownership): w5 takes over S5; stale writer w4 retrying
+    // drop_covered_segments on its purged-barrier stand MUST fail NO_WRITER and leave K_{S1} live.
+    let (mut w5, _) = fail_over(&cell, &log, [3; 32]).await;
+    let s5 = segment(&handle).await;
+    let stale_err = w4.flush_writer().drop_covered_segments(w4_epoch).await.unwrap_err();
+    assert_eq!(stale_err.code, rtdb_log::errors::NO_WRITER);
+    assert!(log.holds_key(s1.id), "stale writer must never retire K_{{S1}}");
+
+    // Positive C12-14 follow-through: active successor w5 parks, retiring K_{S1} behind purged S2
+    // while keeping reachable S3/S4/S5 intact until their own covered drops run.
+    let parked = w5.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = w5.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(s1.id), "K_{{S1}} behind purged S2 is retired durably before Cold seal");
+    assert!(!log.holds_key(s2.id));
+    assert!(!log.holds_key(s3.id));
+    assert!(log.holds_key(s5.id), "parked segment S5 stays live until wake drops it");
+    assert!(CollectionRecords::new(cell.store.as_ref()).outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(super::visible_docs(&woken).await, 3);
+    drop(w3);
+}
+
+#[tokio::test]
+async fn parked_recovery_preserves_oldest_first_order_behind_older_unretired_predecessor() {
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut w1 = wake(&cell, &handle, cold).await;
+    w1.apply_transaction(&put(1, 1, "on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut w2, _) = resealed(&cell, &log, &handle, w1).await;
+    w2.apply_transaction(&put(2, 2, "on S2")).await.unwrap();
+    let s2 = segment(&handle).await;
+    let parked = w2.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = w2.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(s1.id) && log.holds_key(s2.id));
+
+    // Seed an unsettled older segment drop strictly below S2's base so wake MUST NOT drop S2
+    // ahead of the older unsettled obligation.
+    let older_id = uuid::Uuid::from_u128(0xdead_beef);
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.record_outstanding_segment_drop(
+        DATABASE,
+        older_id,
+        SegmentExtent { base: 1, end: s2.genesis.base.0 - 1, begins_log: true },
+    ).await.unwrap();
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert!(log.holds_key(s2.id), "waking must not drop parked S2 ahead of an older unsettled drop");
+    let pending = records.outstanding_segment_drops(DATABASE).await.unwrap();
+    assert!(pending.iter().any(|(id, rec)| *id == older_id && rec.state == SegmentRetirementState::Pending));
+    assert!(pending.iter().any(|(id, rec)| *id == uuid::Uuid::from_u128(s2.id.0) && rec.state == SegmentRetirementState::Pending));
+    drop(woken);
 }

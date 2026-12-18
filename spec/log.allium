@@ -28,21 +28,27 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.
--- Only a nonempty signed quorum whose greatest at_us is at most that ceiling can acknowledge the group.
--- Empty or over-ceiling evidence yields Unknown(Corrupted) and cannot advance witnessed time.
+-- Each physical send binds an immutable pre-reply expectation to the exact sending segment, requested range, plain commitment root and wall ceiling before awaiting any keeper reply.
+-- Refining the caller expectation with the writer claim expectation occurs before awaiting, and any mismatch marks the sending stand unknown and yields Unknown(Corrupted).
+-- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain, links and ceiling yields a VerifiedAppend capability.
+-- Rejected, wrong-end, stale-tail, empty, over-ceiling or unbound replies never enter the verified prefix, never extend the head lease, never increment append capacity, never propagate clock bounds and never clear carried pending witnesses.
+-- A wrong-end reply with otherwise valid signatures on the sending segment yields Unknown(Unavailable); all other verification failures yield Unknown(Corrupted).
+-- Dropping an unsettled pending append marks the sending stand unknown before releasing the capability read guard so ordinary in-place rolls refuse and fenced recovery runs.
 -- Definite WallAhead reports the greatest refusing wall reading when no member stored the batch.
--- Partial acceptance, a lost reply or a refusal after a committed prefix cannot establish definite absence.
+-- Partial acceptance, a lost reply, an unverified reply or a refusal after a committed prefix cannot establish definite absence.
 -- A seat retains a nonnegative proposal offset across rolls, independently of the verified keeper lower bound.
--- Each append group folds its own signed positions and the batch reports the final group's stamps.
--- A split append drives the seat's claimed groups concurrently and delivers outcomes and witnesses in position order.
+-- Each verified append group propagates its signed clock bounds, clears only pending witnesses carried within its verified range, and records its verified stamps; a batch reports the final verified group's stamps only when every group succeeds.
+-- A split append drives the seat's claimed groups concurrently and separates the verified committed prefix from any uncertain or definite-unsent suffix in position order.
 -- Completing a claimed batch releases the seat slots as its physical appends return.
--- The completion retains each committed range and its verified witness until observation in claim order.
--- Observation folds the committed prefix even on failure and returns only the final group's stamps on success.
+-- The completion retains only verified groups in the prefix until observation in claim order.
+-- Observation folds only the verified committed prefix before returning a suffix error and returns the final group's stamps on success.
+-- A delayed verified completion on a segment the seat rolled off in place still observes cleanly after the successor installs, while a stale predecessor reply for a group sent on the successor is rejected as a segment mismatch.
 -- A deferred suffix reserves its positions until completion.
 -- After observing the oldest outstanding group it may refill freed slots with segment-bound groups in order while other prefix groups remain in flight.
 -- On Busy the suffix observes its oldest pending outcome before retrying and waits for the capability only with no pending sends.
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
--- Failure after any committed prefix leaves the batch outcome unknown.
+-- Failure after any verified prefix leaves the batch outcome unknown.
+-- Pending witnesses track every carrying log position across retries; uncarried frames remove only their own position, and recovery settles pending witnesses only against positions independently confirmed folded by committed entries (including every carried round in idle beacons) while preserving unconfirmed witnesses.
 -- A prepared interval is single-use and bound to the exact live writer stand that requested it.
 -- An idle stand starts a challenge immediately for the first caller alone.
 -- Callers arriving during a challenge wait for the next round on that stand.
@@ -56,6 +62,11 @@
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
 -- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
+-- Every verified live clock round keeps pure keeper-signed bounds, exact caller policy floor, and fleet effective bounds strictly separate.
+-- Online cluster consistency checks each answering keeper's pure signed skew bounds under the effective monotonic rate bound before applying any wider caller policy floor per answer.
+-- Idle time sampling verifies every stamp's committed chain against the seated segment before recording keeper-signed bounds into the monotone fleet envelope, keeping the required per-answer policy floor separate from observed fleet bounds.
+-- Idle Beacon projection and sealing evaluate the fresh verified round together with any pending unfolded append rounds under the strongest required policy floor without feeding fleet signed or effective bounds back into the policy floor.
+-- Idle Beacon sealing fails closed before append when the derived lower bound reaches the unencodable sentinel ceiling or fails to strictly advance a caller's required floor after in-flight policy floor widening, leaving pending unfolded rounds unchanged.
 -- A waiter for a record past its applied position shares one tail poll with the log's other waiters.
 -- A caught-up tail poll rereads the log with bounded exponential backoff until a record follows or the waiter's deadline passes, and never returns early without one.
 -- Each poll publishes the committed position it read, which wakes every waiter below it.
@@ -275,7 +286,10 @@ entity LogTier {
 -- An unfinished shipment or covered drop leaves that segment owed while other eligible segments can proceed.
 -- The seat releases a settled prefix together so each remaining segment retains its successor evidence.
 -- Successor-readable history (Phase 7 lane 09): a missing keeper slot (`NotFound`) on any segment or a punctured active segment (`newer == 0`) never guesses `Trimmed`; only a fenced predecessor whose key `K_S` is tombstoned (`Punctured`) advances to its successor's base, and callers still require a verified covering published root.
--- A parked segment (`probe_parked_retirement`) and a below-root predecessor (`probe_predecessor_retirement` / `walk_through`) share one four-way key state (`SegmentKeyState`: `Live`, `Missing`, `Inaccessible`, `Tombstoned`) and one unified `SegmentRetirementProbe` (`Tombstoned`, `Undropped`, `Unresolved`); only `SegmentKeyState::Tombstoned` proves retirement, keeper silence or puncture triggers a key-home recheck for concurrent tombstones, and any non-tombstoned missing, inaccessible, undescribed or out-of-order covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
+-- A parked segment (`probe_parked_retirement`) and a below-root predecessor (`probe_predecessor_retirement` / `walk_through`) share one domain-scoped five-way key state (`SegmentKeyState`: `Live`, `Missing`, `Unsettled`, `Inaccessible`, `Tombstoned`) backed by Logkeeper's read-only `SegmentKeys::observe_retirement(domain, db, segment)` and one unified `SegmentRetirementProbe` (`Tombstoned`, `Undropped`, `Unresolved`).
+-- Only `SegmentKeyState::Tombstoned` (`SegmentKeyRetirement::Retired`, proving both key-home replicas hold the canonical tombstone without unwrapping `K_S`, validating a caller pool, or consulting/renewing any lease) proves regional retirement.
+-- A one-region partial tombstone (`SegmentKeyState::Unsettled`), absence (`SegmentKeyState::Missing`), still-present live key across any pool in the domain (`SegmentKeyState::Live`), or key-home outage/denial/conflict/corruption/divergence/cross-domain refusal (`SegmentKeyState::Inaccessible`) never proves retirement; keeper silence or puncture triggers a key-home recheck for concurrent tombstones, and any non-tombstoned covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
+-- Observing `SegmentKeyState::Tombstoned` proves key-home storage retirement only; downstream erasure claims still enforce rate-inflated `L_KEY` lease lapse after regional tombstone confirmation.
 -- Recovery predecessor walks map a missing or punctured required predecessor above the newest root to `rtdb/genesis-missing`, never `rtdb/unknown-database`.
 
 ---- Rules
@@ -518,6 +532,7 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- Every roll keeps that epoch: in place, or by a fenced writer's self-seal, which only the capability of the exact predecessor segment sends, requiring identical logical database, pool, writer identity, authenticated writer node, strict version + 1, and a `Predecessor::Segment` naming the rolled segment (`log/src/scoped_head.rs` `roll_epoch`).
     -- Both advance the head version, as an annex write does, while any non-rolling seal (including A-to-B-to-A or A-park-A on the same node) strictly advances `writer_epoch`.
     -- A writer opens only on a Hot head matching its segment's exact database, pool, writer, writer node, and ephemeral `segment_key`, and takes the epoch that head records (`writer/src/pipeline/seat.rs` `open_writer`, `log/src/scoped_head.rs` `HeadObservation::matches_segment_tenure`).
+    -- Every Logkeeper `Writer` carries its exact CAS-installed `Versioned<Head>` (`Writer::installed_head()`), which `Withdrawn::reseal`, `Won::failover`, `SeatLifecycle::roll`, `Seats::roll`, and `PreWarmedSeat::activate_after_fence` read directly instead of issuing a racy post-reseal head read.
     -- Post-open admission failures in `open_writer_with_grant` (`hold_family_closure`, `due_report`, or initial report delivery) withdraw and unseat the writer cleanly.
     -- Capability-less append recovery (`Seat::recover_append`) verifies matching pool, database, writer, writer node, epoch, and continuous `Predecessor::Segment` lineage before sealing onward, fencing and refusing `HeadMoved` on a changed branch.
     -- Each session's placement is the pair of the database and that epoch, and one placement continues another exactly when both are equal (database/src/attached.rs AttachmentGeneration). Two tenures of one node are two placements.
@@ -754,3 +769,9 @@ invariant DeclaredLossCoversSuffix {
 -- Heads::seal commits every terminal End through a SealEnvelope and applies Logkeeper's quorum judgment for Hot loss.
 -- An unpublished envelope supplies no End verdict.
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
+
+-- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when key-home observation is absent (`segment_keys == None` fails closed with `Unreachable`) or when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
+-- Punctured non-empty extents are classified strictly from domain-scoped `observe_key_state`: `Tombstoned` proves `HistoryRelease::Dropped`, `Live` reports `HistoryLossEvidence::UncoveredTombstone`, `Missing` reports `HistoryLossEvidence::AbsentSegmentKey`, `Unsettled` returns retryable `Refusal::Busy`, and `Inaccessible` propagates the exact refusal.
+-- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) always passes the active log's segment-key service, preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
+-- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
+-- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.

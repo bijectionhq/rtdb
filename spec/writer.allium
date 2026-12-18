@@ -73,8 +73,13 @@
 -- A reader's demand at the end of the Home owner page can enter the ordered writer queue and reserve one existing Beacon.
 -- A one-second idle interval must elapse after seating, committing a write or appending the previous idle Beacon.
 -- The writer samples the seated segment with a fresh Stamp round when processing idle demand.
--- The Beacon carries the signed round and the unfolded append groups, with the maximum of their minimum keeper times.
--- The writer appends a Beacon when its sample advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups.
+-- After awaiting a keeper sample, idle owner time and receipt witness advancement re-verify the active writer epoch and re-read the committed head before deciding or appending.
+-- The Beacon carries the signed round, its authenticated widening policy floor, and the unfolded append groups, deriving the maximum of their per-answer widened lower bounds.
+-- The writer decides idle owner time and receipt witness advancement from a single projected Beacon interval over the verified round and pending unfolded appends rather than a competing second witness call.
+-- Receipt witness advancement returns Advanced only when both the committed head and the published durable root expose a folded witnessed lower bound at or above the requested horizon.
+-- When the committed head already covers the receipt horizon but the newest published root does not, receipt witness advancement flushes and publishes the current root before returning Advanced.
+-- A pre-append idle Beacon superseded by in-flight policy widening rolls back locally without write recovery and maps to no idle advance or receipt witness RetrySoon.
+-- The writer appends a Beacon when its projected lower bound strictly advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups offline solely from the durable header.
 -- An eligible open-window decision skips Stamp during preparation, refresh and ordered admission.
 -- Eligibility requires a durable receipt miss, a batchable order without an explicit grant and no time, publication, fence, erasure, generation lease, reaction edit or ticket guard.
 -- The sequencer covers the proposed ceiling, retained verified lower bound and census floor and steps strictly past the predecessor.
@@ -193,9 +198,13 @@ rule ReleaseAbandonedPublication {
 -- A keeper observation alone cannot establish lapse.
 -- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.
 -- A definite fence or authorization refusal withdraws the writer and returns its typed refusal without marking the outcome unknown.
--- A refusal is definite only when the log holds none of the batch. A fence, authorization, cutoff, expiry or capacity refusal of a later group after an earlier group of the same batch committed leaves the batch possibly held: the writer still withdraws or recovers as that refusal requires, but answers every write of the batch unknown (MAY_HAVE_APPLIED, resolve first) with the refusal as its cause.
+-- A refusal is definite only when the log holds none of the batch.
+-- A fence, authorization, cutoff, expiry, capacity, rejected, wrong-end or unbound outcome of a later group after an earlier verified group leaves the batch possibly held: only the verified prefix folds, carried pending witnesses on the unverified suffix stay preserved, and the writer withdraws or recovers while answering every write of the batch unknown (MAY_HAVE_APPLIED, resolve first) with the failure as its cause.
+-- Both ordinary and deadline-reserved appends validate replies through the seat's single verified append path before propagating clock bounds, advancing witnessed time or settling deadline reservations.
+-- A rejected, wrong-end or unbound deadline-reserved append leaves its head reservation unsettled for authoritative fenced recovery, while a definite unsent refusal cancels the reservation before retrying Busy or returning.
 -- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
--- A write refused before sending a frame abandons its speculative tail and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
+-- A write refused before sending a frame abandons its speculative tail, discards carrying marks above the acknowledged head, and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
+-- Authoritative fenced recovery settles pending witnesses only against positions independently confirmed folded in committed entries between the prior acknowledged head and the recovered head, preserving unconfirmed pending witnesses for subsequent retries.
 -- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
@@ -299,6 +308,10 @@ use "./read.allium" as read
 -- An append lost with its predecessor or epoch is judged again under a fresh attempt.
 -- A failed background observation is retried while the writer owns the seat.
 -- The next writer resumes polling on reopen or takeover.
+-- Covered-root predecessor recovery (`walk_through_mode` and `walk_covered_predecessors`) walks both `Predecessor::Segment` chains and same-database `Predecessor::Checkpoint` links without scanning the key home or blocking covered-root service.
+-- Parked segment recovery on wake, restore, and flush preserves oldest-first monotone retirement and never drops a parked segment ahead of an older unsettled segment drop.
+-- When a seated writer's oldest walked segment terminates at a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is not tiled by settled journal rows, its drop pass verifies covering published-root membership, `drop_limit`, and fresh head ownership before boundedly retiring strictly pre-barrier keys (`<= 16` per pass) across all pools of the storage domain while protecting active, walked, checkpoint, birth, restore, held, and concurrent/newer keys.
+-- Parking refuses `rtdb/park-tail-retained` until every tail segment, outstanding drop, and untiled purged-barrier residual pass has settled.
 
 value RetryKey {
     namespace: String

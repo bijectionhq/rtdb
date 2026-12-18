@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, quorum_offline_lower,
+    ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness,
 };
 use rtdb_value::lapse::WitnessedLower;
 
@@ -106,12 +106,9 @@ impl FoldedWitness {
         let per_answer: Vec<(i64, ClockBounds)> = stamps
             .stamps
             .iter()
-            .map(|stamp| {
-                let b = stamp.clock_bounds.union(floor).unwrap_or(floor);
-                (stamp.at_us, b)
-            })
+            .map(|stamp| (stamp.at_us, stamp.clock_bounds))
             .collect();
-        let (safe_lo, effective) = logkeeper_contract::quorum_offline_lower_per_answer(&per_answer, faulty)
+        let (safe_lo, effective) = logkeeper_contract::quorum_offline_lower_with_floor(&per_answer, faulty, floor)
             .map(|bound| (bound.as_micros(), bound.clock_bounds()))
             .unwrap_or_else(|_| {
                 let effective = stamps
@@ -124,7 +121,8 @@ impl FoldedWitness {
             });
         let safe_hi = per_answer
             .iter()
-            .map(|&(at_us, b)| {
+            .map(|&(at_us, signed)| {
+                let b = signed.union(floor).unwrap_or(floor);
                 let max_behind = i64::try_from(b.max_behind_us).unwrap_or(i64::MAX);
                 at_us.saturating_add(max_behind)
             })
@@ -160,8 +158,8 @@ struct Unfolded {
     folded: FoldedWitness,
     /// The idle Beacon can still attest to this round before an entry folds it.
     stamps: Stamps,
-    /// The lowest position an entry carrying it was sealed at.
-    carried_at: Option<Lsn>,
+    /// Exact log positions where entries carrying this witness were sealed.
+    carried_at: std::collections::BTreeSet<Lsn>,
 }
 
 impl WitnessedTime {
@@ -190,13 +188,68 @@ impl WitnessedTime {
             None => raw_now,
         };
         state.latest = Some(LatestWitness::Online { fact: merged_fact, raw: merged_raw });
-        state.unfolded.push(Unfolded { folded, stamps, carried_at: None });
+        state.unfolded.push(Unfolded { folded, stamps, carried_at: std::collections::BTreeSet::new() });
     }
 
-    /// The entries at `from..=through` committed: the witnesses one of them carried are folded.
+    /// The verified entries at `from..=through` committed: the witnesses carried by any entry in that range are folded.
     pub fn committed(&self, from: Lsn, through: Lsn) {
+        if from > through {
+            return;
+        }
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.unfolded.retain(|unfolded| !unfolded.carried_at.is_some_and(|at| from <= at && at <= through));
+        state.unfolded.retain(|unfolded| unfolded.carried_at.range(from..=through).next().is_none());
+    }
+
+    /// Clears `at` as a carrying position when a frame sealed at `at` does not fold pending witnesses
+    /// (such as `RootPublish`), so a stale marker from a withdrawn attempt at `at` cannot clear them on commit.
+    pub fn uncarry(&self, at: Lsn) {
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for unfolded in &mut state.unfolded {
+            unfolded.carried_at.remove(&at);
+        }
+    }
+
+    /// Drops uncommitted carrying markers strictly above `head` after a definite rewind or aborted preparation,
+    /// preserving every pending witness so it folds into a later carrying frame.
+    pub fn discard_carried_above(&self, head: Lsn) {
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for unfolded in &mut state.unfolded {
+            unfolded.carried_at.retain(|&at| at <= head);
+        }
+    }
+
+    /// Whether any verified append witness has not yet been confirmed folded into a committed entry.
+    pub fn has_unfolded(&self) -> bool {
+        !self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unfolded.is_empty()
+    }
+
+    /// Reconciles pending witness state after authoritative fenced recovery has replayed the committed log.
+    ///
+    /// Removes only pending witnesses whose `through` position was independently observed folded in a recovered
+    /// committed entry (including all rounds carried by an idle Beacon), never pruning by `through <= head`.
+    /// Clears stale uncommitted carrying markers on every surviving witness, and monotonically raises the
+    /// retained floor with `replayed_floor` without upgrading replayed evidence to online provenance.
+    pub fn settle_recovered(
+        &self,
+        confirmed_folded_through: &std::collections::BTreeSet<Lsn>,
+        replayed_floor: Option<DurableTimeFact>,
+    ) {
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.unfolded.retain(|unfolded| !confirmed_folded_through.contains(&unfolded.folded.through));
+        for unfolded in &mut state.unfolded {
+            unfolded.carried_at.clear();
+        }
+        if let Some(replayed) = replayed_floor {
+            state.latest = Some(match state.latest {
+                Some(LatestWitness::Online { fact, raw }) => {
+                    LatestWitness::Online { fact: fact.max_floor(replayed), raw }
+                }
+                Some(LatestWitness::Replayed(prev)) => {
+                    LatestWitness::Replayed(prev.max_floor(replayed))
+                }
+                None => LatestWitness::Replayed(replayed),
+            });
+        }
     }
 
     /// Resumes from the newest already-widened durable fact replay found folded
@@ -220,10 +273,34 @@ impl WitnessedTime {
         })
     }
 
+    pub(crate) fn peek_unfolded_rounds(&self) -> Vec<rtdb_history::frame_header::IdleRound> {
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .unfolded
+            .iter()
+            .map(|unfolded| rtdb_history::frame_header::IdleRound {
+                through: unfolded.folded.through,
+                stamps: unfolded.stamps.clone(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn mark_unfolded_carried(&self, at: Lsn, throughs: &[Lsn]) {
+        if throughs.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for unfolded in &mut state.unfolded {
+            if throughs.contains(&unfolded.folded.through) {
+                unfolded.carried_at.insert(at);
+            }
+        }
+    }
+
     fn carry_unfolded<T>(&self, at: Lsn, carry: impl Fn(&Unfolded) -> T) -> Vec<T> {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter_mut().map(|unfolded| {
-            unfolded.carried_at = Some(unfolded.carried_at.map_or(at, |carried| carried.min(at)));
+            unfolded.carried_at.insert(at);
             carry(unfolded)
         }).collect()
     }
@@ -329,6 +406,85 @@ mod tests {
         assert!(live.is_online());
         assert!(live.online_raw().is_some());
         assert_eq!(live.safe_lower().as_micros(), 50_000_000);
+    }
+
+    #[test]
+    fn uncarry_and_discard_carried_above_preserve_pending_witnesses_across_non_folding_retries() {
+        let time = WitnessedTime::new();
+        let bounds = ClockBounds::DEFAULT;
+        time.witnessed(Lsn(4), test_stamps(Lsn(4), 10_000_000, 10_200_000), 1, bounds);
+
+        // Carried by the second physical group at Lsn(6), not by group 1 at Lsn(5).
+        assert_eq!(time.unfolded(Lsn(6)).iter().map(|w| w.through).collect::<Vec<_>>(), vec![Lsn(4)]);
+        // Verified group 1 commits at Lsn(5); group 2 fails without calling committed(6, 6).
+        time.committed(Lsn(5), Lsn(5));
+        assert!(time.has_unfolded());
+
+        // An inverted range never panics or drops pending witnesses.
+        time.committed(Lsn(6), Lsn(5));
+        assert!(time.has_unfolded());
+
+        // Discarding uncommitted markers above Lsn(5) protects W0 if Lsn(6) is later a RootPublish (fold_witness = false).
+        time.discard_carried_above(Lsn(5));
+        time.committed(Lsn(6), Lsn(6));
+        assert!(time.has_unfolded(), "a non-folding frame at a reused position must not clear W0");
+
+        // Re-carrying at Lsn(7) and then uncarrying at Lsn(7) (RootPublish replacing an aborted capture) also preserves W0.
+        assert_eq!(time.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(), vec![Lsn(4)]);
+        time.uncarry(Lsn(7));
+        time.committed(Lsn(7), Lsn(7));
+        assert!(time.has_unfolded());
+
+        // A genuine carrying frame at Lsn(8) folds W0 once verified committed.
+        assert_eq!(time.unfolded(Lsn(8)).iter().map(|w| w.through).collect::<Vec<_>>(), vec![Lsn(4)]);
+        time.committed(Lsn(8), Lsn(8));
+        assert!(!time.has_unfolded());
+    }
+
+    #[test]
+    fn settle_recovered_removes_only_independently_confirmed_folded_witnesses_and_merges_floor() {
+        use std::collections::BTreeSet;
+
+        let bounds = ClockBounds::DEFAULT;
+
+        // Branch A: Group 2 at Lsn(6) carrying W0 (Lsn 4) did NOT commit; Group 1 at Lsn(5) produced W1 (Lsn 5).
+        let absent = WitnessedTime::new();
+        absent.witnessed(Lsn(4), test_stamps(Lsn(4), 10_000_000, 10_200_000), 1, bounds);
+        assert_eq!(absent.unfolded(Lsn(6)).len(), 1);
+        absent.committed(Lsn(5), Lsn(5));
+        absent.witnessed(Lsn(5), test_stamps(Lsn(5), 11_000_000, 11_200_000), 1, bounds);
+        absent.settle_recovered(&BTreeSet::new(), None);
+        // Stale carried_at(6) was cleared, so a non-folding commit at Lsn(6) cannot drop W0 or W1.
+        absent.committed(Lsn(6), Lsn(6));
+        assert_eq!(
+            absent.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(),
+            vec![Lsn(4), Lsn(5)],
+            "both W0 and W1 survive when recovery confirms neither was folded",
+        );
+
+        // Branch B: Group 2 at Lsn(6) DID commit carrying W0 (confirmed via replay); W1 (Lsn 5) was never carried.
+        let committed = WitnessedTime::new();
+        committed.witnessed(Lsn(4), test_stamps(Lsn(4), 10_000_000, 10_200_000), 1, bounds);
+        assert_eq!(committed.unfolded(Lsn(6)).len(), 1);
+        committed.committed(Lsn(5), Lsn(5));
+        committed.witnessed(Lsn(5), test_stamps(Lsn(5), 11_000_000, 11_200_000), 1, bounds);
+        let higher = DurableTimeFact::from_persisted(20_000_000, Some(22_000_000), bounds).unwrap();
+        committed.settle_recovered(&BTreeSet::from([Lsn(4)]), Some(higher));
+        assert_eq!(
+            committed.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(),
+            vec![Lsn(5)],
+            "only independently confirmed W0 is removed; uncarried W1 at Lsn(5) is preserved",
+        );
+        let latest = committed.latest().expect("latest witness retained");
+        assert!(latest.is_online(), "merging a replayed floor keeps online provenance intact");
+        assert_eq!(latest.safe_lower().as_micros(), 20_000_000);
+
+        // Cold WitnessedTime with no prior online witness stays Replayed when merging a recovered floor.
+        let cold = WitnessedTime::new();
+        cold.settle_recovered(&BTreeSet::new(), Some(higher));
+        let replayed = cold.latest().expect("replayed floor recorded");
+        assert!(!replayed.is_online(), "replayed recovery floor must never forge Online provenance");
+        assert_eq!(replayed.safe_lower().as_micros(), 20_000_000);
     }
 }
 

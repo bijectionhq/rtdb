@@ -219,6 +219,8 @@ rule EraseFrameDestruction {
     -- The reasons are: puncture not logged, not reviewed, not rewritten, unpublished root, open segment, undropped segment, unread history, unacknowledged key tombstone, live key lease, unreleased loss, and a loss that names no segment.
     -- A reason is a report. It is evidence of no destruction, and silence of the keepers reads as unread history, never as a drop.
     -- A live log behind unread history is not deleted by listing: a covered drop must first keep evidence from the frames, and the keepers may return.
+    -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer with a verified published covering root, satisfied `drop_limit`, and fresh head ownership may boundedly retire strictly pre-barrier keys (`<= 16` per pass) strictly below the oldest walked live segment's expected head version and current head version while excluding every reachable head, walked, checkpoint, birth, restore, and held segment key.
+    -- `finish_segment_drops` caps live drop retries per pass (`<= 16` oldest-first) while keeping every remaining unsettled `Pending` row counted in the returned pending count so collection dues remain armed under backlog.
     -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold and the refusal, and the follow-up backs off and runs again.
     -- A member whose log ended in a declared loss counts only once its whole log is destroyed, because the lost segment can hold frames past the recorded end.
     -- The control record committed with the loss names the lost segment.
@@ -226,8 +228,11 @@ rule EraseFrameDestruction {
     -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
     -- What lies before such a predecessor has no name, whatever its base and whatever the database was born from.
     -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
-    -- The log of a released or dropped database is over, so every key left under its name may be deleted. Where the chain does not account for the whole log, the pass lists every key not tombstoned in both regions, unreadable ones included, deletes them and lists again.
-    -- An empty second listing is recorded (LogKeysRetired) with a lease deadline read after it, and stands for the whole log up to its end. A region that does not answer records nothing.
+    -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
+    -- The log of a released or dropped database is over, so every key left under its name may be deleted.
+    -- Where the chain does not account for the whole log, the pass lists every key not tombstoned in both regions, unreadable ones included, boundedly deletes at most 64 keys per pass, and lists again once no excess remains.
+    -- An empty second listing is recorded (LogKeysRetired) with a lease deadline read after it, and stands for the whole log up to its end.
+    -- A region that does not answer, or an absent reconciliation port, records nothing and fails closed.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 

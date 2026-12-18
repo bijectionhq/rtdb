@@ -155,9 +155,13 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     assert!(seed.nonce.is_some_and(|nonce| nonce != [0; 32]));
     assert!(time >= seed.not_durable_before(position, logkeeper_contract::Replication::Standard, 0).unwrap());
     let record = Record::plain(Bytes::from_static(b"record"), [0; 32]);
-    let appended = writer.send(position, vec![record.clone()]).unwrap().await.unwrap();
-    assert_eq!(appended.end, position);
-    assert!(appended.stamps.stamps.iter().all(|stamp| stamp.chain == appended.chain));
+    let segment = writer.segment().clone();
+    let records = vec![record.clone()];
+    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, position, &records, None).unwrap();
+    let appended = writer.send(position, records).unwrap()
+        .resolve_verified(&segment, &expected, &*keepers.identities()).await.unwrap();
+    assert_eq!(appended.end(), position);
+    assert!(appended.stamps().stamps.iter().all(|stamp| stamp.chain == appended.chain()));
     assert!(matches!(writer.send(Lsn(2), vec![record]),
         Err(WriteError::Definite(Refusal::PastEnd { last_allowed: Lsn(1), end: None }))));
     assert!(matches!(log.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: Some(Lsn(0)) })).await,
@@ -826,14 +830,17 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
             let reserved = log.reserve_row_deadline_append(head, RowDeadlineAppend::for_group(&records, after).unwrap()).await.unwrap();
             let mut actual = vec![Record::plain(Bytes::from_static(b"ordinary write"), first_commit)];
             if !cuts { actual.push(records[1].1.clone()); }
-            let acknowledged = writer.send(Lsn(1), actual).unwrap().await.unwrap();
+            let segment = writer.segment().clone();
+            let expected_ack = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &actual, None).unwrap();
+            let acknowledged = writer.send(Lsn(1), actual).unwrap()
+                .resolve_verified(&segment, &expected_ack, log.verifier.as_ref()).await.unwrap();
             drop(writer);
             let sealed = log.seal_terminal_at(reserved.version, Next::End(Ending::Terminal {
-                expected_end: acknowledged.end, memo: Bytes::new(),
+                expected_end: acknowledged.end(), memo: Bytes::new(),
             }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
             let fired = if expected { after.fired } else { before.fired };
             assert_eq!(log.read_row_deadline_head(&sealed).await,
-                Ok(RowDeadlineHead::Frozen { through: acknowledged.end, fired }));
+                Ok(RowDeadlineHead::Frozen { through: acknowledged.end(), fired }));
         }
     });
 }

@@ -72,6 +72,9 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
+    /// Immediate predecessor segment id below the active stand whose untiled purged-barrier check
+    /// already completed cleanly (zero residual pre-barrier keys remaining) during this writer tenure.
+    pub(super) cleared_purged_barrier: Option<logkeeper_contract::SegmentId>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -108,6 +111,7 @@ impl FlushCut {
     pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
         Self {
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
+            cleared_purged_barrier: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1582,7 +1586,8 @@ impl FlushWriter<'_> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
         let stand = seat.stand();
         // A woken writer whose parked predecessor drop was deferred during open can finish it
-        // under the Cold head's own checkpoint even before publishing a new root in this segment.
+        // under the Cold head's own checkpoint even before publishing a new root in this segment,
+        // provided no older unsettled segment drop precedes the parked segment.
         let mut parked_blocked = false;
         let parked_result: std::result::Result<(), DropCoveredError> = {
             let database = &*self.database;
@@ -1596,37 +1601,46 @@ impl FlushWriter<'_> {
                 let parked_header = parked_checkpoint.genesis();
                 let parked_id = parked_header.id();
                 let parked_uuid = uuid::Uuid::from_u128(parked_id.0);
-                if parked_checkpoint.through <= database.drop_limit()
-                    && let Some((_, record)) = records.outstanding_segment_drops(database.options.database).await?
+                if parked_checkpoint.through <= database.drop_limit() {
+                    let outstanding = records.outstanding_segment_drops(database.options.database).await?;
+                    let has_older_outstanding = outstanding
+                        .iter()
+                        .any(|(_, rec)| rec.extent.end < parked_header.base.0);
+                    if let Some((_, record)) = outstanding
                         .into_iter()
                         .find(|(segment, _)| *segment == parked_uuid)
-                {
-                    let described = log.segments.genesis(parked_id, &parked_header.members).await;
-                    let outcome = match described {
-                        Ok(described)
-                            if described.id == parked_id
-                                && described.db().same_database(&log.db)
-                                && described.genesis.base.0 == record.extent.base =>
-                        {
-                            super::cut_evidence::drop_journalled_segment(
-                                database.store.as_ref(), log, &described, parked_checkpoint.through,
-                                parked_checkpoint, roots,
-                                || async {
-                                    database.write_view()
-                                        .puncture_segment_records(log, &described, parked_checkpoint.through, parked_checkpoint)
-                                        .await
-                                },
-                            ).await
+                    {
+                        if !has_older_outstanding {
+                            let described = log.segments.genesis(parked_id, &parked_header.members).await;
+                            let outcome = match described {
+                                Ok(described)
+                                    if described.id == parked_id
+                                        && described.db().same_database(&log.db)
+                                        && described.genesis.base.0 == record.extent.base =>
+                                {
+                                    super::cut_evidence::drop_journalled_segment(
+                                        database.store.as_ref(), log, &described, parked_checkpoint.through,
+                                        parked_checkpoint, roots,
+                                        || async {
+                                            database.write_view()
+                                                .puncture_segment_records(log, &described, parked_checkpoint.through, parked_checkpoint)
+                                                .await
+                                        },
+                                    ).await
+                                }
+                                _ => records.reconcile_segment_drop_if_tombstoned(log, parked_id, record.extent).await
+                                    .map_err(DropCoveredError::Evidence),
+                            };
+                            match outcome {
+                                Ok(DropDisposition::Dropped) => {}
+                                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
+                                    if coverage.is_none() && !parked_checkpoint.db.same_database(&log.db) {
+                                        parked_blocked = true;
+                                    }
+                                }
+                                Err(error) => result = Err(error),
+                            }
                         }
-                        _ => records.reconcile_segment_drop_if_tombstoned(log, parked_id, record.extent).await
-                            .map_err(DropCoveredError::Evidence),
-                    };
-                    match outcome {
-                        Ok(DropDisposition::Dropped) => {}
-                        Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
-                            parked_blocked = true;
-                        }
-                        Err(error) => result = Err(error),
                     }
                 }
             }
@@ -1643,97 +1657,308 @@ impl FlushWriter<'_> {
         if parked_blocked {
             return resumed;
         }
-        let Some(coverage) = coverage else { return resumed; };
-        let coverage = coverage.checkpoint();
+        let seat_db = self.database.db_log.seat().ok_or_else(no_writer)?.log.db.clone();
+        let parked_fallback_checkpoint = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+            logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(&seat_db) => Some(cp),
+            _ => None,
+        };
+        let (coverage, coverage_from_parked_predecessor) = match coverage.as_ref() {
+            Some(published) => (published.checkpoint(), false),
+            None => match parked_fallback_checkpoint {
+                Some(cp) => (cp, true),
+                None => return resumed,
+            },
+        };
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let records = CollectionRecords::new(self.database.store.as_ref());
-        let protected_bases: BTreeSet<_> = records.read_root_register(self.database.options.database).await?
+        let root_register = records.read_root_register(self.database.options.database).await?;
+        let coverage_published = coverage_from_parked_predecessor
+            || root_register
+                .as_ref()
+                .is_some_and(|register| register.root_published().any(|entry| entry == (coverage.through.0, coverage.root)));
+        let protected_bases: BTreeSet<_> = root_register
             .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
             .map(|(through, _)| Lsn(through)).collect();
         // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
-        let through = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
-            .take(stand.tail.len())
-            .map(|segment| segment.genesis.predecessor_end())
-            .filter(|end| protected_bases.contains(end))
-            .last();
+        let through = if coverage_from_parked_predecessor {
+            None
+        } else {
+            stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+                .take(stand.tail.len())
+                .map(|segment| segment.genesis.predecessor_end())
+                .filter(|end| protected_bases.contains(end))
+                .last()
+        };
         let drop_limit = coverage.through.min(self.database.drop_limit());
         let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
-        let extra_outstanding: Vec<_> = records.outstanding_segment_drops(self.database.options.database).await?
-            .into_iter()
-            .filter(|(segment, record)| {
-                !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
-                    && Lsn(record.extent.end) <= drop_limit
-            })
-            .collect();
-        if through.is_none() && extra_outstanding.is_empty() {
+        let retirements = records.segment_retirements(self.database.options.database).await?;
+        let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
+            matches!(
+                record.state,
+                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
+                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
+            ) && !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
+                && Lsn(record.extent.end) <= drop_limit
+        });
+        let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
+        let check_purged_barrier = coverage_published
+            && immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
+                pred_end <= drop_limit
+                    && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                        &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                    )
+                    && (self.database.flush_cut.cleared_purged_barrier != Some(pred_id) || has_extra_outstanding)
+            });
+        if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
             return resumed;
         }
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
+        let mut cleared_barrier = None;
         let result: std::result::Result<(), DropCoveredError> = {
             let database = &*self.database;
             let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
-            let head = log.head().await.map_err(rtdb_log::log_error)?;
-            let head = &head;
             let checkpoint = coverage;
             let mut blocked_tail = false;
             let mut sweep_result = Ok(());
+            // Boundedly retire strictly pre-barrier residual keys only behind a positively
+            // regionally tombstoned and keeper-purged barrier covered by a published root within
+            // `drop_limit`, after verifying fresh seated writer ownership. Never delete behind
+            // unread, live, unsettled, or inaccessible history.
+            if check_purged_barrier {
+                use logkeeper_contract::{Predecessor, SegmentId};
+                use rtdb_log::{LiveSegmentReachability, SegmentRetirementProbe};
+                use rtdb_reclaim_ledger::collection::{SegmentExtent, SegmentRetirementState};
+
+                let mut walked = stand.tail.clone();
+                walked.push(stand.segment.clone());
+                let mut cursor = stand.tail.first().unwrap_or(&stand.segment).clone();
+                let mut barrier: Option<(SegmentId, Lsn, Lsn)> = None;
+                let mut reached_chain_start = false;
+                loop {
+                    match &cursor.genesis.predecessor {
+                        Predecessor::Segment { id, base, end, .. } => {
+                            let (pred_id, pred_base, pred_end) = (*id, *base, *end);
+                            match log.probe_predecessor_retirement(&cursor).await.map_err(rtdb_log::log_error)? {
+                                Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
+                                    walked.push(older.clone());
+                                    cursor = older;
+                                }
+                                Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                                    barrier = Some((pred_id, pred_base, pred_end));
+                                    break;
+                                }
+                                Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                    let extent = SegmentExtent::fenced(&older.genesis, pred_end);
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
+                                    ).await?;
+                                    break;
+                                }
+                                Some(SegmentRetirementProbe::Unresolved { .. }) => {
+                                    let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(pred_id.0), extent,
+                                    ).await?;
+                                    break;
+                                }
+                                None => break,
+                            }
+                        }
+                        Predecessor::Checkpoint(cp) if cp.db.same_database(&log.db) => {
+                            let header = cp.genesis();
+                            let (parked_id, parked_base, parked_end) = (header.id(), header.base, cp.through);
+                            match log.probe_parked_retirement(cp).await.map_err(rtdb_log::log_error)? {
+                                Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
+                                    walked.push(older.clone());
+                                    cursor = older;
+                                }
+                                Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
+                                    barrier = Some((parked_id, parked_base, parked_end));
+                                    break;
+                                }
+                                Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                    let extent = SegmentExtent::fenced(&older.genesis, parked_end);
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
+                                    ).await?;
+                                    break;
+                                }
+                                Some(SegmentRetirementProbe::Unresolved { .. }) => {
+                                    let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                                    records.record_outstanding_segment_drop(
+                                        database.options.database, uuid::Uuid::from_u128(parked_id.0), extent,
+                                    ).await?;
+                                    break;
+                                }
+                                None => break,
+                            }
+                        }
+                        _ => {
+                            reached_chain_start = true;
+                            break;
+                        }
+                    }
+                }
+                if reached_chain_start {
+                    if let Some((pred_id, _, _)) = immediate_pred {
+                        cleared_barrier = Some(pred_id);
+                    }
+                } else if let Some((barrier_id, barrier_base, barrier_end)) = barrier {
+                    if barrier_end <= drop_limit && checkpoint.verify(log.verifier.as_ref(), roots).is_ok() {
+                        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+                        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+                        if seat.epoch != writer_epoch.epoch
+                            || seat.segment().id != stand.segment.id
+                            || !seat.matches_observed(&observed)
+                        {
+                            seat.stand().mark_fenced();
+                            return Err(no_writer());
+                        }
+                        let mut extra_protected = Vec::new();
+                        if let Some(birth) = observed.birth(&log.db).map_err(rtdb_log::log_error)? {
+                            extra_protected.push(birth.witness.genesis.id());
+                        }
+                        if let Some(restore) = observed.last_restore(&log.db).map_err(rtdb_log::log_error)? {
+                            extra_protected.push(restore.witness.genesis.id());
+                        }
+                        for (segment_uuid, rec) in &retirements {
+                            if Lsn(rec.extent.end) > drop_limit || Lsn(rec.extent.base) >= barrier_base {
+                                extra_protected.push(SegmentId(segment_uuid.as_u128()));
+                            }
+                        }
+                        if let Some(reachability) = LiveSegmentReachability::from_walked(&observed.head, &walked, extra_protected) {
+                            let retired = log
+                                .retire_pre_barrier_keys(&reachability, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+                                .await?;
+                            for retired_id in &retired.retired {
+                                let retired_uuid = uuid::Uuid::from_u128(retired_id.0);
+                                if let Some((_, rec)) = retirements.iter().find(|(seg, rec)| {
+                                    *seg == retired_uuid
+                                        && !matches!(rec.state, SegmentRetirementState::Settled(_))
+                                        && Lsn(rec.extent.end) <= drop_limit
+                                        && Lsn(rec.extent.base) < barrier_base
+                                }) {
+                                    let _ = records.settle_pre_barrier_drop(log, *retired_id, rec.extent).await?;
+                                }
+                            }
+                            if retired.more_remaining {
+                                blocked_tail = true;
+                            } else {
+                                for (seg_uuid, rec) in &retirements {
+                                    if matches!(rec.state, SegmentRetirementState::Settled(_))
+                                        || Lsn(rec.extent.end) >= barrier_base
+                                        || Lsn(rec.extent.end) > drop_limit
+                                    {
+                                        continue;
+                                    }
+                                    if records.settle_pre_barrier_drop(log, SegmentId(seg_uuid.as_u128()), rec.extent).await?
+                                        != DropDisposition::Dropped
+                                    {
+                                        blocked_tail = true;
+                                    }
+                                }
+                                if !blocked_tail {
+                                    let barrier_uuid = uuid::Uuid::from_u128(barrier_id.0);
+                                    if let Some((_, barrier_rec)) = retirements.iter().find(|(seg, rec)| {
+                                        *seg == barrier_uuid && !matches!(rec.state, SegmentRetirementState::Settled(_))
+                                    }) {
+                                        if records.settle_pre_barrier_drop(log, barrier_id, barrier_rec.extent).await?
+                                            != DropDisposition::Dropped
+                                        {
+                                            blocked_tail = true;
+                                        }
+                                    }
+                                }
+                                if !blocked_tail && let Some((pred_id, _, _)) = immediate_pred {
+                                    cleared_barrier = Some(pred_id);
+                                }
+                            }
+                        } else {
+                            blocked_tail = true;
+                        }
+                    } else {
+                        blocked_tail = true;
+                    }
+                }
+            }
+            let extra_outstanding: Vec<_> = if blocked_tail {
+                Vec::new()
+            } else {
+                records.outstanding_segment_drops(database.options.database).await?
+                    .into_iter()
+                    .filter(|(segment, record)| {
+                        !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
+                            && Lsn(record.extent.end) <= drop_limit
+                    })
+                    .collect()
+            };
+            let head = if !blocked_tail && (!extra_outstanding.is_empty() || through.is_some()) {
+                Some(log.head().await.map_err(rtdb_log::log_error)?)
+            } else {
+                None
+            };
             // Sweep any durable outstanding drops recorded outside `stand.tail` oldest-first
             // before advancing drops on `stand.tail`, preserving oldest-first monotone retirement.
-            for (segment_uuid, record) in extra_outstanding {
-                let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
-                let end = Lsn(record.extent.end);
-                let header = checkpoint.genesis();
-                let described = if header.id() == id {
-                    log.segments.genesis(id, &header.members).await.map(Some)
-                } else {
-                    log.segment_at_base(id, Lsn(record.extent.base)).await
-                };
-                let outcome = match described {
-                    Ok(Some(described))
-                        if described.id == id
-                            && described.db().same_database(&log.db)
-                            && described.genesis.base.0 == record.extent.base =>
-                    {
-                        super::cut_evidence::drop_journalled_segment(
-                            database.store.as_ref(), log, &described, end, checkpoint, roots,
-                            || async {
-                                let writes = database.write_view();
-                                writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
-                                writes.puncture_segment_records(log, &described, end, checkpoint).await
-                            },
-                        ).await
-                    }
-                    _ => records.reconcile_segment_drop_if_tombstoned(log, id, record.extent).await
-                        .map_err(DropCoveredError::Evidence),
-                };
-                match outcome {
-                    Ok(DropDisposition::Dropped) => {}
-                    Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
-                        blocked_tail = true;
-                        break;
-                    }
-                    Err(error) => {
-                        sweep_result = Err(error);
-                        break;
+            if let Some(head) = head.as_ref() {
+                for (segment_uuid, record) in extra_outstanding {
+                    let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
+                    let end = Lsn(record.extent.end);
+                    let header = checkpoint.genesis();
+                    let described = if header.id() == id {
+                        log.segments.genesis(id, &header.members).await.map(Some)
+                    } else {
+                        log.segment_at_base(id, Lsn(record.extent.base)).await
+                    };
+                    let outcome = match described {
+                        Ok(Some(described))
+                            if described.id == id
+                                && described.db().same_database(&log.db)
+                                && described.genesis.base.0 == record.extent.base =>
+                        {
+                            super::cut_evidence::drop_journalled_segment(
+                                database.store.as_ref(), log, &described, end, checkpoint, roots,
+                                || async {
+                                    let writes = database.write_view();
+                                    writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
+                                    writes.puncture_segment_records(log, &described, end, checkpoint).await
+                                },
+                            ).await
+                        }
+                        _ => records.reconcile_segment_drop_if_tombstoned(log, id, record.extent).await
+                            .map_err(DropCoveredError::Evidence),
+                    };
+                    match outcome {
+                        Ok(DropDisposition::Dropped) => {}
+                        Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
+                            blocked_tail = true;
+                            break;
+                        }
+                        Err(error) => {
+                            sweep_result = Err(error);
+                            break;
+                        }
                     }
                 }
             }
             match sweep_result {
                 Err(error) => Err(error),
                 Ok(()) if blocked_tail => Ok(()),
-                Ok(()) => match through {
-                    Some(through) => database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
+                Ok(()) => match (through, head.as_ref()) {
+                    (Some(through), Some(head)) => database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
                         super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
                             writes.puncture_segment_records(log, &segment, end, checkpoint).await
                         }).await
                     }).await,
-                    None => Ok(()),
+                    _ => Ok(()),
                 },
             }
         };
+        if let Some(barrier_id) = cleared_barrier {
+            self.database.flush_cut.cleared_purged_barrier = Some(barrier_id);
+        }
         match result {
             Ok(()) => {}
             Err(DropCoveredError::Evidence(error)) => return Err(error),
@@ -1745,6 +1970,23 @@ impl FlushWriter<'_> {
         resumed?;
         self.database.refresh().await
     }
+}
+
+pub(super) fn immediate_covered_predecessor(
+    stand: &rtdb_log::seat::Stand,
+    db: &logkeeper_contract::DbRef,
+) -> Option<(logkeeper_contract::SegmentId, Lsn, Lsn)> {
+    match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+        logkeeper_contract::Predecessor::Segment { id, base, end, .. } => Some((*id, *base, *end)),
+        logkeeper_contract::Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(db) => {
+            let header = checkpoint.genesis();
+            Some((header.id(), header.base, checkpoint.through))
+        }
+        _ => None,
+    }
+}
+
+impl FlushWriter<'_> {
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
     /// seal that installs it gives it a basis ([`rtdb_fold_persisted::durable_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's

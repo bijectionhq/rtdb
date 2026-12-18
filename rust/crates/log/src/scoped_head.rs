@@ -1291,8 +1291,9 @@ impl ScopedHeadRegisters {
         let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
         let view = register_input.map(|input| log.with_register_input(current.db.clone(), input.clone()))
             .transpose().map_err(unreadable)?;
+        let active = view.as_ref().unwrap_or(log.as_ref());
         annex.row_deadlines = decided_row_deadline_roots(
-            view.as_ref().unwrap_or(log.as_ref()), None, &current.db, &current.head, Some(through), &annex, self.replication,
+            active, Some(active.segment_keys().as_ref()), &current.db, &current.head, Some(through), &annex, self.replication,
         ).await.map_err(unreadable)?;
         annex.row_deadline_append = None;
         next.annex = self.encode_annex(&next.db, &mut annex).await?;
@@ -1343,7 +1344,12 @@ impl ScopedHeadRegisters {
 }
 
 fn unreadable(error: Refusal) -> RegisterError {
-    RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
+    match error {
+        Refusal::Busy => RegisterError::Busy,
+        Refusal::StorageDenied { operation, object } => RegisterError::Denied { operation, object },
+        Refusal::JudgeRefused { code, detail } => RegisterError::Refused { code, detail },
+        other => RegisterError::Failed(format!("Cannot record the fenced head cut: {other:?}")),
+    }
 }
 
 fn cut_refusal(error: Anomaly) -> RegisterError {

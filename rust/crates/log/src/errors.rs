@@ -24,6 +24,9 @@ pub const HEAD_MOVED: Code = Code::new("rtdb/head-moved", Kind::Conflict(Conflic
 /// Authentic quorum-authenticated history loss (wiped keepers, uncovered tombstone, or broken empty predecessor).
 pub const HISTORY_LOST: Code = Code::new("rtdb/history-lost", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+/// The idle Beacon sample was superseded before append (for example by in-flight policy widening)
+/// and would not strictly advance the durable time floor; nothing was sent.
+pub const IDLE_BEACON_SUPERSEDED: Code = Code::new("rtdb.clock/idle-beacon-superseded", Kind::Conflict(ConflictKind::Conflict));
 pub const INVALID_KEEPERS: Code = Code::new("rtdb.log/invalid-keepers", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEEPER_MEDIA: Code = Code::new("rtdb.log/keeper-media", Kind::Fault(FaultKind::Internal));
 pub const KEEPER_OPEN: Code = Code::new("rtdb.log/keeper-open", Kind::Fault(FaultKind::Internal));

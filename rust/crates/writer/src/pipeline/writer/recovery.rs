@@ -275,6 +275,10 @@ impl Writes<'_> {
         let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through()))?;
         writer.sequencer.resume(decided);
         writer.next = next_lsn;
+        let acknowledged = writer.acknowledged;
+        if let Some(seat) = self.database.db_log.seat() {
+            seat.witnessed.discard_carried_above(acknowledged);
+        }
         match Box::pin(self.database.seat_lifecycle().roll()).await? {
             crate::Roll::InPlace(_) | crate::Roll::NotDue => Ok(()),
             crate::Roll::Fenced | crate::Roll::Lost => Err(no_writer()),
@@ -346,9 +350,12 @@ impl Writes<'_> {
                 let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through())).ok()?;
                 writer.sequencer.resume(decided);
                 writer.next = next_lsn;
-                Some(())
+                Some(writer.acknowledged)
             });
             self.database.seat.phase.set_mode(disposition.mode_after_resume(failure_kind, resumed.is_some()));
+            if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
+                seat.witnessed.discard_carried_above(acknowledged);
+            }
         }
         if disposition.wrap_interrupted { interrupted(anomaly) } else { anomaly }
     }
@@ -479,6 +486,14 @@ impl Writes<'_> {
         }
         if let Some(gate) = self.database.seat.phase.writer().and_then(|writer| writer.hold_gate.as_ref()) {
             gate.settle_recovered(head).await?;
+        }
+        if let Some(seat) = self.database.db_log.seat() {
+            let confirmed = if head > acknowledged && seat.witnessed.has_unfolded() {
+                self.database.db_log.folded_witness_through_in(Lsn(acknowledged.0 + 1)..=head).await?
+            } else {
+                std::collections::BTreeSet::new()
+            };
+            seat.witnessed.settle_recovered(&confirmed, self.database.state().witnessed);
         }
         let stream = state.stream;
         // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
@@ -768,5 +783,111 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn rejected_append_preserves_pending_witness_and_recovers_previously_unknown_committed_entry() {
+        use std::collections::VecDeque;
+        use std::sync::{Arc, Mutex};
+
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_fold_persisted::durable_roots::ColdImage;
+        use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
+
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let log = PoolLog::over(
+            Arc::new(cell.logs.handle(1)),
+            cell.logs.segment_keys(),
+            cell.logs.verifier(),
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+        ).database(DATABASE);
+        let current = log.head().await.unwrap();
+        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let Sealed::Hot { head, writer } = log.heads.seal(
+            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot seal") };
+        let script = Arc::new(Mutex::new(VecDeque::new()));
+        let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
+        let mut db = cell.storage.writer_state(DATABASE).await.unwrap();
+        db.seat_lifecycle().open_writer(crate::recovery::Won {
+            log, writer: Box::new(wrapped), version: head.version, root, tail: Vec::new(),
+        }).await.unwrap();
+
+        // First transaction commits at `seed_lsn`, leaving unfolded pending witness W0 (through = seed_lsn).
+        let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
+        let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
+        let seed_pos = seed.basis.position();
+        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+
+        // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but returns a truncated short-quorum reply.
+        script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
+        let unknown_req = put(2, 2, "unknown-committed");
+        let err = db.apply_transaction(&unknown_req).await.unwrap_err();
+        assert_eq!(err.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+        assert_eq!(err.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+        let seat = db.db_log.seat().unwrap();
+        assert!(seat.stand().unknown_seen());
+        assert!(seat.witnessed.has_unfolded(), "rejected reply must not clear carried pending witness W0");
+        assert!(db.seat.phase.recovering());
+
+        // Authoritative fenced recovery discovers committed `seed_lsn + 1`, replays its receipt,
+        // independently confirms W0 was folded inside `seed_lsn + 1`, and settles W0.
+        db.writes().recover_writer().await.unwrap();
+        let writer = db.seat.phase.serving().unwrap();
+        assert_eq!(writer.acknowledged, Lsn(seed_lsn.0 + 1));
+        assert!(!db.db_log.seat().unwrap().witnessed.has_unfolded());
+
+        let replay = db.apply_transaction(&unknown_req).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis.position(), seed_pos + 1);
+
+        let after = db.apply_transaction(&put(3, 3, "after")).await.unwrap();
+        assert_eq!(after.basis.position(), seed_pos + 2);
+    }
+
+    #[tokio::test]
+    async fn fenced_recovery_preserves_pending_witness_when_carrying_append_did_not_commit_and_folds_on_retry() {
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+
+        let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
+        let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
+        let seed_pos = seed.basis.position();
+        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+
+        let epoch = db.authority().unwrap();
+        let req2 = put(2, 2, "never-landed");
+        let Planned::Append(write2) = db.writes().decide_one(
+            &req2, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
+        ).await.unwrap() else { panic!("expected fresh decision") };
+        let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
+        let _prepared = authority.prepare(vec![write2], 0).await.unwrap();
+        // Prepared carried W0 onto `seed_lsn + 1`, but that entry never committed.
+        let _ = db.writes().begin_write_recovery(AttemptError::MayHold(SegmentLogError::Corrupted));
+        assert!(db.seat.phase.recovering());
+
+        // Recovery finds head == acknowledged == seed_lsn: W0 was NOT folded and must remain pending.
+        db.writes().recover_writer().await.unwrap();
+        let writer = db.seat.phase.serving().unwrap();
+        assert_eq!(writer.acknowledged, seed_lsn);
+        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+
+        // Retry commits at `seed_lsn + 1` and folds preserved W0 into that entry.
+        let retried = db.apply_transaction(&req2).await.unwrap();
+        assert!(!retried.replayed);
+        assert_eq!(retried.basis.position(), seed_pos + 1);
+        let retried_lsn = db.seat.phase.serving().unwrap().acknowledged;
+        assert_eq!(retried_lsn, Lsn(seed_lsn.0 + 1));
+        let confirmed = db.db_log.folded_witness_through_in(retried_lsn..=retried_lsn).await.unwrap();
+        assert_eq!(confirmed, std::collections::BTreeSet::from([seed_lsn]));
     }
 }

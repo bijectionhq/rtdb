@@ -2391,6 +2391,7 @@ mod tests {
 
         impl Writer for GatedWriter {
             fn segment(&self) -> &SegmentRef { self.inner.segment() }
+            fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
             fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
             fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
                 let len = records.len();
@@ -2398,7 +2399,6 @@ mod tests {
                 if !self.gate.armed.load(Ordering::Acquire) {
                     return Ok(pending);
                 }
-                let (first, last) = (pending.at(), pending.last());
                 let (release_tx, release_rx) = oneshot::channel();
                 let count = {
                     let mut sizes = self.gate.group_sizes.lock().unwrap();
@@ -2407,9 +2407,9 @@ mod tests {
                     sizes.len()
                 };
                 self.gate.sent.send_replace(count);
-                Ok(Pending::new(first, last, Box::pin(async move {
+                Ok(pending.map_outcome(|outcome| Box::pin(async move {
                     let _ = release_rx.await;
-                    pending.await
+                    outcome.await
                 })))
             }
             fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {

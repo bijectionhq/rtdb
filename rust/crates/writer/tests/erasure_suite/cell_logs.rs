@@ -34,6 +34,10 @@ struct GatedWriter {
 impl logkeeper_contract::Writer for GatedWriter {
     fn segment(&self) -> &logkeeper_contract::SegmentRef { self.inner.segment() }
 
+    fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> {
+        self.inner.installed_head()
+    }
+
     fn append_with_ceiling(
         &self,
         at: Lsn,
@@ -43,7 +47,12 @@ impl logkeeper_contract::Writer for GatedWriter {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
             return self.inner.append_with_ceiling(at, records, max_wall_us);
         }
-        let last = Lsn(at.0 + records.len() as u64 - 1);
+        let expected = logkeeper_contract::AppendExpectation::for_records(
+            self.segment().id,
+            at,
+            &records,
+            max_wall_us,
+        ).ok_or(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Malformed))?;
         let barrier = Arc::clone(&self.barrier);
         let writer = Arc::clone(&self.inner);
         let append = tokio::spawn(async move {
@@ -51,7 +60,7 @@ impl logkeeper_contract::Writer for GatedWriter {
             barrier.release.notified().await;
             writer.append_with_ceiling(at, records, max_wall_us)?.await
         });
-        Ok(logkeeper_contract::Pending::new(at, last, Box::pin(async move { append.await.unwrap() })))
+        Ok(logkeeper_contract::Pending::new(expected, Box::pin(async move { append.await.unwrap() })))
     }
 
     fn ready(&self) -> logkeeper_contract::BoxFuture<'_, ()> { self.inner.ready() }

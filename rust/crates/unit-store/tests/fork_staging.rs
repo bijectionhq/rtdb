@@ -267,6 +267,12 @@ impl BlobStore for RecordingProvider {
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
         self.inner.cancel_fork(token).await
     }
+
+    async fn completed_fork(
+        &self, token: &ForkUploadToken, expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        self.inner.completed_fork(token, expected).await
+    }
 }
 
 #[tokio::test]
@@ -323,4 +329,89 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let expected = ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
     assert!(blob.transfer_fork(&token, StagePayload::Bytes(raw_bytes), expected).await.is_err());
     assert!(matches!(blob.head(&full_abandoned, &ctx).await, Err(Error::MissingObject(_))));
+}
+
+#[tokio::test]
+async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_other_op_pending() {
+    use rtdb_store::fork_upload::{ForkUploadSettler, UploadOutcome};
+
+    struct UnconfirmedCancelProvider {
+        inner: Arc<dyn BlobStore>,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for UnconfirmedCancelProvider {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+            self.inner.allocate_fork(key, id, size).await
+        }
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+            self.inner.transfer_fork(token, payload, expected).await
+        }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            let _ = self.inner.cancel_fork(token).await?;
+            Ok(ForkCancellation::Unconfirmed)
+        }
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+            self.inner.completed_fork(token, expected).await
+        }
+    }
+
+    let blob = MemoryBlobStore::new("ns-fork-unconfirmed");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened, _) = blob
+        .open_decorated(&root, |inner| Arc::new(UnconfirmedCancelProvider { inner }))
+        .unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+
+    // 1. Lost success on an S3/Azure-like Unconfirmed provider: THIS exact upload landed,
+    //    so completed_fork proves Owned -> settle_fork_upload resolves Written (not stuck Pending).
+    let owned_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/owned").unwrap();
+    let full_owned = ObjectKey::new(format!("data/test-domain/units/{owned_key}")).unwrap();
+    let bytes = Bytes::from_static(b"s3-lost-success-sealed-bytes");
+    let owned_id = ForkUploadId(Uuid::from_u128(0x6661));
+    let owned_token = blob.allocate_fork(&full_owned, owned_id, bytes.len() as u64).await.unwrap();
+    let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(bytes.len() as u64) };
+    blob.transfer_fork(&owned_token, StagePayload::Bytes(bytes.clone()), expected).await.unwrap();
+    let owned_upload = ForkUpload {
+        id: owned_id,
+        key: owned_key,
+        length: bytes.len() as u64,
+        digest: sha256(&bytes),
+        fence: ForkUploadFence::Attached(owned_token),
+    };
+    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Written);
+
+    // 2. Absent key with Unconfirmed cancel -> stays Pending (never fabricates Abandoned).
+    let racing_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/racing").unwrap();
+    let full_racing = ObjectKey::new(format!("data/test-domain/units/{racing_key}")).unwrap();
+    let racing_id = ForkUploadId(Uuid::from_u128(0x6662));
+    let racing_token = blob.allocate_fork(&full_racing, racing_id, bytes.len() as u64).await.unwrap();
+    let racing_upload = ForkUpload {
+        id: racing_id,
+        key: racing_key,
+        length: bytes.len() as u64,
+        digest: sha256(&bytes),
+        fence: ForkUploadFence::Attached(racing_token),
+    };
+    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+
+    // 3. Identical bytes written by ANOTHER upload while our cancel is Unconfirmed -> STILL Pending
+    //    so our unfenced upload cannot be dismissed and resurrect the key after erasure.
+    blob.create(&full_racing, bytes).await.unwrap();
+    assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
 }

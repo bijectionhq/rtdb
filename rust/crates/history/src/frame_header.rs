@@ -517,6 +517,9 @@ pub fn derive_idle_witness(
     {
         return None;
     }
+    if proven_lo >= i64::MAX - 1 {
+        return None;
+    }
     logkeeper_contract::SafeLowerBound::from_widened(proven_lo, union_bounds)
 }
 

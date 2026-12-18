@@ -194,6 +194,19 @@ impl Authority {
         writes: Vec<Append>,
         reserve: u64,
     ) -> std::result::Result<Prepared, AttemptError> {
+        let before_next = self.next;
+        let result = self.prepare_inner(writes, reserve).await;
+        if result.is_err() && let Some(seat) = self.db_log.seat() {
+            seat.witnessed.discard_carried_above(Lsn(before_next.0.saturating_sub(1)));
+        }
+        result
+    }
+
+    async fn prepare_inner(
+        &mut self,
+        writes: Vec<Append>,
+        reserve: u64,
+    ) -> std::result::Result<Prepared, AttemptError> {
         use rtdb_fold_persisted::sections::TxBatch;
         use rtdb_value::schema::Schema;
 
@@ -234,7 +247,15 @@ impl Authority {
                 }
                 let frame = rtdb_tx::log_entry::encode_idle_beacon(
                     &self.db_log, write.at, self.stream, &mut write.entry, sample,
-                ).await.map_err(AttemptError::Local)?;
+                )
+                .await
+                .map_err(|error| {
+                    if error.code == rtdb_log::errors::IDLE_BEACON_SUPERSEDED {
+                        AttemptError::BeforeAppend(error)
+                    } else {
+                        AttemptError::Local(error)
+                    }
+                })?;
                 special = Some(Sealed::new(write, frame, expected));
             } else if let Some(genesis) = &write.genesis {
                 if !singleton {
@@ -414,9 +435,19 @@ impl Authority {
             AppendKind::Submits => {
                 let database = self.db_log.database;
                 let through = pending.last().0;
+                let sent_seat = self.db_log.seat().map(|seat| (Arc::clone(&seat.writer), seat.stand()));
                 let task = drive_claim(pending.complete());
                 futures::future::Either::Right(async move {
-                    let completed = task.await?;
+                    let completed = match task.await {
+                        Ok(completed) => completed,
+                        Err(error) => {
+                            if let Some((writer, sent_stand)) = sent_seat {
+                                sent_stand.mark_unknown();
+                                writer.stand().mark_unknown();
+                            }
+                            return Err(error);
+                        }
+                    };
                     tracing::debug!(target: "rtdb::writer::burst", %database, through,
                         completion_to_observation_us = completed.observation_delay().as_secs_f64() * 1_000_000.0);
                     completed.observe()

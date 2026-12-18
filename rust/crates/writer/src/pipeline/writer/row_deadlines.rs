@@ -3,7 +3,7 @@ pub mod reactions;
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
+use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
 use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
@@ -629,9 +629,8 @@ pub enum DeadlineAppendFailure {
 }
 
 impl DeadlineAppendFailure {
-
-    fn from_write(error: WriteError) -> Self {
-        match AppendFailure::of(error) {
+    fn from_verified(error: VerifiedAppendError) -> Self {
+        match AppendFailure::of_verified(error) {
             AppendFailure::Definite(error) => Self::Unsent(AttemptError::SegmentLog(error)),
             AppendFailure::Unknown(error) => Self::Unknown(AttemptError::MayHold(error)),
         }
@@ -677,40 +676,48 @@ impl DeadlineWriter {
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
-            let outcome = match self.seat.writer.send_group(records, kind, max_wall_us).await {
+            let outcome = match self.seat.writer.send_group(
+                records,
+                kind,
+                max_wall_us,
+                Arc::clone(&self.seat.log.verifier),
+            ).await {
                 Ok(pending) => pending.await,
-                Err(error) => Err(error),
+                Err(error) => Err(VerifiedAppendError::Write(error)),
             };
             match outcome {
-                Ok(ack) => {
-                    self.seat.witnessed.committed(at, ack.end);
-                    let acknowledged = rtdb_log::segment_log::acknowledged(
-                        &self.seat.stand(), self.seat.log.verifier.as_ref(), &ack, max_wall_us,
-                    );
-                    if !acknowledged {
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
-                    }
-                    let upper = ack.stamps.latest().map_or(Timestamp::MAX, Timestamp);
-                    let faulty = self.seat.log.verifier.replication().clock_fault_tolerance();
-                    let bounds = self.seat.log.clock_bounds();
-                    self.seat.witnessed.witnessed(ack.end, ack.stamps, faulty, bounds);
-                    if ack.end != expected {
+                Ok(verified) => {
+                    if verified.end() != expected {
+                        self.seat.stand().mark_unknown();
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)));
                     }
+                    if verified.at() != at {
+                        self.seat.stand().mark_unknown();
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
+                    }
+                    let (through, stamps) = rtdb_log::segment_log::observe_verified_group(
+                        &self.seat.log,
+                        &self.seat.witnessed,
+                        verified,
+                    );
+                    let upper = stamps.latest().map_or(Timestamp::MAX, Timestamp);
                     if let Some(reserved) = reserved {
                         reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
                     }
-                    return Ok((ack.end, upper));
+                    return Ok((through, upper));
                 }
                 Err(error) => {
-                    let failure = DeadlineAppendFailure::from_write(error.clone());
+                    let retry_busy = matches!(
+                        error,
+                        VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy))
+                    );
+                    let failure = DeadlineAppendFailure::from_verified(error);
                     if matches!(failure, DeadlineAppendFailure::Unsent(_)) {
                         if let Some(reserved) = reserved {
                             reserved.cancel().await?;
                         }
-                        match error {
-                            WriteError::Definite(Refusal::Busy) => continue,
-                            _ => {}
+                        if retry_busy {
+                            continue;
                         }
                     }
                     return Err(failure);
@@ -1511,5 +1518,96 @@ mod tests {
         ]);
         assert!(refused.is_err(), "an armed wake holds no firing to consume");
         assert_eq!(deadlines.reaction_slots(), before, "nothing of the refused append committed");
+    }
+
+    #[tokio::test]
+    async fn deadline_writer_rejects_short_quorum_and_wrong_end_without_mutating_witness_or_bounds() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use bytes::Bytes;
+        use logkeeper_contract::{Birth, CellId, ClockBounds, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_value::coord::WriterEpoch;
+
+        let verified_bounds = ClockBounds::new(2_000_000, 3_000_000, 500).unwrap();
+        let wide_bounds = ClockBounds::new(10_000_000, 10_000_000, 1_000).unwrap();
+
+        for wrong_end in [false, true] {
+            let world = MemoryLog::world(Duration::from_millis(100));
+            {
+                let mut state = world.lock().unwrap();
+                state.set_time(100_000_000);
+                state.set_clock_bounds(verified_bounds);
+            }
+            let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+            let handle = Arc::new(MemoryLog::handle(
+                &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+            ));
+            let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(77) };
+            let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+            let Sealed::Hot { head, writer } = handle.seal(
+                logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            ).await.unwrap() else { panic!("expected hot writer") };
+            let scope = Scope { cell, pool };
+            let database = Uuid::from_u128(db.db.0);
+            let log = {
+                let state = world.lock().unwrap();
+                rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                    .database(database)
+            };
+            let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Pass])));
+            let (wrapped, captured) = InterceptAck::new(writer, Arc::clone(&script));
+            let seat_writer = Arc::new(Seat::new(Box::new(wrapped), Vec::new(), std::time::Instant::now));
+            let witnessed = Arc::new(rtdb_log::WitnessedTime::new());
+            let deadline_writer = DeadlineWriter {
+                seat: SeatedLog {
+                    log: log.clone(),
+                    writer: Arc::clone(&seat_writer),
+                    epoch: WriterEpoch(head.version.0),
+                    witnessed: Arc::clone(&witnessed),
+                },
+                db: Db(database),
+                reported: Db(database),
+                objects: RegisterStore::in_memory(),
+                memory: MemoryBudget::new(1 << 20),
+                reporter: None,
+            };
+
+            // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
+            let first = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"g1"), [1; 32]))];
+            let (end1, _) = deadline_writer.append(&DeadlineBatch(vec![None]), &first, AppendKind::Submits, None)
+                .await
+                .ok()
+                .expect("verified first deadline group");
+            assert_eq!(end1, Lsn(1));
+            assert_eq!(log.clock_bounds(), verified_bounds);
+            let ack_at_1 = captured.lock().unwrap().pop().expect("captured verified Lsn(1) ack");
+
+            // Carry W0 (through = Lsn(1)) onto Group 2 (Lsn(2)).
+            assert_eq!(witnessed.unfolded(Lsn(2)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+            world.lock().unwrap().set_clock_bounds(wide_bounds);
+            script.lock().unwrap().push_back(if wrong_end {
+                AckRewrite::ReplaceWith(ack_at_1)
+            } else {
+                AckRewrite::TruncateQuorum
+            });
+            let second = [(Lsn(2), KeeperRecord::plain(Bytes::from_static(b"g2"), [2; 32]))];
+            let outcome = deadline_writer.append(&DeadlineBatch(vec![None]), &second, AppendKind::Submits, None).await;
+            if wrong_end {
+                assert!(matches!(outcome, Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)))));
+            } else {
+                assert!(matches!(outcome, Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)))));
+            }
+            assert!(seat_writer.stand().unknown_seen());
+            assert_eq!(log.clock_bounds(), verified_bounds, "unverified or wrong-end reply must never widen clock bounds");
+            assert_eq!(
+                witnessed.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(),
+                [Lsn(1)],
+                "carried pending witness W0 must remain preserved after rejected or wrong-end reply",
+            );
+        }
     }
 }

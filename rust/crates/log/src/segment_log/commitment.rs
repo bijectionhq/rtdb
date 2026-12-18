@@ -195,43 +195,12 @@ impl crate::DatabaseLog {
     async fn step_predecessor_for_birth(
         &self, current: &SegmentRef,
     ) -> Result<Option<(SegmentRef, Lsn)>> {
-        use logkeeper_contract::{Predecessor, Refusal};
-        use crate::{HistoryLoss, HistoryLossEvidence};
-
-        let Predecessor::Segment { id, base, end, .. } = &current.genesis.predecessor else {
-            return Ok(None);
-        };
-        match self.segments.predecessor(current).await {
-            Ok(Some(older)) => Ok(Some((older, *end))),
-            Ok(None) => Ok(None),
-            Err(Refusal::Trimmed { base: trim_base }) => {
-                if trim_base <= *base {
-                    return Err(crate::log_anomaly(Refusal::Corrupted));
-                }
-                Ok(None)
+        match self.predecessor_evidence(current).await.map_err(crate::log_anomaly)? {
+            crate::HistoryHolding::Segment { segment, end } => {
+                Ok(Some((segment, end.unwrap_or_else(|| current.genesis.predecessor_end()))))
             }
-            Err(Refusal::Punctured) => {
-                let non_empty = logkeeper_contract::is_non_empty_segment(base.0, end.0);
-                if non_empty
-                    && crate::database_scope::key_punctured_for(self.segment_keys.as_ref(), current.db(), *id)
-                        .await
-                        .map_err(crate::log_anomaly)?
-                {
-                    return Ok(None);
-                }
-                let evidence = if non_empty {
-                    HistoryLossEvidence::UncoveredTombstone { segment: *id }
-                } else {
-                    HistoryLossEvidence::BrokenEmptyPredecessor { segment: *id }
-                };
-                Err(HistoryLoss { from: *base, to: (*end).max(*base), evidence }.into_anomaly())
-            }
-            Err(Refusal::NotFound) => Err(HistoryLoss {
-                from: *base,
-                to: (*end).max(*base),
-                evidence: HistoryLossEvidence::QuorumMissing { segment: *id },
-            }.into_anomaly()),
-            Err(error) => Err(crate::log_anomaly(error)),
+            crate::HistoryHolding::Released(_) => Ok(None),
+            crate::HistoryHolding::Lost(loss) => Err(loss.into_anomaly()),
         }
     }
 

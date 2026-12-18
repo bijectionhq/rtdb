@@ -18,15 +18,15 @@ use bytes::Bytes;
 use http::{Method, Request};
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
-    ChildTail, Crc32c, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
-    ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
-    Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
-    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
-    UPLOAD_OPERATION_METADATA_KEY, UploadOperationId, UploadToken, VersionEntry, VersionInventory,
-    VersionPage, Versioning,
+    ChildTail, Crc32c, CreateOutcome, DeleteOutcome, Durability, EndedUploadObservation,
+    EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
+    ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
+    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
+    StorageRoot, Tag, TaggedObject, UPLOAD_OPERATION_METADATA_KEY, UploadOperationId, UploadToken,
+    VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
-    sha256,
+    settle_ended_upload_observation, sha256,
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
@@ -1030,22 +1030,30 @@ impl BlobStore for GcsBlobStore {
     }
 
     /// Cancels or confirms the end of the exact GCS resumable session via DELETE.
-    /// Maps `499` to `Revoked`; for `404`/`410`/`412`/`2xx` inspects the key with exact
-    /// operation + content binding so `AlreadyEnded { completed }` never conflates a completed
-    /// object with a cancelled upload.
+    /// Maps `499` to `Revoked`; for `404`/`410`/`412` inspects the key with exact operation +
+    /// content binding (`AlreadyEnded { completed }`); for a contradictory `2xx` returns
+    /// `AlreadyEnded { completed: Some(meta) }` only if THIS upload is verified at the key, and
+    /// otherwise `AbortOutcome::Unconfirmed` (never fabricating certainty for an ambiguous GCS
+    /// session).
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let payload = self.decode_token(token)?;
         let url = self.session_url(token.key(), &payload.session_url)?;
         let key = token.key().clone();
         let store = self.clone();
-        let revoked = self.io.run_async(&ReadContext::foreground(), async move {
+        let cancel = self.io.run_async(&ReadContext::foreground(), async move {
             store.cancel_resumable(&key, &url).await
         }).await?;
-        if revoked {
-            return Ok(AbortOutcome::Revoked);
+        match cancel {
+            GcsCancelResult::Revoked => Ok(AbortOutcome::Revoked),
+            GcsCancelResult::Ended => {
+                let completed = self.completed(token).await?;
+                Ok(AbortOutcome::AlreadyEnded { completed })
+            }
+            GcsCancelResult::Ambiguous2xx => match self.completed(token).await? {
+                Some(meta) => Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) }),
+                None => Ok(AbortOutcome::Unconfirmed),
+            },
         }
-        let completed = self.completed(token).await?;
-        Ok(AbortOutcome::AlreadyEnded { completed })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -1099,9 +1107,37 @@ impl BlobStore for GcsBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let token = &token;
             let session_url = store.fork_session(token)?;
-            let _ = store.cancel_resumable(token.key(), &session_url).await?;
-            Ok(ForkCancellation::Fenced)
+            match store.cancel_resumable(token.key(), &session_url).await? {
+                GcsCancelResult::Revoked | GcsCancelResult::Ended => Ok(ForkCancellation::Fenced),
+                GcsCancelResult::Ambiguous2xx => Ok(ForkCancellation::Unconfirmed),
+            }
         }).await
+    }
+
+    async fn completed_fork(
+        &self,
+        token: &ForkUploadToken,
+        expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        let _ = self.fork_session(token)?;
+        let ctx = ReadContext::foreground();
+        let (meta, raw) = match self.head_raw(token.key(), &ctx).await {
+            Ok(found) => found,
+            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if raw.upload_op() != Some(UploadOperationId::from_uuid(token.id().0))
+            || expected.length.is_some_and(|length| meta.size != length)
+        {
+            return Ok(None);
+        }
+        let Some((bytes, tag)) = self.get_tagged(token.key(), &ctx).await? else {
+            return Ok(None);
+        };
+        if tag != meta.tag || expected.check(token.key(), sha256(&bytes), bytes.len() as u64).is_err() {
+            return Ok(None);
+        }
+        Ok(Some(meta))
     }
 }
 
@@ -1165,11 +1201,9 @@ impl GcsBlobStore {
         Ok(Some(meta))
     }
 
-    /// Settles an ended GCS resumable session (`404`/`410`) via operation- and content-bound
-    /// read-back so an expired session after a lost success settles `Created(tag)` (no false
-    /// definitive loss), rival bytes surface `ConflictingObject`, another operation's matching
-    /// object refuses `Closed` (no false success on an aborted token), and an absent key stays
-    /// `Error::Remote` (unknown).
+    /// Settles an ended GCS resumable session (`404`/`410`) by gathering provider-specific
+    /// metadata, CRC32C, generation stability, and SHA-256 evidence and delegating classification
+    /// to [`settle_ended_upload_observation`] (`logkeeper_proto::settle_staged_upload`).
     async fn settle_ended_upload(
         &self,
         key: &ObjectKey,
@@ -1178,48 +1212,62 @@ impl GcsBlobStore {
         body: &str,
     ) -> Result<CreateOutcome> {
         let ctx = ReadContext::foreground();
-        let (meta, raw) = match self.head_raw(key, &ctx).await {
-            Ok(found) => found,
-            Err(Error::MissingObject(_)) => {
-                return Err(Error::Remote {
-                    key: key.to_string(),
-                    message: format!(
-                        "GCS resumable upload session ended (HTTP {status}) and object is absent: {body}"
-                    ),
-                });
-            }
+        let (observation, absent_message) = match self.head_raw(key, &ctx).await {
+            Err(Error::MissingObject(_)) => (
+                EndedUploadObservation::Absent,
+                format!("GCS resumable upload session ended (HTTP {status}) and object is absent: {body}"),
+            ),
             Err(error) => return Err(error),
+            Ok((meta, raw)) => {
+                if meta.size != expected.size
+                    || raw.crc32c.as_deref().is_some_and(|crc| crc != expected.crc32c)
+                {
+                    (
+                        EndedUploadObservation::Present {
+                            tag: meta.tag,
+                            content_matches: false,
+                            operation_matches: false,
+                        },
+                        String::new(),
+                    )
+                } else {
+                    match self.get_tagged(key, &ctx).await? {
+                        None => (
+                            EndedUploadObservation::Absent,
+                            format!(
+                                "GCS resumable upload session ended (HTTP {status}) and object disappeared during read-back"
+                            ),
+                        ),
+                        Some((_, tag)) if tag != meta.tag => (
+                            EndedUploadObservation::Absent,
+                            "GCS object generation changed during ended-session verification".into(),
+                        ),
+                        Some((bytes, _)) => {
+                            let content_matches = bytes.len() as u64 == expected.size
+                                && sha256(&bytes) == expected.digest;
+                            let operation_matches = raw.upload_op() == Some(expected.operation_id)
+                                && raw.crc32c.as_deref() == Some(expected.crc32c);
+                            (
+                                EndedUploadObservation::Present {
+                                    tag: meta.tag,
+                                    content_matches,
+                                    operation_matches,
+                                },
+                                String::new(),
+                            )
+                        }
+                    }
+                }
+            }
         };
-        if meta.size != expected.size
-            || raw.crc32c.as_deref().is_some_and(|crc| crc != expected.crc32c)
-        {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else {
-            return Err(Error::Remote {
-                key: key.to_string(),
-                message: format!(
-                    "GCS resumable upload session ended (HTTP {status}) and object disappeared during read-back"
-                ),
-            });
-        };
-        if tag != meta.tag {
-            return Err(Error::Remote {
-                key: key.to_string(),
-                message: "GCS object generation changed during ended-session verification".into(),
-            });
-        }
-        if bytes.len() as u64 != expected.size || sha256(&bytes) != expected.digest {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        if raw.upload_op() == Some(expected.operation_id)
-            && raw.crc32c.as_deref() == Some(expected.crc32c)
-        {
-            return Ok(CreateOutcome::Created(meta.tag));
-        }
-        Err(Error::Closed(format!(
-            "GCS resumable upload session ended for {key} (HTTP {status}) without creating the occupying object"
-        )))
+        settle_ended_upload_observation(
+            key,
+            observation,
+            format!(
+                "GCS resumable upload session ended for {key} (HTTP {status}) without creating the occupying object"
+            ),
+            absent_message,
+        )
     }
 
     fn verify_finalized_meta(
@@ -1463,20 +1511,30 @@ impl GcsBlobStore {
         Some(CreateOutcome::Created(tag))
     }
 
-    /// Returns `Ok(true)` when GCS actively revoked an open resumable session (`499`), or
-    /// `Ok(false)` when the session had already ended (`404`, `410`, `412`, or `2xx`).
-    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<bool> {
+    /// Classifies GCS `DELETE <session_uri>`:
+    /// - `499`: GCS actively cancelled an open resumable session (`Revoked`).
+    /// - `404 | 410 | 412`: GCS confirmed the session had already ended (`Ended`).
+    /// - `2xx`: GCS returned success without `499`/`404`/`410`/`412`; callers must verify owned
+    ///   completion and otherwise treat the session as `Unconfirmed` (`Ambiguous2xx`).
+    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<GcsCancelResult> {
         let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
-            499 => Ok(true),
-            404 | 410 | 412 => Ok(false),
-            _ if response.status().is_success() => Ok(false),
+            499 => Ok(GcsCancelResult::Revoked),
+            404 | 410 | 412 => Ok(GcsCancelResult::Ended),
+            _ if response.status().is_success() => Ok(GcsCancelResult::Ambiguous2xx),
             status => {
                 let text = response.text().await.unwrap_or_default();
                 Err(map_write_status(key, status, &text))
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GcsCancelResult {
+    Revoked,
+    Ended,
+    Ambiguous2xx,
 }
 
 fn session_error(key: &ObjectKey, message: &str) -> Error {

@@ -555,20 +555,37 @@ impl Forks<'_> {
 
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if let Some(checkpoint) = base.value.checkpoint() {
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             match log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => {}
+                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
+                    crate::recovery::walk_covered_predecessors(log, self.database.store.as_ref(), &segment, None).await?;
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
+                    let walked_unretired = crate::recovery::walk_covered_predecessors(
+                        log, self.database.store.as_ref(), &segment, None,
+                    ).await?;
+                    let older_outstanding = records.outstanding_segment_drops(log.database()).await?
+                        .into_iter()
+                        .any(|(_, record)| record.extent.end < segment.genesis.base.0);
+                    if walked_unretired || older_outstanding {
+                        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
+                        records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+                        return Err(Anomaly::from_code(
+                            crate::errors::PARK_TAIL_RETAINED,
+                            "An older segment predecessor is still unretired ahead of the parked restore segment",
+                        ));
+                    }
                     self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key }) => {
-                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+                    crate::recovery::walk_covered_predecessors(log, self.database.store.as_ref(), &segment, None).await?;
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
                     records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                    return Err(log_anomaly(key.refusal().unwrap_or(Refusal::Unreachable)));
+                    return Err(log_anomaly(rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, None)));
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
                     let header = checkpoint.genesis();
-                    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
                     let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
                         base: header.base.0,
                         end: checkpoint.through.0,
@@ -925,13 +942,20 @@ impl Forks<'_> {
         };
         // The append worker and fence both check the current head of the private restore.
         log.check_cell_writer().await.map_err(log_anomaly)?;
-        let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
-        let appended = pending.await.map_err(write_anomaly)?;
+        let records = vec![frame];
+        let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, at, &records, None)
+            .ok_or_else(invalid_restore)?;
+        let pending = writer.send(at, records).map_err(write_anomaly)?;
+        let verified = pending.resolve_verified(&segment, &expected, log.verifier.as_ref()).await.map_err(|error| match error {
+            logkeeper_contract::VerifiedAppendError::Write(error) => write_anomaly(error),
+            logkeeper_contract::VerifiedAppendError::ExpectationMismatch
+            | logkeeper_contract::VerifiedAppendError::InvalidAck(_) => invalid_restore(),
+        })?;
         log.check_cell_writer().await.map_err(|error| log_anomaly(error).with_prior_use_unknown())?;
         drop(ticket);
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
-        if appended.end != at || end != at || appended.chain != chain { return Err(invalid_restore()); }
+        if verified.end() != at || end != at || verified.chain() != chain { return Err(invalid_restore()); }
         Ok((head, segment, chain))
     }
 

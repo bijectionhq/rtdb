@@ -10,8 +10,8 @@ use std::{fmt, future::Future};
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use logkeeper_contract::{
-    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, Stamps, Unknown, UnknownCause,
-    WriteError, WriteResult,
+    AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, Stamps, Unknown,
+    UnknownCause, VerifiedAppend, VerifiedAppendError, WriteError, WriteResult,
 };
 use rtdb_history::frame_header::{
     ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
@@ -255,6 +255,11 @@ impl SeatedLog {
     pub fn owns_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
         self.writer.owns_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())
     }
+
+    /// The exact versioned `Hot` head whose CAS installed this seated writer's active segment.
+    pub fn installed_head(&self) -> Option<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+        self.stand().installed_head.clone()
+    }
 }
 
 /// A fresh round's answer to a seated database (SPEC §5).
@@ -356,21 +361,58 @@ pub struct Entry<R> {
 impl<R> Entry<R> {
 }
 
+/// Projected durable bounds of sealing an [`IdleTimeSample`] on the current
+/// seated log (combining the fresh verified round with any pending unfolded
+/// append rounds under the strongest required live policy floor).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleBeaconProjection {
+    pub policy_floor: logkeeper_contract::ClockBounds,
+    pub lower: rtdb_value::timestamp::Timestamp,
+    pub upper: rtdb_value::timestamp::Timestamp,
+}
+
 /// A fresh checked keeper round for one database's idle Beacon, carrying its
-/// verified X-7 online true-time bounds.
+/// authenticated [`VerifiedClockRound`](logkeeper_contract::VerifiedClockRound)
+/// and an optional strict-advancement guard enforced before sealing.
 pub struct IdleTimeSample {
     database: uuid::Uuid,
     stamps: Stamps,
-    online: logkeeper_contract::OnlineBounds,
+    round: logkeeper_contract::VerifiedClockRound,
+    min_strict_floor: Option<rtdb_value::timestamp::Timestamp>,
 }
 
 impl IdleTimeSample {
     pub fn lower(&self) -> rtdb_value::timestamp::Timestamp {
-        rtdb_value::timestamp::Timestamp(self.online.earliest_end_us())
+        rtdb_value::timestamp::Timestamp(self.round.earliest_end_us())
+    }
+
+    pub fn upper(&self) -> rtdb_value::timestamp::Timestamp {
+        rtdb_value::timestamp::Timestamp(self.round.latest_begin_us())
     }
 
     pub fn lower_bound(&self) -> logkeeper_contract::SafeLowerBound {
-        self.online.lower_bound()
+        self.round.lower_bound()
+    }
+
+    pub fn policy_floor(&self) -> logkeeper_contract::ClockBounds {
+        self.round.policy_floor()
+    }
+
+    pub fn signed_bounds(&self) -> logkeeper_contract::ClockBounds {
+        self.round.signed_bounds()
+    }
+
+    pub fn effective_bounds(&self) -> logkeeper_contract::ClockBounds {
+        self.round.effective_bounds()
+    }
+
+    pub fn with_min_strict_floor(mut self, min_floor: rtdb_value::timestamp::Timestamp) -> Self {
+        self.min_strict_floor = Some(min_floor);
+        self
+    }
+
+    pub fn min_strict_floor(&self) -> Option<rtdb_value::timestamp::Timestamp> {
+        self.min_strict_floor
     }
 }
 
@@ -489,6 +531,32 @@ impl SegmentLog {
             None => header.coordinates()?,
         };
         Ok((header, coordinates, framed))
+    }
+
+    /// Collects every witness `through` position independently confirmed folded by committed entries in `range`,
+    /// including both ordinary folded witnesses and every carried round in an idle Beacon's `idle_rounds`.
+    pub async fn folded_witness_through_in(
+        &self,
+        range: std::ops::RangeInclusive<Lsn>,
+    ) -> Result<std::collections::BTreeSet<Lsn>> {
+        let mut through = std::collections::BTreeSet::new();
+        let mut records = self.records(range);
+        while let Some(record) = records.next().await {
+            let (_, bytes) = record.map_err(|error| match error {
+                ScanError::Trimmed { floor } => segment_log_error(SegmentLogError::Trimmed { base: floor }),
+                ScanError::Gap => segment_log_error(SegmentLogError::Unavailable),
+                ScanError::Regressed => log_regressed("the retained history moved backwards during recovery"),
+                ScanError::Read(error) => segment_log_error(error),
+            })?;
+            let (header, _, framed) = self.decode_record_frame(&bytes)?;
+            for folded in framed.witnessed {
+                through.insert(folded.through);
+            }
+            for round in header.idle_rounds() {
+                through.insert(round.through);
+            }
+        }
+        Ok(through)
     }
 
     /// Rechecks the positioned operation of a frame already opened by the log.
@@ -757,8 +825,10 @@ impl SegmentLog {
     }
 
     /// Samples the seated log's keepers for an on-demand Beacon, validating
-    /// X-7 clock bounds and cluster consistency using a suspend-counting round
-    /// timer before returning.
+    /// pure-signed X-7 cluster consistency, verifying committed stamp chains
+    /// BEFORE observing keeper-signed bounds into the fleet envelope, and
+    /// preserving the required per-answer [`DatabaseLog::policy_floor`] without
+    /// feeding fleet signed bounds back into the skew policy floor.
     pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let segment = seat.segment();
@@ -767,32 +837,13 @@ impl SegmentLog {
         let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
-        let live_bounds = seat.log.clock_bounds();
-        let rate_only = logkeeper_contract::ClockBounds {
-            max_behind_us: 0,
-            max_ahead_us: 0,
-            max_rate_ppm: live_bounds.max_rate_ppm,
-        };
-        // Enforce cluster consistency under each keeper's own signed skew bounds
-        // (never letting a looser local config mask keeper disagreement), then
-        // derive conservative live online bounds under `configured ∪ observed`.
-        let _ = stamps.online_bounds(
+        let round = stamps.verify_online_round(
             &segment.genesis.header(),
             nonce,
             seat.log.verifier.as_ref(),
             round_duration_us,
-            rate_only,
+            seat.log.policy_floor(),
         ).map_err(crate::time::unwitnessed)?;
-        let online = stamps.online_bounds(
-            &segment.genesis.header(),
-            nonce,
-            seat.log.verifier.as_ref(),
-            round_duration_us,
-            live_bounds,
-        ).map_err(crate::time::unwitnessed)?;
-        if let Some(signed) = stamps.clock_bounds() {
-            seat.log.observe_clock_bounds(signed);
-        }
         let mut chains = std::collections::BTreeMap::new();
         chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
         for stamp in &stamps.stamps {
@@ -811,7 +862,54 @@ impl SegmentLog {
                 return Err(invalid_entry());
             }
         }
-        Ok(IdleTimeSample { database: self.database, stamps, online })
+        seat.log.observe_clock_bounds(round.signed_bounds());
+        let round = round.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
+        Ok(IdleTimeSample { database: self.database, stamps, round, min_strict_floor: None })
+    }
+
+    /// Projects the exact durable idle Beacon lower and upper bounds that
+    /// sealing `sample` on the current seated log would produce, accounting for
+    /// both any in-flight policy floor widening and any pending unfolded append
+    /// rounds (including rolled-over predecessor tail segments).
+    pub fn project_idle_beacon(&self, sample: &IdleTimeSample) -> Result<IdleBeaconProjection> {
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let stand = seat.stand();
+        if sample.database != self.database || sample.stamps.segment != stand.segment.id {
+            return Err(crate::no_writer());
+        }
+        let policy_floor = sample
+            .policy_floor()
+            .union(seat.log.policy_floor())
+            .ok_or_else(|| crate::time::unwitnessed("invalid idle Beacon policy floor"))?;
+        let strengthened = sample
+            .round
+            .strengthen_policy(policy_floor)
+            .map_err(crate::time::unwitnessed)?;
+        let mut lower = strengthened.earliest_end_us();
+        let upper = strengthened.latest_begin_us();
+        let pending = seat.witnessed.peek_unfolded_rounds();
+        for round in &pending {
+            let header = if round.stamps.segment == stand.segment.id {
+                stand.segment.genesis.header()
+            } else {
+                stand
+                    .tail
+                    .iter()
+                    .find(|segment| segment.id == round.stamps.segment)
+                    .map(|segment| segment.genesis.header())
+                    .ok_or_else(crate::no_writer)?
+            };
+            let bound = round
+                .stamps
+                .append_lower_bound(&header, seat.log.verifier.as_ref(), policy_floor)
+                .map_err(crate::time::unwitnessed)?;
+            lower = lower.max(bound.as_micros());
+        }
+        Ok(IdleBeaconProjection {
+            policy_floor,
+            lower: rtdb_value::timestamp::Timestamp(lower),
+            upper: rtdb_value::timestamp::Timestamp(upper.max(lower)),
+        })
     }
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
@@ -824,18 +922,20 @@ impl SegmentLog {
         if sample.database != self.database || sample.stamps.segment != stand.segment.id {
             return Err(crate::no_writer());
         }
-        let mut rounds = seat.witnessed.unfolded_rounds(at);
+        let pending = seat.witnessed.peek_unfolded_rounds();
+        let pending_throughs: Vec<Lsn> = pending.iter().map(|round| round.through).collect();
+        let mut rounds = pending;
         rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
         let tail: std::collections::BTreeMap<_, _> = rounds.iter().map(|round| round.stamps.segment).filter(|id| *id != stand.segment.id)
             .collect::<std::collections::BTreeSet<_>>().into_iter()
             .map(|id| stand.tail.iter().find(|segment| segment.id == id)
                 .map(|segment| (id, segment.genesis.header())).ok_or_else(crate::no_writer))
             .collect::<Result<_>>()?;
-        let floor = seat
-            .log
-            .clock_bounds()
-            .union(sample.online.clock_bounds())
-            .unwrap_or_else(|| seat.log.clock_bounds());
+        let floor = sample
+            .round
+            .policy_floor()
+            .union(seat.log.policy_floor())
+            .ok_or_else(invalid_entry)?;
         let proven = rtdb_history::frame_header::derive_idle_witness(
             &stand.segment.genesis.header(),
             (!tail.is_empty()).then_some(&tail),
@@ -844,6 +944,17 @@ impl SegmentLog {
             seat.log.verifier.as_ref(),
             floor,
         ).ok_or_else(invalid_entry)?;
+        if proven.as_micros() >= i64::MAX - 1 {
+            return Err(invalid_entry());
+        }
+        if let Some(min_floor) = sample.min_strict_floor
+            && proven.as_micros() <= min_floor.0
+        {
+            return Err(Anomaly::from_code(
+                crate::errors::IDLE_BEACON_SUPERSEDED,
+                "The idle Beacon no longer strictly advances the committed time floor under current policy",
+            ));
+        }
         let header = HeaderInput::Idle {
             time: rtdb_value::timestamp::Timestamp(proven.as_micros()),
             floor,
@@ -851,7 +962,9 @@ impl SegmentLog {
             tail,
         };
         let plain = PreparedPlain::new(epoch, record, Vec::new())?;
-        self.seal_plain(&stand, at, coordinates, plain, false, header).await
+        let framed = self.seal_plain(&stand, at, coordinates, plain, false, header).await?;
+        seat.witnessed.mark_unfolded_carried(at, &pending_throughs);
+        Ok(framed)
     }
 
     /// The log record carrying `record`, a writer's encoded record, under `epoch` at `lsn`, with the witnesses it folds.
@@ -871,7 +984,12 @@ impl SegmentLog {
     /// Every eligible frame carries outstanding witnesses until a carrying append commits.
     pub fn capture_frame(self: &Arc<Self>, at: Lsn, coordinates: FrameCoordinates, fold_witness: bool) -> Result<CapturedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        let witnessed = if fold_witness { seat.witnessed.unfolded(at) } else { Vec::new() };
+        let witnessed = if fold_witness {
+            seat.witnessed.unfolded(at)
+        } else {
+            seat.witnessed.uncarry(at);
+            Vec::new()
+        };
         Ok(CapturedFrame { log: Arc::clone(self), stand: seat.stand(), at, coordinates, witnessed })
     }
 
@@ -879,7 +997,11 @@ impl SegmentLog {
     pub fn prepare_plain(&self, lsn: Lsn, epoch: WriterEpoch, record: &[u8], fold_witness: bool) -> Result<PreparedPlain> {
         let witnessed = match &self.seat {
             Some(seat) if fold_witness => seat.witnessed.unfolded(lsn),
-            _ => Vec::new(),
+            Some(seat) => {
+                seat.witnessed.uncarry(lsn);
+                Vec::new()
+            }
+            None => Vec::new(),
         };
         PreparedPlain::new(epoch, record, witnessed)
     }
@@ -1090,13 +1212,14 @@ impl SegmentLog {
         let seat = self.seated_on()?;
         let mut groups = append_group_ranges(&records)?.into_iter();
         let last = records.last().ok_or(SegmentLogError::Unavailable)?.0;
+        let verifier = Arc::clone(&seat.log.verifier);
         let mut sent = Vec::new();
         let mut deferred = Vec::new();
         let mut refused = None;
         while let Some(range) = groups.next() {
             let group = &records[range.clone()];
             let at = group[0].0;
-            match seat.writer.send_group(group, kind, max_wall_us).await {
+            match seat.writer.send_group(group, kind, max_wall_us, Arc::clone(&verifier)).await {
                 Ok(pending) => sent.push((at, Lsn(at.0 + (group.len() as u64 - 1)), pending)),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
                 Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
@@ -1113,27 +1236,25 @@ impl SegmentLog {
         let holds = !deferred.is_empty();
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
         let log = seat.log.clone();
-        let quorum = Acknowledgement { seat: Arc::clone(&writer), verifier: Arc::clone(&seat.log.verifier), max_wall_us };
-        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         let outcome = async move {
-            let quorum: &dyn Acknowledges = &quorum;
             let mut landed = Landed::default();
-            let result = async {
+            let _ = async {
                 if sent.len() == 1 && !holds && refused.is_none() {
                     let (at, expected, pending) = sent.pop().expect("one sent group");
-                    landed.group(quorum, at, expected, pending.await)?;
-                    return Ok(());
+                    landed.group(at, expected, pending.await)?;
+                    return Ok::<(), ()>(());
                 }
                 let mut inflight = sent.into_iter().map(|(at, expected, pending)| delivery(at, expected, pending))
                     .collect::<FuturesOrdered<_>>();
                 if let Some(error) = refused {
-                    landed.drain(quorum, &mut inflight).await?;
-                    return Err(AppendFailure::Unknown(write_error(error)));
+                    landed.drain(&mut inflight).await?;
+                    landed.record_failure(AppendFailure::Unknown(write_error(error)));
+                    return Err(());
                 }
                 // The first deferred send already encountered Busy or Expired. Release one
                 // slot before retrying it, keeping the rest of the prefix in flight.
                 if holds && let Some((first, last, outcome)) = inflight.next().await {
-                    landed.group(quorum, first, last, outcome)?;
+                    landed.step(&mut inflight, first, last, outcome).await?;
                 }
                 for range in deferred {
                     let group = &records[range];
@@ -1143,33 +1264,38 @@ impl SegmentLog {
                     let expected = Lsn(at.0 + (group.len() as u64 - 1));
                     if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
                         loop {
-                            match writer.send_group(group, kind, max_wall_us).await {
+                            match writer.send_group(group, kind, max_wall_us, Arc::clone(&verifier)).await {
                                 Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
                                 Err(WriteError::Definite(Refusal::Busy)) => {
                                     if let Some((first, last, outcome)) = inflight.next().await {
-                                        landed.group(quorum, first, last, outcome)?;
+                                        landed.step(&mut inflight, first, last, outcome).await?;
                                     } else {
                                         writer.ready().await;
                                     }
                                     continue;
                                 }
                                 Err(error) => {
-                                    landed.drain(quorum, &mut inflight).await?;
-                                    landed.group(quorum, at, expected, Err(error))?;
+                                    landed.drain(&mut inflight).await?;
+                                    landed.record_failure(AppendFailure::of(error));
+                                    return Err(());
                                 }
                             }
                             break;
                         }
                         continue;
                     }
-                    landed.drain(quorum, &mut inflight).await?;
+                    landed.drain(&mut inflight).await?;
                     let packet = group.iter().map(|(_, record)| record.clone()).collect();
-                    landed.group(quorum, at, expected, writer.append_with_ceiling(at, packet, kind, max_wall_us).await)?;
+                    landed.group(
+                        at,
+                        expected,
+                        writer.append_with_ceiling(at, packet, kind, max_wall_us, Arc::clone(&verifier)).await,
+                    )?;
                 }
-                landed.drain(quorum, &mut inflight).await
+                landed.drain(&mut inflight).await
             }.await;
             let completed = writer.append_tick();
-            CompletedAppend { writer, log, witnessed, faulty, landed, result, completed }
+            CompletedAppend { writer, log, witnessed, landed, completed }
         };
         Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
     }
@@ -1225,7 +1351,7 @@ pub enum AppendFailure {
     /// them (after a failure nothing of which was sent, the writer's claim position rewound there).
     Definite(SegmentLogError),
     /// Some of the batch may be held, or part of it committed: only the writer's reseal settles it, at the recovered
-    /// end. An equivocation is always this.
+    /// end. An equivocation or unverified acknowledgement is always this.
     Unknown(SegmentLogError),
 }
 
@@ -1240,6 +1366,18 @@ impl AppendFailure {
         }
     }
 
+    pub fn of_verified(error: VerifiedAppendError) -> Self {
+        match error {
+            VerifiedAppendError::Write(error) => Self::of(error),
+            VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch { .. }) => {
+                Self::Unknown(SegmentLogError::Unavailable)
+            }
+            VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_) => {
+                Self::Unknown(SegmentLogError::Corrupted)
+            }
+        }
+    }
+
     pub fn into_error(self) -> SegmentLogError {
         match self {
             Self::Definite(error) | Self::Unknown(error) => error,
@@ -1247,11 +1385,34 @@ impl AppendFailure {
     }
 }
 
-type Delivery = (Lsn, Lsn, WriteResult<logkeeper_contract::Appended>);
+type Delivery = (Lsn, Lsn, std::result::Result<VerifiedAppend, VerifiedAppendError>);
 
-/// Carry the requested span through concurrent polling for ordered validation.
-async fn delivery(at: Lsn, expected: Lsn, pending: logkeeper_contract::Pending) -> Delivery {
+/// Carry the requested span through concurrent polling for ordered observation.
+async fn delivery(at: Lsn, expected: Lsn, pending: crate::seat::VerifiedPending) -> Delivery {
     (at, expected, pending.await)
+}
+
+/// Folds one cryptographically verified append group into `log`'s observed clock bounds and
+/// `witnessed`'s pending witness state, returning `(end, stamps)`.
+///
+/// Because `verified` is an unforgeable [`VerifiedAppend`], rejected, wrong-end, and unbound
+/// replies cannot reach this path.
+pub fn observe_verified_group(
+    log: &crate::DatabaseLog,
+    witnessed: &crate::WitnessedTime,
+    verified: VerifiedAppend,
+) -> (Lsn, Stamps) {
+    if let Some(bounds) = verified.stamp_clock_bounds() {
+        log.observe_clock_bounds(bounds);
+    }
+    let faulty = log.verifier.replication().clock_fault_tolerance();
+    let bounds = log.policy_floor();
+    let at = verified.at();
+    let through = verified.end();
+    let stamps = verified.into_stamps();
+    witnessed.committed(at, through);
+    witnessed.witnessed(through, stamps.clone(), faulty, bounds);
+    (through, stamps)
 }
 
 /// A completed claim still awaiting ordered observation by its owner.
@@ -1260,9 +1421,7 @@ pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
     log: crate::DatabaseLog,
     witnessed: Arc<crate::WitnessedTime>,
-    faulty: usize,
     landed: Landed,
-    result: std::result::Result<(), AppendFailure>,
     completed: rtdb_effects::Tick,
 }
 
@@ -1272,113 +1431,159 @@ impl CompletedAppend {
         self.writer.append_tick().saturating_duration_since(self.completed)
     }
 
-    /// Fold even the committed prefix of a failed batch before returning its exact error,
-    /// propagating every verified append acknowledgement's signed `ClockBounds` to the pool.
+    /// Fold only the verified committed prefix (propagating each verified group's signed `ClockBounds`
+    /// and witnesses in position order) before returning the batch's exact error or verified head.
     pub fn observe(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
-        for group in self.landed.prefix.iter().chain(self.landed.last.iter()) {
-            if let Some(bounds) = group.stamps.as_ref().and_then(Stamps::clock_bounds) {
-                self.log.observe_clock_bounds(bounds);
-            }
-        }
-        self.landed.observe(&self.witnessed, self.faulty, self.log.clock_bounds(), self.result)
+        self.landed.observe(&self.log, &self.witnessed)
     }
 }
 
-/// One group's committed range, with stamps only if they passed the quorum and chain checks.
-struct CommittedGroup {
-    at: Lsn,
-    through: Lsn,
-    stamps: Option<Stamps>,
+/// One physical group whose acknowledgement passed cryptographic verification against the exact
+/// sending segment and pre-reply expectation.
+struct VerifiedGroup {
+    verified: VerifiedAppend,
 }
 
-/// Keep the common single group inline. Only split batches need storage for a prefix.
-#[derive(Default)]
+impl VerifiedGroup {
+    fn new(verified: VerifiedAppend) -> Self { Self { verified } }
+}
+
+/// The suffix outcome following a batch's verified committed prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AppendSuffix {
+    /// Every physical group in the batch verified through its expected end.
+    Complete,
+    /// No group committed and every claimed group failed with a definite refusal.
+    DefiniteUnsent(SegmentLogError),
+    /// A group returned an unknown/rejected/wrong-end/unbound outcome, or failed after a verified prefix.
+    Uncertain(SegmentLogError),
+}
+
+impl AppendSuffix {
+    fn into_result(self) -> std::result::Result<(), AppendFailure> {
+        match self {
+            Self::Complete => Ok(()),
+            Self::DefiniteUnsent(error) => Err(AppendFailure::Definite(error)),
+            Self::Uncertain(error) => Err(AppendFailure::Unknown(error)),
+        }
+    }
+}
+
+/// Separates the verified committed prefix of a batch from any uncertain or definite-unsent suffix.
+/// Keep the common single verified group inline; only split batches allocate a prefix vector.
 struct Landed {
-    prefix: Vec<CommittedGroup>,
-    last: Option<CommittedGroup>,
+    prefix: Vec<VerifiedGroup>,
+    last: Option<VerifiedGroup>,
+    suffix: AppendSuffix,
 }
 
-/// Whether `ack` is acknowledgement evidence for one of this seat's own segments: the capability's segment or one it
-/// rolled off in place, never a predecessor writer's tail segment or another database's. Logkeeper's
-/// [`Appended::verify`](logkeeper_contract::Appended::verify) binds it to that segment's genesis (database, writer
-/// tenure, distinct members), its exact chain at `end` and above it, at least a quorum, and the ceiling.
-/// Check every physical group, including those sent under a row-deadline reservation.
-pub fn acknowledged(
-    stand: &crate::seat::Stand, verifier: &dyn logkeeper_contract::IdentityVerifier,
-    ack: &logkeeper_contract::Appended, max_wall_us: Option<i64>,
-) -> bool {
-    let id = ack.stamps.segment;
-    stand.owns_segment(id)
-        && std::iter::once(&stand.segment).chain(&stand.tail).find(|segment| segment.id == id)
-            .is_some_and(|segment| ack.verify(&segment.genesis.header(), verifier, max_wall_us))
-}
-
-/// The acknowledgement check of one seat's sent groups, carried into its completion.
-pub(crate) trait Acknowledges: Sync {
-    fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool;
-}
-
-struct Acknowledgement {
-    seat: Arc<crate::seat::Seat>,
-    verifier: Arc<dyn logkeeper_contract::IdentityVerifier>,
-    max_wall_us: Option<i64>,
-}
-
-impl Acknowledges for Acknowledgement {
-    fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool {
-        acknowledged(&self.seat.stand(), self.verifier.as_ref(), ack, self.max_wall_us)
+impl Default for Landed {
+    fn default() -> Self {
+        Self { prefix: Vec::new(), last: None, suffix: AppendSuffix::Complete }
     }
 }
 
 impl Landed {
+    fn has_verified_prefix(&self) -> bool { self.last.is_some() }
+
+    fn record_failure(&mut self, failure: AppendFailure) {
+        if !matches!(self.suffix, AppendSuffix::Complete) {
+            return;
+        }
+        self.suffix = match failure {
+            AppendFailure::Definite(error) if !self.has_verified_prefix() => AppendSuffix::DefiniteUnsent(error),
+            AppendFailure::Definite(error) | AppendFailure::Unknown(error) => AppendSuffix::Uncertain(error),
+        };
+    }
+
+    async fn step(
+        &mut self,
+        inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
+        at: Lsn,
+        expected: Lsn,
+        outcome: std::result::Result<VerifiedAppend, VerifiedAppendError>,
+    ) -> std::result::Result<(), ()> {
+        if self.group(at, expected, outcome).is_ok() {
+            return Ok(());
+        }
+        // If nothing committed and the first group failed definitely, drain trailing in-flight
+        // groups to confirm they also failed definitely rather than dropping them unsettled.
+        if matches!(self.suffix, AppendSuffix::DefiniteUnsent(_)) {
+            while let Some((_, _, trailing)) = inflight.next().await {
+                match trailing {
+                    Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Equivocated { held, sent }))) => {
+                        self.suffix = AppendSuffix::Uncertain(SegmentLogError::Equivocated {
+                            held: held.map(|held| *held),
+                            sent: *sent,
+                        });
+                        break;
+                    }
+                    Err(VerifiedAppendError::Write(WriteError::Definite(_))) => {}
+                    Err(error) => {
+                        self.suffix = AppendSuffix::Uncertain(AppendFailure::of_verified(error).into_error());
+                        break;
+                    }
+                    Ok(_) => {
+                        self.suffix = AppendSuffix::Uncertain(SegmentLogError::Corrupted);
+                        break;
+                    }
+                }
+            }
+        }
+        Err(())
+    }
+
     async fn drain(
-        &mut self, quorum: &dyn Acknowledges, inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
-    ) -> std::result::Result<(), AppendFailure> {
+        &mut self,
+        inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
+    ) -> std::result::Result<(), ()> {
         while let Some((first, last, outcome)) = inflight.next().await {
-            self.group(quorum, first, last, outcome)?;
+            self.step(inflight, first, last, outcome).await?;
         }
         Ok(())
     }
 
-    /// Only a refusal before any committed group can leave the entire claim definitely absent.
+    /// Only a verified group matching `[at, expected]` enters the verified prefix.
+    /// Rejected, wrong-end, unbound, and failed groups record the suffix outcome without mutating the prefix.
     fn group(
-        &mut self, quorum: &dyn Acknowledges, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
-    ) -> std::result::Result<(), AppendFailure> {
-        let appended = match outcome {
-            Ok(appended) => appended,
-            Err(error) if self.last.is_none() => return Err(AppendFailure::of(error)),
-            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),
+        &mut self,
+        at: Lsn,
+        expected: Lsn,
+        outcome: std::result::Result<VerifiedAppend, VerifiedAppendError>,
+    ) -> std::result::Result<(), ()> {
+        let verified = match outcome {
+            Ok(verified) => verified,
+            Err(error) => {
+                self.record_failure(AppendFailure::of_verified(error));
+                return Err(());
+            }
         };
-        let through = appended.end;
+        if verified.end() != expected {
+            self.record_failure(AppendFailure::Unknown(SegmentLogError::Unavailable));
+            return Err(());
+        }
+        if verified.at() != at {
+            self.record_failure(AppendFailure::Unknown(SegmentLogError::Corrupted));
+            return Err(());
+        }
         if let Some(previous) = self.last.take() {
             self.prefix.push(previous);
         }
-        if !quorum.acknowledges(&appended) {
-            self.last = Some(CommittedGroup { at, through, stamps: None });
-            return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
-        }
-        self.last = Some(CommittedGroup { at, through, stamps: Some(appended.stamps) });
-        if appended.end != expected {
-            return Err(AppendFailure::Unknown(SegmentLogError::Unavailable));
-        }
+        self.last = Some(VerifiedGroup::new(verified));
         Ok(())
     }
 
     fn observe(
         self,
+        log: &crate::DatabaseLog,
         time: &crate::WitnessedTime,
-        faulty: usize,
-        bounds: logkeeper_contract::ClockBounds,
-        result: std::result::Result<(), AppendFailure>,
     ) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
-        let head = self.last.as_ref().map(|last| (last.through, last.stamps.clone()));
-        for CommittedGroup { at, through, stamps } in self.prefix.into_iter().chain(self.last) {
-            time.committed(at, through);
-            if let Some(stamps) = stamps {
-                time.witnessed(through, stamps, faulty, bounds);
-            }
+        let mut head = None;
+        for group in self.prefix.into_iter().chain(self.last) {
+            let (through, stamps) = observe_verified_group(log, time, group.verified);
+            head = Some((through, Some(stamps)));
         }
-        result?;
+        self.suffix.into_result()?;
         head.ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))
     }
 }
@@ -1799,49 +2004,132 @@ mod tests {
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }
 
-    /// The structural part of [`logkeeper_contract::Appended::verify`] for unsigned test stamps: a quorum of distinct
-    /// keepers at or above `end`, the exact chain at `end`, and the ceiling. Signatures, membership and links are
-    /// Logkeeper's `tests/log/witness.rs` regression.
-    struct Shape {
-        quorum: usize,
-        max_wall_us: Option<i64>,
+    struct VerifiedFixture {
+        signer: logkeeper_contract::Signer,
+        segment: SegmentRef,
+        identities: Arc<logkeeper_testkit::TestIdentities>,
+        log: crate::DatabaseLog,
     }
 
-    impl Shape {
-        const QUORUM: Self = Self { quorum: 2, max_wall_us: None };
-    }
+    impl VerifiedFixture {
+        fn new() -> Self {
+            use logkeeper_contract::{CellId, IdentityVerifier, NoRoots, NodeId, Scope};
+            use logkeeper_testkit::{MemoryLog, TestIdentities};
 
-    impl Acknowledges for Shape {
-        fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool {
-            let stamps = &ack.stamps;
-            !stamps.stamps.is_empty() && stamps.keepers() == stamps.stamps.len() && stamps.keepers() >= self.quorum
-                && stamps.stamps.iter().all(|stamp| stamp.accepted > ack.end || stamp.accepted == ack.end && stamp.chain == ack.chain)
-                && self.max_wall_us.is_none_or(|ceiling| stamps.stamps.iter().all(|stamp| stamp.at_us <= ceiling))
+            let signer = logkeeper_contract::Signer::from_seed(&[1; 32]);
+            let segment = SegmentRef::new(crate::seal_pack::tests::test_genesis(&signer, Lsn(1)));
+            let identities = Arc::new(TestIdentities::new());
+            let world = MemoryLog::world(std::time::Duration::from_millis(100));
+            let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+            let handle = Arc::new(MemoryLog::handle(
+                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            ));
+            let verifier: Arc<dyn IdentityVerifier> = identities.clone();
+            let log = crate::DatabaseLog::over(
+                handle,
+                world.lock().unwrap().segment_keys(),
+                verifier,
+                crate::CellLimits::TEST_DEFAULT,
+                &scope,
+                Uuid::from_u128(7),
+            );
+            Self { signer, segment, identities, log }
+        }
+
+        fn records(at: Lsn, last: Lsn) -> Vec<KeeperRecord> {
+            (at.0..=last.0)
+                .map(|position| {
+                    let tag = (position & 0xff) as u8;
+                    KeeperRecord::plain(Bytes::from(vec![tag]), [tag; 32])
+                })
+                .collect()
+        }
+
+        fn build_appended(
+            &self,
+            at: Lsn,
+            last: Lsn,
+            times: &[i64],
+            bounds: logkeeper_contract::ClockBounds,
+        ) -> (Vec<KeeperRecord>, logkeeper_contract::Appended) {
+            use logkeeper_contract::{Appended, PositionState, SignedPosition, ZERO_NONCE, chain_base, plain_root};
+
+            let records = Self::records(at, last);
+            let root = plain_root(at, records.iter().map(|record| record.plain_commit)).unwrap();
+            let previous = if at == self.segment.genesis.base {
+                chain_base(self.segment.id)
+            } else {
+                [(at.0.saturating_sub(1) & 0xff) as u8; 32]
+            };
+            let chain = [(last.0 & 0xff) as u8; 32];
+            let seal = BatchSeal::sign_batch(
+                &self.signer,
+                self.segment.id,
+                last,
+                Lsn(at.0 - 1),
+                previous,
+                chain,
+                root,
+                last,
+            );
+            let stamps = Stamps {
+                segment: self.segment.id,
+                nonce: Some(ZERO_NONCE),
+                stamps: self.segment.genesis.members.iter().zip(times.iter().copied()).map(|(member, at_us)| {
+                    SignedPosition::sign(
+                        &self.identities.issue(member.keeper, member.zone.clone()),
+                        self.segment.id,
+                        PositionState::Open,
+                        last,
+                        chain,
+                        at_us,
+                        bounds,
+                        ZERO_NONCE,
+                    ).unwrap()
+                }).collect(),
+            };
+            (records, Appended::Committed { seal, stamps, links: Vec::new() })
+        }
+
+        fn verify(
+            &self,
+            at: Lsn,
+            last: Lsn,
+            times: &[i64],
+            bounds: logkeeper_contract::ClockBounds,
+            max_wall_us: Option<i64>,
+        ) -> std::result::Result<VerifiedAppend, VerifiedAppendError> {
+            let (records, appended) = self.build_appended(at, last, times, bounds);
+            let expected = logkeeper_contract::AppendExpectation::for_records(
+                self.segment.id, at, &records, max_wall_us,
+            ).unwrap();
+            appended.verify(&self.segment, &expected, &*self.identities)
+                .map_err(VerifiedAppendError::InvalidAck)
         }
     }
 
     #[tokio::test]
     async fn split_append_polls_past_a_held_reply_but_folds_only_in_order() {
-        use logkeeper_contract::{Appended, Pending};
-
+        let fixture = VerifiedFixture::new();
         let (release, held) = tokio::sync::oneshot::channel();
         let (started, mut later) = tokio::sync::oneshot::channel();
-        let appended = |end| Appended { end, chain: [7; 32], stamps: crate::signed_time::test_stamps(end, 10, 20), links: Vec::new() };
-        let first = Pending::new(Lsn(1), Lsn(2), Box::pin(async move {
+        let first_verified = fixture.verify(Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let second_verified = fixture.verify(Lsn(3), Lsn(3), &[30, 40], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let first = async move {
             held.await.unwrap();
-            Ok(appended(Lsn(2)))
-        }));
-        let second = Pending::new(Lsn(3), Lsn(3), Box::pin(async move {
+            (Lsn(1), Lsn(2), first_verified)
+        };
+        let second = async move {
             started.send(()).unwrap();
-            Ok(appended(Lsn(3)))
-        }));
-        let mut inflight = FuturesOrdered::new();
-        inflight.push_back(delivery(Lsn(1), Lsn(2), first));
-        inflight.push_back(delivery(Lsn(3), Lsn(3), second));
+            (Lsn(3), Lsn(3), second_verified)
+        };
+        let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
+        inflight.push_back(Box::pin(first));
+        inflight.push_back(Box::pin(second));
         let time = crate::WitnessedTime::new();
         let mut landed = Landed::default();
         {
-            let drain = landed.drain(&Shape::QUORUM, &mut inflight);
+            let drain = landed.drain(&mut inflight);
             futures::pin_mut!(drain);
             assert!(futures::poll!(&mut drain).is_pending());
             assert_eq!(later.try_recv(), Ok(()));
@@ -1850,60 +2138,256 @@ mod tests {
             drain.await.unwrap();
         }
         assert_eq!(time.latest(), None);
-        assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, Ok(())).unwrap().0, Lsn(3));
+        assert_eq!(landed.observe(&fixture.log, &time).unwrap().0, Lsn(3));
         assert_eq!(time.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
     }
 
     #[tokio::test]
-    async fn split_append_rejects_a_short_quorum_after_a_committed_prefix() {
-        use logkeeper_contract::{Appended, Pending};
-
-        let mut inflight = FuturesOrdered::new();
-        for end in [Lsn(1), Lsn(2)] {
-            let mut stamps = crate::signed_time::test_stamps(end, 10, 20);
-            if end == Lsn(2) { stamps.stamps.truncate(1); }
-            let pending = Pending::new(end, end, Box::pin(async move { Ok(Appended { end, chain: [7; 32], stamps, links: Vec::new() }) }));
-            inflight.push_back(delivery(end, end, pending));
-        }
+    async fn split_append_rejects_short_quorum_after_prefix_preserving_carried_witness_and_bounds() {
+        let fixture = VerifiedFixture::new();
+        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
         let time = crate::WitnessedTime::new();
+        // Pre-existing pending witness W0 carried by the second physical group (Lsn(6)).
+        let w0 = fixture.verify(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+        observe_verified_group(&fixture.log, &time, w0);
+        assert_eq!(time.unfolded(Lsn(6)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4)]);
+
+        let first = fixture.verify(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let second = fixture.verify(Lsn(6), Lsn(6), &[3_000_000], wide, None);
+        assert!(matches!(second, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InsufficientQuorum { .. }))));
+
+        let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
+        inflight.push_back(Box::pin(std::future::ready((Lsn(5), Lsn(5), first))));
+        inflight.push_back(Box::pin(std::future::ready((Lsn(6), Lsn(6), second))));
         let mut landed = Landed::default();
-        let result = landed.drain(&Shape::QUORUM, &mut inflight).await;
-        assert_eq!(time.latest(), None);
-        assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, result),
-            Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
-        assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+        assert!(landed.drain(&mut inflight).await.is_err());
+        assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+        // Only group 1 (Lsn(5)) folded; W0 (Lsn(4), carried by rejected group 2) is preserved; wide bounds ignored.
+        assert_eq!(time.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4), Lsn(5)]);
+        assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+    }
+
+    #[tokio::test]
+    async fn three_group_split_stops_at_failed_middle_group_without_folding_later_group() {
+        let fixture = VerifiedFixture::new();
+        let time = crate::WitnessedTime::new();
+        let first = fixture.verify(Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let second = fixture.verify(Lsn(2), Lsn(2), &[30], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let third = fixture.verify(Lsn(3), Lsn(3), &[40, 50], logkeeper_contract::ClockBounds::DEFAULT, None);
+
+        let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
+        inflight.push_back(Box::pin(std::future::ready((Lsn(1), Lsn(1), first))));
+        inflight.push_back(Box::pin(std::future::ready((Lsn(2), Lsn(2), second))));
+        inflight.push_back(Box::pin(std::future::ready((Lsn(3), Lsn(3), third))));
+        let mut landed = Landed::default();
+        assert!(landed.drain(&mut inflight).await.is_err());
+        assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+        assert_eq!(time.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 
     #[test]
-    fn an_empty_or_over_ceiling_quorum_never_acknowledges() {
-        for empty in [true, false] {
+    fn wrong_end_with_valid_signed_stamps_and_wider_bounds_mutates_no_evidence() {
+        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
+        for (actual_at, actual_end) in [(Lsn(6), Lsn(7)), (Lsn(5), Lsn(5))] {
+            let fixture = VerifiedFixture::new();
+            let time = crate::WitnessedTime::new();
+            let w0 = fixture.verify(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+            observe_verified_group(&fixture.log, &time, w0);
+            assert_eq!(time.unfolded(Lsn(6)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4)]);
+
+            let first = fixture.verify(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_contract::ClockBounds::DEFAULT, None);
+            let expected_records = VerifiedFixture::records(Lsn(6), Lsn(6));
+            let expected_for_6 = logkeeper_contract::AppendExpectation::for_records(
+                fixture.segment.id, Lsn(6), &expected_records, None,
+            ).unwrap();
+            let (_, wrong_end_ack) = fixture.build_appended(actual_at, actual_end, &[3_000_000, 3_000_010], wide);
+            let second = wrong_end_ack.verify(&fixture.segment, &expected_for_6, &*fixture.identities)
+                .map_err(VerifiedAppendError::InvalidAck);
+            assert_eq!(
+                second,
+                Err(VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch {
+                    expected: Lsn(6),
+                    actual: actual_end,
+                })),
+            );
+
+            let mut landed = Landed::default();
+            landed.group(Lsn(5), Lsn(5), first).unwrap();
+            assert!(landed.group(Lsn(6), Lsn(6), second).is_err());
+            assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Unavailable)));
+            assert_eq!(time.unfolded(Lsn(8)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4), Lsn(5)]);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+        }
+    }
+
+    #[test]
+    fn an_empty_over_ceiling_or_unbound_reply_never_acknowledges() {
+        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
+        let fixture = VerifiedFixture::new();
+        // 1. Empty stamps
+        {
             let time = crate::WitnessedTime::new();
             let mut landed = Landed::default();
-            let mut stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
-            if empty { stamps.stamps.clear(); }
-            let ack = logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() };
-            let result = landed.group(&Shape { max_wall_us: Some(19), ..Shape::QUORUM }, Lsn(1), Lsn(1), Ok(ack));
-            assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, result), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+            let outcome = fixture.verify(Lsn(1), Lsn(1), &[], wide, None);
+            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(time.latest(), None);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+        }
+        // 2. Over ceiling (stamp at 20 exceeds ceiling 19)
+        {
+            let time = crate::WitnessedTime::new();
+            let mut landed = Landed::default();
+            let outcome = fixture.verify(Lsn(1), Lsn(1), &[10, 20], wide, Some(19));
+            assert!(matches!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::CeilingExceeded { ceiling: 19, actual: 20 }))));
+            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+            assert_eq!(time.latest(), None);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+        }
+        // 3. Unbound writer genesis
+        {
+            let time = crate::WitnessedTime::new();
+            let mut landed = Landed::default();
+            let mut unbound_genesis = fixture.segment.genesis.clone();
+            unbound_genesis.writer_binding = logkeeper_testkit::unbound_writer();
+            let unbound_segment = SegmentRef::new(unbound_genesis);
+            let (records, ack) = fixture.build_appended(Lsn(1), Lsn(1), &[10, 20], wide);
+            let expected = logkeeper_contract::AppendExpectation::for_records(unbound_segment.id, Lsn(1), &records, None).unwrap();
+            let outcome = ack.verify(&unbound_segment, &expected, &*fixture.identities)
+                .map_err(VerifiedAppendError::InvalidAck);
+            assert_eq!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InvalidWriterBinding)));
+            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert_eq!(landed.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+            assert_eq!(time.latest(), None);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
         }
     }
 
     #[test]
     fn a_definite_refusal_after_a_committed_group_is_unknown_for_the_batch() {
+        let fixture = VerifiedFixture::new();
         let time = crate::WitnessedTime::new();
-        let refusal = || Err(WriteError::Definite(Refusal::Full));
+        let refusal = || Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full)));
         let mut empty = Landed::default();
-        let failed = empty.group(&Shape::QUORUM, Lsn(1), Lsn(1), refusal());
-        assert_eq!(empty.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, failed), Err(AppendFailure::Definite(SegmentLogError::Full)));
+        assert!(empty.group(Lsn(1), Lsn(1), refusal()).is_err());
+        assert_eq!(empty.observe(&fixture.log, &time), Err(AppendFailure::Definite(SegmentLogError::Full)));
         assert_eq!(time.latest(), None);
 
         let mut split = Landed::default();
-        let stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
-        split.group(&Shape::QUORUM, Lsn(1), Lsn(1), Ok(logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() })).unwrap();
-        let failed = split.group(&Shape::QUORUM, Lsn(2), Lsn(2), refusal());
+        let first = fixture.verify(Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
+        split.group(Lsn(1), Lsn(1), first).unwrap();
+        assert!(split.group(Lsn(2), Lsn(2), refusal()).is_err());
         assert_eq!(time.latest(), None);
-        assert_eq!(split.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, failed), Err(AppendFailure::Unknown(SegmentLogError::Full)));
+        assert_eq!(split.observe(&fixture.log, &time), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+    }
+
+    #[tokio::test]
+    async fn delayed_verified_completion_on_rolled_predecessor_observes_cleanly_after_in_place_roll() {
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+
+        let world = MemoryLog::world(std::time::Duration::from_millis(100));
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(7) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { writer, .. } = handle.seal(
+            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot writer") };
+        let scope = Scope { cell, pool };
+        let database = Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                .database(database)
+        };
+        let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
+        let witnessed = Arc::new(crate::WitnessedTime::new());
+        let s1 = seat_writer.segment();
+        let segment_log = SegmentLog::new(database).seated(SeatedLog {
+            log, writer: Arc::clone(&seat_writer), epoch: WriterEpoch(1), witnessed: Arc::clone(&witnessed),
+        });
+        let Claim::Sent(pending) = segment_log.send(
+            vec![(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))],
+            AppendKind::Other,
+        ).await.unwrap() else { panic!("expected idle seat") };
+        // Complete verifies the reply against S1 and releases `held`, allowing an in-place roll S1 -> S2
+        // before the ordered owner observes the completion.
+        let completed = pending.complete().await;
+        seat_writer.roll(s1.id, None).await.unwrap();
+        assert_ne!(seat_writer.segment().id, s1.id);
+        let (through, stamps) = completed.observe().unwrap();
+        assert_eq!(through, s1.genesis.base);
+        assert!(stamps.is_some());
+        assert_eq!(witnessed.unfolded(Lsn(s1.genesis.base.0 + 1)).iter().map(|w| w.through).collect::<Vec<_>>(), [s1.genesis.base]);
+    }
+
+    #[tokio::test]
+    async fn folded_witness_through_in_collects_framed_witnesses_and_all_idle_rounds() {
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
+
+        let world = MemoryLog::world(std::time::Duration::from_millis(100));
+        world.lock().unwrap().set_time(100_000_000);
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(9) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { head, writer } = handle.seal(
+            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot writer") };
+        let scope = Scope { cell, pool };
+        let database = Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                .database(database)
+        };
+        let epoch = WriterEpoch(head.version.0);
+        let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
+        let segment_log = SegmentLog::new(database)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(SeatedLog {
+                log, writer: seat_writer, epoch, witnessed: Arc::default(),
+            });
+
+        // Entry 1 produces an unfolded pending witness at Lsn(1).
+        let f1 = segment_log.frame(
+            Lsn(1), FrameCoordinates::default(), epoch, b"first", true, false,
+            HeaderInput::Continuing { time: ContinuingTime::Untimed },
+        ).await.unwrap();
+        segment_log.append(vec![(Lsn(1), f1.record)]).await.unwrap();
+
+        // Entry 2 folds Lsn(1) into ordinary `framed.witnessed` and leaves Lsn(2) pending.
+        let f2 = segment_log.frame(
+            Lsn(2), FrameCoordinates::default(), epoch, b"second", true, false,
+            HeaderInput::Continuing { time: ContinuingTime::Untimed },
+        ).await.unwrap();
+        segment_log.append(vec![(Lsn(2), f2.record)]).await.unwrap();
+
+        // Entry 3 is an idle Beacon carrying BOTH earlier pending witness Lsn(2) and fresh round Lsn(3) in `header.idle_rounds()`.
+        world.lock().unwrap().set_time(110_000_000);
+        let sample = segment_log.sample_idle_time().await.unwrap();
+        let beacon = segment_log.frame_idle_beacon(
+            Lsn(3), FrameCoordinates::default(), epoch, b"beacon", sample,
+        ).await.unwrap();
+        segment_log.append(vec![(Lsn(3), beacon.record)]).await.unwrap();
+
+        assert_eq!(
+            segment_log.folded_witness_through_in(Lsn(2)..=Lsn(2)).await.unwrap(),
+            std::collections::BTreeSet::from([Lsn(1)]),
+        );
+        assert_eq!(
+            segment_log.folded_witness_through_in(Lsn(3)..=Lsn(3)).await.unwrap(),
+            std::collections::BTreeSet::from([Lsn(2), Lsn(3)]),
+        );
+        assert_eq!(
+            segment_log.folded_witness_through_in(Lsn(1)..=Lsn(3)).await.unwrap(),
+            std::collections::BTreeSet::from([Lsn(1), Lsn(2), Lsn(3)]),
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -2467,8 +2951,9 @@ mod tests {
         log.append(vec![(Lsn(1), framed.record)]).await.unwrap();
 
         // 2. Changed observed maxima (observed rises to 5s, then keepers return to 1.5s):
-        //    reopening Lsn(1) still verifies at its recorded 3s floor, while Lsn(2) stays
-        //    conservative at the observed 5s floor and agrees with offline verification.
+        //    reopening Lsn(1) still verifies at its recorded 3s floor; fleet clock_bounds() retains 5s
+        //    for lease/rate margins without latching policy_floor() above 3s, while explicit
+        //    widen_policy_floor(5s) raises the skew floor to 5s and agrees with offline verification.
         let signed_5s = ClockBounds::new(500_000, 5_000_000, 500).unwrap();
         let t2 = 120_000_000_i64;
         {
@@ -2479,6 +2964,7 @@ mod tests {
         let sample_5s = log.sample_idle_time().await.unwrap();
         assert_eq!(sample_5s.lower(), Timestamp(t2 - 5_000_000));
         assert_eq!(db_log.clock_bounds().max_ahead_us, 5_000_000);
+        assert_eq!(db_log.policy_floor(), configured_3s);
         let page1 = log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!(page1.records.len(), 1);
         let unframed1 = unframe(&page1.records[0].1).unwrap();
@@ -2491,6 +2977,14 @@ mod tests {
             w.set_time(t3);
             w.set_clock_bounds(ClockBounds::DEFAULT);
         }
+        // Without explicit policy widening, rolling keepers back to 1.5s leaves policy_floor at 3s
+        // (zero permanent process-local 5s skew latch) while fleet clock_bounds stays at 5s.
+        let sample_unlatched = log.sample_idle_time().await.unwrap();
+        assert_eq!(sample_unlatched.policy_floor(), configured_3s);
+        assert_eq!(sample_unlatched.lower(), Timestamp(t3 - 3_000_000));
+        assert_eq!(db_log.clock_bounds().max_ahead_us, 5_000_000);
+        // Explicitly widening policy_floor to 5s applies 5s monotonically to subsequent rounds.
+        assert_eq!(db_log.widen_policy_floor(signed_5s), signed_5s);
         let sample_after_obs = log.sample_idle_time().await.unwrap();
         assert_eq!(sample_after_obs.lower(), Timestamp(t3 - 5_000_000));
         let framed2 = log
@@ -2671,5 +3165,342 @@ mod tests {
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));
         let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.unwrap_err();
         assert_eq!(trimmed.code, crate::errors::HISTORY_WINDOW);
+    }
+
+    #[tokio::test]
+    async fn idle_beacon_c05_9_mixed_fleet_in_flight_widening_and_pending_intervals() {
+        use logkeeper_contract::{CellId, ClockBounds, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::{FaultLog, MemoryLog};
+        use rtdb_value::timestamp::Timestamp;
+        use std::time::Duration;
+
+        let db = Uuid::from_u128(905);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|p| p.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let tight = ClockBounds::DEFAULT; // behind 500ms, ahead 1.5s, 500ppm
+        let wide_10s = ClockBounds::new(500_000, 10_000_000, 500).unwrap();
+        let tight_500ms = ClockBounds::new(500_000, 500_000, 500).unwrap();
+        let wide_30s = ClockBounds::new(500_000, 30_000_000, 500).unwrap();
+
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let db_log = crate::PoolLog::over(
+            Arc::new(FaultLog::new(inner)),
+            world.lock().unwrap().segment_keys(),
+            verifier.clone(),
+            crate::CellLimits::TEST_DEFAULT.with_clock_bounds(tight),
+            scope.clone(),
+        )
+        .database(db);
+        let cold = db_log
+            .heads
+            .birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")))
+            .await
+            .unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = db_log
+            .heads
+            .seal(logkeeper_contract::SealEnvelope::new(
+                &db_log.db,
+                cold.version,
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        let s1 = first.value.segment().unwrap();
+        let members = s1.genesis.header().members;
+        let epoch = crate::WriterEpoch(first.version.0);
+        let seat1 = SeatedLog {
+            log: db_log.clone(),
+            writer: Arc::new(crate::seat::Seat::new(w1, Vec::new(), std::time::Instant::now)),
+            epoch,
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let log = SegmentLog::new(db)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(seat1.clone());
+
+        // 1. C05-9 mixed fleet: configured 1.5s, k0/k1 signed (21.5s, 1.5s), k2 signed (30.0s, 10.0s).
+        //    Sampling updates fleet clock_bounds() to 10.0s WITHOUT smearing 10.0s onto policy_floor()
+        //    (F12-08), so sampled, projected, sealed, and offline-verified bounds ALL agree on 20.0s
+        //    (never sampling 20.0s and sealing 11.5s).
+        {
+            let mut w = world.lock().unwrap();
+            w.silence([1; 32]);
+            w.silence([2; 32]);
+            w.silence([3; 32]);
+            w.silence([4; 32]);
+            w.set_time(21_500_000);
+            w.set_clock_bounds(tight);
+            w.set_keeper_clock_bounds(members[2].keeper, wide_10s);
+            w.skew(members[2].keeper, 8_500_000);
+        }
+        let sample = log.sample_idle_time().await.unwrap();
+        assert_eq!(db_log.configured_clock_bounds(), tight);
+        assert_eq!(db_log.policy_floor(), tight);
+        assert_eq!(db_log.fleet_clock_bounds(), wide_10s);
+        assert_eq!(db_log.clock_bounds(), wide_10s);
+        assert_eq!(sample.policy_floor(), tight);
+        assert_eq!(sample.signed_bounds(), wide_10s);
+        assert_eq!(sample.effective_bounds(), wide_10s);
+        assert_eq!(sample.lower(), Timestamp(20_000_000));
+        assert_eq!(sample.upper(), Timestamp(22_000_000));
+        let proj = log.project_idle_beacon(&sample).unwrap();
+        assert_eq!(proj.policy_floor, tight);
+        assert_eq!(proj.lower, Timestamp(20_000_000));
+        assert_eq!(proj.upper, Timestamp(22_000_000));
+
+        let framed1 = log
+            .frame_idle_beacon(Lsn(1), FrameCoordinates::default(), epoch, b"c05-9", sample)
+            .await
+            .unwrap();
+        let stored1 = commitment::StoredFrame::decode(&framed1.record.bytes).unwrap();
+        assert_eq!(stored1.opening.header.idle_witness(), Some(Timestamp(20_000_000)));
+        assert_eq!(stored1.opening.header.idle_floor(), Some(tight));
+        assert_eq!(
+            stored1.opening.header.checked_idle_witness(&s1.genesis.header(), Lsn(1), verifier.as_ref()),
+            Some(Timestamp(20_000_000)),
+        );
+        assert_eq!(framed1.witnessed[0].durable_fact().widened_under(), wide_10s);
+        log.append(vec![(Lsn(1), framed1.record)]).await.unwrap();
+
+        // 2. Keepers return to tight 1.5s: fleet clock_bounds() retains 10.0s for lease/rate waits
+        //    while policy_floor() remains 1.5s (zero permanent 8.5s process-local skew latch).
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(40_000_000);
+            w.set_clock_bounds(tight);
+            w.set_keeper_clock_bounds(members[2].keeper, tight);
+            w.skew(members[2].keeper, 0);
+        }
+        let sample_ret = log.sample_idle_time().await.unwrap();
+        assert_eq!(sample_ret.signed_bounds(), tight);
+        assert_eq!(sample_ret.policy_floor(), tight);
+        assert_eq!(sample_ret.effective_bounds(), tight);
+        assert_eq!(db_log.clock_bounds(), wide_10s);
+        assert_eq!(sample_ret.lower(), Timestamp(38_500_000));
+        let framed2 = log
+            .frame_idle_beacon(Lsn(2), FrameCoordinates::default(), epoch, b"return-tight", sample_ret)
+            .await
+            .unwrap();
+        let stored2 = commitment::StoredFrame::decode(&framed2.record.bytes).unwrap();
+        assert_eq!(stored2.opening.header.idle_witness(), Some(Timestamp(38_500_000)));
+        assert_eq!(stored2.opening.header.idle_floor(), Some(tight));
+        log.append(vec![(Lsn(2), framed2.record)]).await.unwrap();
+
+        // 3. Pending earlier append interval at 70s dominates a slower fresh round at 65s
+        //    under the active 1.5s policy floor, and project_idle_beacon matches sealing.
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(70_000_000);
+        }
+        let plain3 = log
+            .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Untimed)
+            .await
+            .unwrap();
+        log.append(vec![(Lsn(3), plain3.record)]).await.unwrap();
+        assert_eq!(seat1.witnessed.peek_unfolded_rounds().len(), 1);
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(65_000_000);
+        }
+        let fresh_slower = log.sample_idle_time().await.unwrap();
+        assert_eq!(fresh_slower.lower(), Timestamp(63_500_000));
+        let proj_pending = log.project_idle_beacon(&fresh_slower).unwrap();
+        assert_eq!(proj_pending.lower, Timestamp(68_500_000));
+        assert_eq!(seat1.witnessed.peek_unfolded_rounds().len(), 1);
+        let framed4 = log
+            .frame_idle_beacon(Lsn(4), FrameCoordinates::default(), epoch, b"beacon-pending", fresh_slower)
+            .await
+            .unwrap();
+        let stored4 = commitment::StoredFrame::decode(&framed4.record.bytes).unwrap();
+        assert_eq!(stored4.opening.header.idle_witness(), Some(Timestamp(68_500_000)));
+        assert_eq!(
+            stored4.opening.header.checked_idle_witness(&s1.genesis.header(), Lsn(4), verifier.as_ref()),
+            Some(Timestamp(68_500_000)),
+        );
+        log.append(vec![(Lsn(4), framed4.record)]).await.unwrap();
+
+        // 4. During-flight policy floor widening (C12-08) on a fresh tight handle:
+        //    both regressive pre-append refusal (IDLE_BEACON_SUPERSEDED) and advancing strengthened seal.
+        let inner2 = MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let db_log2 = crate::PoolLog::over(
+            Arc::new(FaultLog::new(inner2)),
+            world.lock().unwrap().segment_keys(),
+            verifier.clone(),
+            crate::CellLimits::TEST_DEFAULT.with_clock_bounds(tight),
+            scope.clone(),
+        )
+        .database(db);
+        let Sealed::Hot { head: second, writer: w2 } = db_log2
+            .heads
+            .seal(logkeeper_contract::SealEnvelope::new(
+                &db_log2.db,
+                first.version,
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        let s2 = second.value.segment().unwrap();
+        let epoch2 = crate::WriterEpoch(second.version.0);
+        let seat2 = SeatedLog {
+            log: db_log2.clone(),
+            writer: Arc::new(crate::seat::Seat::new(w2, vec![s1.clone()], std::time::Instant::now)),
+            epoch: epoch2,
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let log2 = SegmentLog::new(db)
+            .with_record_protection(Arc::new(PassthroughProtection))
+            .seated(seat2.clone());
+        {
+            let mut w = world.lock().unwrap();
+            w.set_time(50_000_000);
+        }
+        let in_flight_reg = log2.sample_idle_time().await.unwrap();
+        let in_flight_adv = log2.sample_idle_time().await.unwrap();
+        assert_eq!(in_flight_reg.policy_floor(), tight);
+        assert_eq!(in_flight_reg.lower(), Timestamp(48_500_000));
+        assert_eq!(in_flight_adv.policy_floor(), tight);
+        assert_eq!(in_flight_adv.lower(), Timestamp(48_500_000));
+        // Required policy floor widens to 10s while BOTH samples are in flight.
+        assert_eq!(db_log2.widen_policy_floor(wide_10s), wide_10s);
+        let widened_proj = log2.project_idle_beacon(&in_flight_reg).unwrap();
+        assert_eq!(widened_proj.policy_floor, wide_10s);
+        assert_eq!(widened_proj.lower, Timestamp(40_000_000));
+        // Regressive against min_strict_floor 42s -> fails closed pre-append with IDLE_BEACON_SUPERSEDED.
+        let superseded = log2
+            .frame_idle_beacon(
+                s2.genesis.base,
+                FrameCoordinates::default(),
+                epoch2,
+                b"superseded",
+                in_flight_reg.with_min_strict_floor(Timestamp(42_000_000)),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(superseded.code, crate::errors::IDLE_BEACON_SUPERSEDED);
+        // Advancing past min_strict_floor 35s seals under strengthened 10s floor (never shrinking to 1.5s).
+        let framed5 = log2
+            .frame_idle_beacon(
+                s2.genesis.base,
+                FrameCoordinates::default(),
+                epoch2,
+                b"strengthened",
+                in_flight_adv.with_min_strict_floor(Timestamp(35_000_000)),
+            )
+            .await
+            .unwrap();
+        let stored5 = commitment::StoredFrame::decode(&framed5.record.bytes).unwrap();
+        assert_eq!(stored5.opening.header.idle_witness(), Some(Timestamp(40_000_000)));
+        assert_eq!(stored5.opening.header.idle_floor(), Some(wide_10s));
+        log2.append(vec![(s2.genesis.base, framed5.record)]).await.unwrap();
+
+        // 5. Reopen under BOTH tighter (500ms) and wider (30s) config reads historical Beacons identically.
+        let mut head_version = second.version;
+        let mut tail = vec![s1.clone(), s2.clone()];
+        for (idx, cfg) in [tight_500ms, wide_30s].into_iter().enumerate() {
+            let key = [(idx as u8) + 3; 32];
+            let node = NodeId((idx as u128) + 3);
+            let inner_cfg = MemoryLog::handle(
+                &world, key, node, scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            );
+            let db_log_cfg = crate::PoolLog::over(
+                Arc::new(FaultLog::new(inner_cfg)),
+                world.lock().unwrap().segment_keys(),
+                verifier.clone(),
+                crate::CellLimits::TEST_DEFAULT.with_clock_bounds(cfg),
+                scope.clone(),
+            )
+            .database(db);
+            let Sealed::Hot { head: next_head, writer: next_writer } = db_log_cfg
+                .heads
+                .seal(logkeeper_contract::SealEnvelope::new(
+                    &db_log_cfg.db,
+                    head_version,
+                    Next::Hot { checkpoint: None, last_allowed: None },
+                ))
+                .await
+                .unwrap()
+            else {
+                unreachable!()
+            };
+            let next_seg = next_head.value.segment().unwrap();
+            let reopened = SegmentLog::new(db)
+                .with_record_protection(Arc::new(PassthroughProtection))
+                .seated(SeatedLog {
+                    log: db_log_cfg,
+                    writer: Arc::new(crate::seat::Seat::new(next_writer, tail.clone(), std::time::Instant::now)),
+                    epoch: crate::WriterEpoch(next_head.version.0),
+                    witnessed: Arc::new(crate::WitnessedTime::new()),
+                });
+            let page = reopened.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+            assert_eq!(page.records.len(), 4);
+            assert_eq!(unframe(&page.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), 20_000_000);
+            assert_eq!(unframe(&page.records[1].1).unwrap().witnessed[0].safe_lower().as_micros(), 38_500_000);
+            assert_eq!(unframe(&page.records[3].1).unwrap().witnessed[0].safe_lower().as_micros(), 68_500_000);
+            let page2 = reopened.page(s2.genesis.base, 16, commitment::OpeningPurpose::Read).await.unwrap();
+            assert_eq!(page2.records.len(), 1);
+            assert_eq!(unframe(&page2.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), 40_000_000);
+            head_version = next_head.version;
+            tail.push(next_seg);
+        }
+
+        // 6. Near-overflow boundary in derive_idle_witness: i64::MAX - 2 passes, i64::MAX - 1 fails closed.
+        let identities = logkeeper_testkit::TestIdentities::new();
+        let hdr = s1.genesis.header();
+        let signers: Vec<_> = hdr.members[..2]
+            .iter()
+            .map(|m| identities.issue(m.keeper, m.zone.clone()))
+            .collect();
+        let make_exact = |at_us: i64| {
+            let nonce = [21; 32];
+            let stamps = signers
+                .iter()
+                .map(|signer| {
+                    logkeeper_contract::SignedPosition::sign(
+                        signer,
+                        hdr.id(),
+                        logkeeper_contract::PositionState::Open,
+                        Lsn(1),
+                        [7; 32],
+                        at_us,
+                        ClockBounds::EXACT,
+                        nonce,
+                    )
+                    .unwrap()
+                })
+                .collect();
+            rtdb_history::frame_header::IdleRound {
+                through: Lsn(2),
+                stamps: Stamps { segment: hdr.id(), nonce: Some(nonce), stamps },
+            }
+        };
+        let ok_max = rtdb_history::frame_header::derive_idle_witness(
+            &hdr,
+            None,
+            &[make_exact(i64::MAX - 2)],
+            Lsn(2),
+            &identities,
+            ClockBounds::EXACT,
+        );
+        assert_eq!(ok_max.map(|b| b.as_micros()), Some(i64::MAX - 2));
+        let rejected_sentinel = rtdb_history::frame_header::derive_idle_witness(
+            &hdr,
+            None,
+            &[make_exact(i64::MAX - 1)],
+            Lsn(2),
+            &identities,
+            ClockBounds::EXACT,
+        );
+        assert_eq!(rejected_sentinel, None);
     }
 }

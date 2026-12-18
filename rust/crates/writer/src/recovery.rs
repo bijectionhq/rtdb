@@ -44,7 +44,16 @@ impl Won {
     /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
     pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>) -> Result<Self> {
         let Some(current) = won.value.segment() else { return Err(rtdb_log::no_writer()) };
-        if current.id != writer.segment().id {
+        let expected = writer.segment();
+        let installed = writer.installed_head();
+        if current.id != expected.id
+            || current.genesis.db != expected.genesis.db
+            || current.genesis.writer != expected.genesis.writer
+            || current.genesis.writer_node != expected.genesis.writer_node
+            || current.genesis.segment_key != expected.genesis.segment_key
+            || won.version != installed.version
+            || won.pool != installed.pool
+        {
             return Err(rtdb_log::no_writer());
         }
         let (root, tail) = walk(&log, store, &current).await?;
@@ -105,55 +114,7 @@ async fn walk_through_mode(
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 if mode == WalkMode::WriterRecovery {
-                    // The segments below the one this walk stops at are covered by `image` but still in the head
-                    // chain. Only a positive `K_S` tombstone (`SegmentKeyState::Tombstoned`) proves a predecessor
-                    // is retired. Contiguous live predecessors join `tail` so this writer's drop sweep deletes
-                    // their `K_S` under the next covering checkpoint; missing, inaccessible, undescribed or
-                    // out-of-order unretired predecessors are recorded durably in `CollectionRecords` so
-                    // covered-root recovery proceeds without losing any retirement obligation.
-                    let records = CollectionRecords::new(store);
-                    let database = log.database();
-                    let mut above = segment.clone();
-                    // Once we pass a tombstoned, missing, or inaccessible predecessor, stop pushing onto `tail`
-                    // so `tail` remains strictly contiguous for `rolled_end` and archive/drop sweeps, and record
-                    // any remaining unretired older predecessors durably in `CollectionRecords`.
-                    let mut tail_stopped = false;
-                    while let Predecessor::Segment { id, base, end, .. } = &above.genesis.predecessor {
-                        let (pred_id, pred_base, pred_end) = (*id, *base, *end);
-                        let Some(probe) = log.probe_predecessor_retirement(&above).await.map_err(log_anomaly)? else {
-                            break;
-                        };
-                        match probe {
-                            SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
-                                above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                                    Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
-                                        .with_context("reason", format!("{reason:?}").into())
-                                })?;
-                                tail_stopped = true;
-                                above = older;
-                            }
-                            SegmentRetirementProbe::Tombstoned { opened: None } => break,
-                            SegmentRetirementProbe::Undropped { segment: older, key } => {
-                                above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                                    Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
-                                        .with_context("reason", format!("{reason:?}").into())
-                                })?;
-                                if !tail_stopped && matches!(key, SegmentKeyState::Live) {
-                                    tail.push(older.clone());
-                                } else {
-                                    tail_stopped = true;
-                                    let extent = SegmentExtent::fenced(&older.genesis, pred_end);
-                                    records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
-                                }
-                                above = older;
-                            }
-                            SegmentRetirementProbe::Unresolved { .. } => {
-                                let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
-                                records.record_outstanding_segment_drop(database, Uuid::from_u128(pred_id.0), extent).await?;
-                                break;
-                            }
-                        }
-                    }
+                    walk_covered_predecessors(log, store, &segment, Some(&mut tail)).await?;
                 }
                 break image.clone();
             }
@@ -184,6 +145,120 @@ async fn walk_through_mode(
     };
     tail.reverse();
     Ok((root, tail))
+}
+
+/// Walks covered predecessors below `anchor` (both `Predecessor::Segment` chains and same-database
+/// `Predecessor::Checkpoint` links), collecting contiguous live predecessors into `tail` when
+/// supplied and durably recording non-live, out-of-order, unresolved, or untiled purged-barrier
+/// obligations in `CollectionRecords` without calling `segment_keys.list()` or blocking
+/// covered-root service.
+///
+/// Returns `Ok(true)` if any predecessor below `anchor` is unretired or terminates at an untiled
+/// purged barrier.
+pub(crate) async fn walk_covered_predecessors(
+    log: &DatabaseLog,
+    store: &UnitStore,
+    anchor: &SegmentRef,
+    mut tail: Option<&mut Vec<SegmentRef>>,
+) -> Result<bool> {
+    let verifier = log.verifier.as_ref();
+    let records = CollectionRecords::new(store);
+    let database = log.database();
+    let mut above = anchor.clone();
+    let mut tail_stopped = tail.is_none();
+    let mut has_unretired = false;
+    loop {
+        match &above.genesis.predecessor {
+            Predecessor::Segment { id, base, end, .. } => {
+                let (pred_id, pred_base, pred_end) = (*id, *base, *end);
+                let Some(probe) = log.probe_predecessor_retirement(&above).await.map_err(log_anomaly)? else {
+                    break;
+                };
+                match probe {
+                    SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
+                        above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
+                            Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
+                                .with_context("reason", format!("{reason:?}").into())
+                        })?;
+                        tail_stopped = true;
+                        above = older;
+                    }
+                    SegmentRetirementProbe::Tombstoned { opened: None } => {
+                        let retirements = records.segment_retirements(database).await?;
+                        let barrier = Uuid::from_u128(pred_id.0);
+                        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                            &retirements, barrier, pred_base.0, pred_end.0,
+                        ) {
+                            has_unretired = true;
+                        }
+                        break;
+                    }
+                    SegmentRetirementProbe::Undropped { segment: older, key } => {
+                        above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
+                            Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
+                                .with_context("reason", format!("{reason:?}").into())
+                        })?;
+                        has_unretired = true;
+                        if !tail_stopped && matches!(key, SegmentKeyState::Live)
+                            && let Some(tail_vec) = tail.as_deref_mut()
+                        {
+                            tail_vec.push(older.clone());
+                        } else {
+                            tail_stopped = true;
+                            let extent = SegmentExtent::fenced(&older.genesis, pred_end);
+                            records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
+                        }
+                        above = older;
+                    }
+                    SegmentRetirementProbe::Unresolved { .. } => {
+                        has_unretired = true;
+                        let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false };
+                        records.record_outstanding_segment_drop(database, Uuid::from_u128(pred_id.0), extent).await?;
+                        break;
+                    }
+                }
+            }
+            Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&log.db) => {
+                let header = checkpoint.genesis();
+                let parked_id = header.id();
+                let parked_base = header.base;
+                let parked_end = checkpoint.through;
+                tail_stopped = true;
+                let Some(probe) = log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? else {
+                    break;
+                };
+                match probe {
+                    SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
+                        above = older;
+                    }
+                    SegmentRetirementProbe::Tombstoned { opened: None } => {
+                        let retirements = records.segment_retirements(database).await?;
+                        let barrier = Uuid::from_u128(parked_id.0);
+                        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                            &retirements, barrier, parked_base.0, parked_end.0,
+                        ) {
+                            has_unretired = true;
+                        }
+                        break;
+                    }
+                    SegmentRetirementProbe::Undropped { segment: older, .. } => {
+                        has_unretired = true;
+                        let extent = SegmentExtent::fenced(&older.genesis, parked_end);
+                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
+                        above = older;
+                    }
+                    SegmentRetirementProbe::Unresolved { .. } => {
+                        has_unretired = true;
+                        let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false };
+                        records.record_outstanding_segment_drop(database, Uuid::from_u128(parked_id.0), extent).await?;
+                        break;
+                    }
+                }
+            }
+            _ => break,
+        }
+    }
+    Ok(has_unretired)
 }
 
 /// A writer withdrawn from its database, with the capability to write its segment: what
@@ -221,7 +296,7 @@ impl Withdrawn {
                 return Err(ResealRefused { anomaly: write_anomaly(failed.error), withdrawn });
             }
         };
-        let won = log.head().await.map_err(log_anomaly)?;
+        let won = writer.installed_head().clone();
         Ok(Won::failover(log, writer, store, won).await?)
     }
 }
@@ -327,18 +402,33 @@ mod tests {
         assert_eq!(unreachable.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
 
+    type ScriptedObservation = std::result::Result<
+        logkeeper_contract::SegmentKeyRetirement,
+        logkeeper_contract::SegmentKeyObservationError,
+    >;
+
     struct ScriptedSegmentKeys {
         inner: Arc<dyn logkeeper_contract::SegmentKeys>,
         get_outcomes: std::sync::Mutex<std::collections::VecDeque<Option<logkeeper_contract::SegmentKeyError>>>,
+        observe_outcomes: std::sync::Mutex<std::collections::VecDeque<Option<ScriptedObservation>>>,
     }
 
     impl ScriptedSegmentKeys {
         fn new(inner: Arc<dyn logkeeper_contract::SegmentKeys>) -> Self {
-            Self { inner, get_outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()) }
+            Self {
+                inner,
+                get_outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
+                observe_outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            }
         }
 
         fn push_get(&self, outcome: Option<logkeeper_contract::SegmentKeyError>) {
             self.get_outcomes.lock().unwrap().push_back(outcome);
+        }
+
+        #[allow(dead_code)]
+        fn push_observe(&self, outcome: Option<ScriptedObservation>) {
+            self.observe_outcomes.lock().unwrap().push_back(outcome);
         }
     }
 
@@ -363,6 +453,38 @@ mod tests {
             &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
         ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             self.inner.delete(db, segment)
+        }
+
+        fn observe_retirement<'a>(
+            &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+        ) -> logkeeper_contract::BoxFuture<'a, ScriptedObservation> {
+            use logkeeper_contract::{SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement};
+
+            if let Some(scripted) = self.observe_outcomes.lock().unwrap().pop_front() {
+                if let Some(outcome) = scripted {
+                    return Box::pin(async move { outcome });
+                }
+                return self.inner.observe_retirement(domain, db, segment);
+            }
+            if let Some(legacy) = self.get_outcomes.lock().unwrap().pop_front() {
+                if let Some(error) = legacy {
+                    let mapped = match error {
+                        SegmentKeyError::Punctured => Ok(SegmentKeyRetirement::Retired),
+                        SegmentKeyError::NotFound => Ok(SegmentKeyRetirement::Absent),
+                        SegmentKeyError::Conflict => Err(SegmentKeyObservationError::Conflict),
+                        SegmentKeyError::Unavailable(m) => Err(SegmentKeyObservationError::Unavailable(m)),
+                        SegmentKeyError::Busy(m) => Err(SegmentKeyObservationError::Retry(m)),
+                        SegmentKeyError::Corrupt(m) => Err(SegmentKeyObservationError::Corrupt(m)),
+                        SegmentKeyError::Invalid(m) => Err(SegmentKeyObservationError::Invalid(m)),
+                        SegmentKeyError::Denied { operation, object } => {
+                            Err(SegmentKeyObservationError::Denied { operation, object })
+                        }
+                    };
+                    return Box::pin(async move { mapped });
+                }
+                return self.inner.observe_retirement(domain, db, segment);
+            }
+            self.inner.observe_retirement(domain, db, segment)
         }
 
         fn list<'a>(
@@ -459,5 +581,126 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].0, Uuid::from_u128(s1.id.0));
         assert!(pending[0].1.extent.begins_log);
+    }
+
+    #[tokio::test]
+    async fn walk_through_handles_purged_barrier_moved_pool_and_unsettled_tombstone_without_listing_or_blocking() {
+        use logkeeper_contract::SegmentKeys as _;
+        use logkeeper_testkit::{CountingSegmentKeys, FaultLog, LogCall};
+        use rtdb_reclaim_ledger::collection::SegmentRetirementState;
+
+        let db = Uuid::from_u128(4);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let mem_keys = world.lock().unwrap().segment_keys();
+        let counted_keys = CountingSegmentKeys::new(Arc::clone(&mem_keys) as Arc<dyn logkeeper_contract::SegmentKeys>);
+        let scope_p = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-p") };
+        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-q") };
+        let handle_p = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope_p.cell.clone(), scope_p.pool.clone(), Arc::new(NoRoots),
+        ));
+        let inner_q = MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults_q = Arc::new(FaultLog::new(inner_q));
+        let log_p = PoolLog::over(
+            handle_p, Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, Arc::clone(&verifier),
+            CellLimits::TEST_DEFAULT, scope_p,
+        ).database(db);
+        let log_q = PoolLog::over(
+            Arc::clone(&faults_q), Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, verifier,
+            CellLimits::TEST_DEFAULT, scope_q,
+        ).database(db);
+
+        let store = rtdb_unit_store::memory::writer();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        let created = log_p.heads.birth(&log_p.db, logkeeper_contract::Birth::empty(log_p.db.db, birth.root.clone())).await.unwrap();
+        // S1 in pool-p, then live move to S2 in pool-q, then S3 in pool-q.
+        let (first, _w1) = wake_as(&log_p, created.version).await;
+        let s1 = first.value.segment().unwrap();
+        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
+        ).await.unwrap() else { unreachable!() };
+        let s2 = second.value.segment().unwrap();
+        let (third, _w3) = wake_as(&log_q, second.version).await;
+        let s3 = third.value.segment().unwrap();
+
+        // 1. Moved pool with missing genesis (C12-11): S1 lives in pool-p, S2 is in pool-q;
+        // missing genesis for S1 records durable Pending work without failing on pool mismatch.
+        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        let (root, tail) = walk(&log_q, store.as_ref(), &s2).await.unwrap();
+        assert_eq!(root, birth);
+        assert!(tail.is_empty());
+        let records = CollectionRecords::new(store.as_ref());
+        let pending = records.outstanding_segment_drops(db).await.unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, Uuid::from_u128(s1.id.0));
+        assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
+
+        // 2. One-region partial tombstone (`Unsettled`) on S2: never proves retirement; records S2
+        // as durable Pending work across repeated recovery without blocking covered-root service.
+        let store_unsettled = rtdb_unit_store::memory::writer();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store_unsettled.as_ref(), db, &birth, None).await.unwrap();
+        mem_keys.mark_unsettled_retirement(&log_q.db, s2.id);
+        for _ in 0..2 {
+            faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+            let (root, tail) = walk(&log_q, store_unsettled.as_ref(), &s3).await.unwrap();
+            assert_eq!(root, birth);
+            assert!(tail.is_empty());
+            let pending = CollectionRecords::new(store_unsettled.as_ref()).outstanding_segment_drops(db).await.unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].0, Uuid::from_u128(s2.id.0));
+        }
+
+        // 3. Purged barrier S2 (`Tombstoned { opened: None }`) with live S1 behind it (C12-14):
+        // recovery succeeds immediately without blocking covered-root service and with zero
+        // `SegmentKeys::list` calls, keeping S1's existing durable obligation intact for the writer's
+        // bounded pre-barrier drop pass.
+        mem_keys.delete(&log_q.db, s2.id).await.unwrap();
+        let lists_before = counted_keys.counts.get("list");
+        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        let (root, tail) = walk(&log_q, store.as_ref(), &s3).await.unwrap();
+        assert_eq!(root, birth);
+        assert!(tail.is_empty());
+        assert_eq!(counted_keys.counts.get("list"), lists_before, "recovery must not scan key home on the serving path");
+        assert_eq!(counted_keys.counts.get("get"), 0, "retirement observation must not call SegmentKeys::get");
+    }
+
+    #[tokio::test]
+    async fn withdrawn_reseal_binds_exact_installed_head_even_when_rival_immediately_takes_over() {
+        let db = Uuid::from_u128(0x10_1001);
+        let world = MemoryLog::world(Duration::ZERO);
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let handle_a = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        ));
+        let handle_b = Arc::new(MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        ));
+        let log_a = PoolLog::over(handle_a, world.lock().unwrap().segment_keys(), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
+        let log_b = PoolLog::over(handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+        let store = rtdb_unit_store::memory::writer();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        let created = log_a.heads.birth(&log_a.db, logkeeper_contract::Birth::empty(log_a.db.db, birth.root.clone())).await.unwrap();
+        let (hot1, writer1) = wake_as(&log_a, created.version).await;
+        writer1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+
+        let won = match Withdrawn { log: log_a.clone(), writer: writer1 }.reseal(store.as_ref()).await {
+            Ok(won) => won,
+            Err(refused) => panic!("expected self-seal to succeed, refused: {}", refused.anomaly),
+        };
+        assert_eq!(won.version, HeadVersion(hot1.version.0 + 1));
+        assert_eq!(won.version, won.writer.installed_head().version);
+
+        // A rival takes over immediately; calling Won::failover with the rival's head MUST be refused.
+        let (rival_head, _rival_writer) = wake_as(&log_b, won.version).await;
+        assert_ne!(rival_head.version, won.version);
+        match Won::failover(log_a, won.writer, store.as_ref(), rival_head).await {
+            Ok(_) => panic!("expected failover with rival head to be refused"),
+            Err(refused) => assert_eq!(refused.code, rtdb_log::no_writer().code),
+        }
     }
 }

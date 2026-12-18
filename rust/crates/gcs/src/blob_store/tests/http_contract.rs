@@ -573,7 +573,15 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         respond(&listener, "200 OK", "", "").await;
         respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "cond", "21", b"abc", &op)).await;
         respond(&listener, "200 OK", "x-goog-generation: 21\r\n", "abc").await;
-        // 4. 503 -> Remote error
+        // 4. Ambiguous 200 OK + absent object -> AbortOutcome::Unconfirmed (never fabricates AlreadyEnded { completed: None })
+        respond(&listener, "200 OK", "", "").await;
+        respond(&listener, "404 Not Found", "", "").await;
+        // 5. Fork cancel receiving ambiguous 200 OK -> ForkCancellation::Unconfirmed
+        let fork_loc = format!("Location: {endpoint}/upload/session/fork-ambiguous\r\n");
+        let fork_begin = fixture_request(&listener).await;
+        fork_begin.reply("200 OK", &fork_loc, "").await;
+        respond(&listener, "200 OK", "", "").await;
+        // 6. 503 -> Remote error
         respond(&listener, "503 Service Unavailable", "", "").await;
     };
     let exercise = async {
@@ -592,6 +600,11 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         let ended = store.abort(&token).await.unwrap();
         assert_eq!(ended.completed().map(|meta| &meta.tag), Some(&Tag("21".into())));
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
+        let fork_id: ForkUploadId =
+            serde_json::from_str("\"00000000-0000-0000-0000-00000000002a\"").unwrap();
+        let fork_token = store.allocate_fork(&key, fork_id, 3).await.unwrap();
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();

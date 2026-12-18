@@ -217,7 +217,15 @@ impl PreWarmedSeat {
                 ),
             ));
         }
-        if won.version.0 <= self.ready.head_version.0 || won.version.0 <= self.predecessor_epoch {
+        let installed_mismatch = {
+            let installed = won.writer.installed_head();
+            won.version != installed.version
+                || !installed.value.segment().is_some_and(|segment| segment.id == won.segment().id)
+        };
+        if installed_mismatch
+            || won.version.0 <= self.ready.head_version.0
+            || won.version.0 <= self.predecessor_epoch
+        {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,

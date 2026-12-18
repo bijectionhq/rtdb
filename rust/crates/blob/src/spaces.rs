@@ -107,6 +107,7 @@ impl MountedSpace {
             AbortOutcome::AlreadyEnded { completed } => AbortOutcome::AlreadyEnded {
                 completed: completed.and_then(|meta| unqualify_meta(&self.prefix, meta)),
             },
+            AbortOutcome::Unconfirmed => AbortOutcome::Unconfirmed,
         })
     }
 
@@ -254,6 +255,20 @@ impl UnitSpace {
     pub async fn cancel_fork(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<ForkCancellation> {
         self.check_fork_token(key, id, token)?;
         self.0.store.cancel_fork(token).await
+    }
+
+    pub async fn completed_fork(
+        &self,
+        key: &ObjectKey,
+        id: ForkUploadId,
+        token: &ForkUploadToken,
+        expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        self.check_fork_token(key, id, token)?;
+        let Some(meta) = self.0.store.completed_fork(token, expected).await? else {
+            return Ok(None);
+        };
+        Ok(unqualify_meta(&self.0.prefix, meta))
     }
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {

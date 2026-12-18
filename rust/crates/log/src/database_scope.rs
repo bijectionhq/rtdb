@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
-    RootBasis, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
@@ -24,34 +24,49 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 mod terminal_segments;
 pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
 
-/// Authenticated state of one segment's wrapping key `K_S` in the key home.
+/// Domain-scoped retirement observation of one segment's wrapping key `K_S` in the key home.
 ///
-/// Only [`SegmentKeyState::Tombstoned`] is positive retirement evidence.
-/// [`SegmentKeyState::Live`], [`SegmentKeyState::Missing`] and [`SegmentKeyState::Inaccessible`]
-/// prove nothing retired.
+/// Only [`SegmentKeyState::Tombstoned`] is positive retirement evidence with full regional
+/// durability (both key-home replicas hold the canonical tombstone).
+/// [`SegmentKeyState::Live`], [`SegmentKeyState::Missing`], [`SegmentKeyState::Unsettled`]
+/// and [`SegmentKeyState::Inaccessible`] prove nothing retired.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SegmentKeyState {
-    /// Key material is still present and readable in the key home (`K_S` is live).
+    /// A live segment-key object is still present in the key home (`K_S` is live under any
+    /// pool of the database's storage domain; observed without unwrapping or leasing `K_S`).
     Live,
-    /// No key object was found (`SegmentKeyError::NotFound`); absence is never a tombstone.
+    /// Neither a live key nor a tombstone exists in any replica (`SegmentKeyRetirement::Absent`);
+    /// absence is never a tombstone.
     Missing,
-    /// The key home or key envelope could not be verified (outage, busy, denied, corrupt, invalid).
+    /// Primary holds the canonical tombstone, while secondary does not yet hold it
+    /// (`SegmentKeyRetirement::Unsettled`: one-region partial write). Not regionally retired;
+    /// callers must keep retirement work pending and retry settlement.
+    Unsettled,
+    /// The key home or key envelope could not be verified (retry/busy, conflict, outage,
+    /// denied, corrupt, replica divergence, or cross-domain/invalid request).
     Inaccessible(Refusal),
-    /// A positive key-home tombstone (`SegmentKeyError::Punctured`) was observed for this segment.
+    /// Positive retirement evidence with full regional durability
+    /// (`SegmentKeyRetirement::Retired`): both key-home replicas hold the canonical tombstone.
     Tombstoned,
 }
 
 impl SegmentKeyState {
-    /// Whether this observation is positive retirement evidence (`K_S` is tombstoned).
+    /// Whether this observation is positive retirement evidence with full regional durability
+    /// (`K_S` is tombstoned in both replicas).
     pub const fn is_tombstoned(&self) -> bool {
         matches!(self, Self::Tombstoned)
+    }
+
+    /// Whether retirement landed on primary only and has not settled in secondary yet.
+    pub const fn is_unsettled(&self) -> bool {
+        matches!(self, Self::Unsettled)
     }
 
     /// The refusal carried by an [`SegmentKeyState::Inaccessible`] observation, if any.
     pub fn refusal(&self) -> Option<Refusal> {
         match self {
             Self::Inaccessible(refusal) => Some(refusal.clone()),
-            Self::Live | Self::Missing | Self::Tombstoned => None,
+            Self::Live | Self::Missing | Self::Unsettled | Self::Tombstoned => None,
         }
     }
 }
@@ -83,6 +98,9 @@ impl SegmentRetirementProbe {
         if let Some(refusal) = key.refusal() {
             return refusal;
         }
+        if key.is_unsettled() {
+            return Refusal::Busy;
+        }
         match keeper {
             Some(refusal @ (Refusal::Unreachable | Refusal::Busy)) => refusal.clone(),
             _ => Refusal::Unreachable,
@@ -109,9 +127,12 @@ pub enum HistoryLossEvidence {
     /// An empty predecessor segment (`end < base`) returned quorum tombstones (`Punctured`), which keeper expiry
     /// can produce without any covering checkpoint, severing the predecessor chain above the requested position.
     BrokenEmptyPredecessor { segment: SegmentId },
-    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is NOT
-    /// positively tombstoned in the key home.
+    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is still
+    /// live (`SegmentKeyRetirement::Present`) in the key home.
     UncoveredTombstone { segment: SegmentId },
+    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is absent
+    /// (`SegmentKeyRetirement::Absent`) from the key home — neither a live key nor a canonical tombstone exists.
+    AbsentSegmentKey { segment: SegmentId },
 }
 
 /// Explicit, typed history loss derived strictly from quorum-authenticated keeper and key-home evidence
@@ -131,6 +152,13 @@ impl HistoryLoss {
         )
         .with_context("from", self.from.0.into())
         .with_context("to", self.to.0.into())
+    }
+
+    pub fn into_refusal(self) -> Refusal {
+        Refusal::JudgeRefused {
+            code: crate::errors::HISTORY_LOST.name.to_owned(),
+            detail: format!("History in [{}..={}] is explicitly lost ({:?})", self.from.0, self.to.0, self.evidence),
+        }
     }
 }
 
@@ -220,6 +248,144 @@ impl<T> HistoryRead<T> {
     }
 }
 
+/// Maximum pre-barrier residual orphan keys retired in one live writer drop pass.
+pub const MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS: usize = 16;
+
+/// Maximum unretired segment keys retired in one terminal disposal pass.
+pub const MAX_TERMINAL_KEY_DELETES_PER_PASS: usize = 64;
+
+/// Bounded outcome of one pre-barrier residual key retirement pass behind a positively tombstoned
+/// and keeper-purged barrier segment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PreBarrierRetirement {
+    /// Segment keys that were durably tombstoned and confirmed regionally retired in this pass.
+    pub retired: Vec<SegmentId>,
+    /// Whether additional pre-barrier candidate keys or unsettled/unverified keys remain for a
+    /// subsequent bounded pass.
+    pub more_remaining: bool,
+}
+
+/// Reachable segment set and version ceiling for a seated `Hot` head, used to select strictly
+/// pre-barrier residual segment keys behind a positively regionally tombstoned and keeper-purged
+/// barrier segment without ever touching active, walked, checkpoint-referenced, birth/restore,
+/// held, or concurrent/future segment keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSegmentReachability {
+    pub head_segment: SegmentId,
+    pub head_version: HeadVersion,
+    pub walked: std::collections::BTreeSet<SegmentId>,
+    pub protected: std::collections::BTreeSet<SegmentId>,
+}
+
+impl LiveSegmentReachability {
+    /// Builds the reachable segment set from a freshly observed `Hot` `head`, the walked live
+    /// predecessor chain `walked`, and any caller-supplied extra protected segment ids (such as
+    /// `birth`, `last_restore`, or journalled rows not eligible below `drop_limit` / `barrier_base`).
+    ///
+    /// Returns `None` unless `head.value` is `Head::Hot`.
+    pub fn from_walked(
+        head: &Versioned<Head>,
+        walked: &[SegmentRef],
+        extra_protected: impl IntoIterator<Item = SegmentId>,
+    ) -> Option<Self> {
+        let Head::Hot { genesis, .. } = &head.value else {
+            return None;
+        };
+        let head_segment = genesis.id();
+        let mut walked_ids = std::collections::BTreeSet::from([head_segment]);
+        let mut protected = std::collections::BTreeSet::from([head_segment]);
+        name_predecessor_checkpoints(&genesis.predecessor, &mut protected);
+        for segment in walked {
+            walked_ids.insert(segment.id);
+            protected.insert(segment.id);
+            name_predecessor_checkpoints(&segment.genesis.predecessor, &mut protected);
+        }
+        protected.extend(extra_protected);
+        Some(Self { head_segment, head_version: head.version, walked: walked_ids, protected })
+    }
+
+    /// Selects listed live segment keys in `domain` that strictly precede every walked live
+    /// segment and `head_version` and are absent from `protected`, ordered oldest-first by
+    /// `(expected, segment)`.
+    ///
+    /// Returns `None` (failing closed) if `head_segment` itself is missing from `listed` in
+    /// `domain`, preventing a stale or incomplete listing from deleting reachable keys.
+    pub fn pre_barrier_candidates(
+        &self,
+        domain: &logkeeper_contract::DomainId,
+        listed: &[logkeeper_contract::ListedSegmentKey],
+    ) -> Option<Vec<logkeeper_contract::ListedSegmentKey>> {
+        if !listed.iter().any(|key| key.segment == self.head_segment && key.pool.domain == *domain) {
+            return None;
+        }
+        let oldest_walked_expected = listed
+            .iter()
+            .filter(|key| key.pool.domain == *domain && self.walked.contains(&key.segment))
+            .map(|key| key.expected)
+            .min()?;
+        let ceiling = oldest_walked_expected.min(self.head_version);
+        let mut candidates: Vec<_> = listed
+            .iter()
+            .filter(|key| {
+                key.pool.domain == *domain
+                    && key.expected < ceiling
+                    && !self.protected.contains(&key.segment)
+            })
+            .cloned()
+            .collect();
+        candidates.sort_unstable_by_key(|key| (key.expected, key.segment));
+        Some(candidates)
+    }
+}
+
+/// Inserts every segment id named by a checkpoint inside `predecessor` into `protected`.
+pub fn name_predecessor_checkpoints(
+    predecessor: &logkeeper_contract::Predecessor,
+    protected: &mut std::collections::BTreeSet<SegmentId>,
+) {
+    use logkeeper_contract::Predecessor;
+
+    match predecessor {
+        Predecessor::Empty => {}
+        Predecessor::Checkpoint(cp) => {
+            protected.insert(cp.genesis().id());
+        }
+        Predecessor::Segment { checkpoint, .. } => {
+            if let Some(cp) = checkpoint {
+                protected.insert(cp.genesis().id());
+            }
+        }
+        Predecessor::Root { basis, .. } => name_root_basis_checkpoints(basis, protected),
+    }
+}
+
+/// Inserts every segment id named by a checkpoint inside `basis` into `protected`.
+pub fn name_root_basis_checkpoints(
+    basis: &RootBasis,
+    protected: &mut std::collections::BTreeSet<SegmentId>,
+) {
+    use logkeeper_contract::DurablePoint;
+
+    match basis {
+        RootBasis::Empty => {}
+        RootBasis::Checkpoint(cp) => {
+            protected.insert(cp.genesis().id());
+        }
+        RootBasis::Fork { parent, .. } => {
+            protected.insert(parent.genesis().id());
+        }
+        RootBasis::Lost { durable, .. } => match durable {
+            DurablePoint::Empty => {}
+            DurablePoint::Fork { parent, .. } => {
+                protected.insert(parent.genesis().id());
+            }
+            DurablePoint::Checkpoint(cp) => {
+                protected.insert(cp.genesis().id());
+            }
+        },
+    }
+}
+
 /// Judges segment keys by what both regions hold of them, never by whether a keeper answers for the segment.
 pub trait SegmentKeyReconciliation: Send + Sync {
     /// Follows only a tombstone already present at the exact segment-key object.
@@ -273,6 +439,7 @@ pub struct PoolLog {
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     clock_bounds: ClockBounds,
+    policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
 }
 
@@ -315,6 +482,7 @@ impl PoolLog {
             recovery: None,
             cell_write_fence: None,
             clock_bounds: limits.clock_bounds,
+            policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
             observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
         }
     }
@@ -325,20 +493,54 @@ impl PoolLog {
         debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
         self.clock_bounds = clock_bounds;
         self.limits.clock_bounds = clock_bounds;
+        self.policy_floor = Arc::new(std::sync::Mutex::new(clock_bounds));
         self
     }
 
-    /// Effective X-7 clock uncertainty bounds on this pool: componentwise union of the
-    /// configured floor and any authenticated keeper bounds observed so far.
-    pub fn clock_bounds(&self) -> ClockBounds {
+    /// Immutable configured X-7 clock uncertainty policy floor on this pool.
+    pub fn configured_clock_bounds(&self) -> ClockBounds {
+        self.clock_bounds
+    }
+
+    /// Monotone required per-answer skew policy floor on this pool (`>= configured_clock_bounds()`).
+    /// Never polluted by observing a single keeper's wider signed bounds during a mixed-fleet change.
+    pub fn policy_floor(&self) -> ClockBounds {
+        *self
+            .policy_floor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Monotonically widens the required per-answer skew policy floor on this pool
+    /// and returns the resulting active policy floor.
+    pub fn widen_policy_floor(&self, required: ClockBounds) -> ClockBounds {
+        let mut slot = self
+            .policy_floor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if required.is_valid() {
+            *slot = join_clock_bounds(*slot, required);
+        }
+        *slot
+    }
+
+    /// Fleet/provenance X-7 envelope (`policy_floor ∪ observed_clock_bounds`) used for
+    /// lease waits, rate inflation, and restorable-floor margins.
+    pub fn fleet_clock_bounds(&self) -> ClockBounds {
+        let floor = self.policy_floor();
         let observed = *self
             .observed_clock_bounds
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match observed {
-            Some(obs) => join_clock_bounds(self.clock_bounds, obs),
-            None => self.clock_bounds,
+            Some(obs) => join_clock_bounds(floor, obs),
+            None => floor,
         }
+    }
+
+    /// Alias of [`Self::fleet_clock_bounds`].
+    pub fn clock_bounds(&self) -> ClockBounds {
+        self.fleet_clock_bounds()
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
@@ -402,6 +604,7 @@ impl PoolLog {
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
             clock_bounds: self.clock_bounds,
+            policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
         }
     }
@@ -428,6 +631,7 @@ pub struct DatabaseLog {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
     clock_bounds: ClockBounds,
+    policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
 }
 
@@ -504,48 +708,91 @@ impl DatabaseLog {
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_bounds: self.clock_bounds,
+            policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
         }
     }
 
-    /// Effective X-7 clock uncertainty envelope enforced on this database's log:
-    /// componentwise union of configured bounds floor and authenticated keeper bounds.
-    pub fn clock_bounds(&self) -> ClockBounds {
+    /// Immutable configured X-7 clock uncertainty policy floor on this handle.
+    pub fn configured_clock_bounds(&self) -> ClockBounds {
+        self.clock_bounds
+    }
+
+    /// Monotone required per-answer skew policy floor on this handle (`>= configured_clock_bounds()`).
+    /// Never polluted by observing a single keeper's wider signed bounds during a mixed-fleet change.
+    pub fn policy_floor(&self) -> ClockBounds {
+        *self
+            .policy_floor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Monotonically widens the required per-answer skew policy floor on this handle
+    /// and returns the resulting active policy floor.
+    pub fn widen_policy_floor(&self, required: ClockBounds) -> ClockBounds {
+        let mut slot = self
+            .policy_floor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if required.is_valid() {
+            *slot = join_clock_bounds(*slot, required);
+        }
+        *slot
+    }
+
+    /// Fleet/provenance X-7 envelope (`policy_floor ∪ observed_clock_bounds`) used for
+    /// lease waits, rate inflation, and restorable-floor margins.
+    pub fn fleet_clock_bounds(&self) -> ClockBounds {
+        let floor = self.policy_floor();
         let observed = *self
             .observed_clock_bounds
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match observed {
-            Some(obs) => join_clock_bounds(self.clock_bounds, obs),
-            None => self.clock_bounds,
+            Some(obs) => join_clock_bounds(floor, obs),
+            None => floor,
         }
     }
 
+    /// Alias of [`Self::fleet_clock_bounds`].
+    pub fn clock_bounds(&self) -> ClockBounds {
+        self.fleet_clock_bounds()
+    }
+
     /// Authenticated X-7 clock uncertainty bounds observed from verified keeper
-    /// witness/stamp rounds (joined with any configured floor), or `None` before
+    /// witness/stamp rounds (joined with the active policy floor), or `None` before
     /// any authenticated keeper reading has been observed on this pool handle.
     pub fn authenticated_clock_bounds(&self) -> Option<ClockBounds> {
+        let floor = self.policy_floor();
         let observed = *self
             .observed_clock_bounds
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        observed.map(|obs| join_clock_bounds(self.clock_bounds, obs))
+        observed.map(|obs| join_clock_bounds(floor, obs))
     }
 
     /// Records authenticated keeper-signed `ClockBounds` observed from a verified
-    /// witness or stamp round, widening the shared pool envelope monotonically.
-    pub fn observe_clock_bounds(&self, observed: ClockBounds) {
-        if !observed.is_valid() {
-            return;
+    /// witness or stamp round, widening the shared pool fleet envelope monotonically
+    /// (`policy_floor ∪ observed`) without mutating [`Self::policy_floor`].
+    pub fn observe_clock_bounds(&self, observed: ClockBounds) -> ClockBounds {
+        let recorded = {
+            let mut slot = self
+                .observed_clock_bounds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if observed.is_valid() {
+                *slot = Some(match *slot {
+                    Some(current) => join_clock_bounds(current, observed),
+                    None => observed,
+                });
+            }
+            *slot
+        };
+        let floor = self.policy_floor();
+        match recorded {
+            Some(obs) => join_clock_bounds(floor, obs),
+            None => floor,
         }
-        let mut slot = self
-            .observed_clock_bounds
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *slot = Some(match *slot {
-            Some(current) => join_clock_bounds(current, observed),
-            None => observed,
-        });
     }
 
     /// Overrides the configured X-7 clock uncertainty envelope floor for this database log handle.
@@ -553,6 +800,7 @@ impl DatabaseLog {
         debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
         self.clock_bounds = clock_bounds;
         self.limits.clock_bounds = clock_bounds;
+        self.policy_floor = Arc::new(std::sync::Mutex::new(clock_bounds));
         self
     }
 
@@ -587,6 +835,29 @@ impl DatabaseLog {
         }
     }
 
+    /// Confirms positive two-region tombstone retirement (`SegmentKeyState::Tombstoned`) via
+    /// domain-scoped `observe_retirement` (and `segment_key_reconciliation` when configured) and
+    /// mints a [`RegionalSegmentDrop`] capability token.
+    ///
+    /// Returns `Ok(None)` when the key is `Live`, `Missing`, or `Unsettled` (one-region partial
+    /// tombstone), and propagates `Inaccessible(refusal)` fail-closed.
+    pub async fn confirm_tombstoned_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
+        match self.segment_key_state(&self.db, segment).await {
+            SegmentKeyState::Tombstoned => {
+                if let Some(port) = &self.segment_key_reconciliation {
+                    match port.reconcile(self.db.db, segment).await {
+                        KeyTombstone::Retired => Ok(Some(self.regional_segment_drop(segment))),
+                        KeyTombstone::Pending => Ok(None),
+                    }
+                } else {
+                    Ok(Some(self.regional_segment_drop(segment)))
+                }
+            }
+            SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Unsettled => Ok(None),
+            SegmentKeyState::Inaccessible(refusal) => Err(crate::log_error(refusal)),
+        }
+    }
+
     fn regional_segment_drop(&self, segment: SegmentId) -> RegionalSegmentDrop {
         RegionalSegmentDrop { db: self.db.clone(), segment }
     }
@@ -615,34 +886,128 @@ impl DatabaseLog {
         Ok(self.regional_segment_drop(id))
     }
 
-    /// Deletes every key of this ended log that is left in either region, and answers whether none is. This reaches a
-    /// segment behind a predecessor no keeper describes, which the chain cannot name. `ended` proves the final head:
-    /// no later genesis of the database can install a segment. The caller has admitted the release of the whole log.
+    /// Deletes at most [`MAX_TERMINAL_KEY_DELETES_PER_PASS`] keys of this ended log left in either
+    /// region, and answers whether none remains. This reaches a segment behind a predecessor no
+    /// keeper describes, which the chain cannot name. `ended` proves the final head: no later
+    /// genesis of the database can install a segment. The caller has admitted the release of the
+    /// whole log. Returns `Ok(false)` (failing closed) when no two-region reconciliation port is
+    /// configured or when more unretired keys remain for a subsequent bounded pass.
     pub async fn retire_remaining_keys(&self, ended: &EndedLog) -> Result<bool> {
         if !ended.db().same_database(&self.db) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let Some(port) = &self.segment_key_reconciliation else { return Ok(false) };
-        for segment in port.unretired(self.db.db).await? {
+        let mut unretired = port.unretired(self.db.db).await?;
+        if unretired.is_empty() {
+            return Ok(true);
+        }
+        unretired.sort_unstable();
+        let has_more = unretired.len() > MAX_TERMINAL_KEY_DELETES_PER_PASS;
+        for segment in unretired.into_iter().take(MAX_TERMINAL_KEY_DELETES_PER_PASS) {
             self.delete_segment_key(segment).await?;
+        }
+        if has_more {
+            return Ok(false);
         }
         Ok(port.unretired(self.db.db).await?.is_empty())
     }
 
-    async fn delete_segment_key(&self, id: SegmentId) -> Result<()> {
-        use logkeeper_contract::SegmentKeyError;
+    /// Boundedly retires strictly pre-barrier residual segment keys behind a positively regionally
+    /// tombstoned and keeper-purged barrier segment on a live database.
+    ///
+    /// Callers MUST verify before calling this method that:
+    /// 1. The barrier segment is positively regionally tombstoned (`SegmentKeyState::Tombstoned`)
+    ///    and its keeper genesis is purged (`opened: None`),
+    /// 2. The barrier's extent is covered by a verified published root in `RootRegister` and within
+    ///    `drop_limit`, and
+    /// 3. Fresh `observe_head` proves the seated writer still owns `reachability.head_segment` at
+    ///    `reachability.head_version`.
+    ///
+    /// Deletes at most `max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)` keys per pass in
+    /// oldest-first `(expected, segment)` order across all pools of `self.db.pool.domain`, confirms
+    /// two-region `SegmentKeyState::Tombstoned` for each deleted key, and also finishes any
+    /// non-protected one-region partial tombstones (`SegmentKeyState::Unsettled`) reported by
+    /// `segment_key_reconciliation` without touching live keys outside the version ceiling.
+    pub async fn retire_pre_barrier_keys(
+        &self,
+        reachability: &LiveSegmentReachability,
+        max_deletes: usize,
+    ) -> Result<PreBarrierRetirement> {
+        let budget = max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS);
+        if budget == 0 {
+            return Ok(PreBarrierRetirement { retired: Vec::new(), more_remaining: true });
+        }
+        let listed = self
+            .segment_keys
+            .list(self.db.db)
+            .await
+            .map_err(segment_key_error_to_anomaly)?;
+        let Some(candidates) = reachability.pre_barrier_candidates(&self.db.pool.domain, &listed) else {
+            return Ok(PreBarrierRetirement { retired: Vec::new(), more_remaining: true });
+        };
+        let mut more_remaining = candidates.len() > budget;
+        let mut retired = Vec::new();
+        for candidate in candidates.into_iter().take(budget) {
+            let key_db = DbRef { pool: candidate.pool.clone(), ..self.db.clone() };
+            self.delete_segment_key_for(&key_db, candidate.segment).await?;
+            match self.segment_key_state(&key_db, candidate.segment).await {
+                SegmentKeyState::Tombstoned => retired.push(candidate.segment),
+                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {
+                    more_remaining = true;
+                }
+                SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
+            }
+        }
+        if !more_remaining
+            && let Some(port) = &self.segment_key_reconciliation
+        {
+            let listed_ids: std::collections::BTreeSet<_> = listed.iter().map(|key| key.segment).collect();
+            let mut unretired = port.unretired(self.db.db).await?;
+            unretired.sort_unstable();
+            for segment in unretired {
+                if reachability.protected.contains(&segment)
+                    || retired.contains(&segment)
+                    || listed_ids.contains(&segment)
+                {
+                    continue;
+                }
+                match self.segment_key_state(&self.db, segment).await {
+                    SegmentKeyState::Unsettled => {
+                        if retired.len() >= budget {
+                            more_remaining = true;
+                            break;
+                        }
+                        self.delete_segment_key(segment).await?;
+                        match self.segment_key_state(&self.db, segment).await {
+                            SegmentKeyState::Tombstoned => retired.push(segment),
+                            SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {
+                                more_remaining = true;
+                            }
+                            SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
+                        }
+                    }
+                    SegmentKeyState::Tombstoned | SegmentKeyState::Missing => {}
+                    SegmentKeyState::Live => {
+                        more_remaining = true;
+                    }
+                    SegmentKeyState::Inaccessible(refusal) => {
+                        return Err(crate::log_error(refusal));
+                    }
+                }
+            }
+        }
+        Ok(PreBarrierRetirement { retired, more_remaining })
+    }
 
-        self.segment_keys.delete(&self.db, id).await.map_err(|error| {
-            let refusal = match error {
-                SegmentKeyError::Busy(_) => Refusal::Busy,
-                SegmentKeyError::Denied { operation, object } => Refusal::StorageDenied { operation, object },
-                SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
-                SegmentKeyError::Invalid(_) => Refusal::InvalidSegmentKey,
-                SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Conflict
-                | SegmentKeyError::Unavailable(_) => Refusal::Unreachable,
-            };
-            crate::log_error(refusal)
-        })
+    async fn delete_segment_key(&self, id: SegmentId) -> Result<()> {
+        self.delete_segment_key_for(&self.db, id).await
+    }
+
+    async fn delete_segment_key_for(&self, db: &DbRef, id: SegmentId) -> Result<()> {
+        self.segment_keys
+            .delete(db, id)
+            .await
+            .map_err(segment_key_error_to_anomaly)
     }
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged,
@@ -1198,32 +1563,19 @@ impl DatabaseLog {
         }
     }
 
-    /// Inspects `segment`'s wrapping key `K_S` in the key home under `db`'s pool (supporting live
-    /// moves across pools, R88).
+    /// Observes `segment`'s wrapping key `K_S` retirement state in the key home inside `db`'s
+    /// storage domain (pool-independent across live moves, R88; never unwraps `K_S` or renews any
+    /// key lease).
     ///
-    /// Separates live, missing (`NotFound`), inaccessible (outage, busy, denied, corrupt, invalid)
-    /// and positively tombstoned (`Punctured`) keys. Only [`SegmentKeyState::Tombstoned`] is
-    /// positive retirement evidence.
+    /// Separates live, missing (`Absent`), unsettled one-region partial tombstones (`Unsettled`),
+    /// inaccessible (retry/busy, conflict, outage, denied, corrupt/diverged, invalid/cross-domain),
+    /// and positively regionally retired (`Tombstoned`) keys. Only [`SegmentKeyState::Tombstoned`]
+    /// is positive retirement evidence.
     pub async fn segment_key_state(&self, db: &DbRef, segment: SegmentId) -> SegmentKeyState {
-        use logkeeper_contract::SegmentKeyError;
-
         if !db.same_database(&self.db) {
             return SegmentKeyState::Inaccessible(Refusal::InvalidBasis);
         }
-        match self.segment_keys.get(db, segment).await {
-            Ok(_) => SegmentKeyState::Live,
-            Err(SegmentKeyError::NotFound) => SegmentKeyState::Missing,
-            Err(SegmentKeyError::Punctured) => SegmentKeyState::Tombstoned,
-            Err(SegmentKeyError::Busy(_)) => SegmentKeyState::Inaccessible(Refusal::Busy),
-            Err(SegmentKeyError::Denied { operation, object }) => {
-                SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
-            }
-            Err(SegmentKeyError::Corrupt(_)) => SegmentKeyState::Inaccessible(Refusal::Corrupted),
-            Err(SegmentKeyError::Invalid(_)) => SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey),
-            Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => {
-                SegmentKeyState::Inaccessible(Refusal::Unreachable)
-            }
-        }
+        observe_key_state(self.segment_keys.as_ref(), &db.pool.domain, db.db, segment).await
     }
 
     /// Probes whether `above`'s `Predecessor::Segment` is positively retired (`K_S` tombstoned),
@@ -1238,7 +1590,7 @@ impl DatabaseLog {
         let logkeeper_contract::Predecessor::Segment { id, .. } = &above.genesis.predecessor else {
             return Ok(None);
         };
-        let mut key = self.segment_key_state(&self.db, *id).await;
+        let key = self.segment_key_state(&self.db, *id).await;
         if key.is_tombstoned() {
             // Positive retirement evidence for `*id`. Best-effort check whether keepers still hold
             // `*id`'s genesis so callers can continue walking older predecessors in case an
@@ -1250,19 +1602,7 @@ impl DatabaseLog {
             return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
         }
         match self.segments.predecessor(above).await {
-            Ok(Some(older)) => {
-                // Live Move (R88): a predecessor wrapped under an earlier pool returns `Corrupted`
-                // when probed under `self.db.pool`; re-probe under the predecessor's own `DbRef`.
-                if matches!(key, SegmentKeyState::Inaccessible(Refusal::Corrupted))
-                    && older.db().pool != self.db.pool
-                {
-                    key = self.segment_key_state(older.db(), older.id).await;
-                    if key.is_tombstoned() {
-                        return Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }));
-                    }
-                }
-                Ok(Some(SegmentRetirementProbe::Undropped { segment: older, key }))
-            }
+            Ok(Some(older)) => Ok(Some(SegmentRetirementProbe::Undropped { segment: older, key })),
             Ok(None) => {
                 let rechecked = self.segment_key_state(&self.db, *id).await;
                 if rechecked.is_tombstoned() {
@@ -1298,7 +1638,11 @@ impl DatabaseLog {
         }
         let key = self.segment_key_state(&genesis.db, genesis.id()).await;
         if key.is_tombstoned() {
-            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }));
+            // Positive regional retirement evidence for the parked segment. Best-effort check
+            // whether keepers still hold its genesis so callers can walk any older unretired
+            // predecessors; keeper failures here never block recovery.
+            let opened = self.segments.genesis(genesis.id(), &genesis.members).await.ok();
+            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
         }
         let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {
             Ok(segment) => segment,
@@ -1373,12 +1717,16 @@ impl DatabaseLog {
     }
 
     /// Describes the segment named by a parked/ended `checkpoint`, preserving authentic release (`Dropped` with
-    /// tombstoned `K_S` or valid `Trimmed`) vs explicit typed loss (`QuorumMissing`, `UncoveredTombstone`,
-    /// `BrokenEmptyPredecessor`) and propagating outages fail-closed.
+    /// regionally tombstoned `K_S` or valid `Trimmed`) vs explicit typed loss (`QuorumMissing`,
+    /// `UncoveredTombstone`, `AbsentSegmentKey`, `BrokenEmptyPredecessor`) and propagating outages,
+    /// denials, and unsettled one-region partial tombstones fail-closed.
     pub async fn checkpoint_genesis(
         &self, checkpoint: &Checkpoint, at: Lsn,
     ) -> ReadResult<HistoryRead<SegmentRef>> {
         let header = checkpoint.genesis();
+        if !header.db.same_database(&self.db) {
+            return Err(Refusal::InvalidBasis);
+        }
         match self.segments.genesis(header.id(), &header.members).await {
             Ok(segment) => Ok(HistoryRead::Held(segment)),
             Err(Refusal::Trimmed { base }) => {
@@ -1388,22 +1736,9 @@ impl DatabaseLog {
                 Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
             }
             Err(Refusal::Punctured) => {
-                if !is_non_empty_extent(header.base, checkpoint.through) {
-                    return Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: checkpoint.through.max(at),
-                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: header.id() },
-                    }));
-                }
-                if key_punctured_for(self.segment_keys.as_ref(), &header.db, header.id()).await? {
-                    Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: header.id(), through: checkpoint.through }))
-                } else {
-                    Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: checkpoint.through.max(at),
-                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: header.id() },
-                    }))
-                }
+                classify_punctured_extent(
+                    Some(self.segment_keys.as_ref()), &self.db, header.id(), header.base, checkpoint.through, at,
+                ).await.map(PuncturedExtent::into_history_read)
             }
             Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
                 from: at,
@@ -1414,64 +1749,49 @@ impl DatabaseLog {
         }
     }
 
-    /// Classifies a keeper read/seal refusal on a located `segment` into authentic release, uncommitted position,
-    /// explicit typed loss, or a fail-closed error (`Unreachable`, `Corrupted`, `Punctured` on active segment, etc.).
-    pub(crate) async fn classify_segment_read_refusal<T>(
-        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: Refusal,
-    ) -> ReadResult<HistoryRead<T>> {
-        match refusal {
-            Refusal::Trimmed { base } => {
-                if base <= at {
+    /// Steps one `Predecessor::Segment` link from `current`, classifying keeper and key-home
+    /// evidence into a held predecessor segment, authentic release (`BeforeChain`, `Trimmed`, or
+    /// regionally tombstoned `Dropped`), explicit typed loss, or fail-closed refusal.
+    ///
+    /// Never guesses release on `Ok(None)` when `current.genesis.predecessor` is
+    /// `Predecessor::Segment`, and observes `K_S` domain-scoped across moved pools.
+    pub async fn predecessor_evidence(&self, current: &SegmentRef) -> ReadResult<HistoryHolding> {
+        let logkeeper_contract::Predecessor::Segment { id, base, end, .. } = &current.genesis.predecessor else {
+            return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain {
+                through: current.genesis.predecessor_end(),
+            }));
+        };
+        match self.segments.predecessor(current).await {
+            Ok(Some(older)) => Ok(HistoryHolding::Segment { segment: older, end: Some(*end) }),
+            Ok(None) => Err(Refusal::Unreachable),
+            Err(Refusal::Trimmed { base: trim_base }) => {
+                if trim_base <= *base {
                     return Err(Refusal::Corrupted);
                 }
-                Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
+                Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(trim_base.0 - 1) }))
             }
-            Refusal::Punctured => {
-                let Some(end) = segment_end else {
-                    // An active hot segment's deleted/unavailable key or tombstone is never a covered release.
-                    return Err(Refusal::Punctured);
-                };
-                if !is_non_empty_extent(segment.genesis.base, end) {
-                    return Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: end.max(at),
-                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: segment.id },
-                    }));
-                }
-                if key_punctured_for(self.segment_keys.as_ref(), segment.db(), segment.id).await? {
-                    Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: segment.id, through: end }))
-                } else {
-                    Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: end.max(at),
-                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: segment.id },
-                    }))
-                }
+            Err(Refusal::Punctured) => {
+                classify_punctured_extent(
+                    Some(self.segment_keys.as_ref()), &self.db, *id, *base, *end, *base,
+                ).await.map(PuncturedExtent::into_history_holding)
             }
-            Refusal::NotFound => {
-                if let Some(end) = segment_end {
-                    if at > end {
-                        return Ok(HistoryRead::Uncommitted);
-                    }
-                    return Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: end,
-                        evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
-                    }));
-                }
-                // Active segment: distinguish `at > committed` (not yet committed) from wiped/missing keepers.
-                match self.segments.query(segment).await {
-                    Ok(query) if at > query.commit => Ok(HistoryRead::Uncommitted),
-                    Ok(_) | Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
-                        from: at,
-                        to: at,
-                        evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
-                    })),
-                    Err(error) => Err(error),
-                }
-            }
-            error => Err(error),
+            Err(Refusal::NotFound) => Ok(HistoryHolding::Lost(HistoryLoss {
+                from: *base,
+                to: (*end).max(*base),
+                evidence: HistoryLossEvidence::QuorumMissing { segment: *id },
+            })),
+            Err(refusal) => Err(refusal),
         }
+    }
+
+    /// Classifies a keeper read/seal refusal on a located `segment` into authentic release, uncommitted position,
+    /// explicit typed loss, or a fail-closed error (`Unreachable`, `Busy`, `Corrupted`, `Punctured` on active segment, etc.).
+    pub async fn classify_segment_read_refusal<T>(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: Refusal,
+    ) -> ReadResult<HistoryRead<T>> {
+        classify_segment_read_refusal_with_keys(
+            self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, segment, at, segment_end, refusal,
+        ).await
     }
 
     /// Reads the latest batch seal in the Hot segment selected by `observed`.
@@ -1501,11 +1821,22 @@ impl DatabaseLog {
             }
         };
         while at < segment.genesis.base {
-            segment = match self.segments.predecessor(&segment).await {
-                Ok(Some(older)) => older,
-                Ok(None) => return Ok(held),
-                Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
-                Err(refusal) => return Err(refusal),
+            segment = match &segment.genesis.predecessor {
+                logkeeper_contract::Predecessor::Segment { .. } => match self.segments.predecessor(&segment).await {
+                    Ok(Some(older)) => older,
+                    Ok(None) => return Ok(HeldSegment::Undescribed),
+                    Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
+                    Err(refusal) => return Err(refusal),
+                },
+                logkeeper_contract::Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => {
+                    let header = checkpoint.genesis();
+                    match self.segments.genesis(header.id(), &header.members).await {
+                        Ok(older) => older,
+                        Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
+                        Err(refusal) => return Err(refusal),
+                    }
+                }
+                _ => return Ok(held),
             };
             held = HeldSegment::Sealed;
         }
@@ -1527,6 +1858,12 @@ impl DatabaseLog {
             }
             current = match self.segments.predecessor(&segment).await {
                 Ok(older) => older,
+                Err(Refusal::Trimmed { base: trim_base }) => {
+                    if trim_base <= base {
+                        return Err(Refusal::Corrupted);
+                    }
+                    None
+                }
                 Err(Refusal::NotFound | Refusal::Punctured) => None,
                 Err(error) => return Err(error),
             };
@@ -1559,19 +1896,37 @@ fn is_non_empty_extent(base: Lsn, end: Lsn) -> bool {
     logkeeper_contract::is_non_empty_segment(base.0, end.0)
 }
 
-pub(crate) async fn key_punctured_for(
-    keys: &dyn SegmentKeys, db: &DbRef, segment: SegmentId,
-) -> ReadResult<bool> {
-    use logkeeper_contract::SegmentKeyError;
-    match keys.get(db, segment).await {
-        Ok(_) | Err(SegmentKeyError::NotFound) => Ok(false),
-        Err(SegmentKeyError::Punctured) => Ok(true),
-        Err(SegmentKeyError::Busy(_)) => Err(Refusal::Busy),
-        Err(SegmentKeyError::Denied { operation, object }) => Err(Refusal::StorageDenied { operation, object }),
-        Err(SegmentKeyError::Corrupt(_)) => Err(Refusal::Corrupted),
-        Err(SegmentKeyError::Invalid(_)) => Err(Refusal::InvalidSegmentKey),
-        Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => Err(Refusal::Unreachable),
+pub(crate) fn segment_key_state_from_observation(
+    observation: std::result::Result<SegmentKeyRetirement, SegmentKeyObservationError>,
+) -> SegmentKeyState {
+    match observation {
+        Ok(SegmentKeyRetirement::Retired) => SegmentKeyState::Tombstoned,
+        Ok(SegmentKeyRetirement::Present) => SegmentKeyState::Live,
+        Ok(SegmentKeyRetirement::Absent) => SegmentKeyState::Missing,
+        Ok(SegmentKeyRetirement::Unsettled) => SegmentKeyState::Unsettled,
+        Err(SegmentKeyObservationError::Retry(_)) => SegmentKeyState::Inaccessible(Refusal::Busy),
+        Err(SegmentKeyObservationError::Conflict) => {
+            SegmentKeyState::Inaccessible(Refusal::SegmentKeyConflict)
+        }
+        Err(SegmentKeyObservationError::Unavailable(_)) => {
+            SegmentKeyState::Inaccessible(Refusal::Unreachable)
+        }
+        Err(SegmentKeyObservationError::Denied { operation, object }) => {
+            SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
+        }
+        Err(SegmentKeyObservationError::Corrupt(_) | SegmentKeyObservationError::Diverged(_)) => {
+            SegmentKeyState::Inaccessible(Refusal::Corrupted)
+        }
+        Err(SegmentKeyObservationError::Invalid(_)) => {
+            SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey)
+        }
     }
+}
+
+pub(crate) async fn observe_key_state(
+    keys: &dyn SegmentKeys, domain: &DomainId, db: DbId, segment: SegmentId,
+) -> SegmentKeyState {
+    segment_key_state_from_observation(keys.observe_retirement(domain, db, segment).await)
 }
 
 pub(crate) async fn resolve_history_holding(
@@ -1596,26 +1951,12 @@ pub(crate) async fn resolve_history_holding(
                     return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
                 }
                 Err(Refusal::Punctured) => {
-                    if !is_non_empty_extent(header.base, checkpoint.through) {
-                        return Ok(HistoryHolding::Lost(HistoryLoss {
-                            from: at,
-                            to: checkpoint.through.max(at),
-                            evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: header.id() },
-                        }));
+                    if !header.db.same_database(db) {
+                        return Err(Refusal::InvalidBasis);
                     }
-                    let tombstoned = match segment_keys {
-                        Some(keys) => key_punctured_for(keys, &header.db, header.id()).await?,
-                        None => true,
-                    };
-                    return Ok(if tombstoned {
-                        HistoryHolding::Released(HistoryRelease::Dropped { segment: header.id(), through: checkpoint.through })
-                    } else {
-                        HistoryHolding::Lost(HistoryLoss {
-                            from: at,
-                            to: checkpoint.through.max(at),
-                            evidence: HistoryLossEvidence::UncoveredTombstone { segment: header.id() },
-                        })
-                    });
+                    return classify_punctured_extent(
+                        segment_keys, db, header.id(), header.base, checkpoint.through, at,
+                    ).await.map(PuncturedExtent::into_history_holding);
                 }
                 Err(Refusal::NotFound) => {
                     return Ok(HistoryHolding::Lost(HistoryLoss {
@@ -1637,15 +1978,12 @@ pub(crate) async fn resolve_history_holding(
                 }));
             }
         };
-        let key_db = if segment.db().same_database(db) { segment.db() } else { db };
         match segments.predecessor(&segment).await {
             Ok(Some(older)) => {
                 segment = older;
                 segment_end = Some(pred_end);
             }
-            Ok(None) => {
-                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: pred_end }));
-            }
+            Ok(None) => return Err(Refusal::Unreachable),
             Err(Refusal::Trimmed { base }) => {
                 if base <= at {
                     return Err(Refusal::Corrupted);
@@ -1653,26 +1991,9 @@ pub(crate) async fn resolve_history_holding(
                 return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
             }
             Err(Refusal::Punctured) => {
-                if !is_non_empty_extent(pred_base, pred_end) {
-                    return Ok(HistoryHolding::Lost(HistoryLoss {
-                        from: at,
-                        to: pred_end.max(at),
-                        evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: pred_id },
-                    }));
-                }
-                let tombstoned = match segment_keys {
-                    Some(keys) => key_punctured_for(keys, key_db, pred_id).await?,
-                    None => true,
-                };
-                return Ok(if tombstoned {
-                    HistoryHolding::Released(HistoryRelease::Dropped { segment: pred_id, through: pred_end })
-                } else {
-                    HistoryHolding::Lost(HistoryLoss {
-                        from: at,
-                        to: pred_end.max(at),
-                        evidence: HistoryLossEvidence::UncoveredTombstone { segment: pred_id },
-                    })
-                });
+                return classify_punctured_extent(
+                    segment_keys, db, pred_id, pred_base, pred_end, at,
+                ).await.map(PuncturedExtent::into_history_holding);
             }
             Err(Refusal::NotFound) => {
                 return Ok(HistoryHolding::Lost(HistoryLoss {
@@ -1685,6 +2006,138 @@ pub(crate) async fn resolve_history_holding(
         }
     }
     Ok(HistoryHolding::Segment { segment, end: segment_end })
+}
+
+fn segment_key_error_to_anomaly(error: logkeeper_contract::SegmentKeyError) -> Anomaly {
+    use logkeeper_contract::SegmentKeyError;
+
+    let refusal = match error {
+        SegmentKeyError::Busy(_) => Refusal::Busy,
+        SegmentKeyError::Conflict => Refusal::SegmentKeyConflict,
+        SegmentKeyError::Denied { operation, object } => Refusal::StorageDenied { operation, object },
+        SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
+        SegmentKeyError::Invalid(_) => Refusal::InvalidSegmentKey,
+        SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Unavailable(_) => {
+            Refusal::Unreachable
+        }
+    };
+    crate::log_error(refusal)
+}
+
+enum PuncturedExtent {
+    Released(HistoryRelease),
+    Lost(HistoryLoss),
+}
+
+impl PuncturedExtent {
+    fn into_history_holding(self) -> HistoryHolding {
+        match self {
+            Self::Released(release) => HistoryHolding::Released(release),
+            Self::Lost(loss) => HistoryHolding::Lost(loss),
+        }
+    }
+
+    fn into_history_read<T>(self) -> HistoryRead<T> {
+        match self {
+            Self::Released(release) => HistoryRead::Released(release),
+            Self::Lost(loss) => HistoryRead::Lost(loss),
+        }
+    }
+}
+
+/// Classifies a quorum `Refusal::Punctured` on a fenced non-empty segment extent `[base..=end]`
+/// using Logkeeper's domain-scoped `observe_key_state` directly.
+///
+/// Absent key service (`segment_keys == None`) fails closed with `Refusal::Unreachable` (never
+/// guesses `Dropped`). Only positive two-region `SegmentKeyState::Tombstoned` proves `Dropped`;
+/// `Live` -> `UncoveredTombstone`, `Missing` -> `AbsentSegmentKey`, `Unsettled` -> `Refusal::Busy`,
+/// and `Inaccessible(refusal)` propagates `refusal`.
+async fn classify_punctured_extent(
+    segment_keys: Option<&dyn SegmentKeys>,
+    db: &DbRef,
+    segment: SegmentId,
+    base: Lsn,
+    end: Lsn,
+    at: Lsn,
+) -> ReadResult<PuncturedExtent> {
+    if !is_non_empty_extent(base, end) {
+        return Ok(PuncturedExtent::Lost(HistoryLoss {
+            from: at,
+            to: end.max(at),
+            evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment },
+        }));
+    }
+    let Some(keys) = segment_keys else {
+        return Err(Refusal::Unreachable);
+    };
+    match observe_key_state(keys, &db.pool.domain, db.db, segment).await {
+        SegmentKeyState::Tombstoned => {
+            Ok(PuncturedExtent::Released(HistoryRelease::Dropped { segment, through: end }))
+        }
+        SegmentKeyState::Live => Ok(PuncturedExtent::Lost(HistoryLoss {
+            from: at,
+            to: end.max(at),
+            evidence: HistoryLossEvidence::UncoveredTombstone { segment },
+        })),
+        SegmentKeyState::Missing => Ok(PuncturedExtent::Lost(HistoryLoss {
+            from: at,
+            to: end.max(at),
+            evidence: HistoryLossEvidence::AbsentSegmentKey { segment },
+        })),
+        SegmentKeyState::Unsettled => Err(Refusal::Busy),
+        SegmentKeyState::Inaccessible(refusal) => Err(refusal),
+    }
+}
+
+pub(crate) async fn classify_segment_read_refusal_with_keys<T>(
+    segments: &dyn SegmentReads,
+    segment_keys: Option<&dyn SegmentKeys>,
+    db: &DbRef,
+    segment: &SegmentRef,
+    at: Lsn,
+    segment_end: Option<Lsn>,
+    refusal: Refusal,
+) -> ReadResult<HistoryRead<T>> {
+    match refusal {
+        Refusal::Trimmed { base } => {
+            if base <= at {
+                return Err(Refusal::Corrupted);
+            }
+            Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
+        }
+        Refusal::Punctured => {
+            let Some(end) = segment_end else {
+                // An active hot segment's deleted/unavailable key or tombstone is never a covered release.
+                return Err(Refusal::Punctured);
+            };
+            classify_punctured_extent(
+                segment_keys, db, segment.id, segment.genesis.base, end, at,
+            ).await.map(PuncturedExtent::into_history_read)
+        }
+        Refusal::NotFound => {
+            if let Some(end) = segment_end {
+                if at > end {
+                    return Ok(HistoryRead::Uncommitted);
+                }
+                return Ok(HistoryRead::Lost(HistoryLoss {
+                    from: at,
+                    to: end,
+                    evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+                }));
+            }
+            // Active segment: distinguish `at > committed` (not yet committed) from wiped/missing keepers.
+            match segments.query(segment).await {
+                Ok(query) if at > query.commit => Ok(HistoryRead::Uncommitted),
+                Ok(_) | Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
+                    from: at,
+                    to: at,
+                    evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+                })),
+                Err(error) => Err(error),
+            }
+        }
+        error => Err(error),
+    }
 }
 
 /// The `Hot` head a fork child wakes to continues its parent checkpoint `parent` capped at `cap`: the chain its genesis
@@ -1724,6 +2177,297 @@ mod history_holding_tests {
     use std::time::Duration;
     use logkeeper_contract::{CellId, NodeId, NoRoots, Record, SegmentKeys as _, Writer as _};
     use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+
+    #[tokio::test]
+    async fn resolve_history_holding_fails_closed_without_key_service_and_separates_absent_unsettled_moved_and_inaccessible() {
+        use logkeeper_contract::{
+            DbId, DomainId, Key32, ObjectOperation, PoolId, PoolName, SegmentKeyObservationError,
+        };
+        use logkeeper_testkit::MemorySegmentKeys;
+
+        let db = Uuid::from_u128(903);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let keys = world.lock().unwrap().segment_keys();
+        let scope_p = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-p") };
+        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-q") };
+        let inner_p = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope_p.cell.clone(), scope_p.pool.clone(), Arc::new(NoRoots),
+        );
+        let inner_q = MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults_q = Arc::new(FaultLog::new(inner_q));
+        let log_p = PoolLog::over(
+            Arc::new(inner_p), Arc::clone(&keys), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope_p,
+        ).database(db);
+        let log_q = PoolLog::over(
+            Arc::clone(&faults_q), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope_q,
+        ).database(db);
+
+        let cold = log_p.heads.birth(
+            &log_p.db, Birth::empty(log_p.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = log_p.heads.seal(
+            SealEnvelope::new(&log_p.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = first.value.segment().unwrap();
+        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+            .unwrap().await.unwrap();
+        // Live move to pool-q: S2 is created in pool-q while S1's key stays wrapped under pool-p.
+        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
+            SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
+        ).await.unwrap() else { unreachable!() };
+
+        // 1. Absent key service (`segment_keys == None`) on Punctured predecessor MUST fail closed
+        // (`Err(Refusal::Unreachable)`), never guessing `HistoryRelease::Dropped` (C12-12).
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            resolve_history_holding(faults_q.as_ref(), None, &log_q.db, &second.value, Lsn(1)).await,
+            Err(Refusal::Unreachable)
+        );
+
+        // 2. Moved pool (C12-11): S1's key is still live under pool-p while queried from pool-q
+        // with punctured genesis -> `UncoveredTombstone` (NOT `Corrupted`!).
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log_q.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::UncoveredTombstone { segment: s1.id },
+            }))
+        );
+
+        // 3. Absent key (C12-13, F12-05 #2): fresh domain key home with no entry for S1 ->
+        // `AbsentSegmentKey` (distinct from live `UncoveredTombstone`, never `Dropped`).
+        let empty_keys = MemorySegmentKeys::for_domain(logkeeper_testkit::test_domain());
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            resolve_history_holding(faults_q.as_ref(), Some(&empty_keys), &log_q.db, &second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::AbsentSegmentKey { segment: s1.id },
+            }))
+        );
+
+        // 4. One-region partial tombstone (`Unsettled`) -> `Err(Refusal::Busy)` (neither Dropped nor Lost).
+        keys.mark_unsettled_retirement(&log_p.db, s1.id);
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log_q.segment_holding_from(&second.value, Lsn(1)).await,
+            Err(Refusal::Busy)
+        );
+
+        // 5. Key-home outage / denial / divergence / foreign domain propagate exact refusals.
+        for (override_err, expected) in [
+            (SegmentKeyObservationError::Unavailable("outage".into()), Refusal::Unreachable),
+            (
+                SegmentKeyObservationError::Denied {
+                    operation: ObjectOperation::Get,
+                    object: "keys/domain/db/903/seg/1".into(),
+                },
+                Refusal::StorageDenied {
+                    operation: ObjectOperation::Get,
+                    object: "keys/domain/db/903/seg/1".into(),
+                },
+            ),
+            (SegmentKeyObservationError::Diverged("mismatch".into()), Refusal::Corrupted),
+            (SegmentKeyObservationError::Invalid("foreign".into()), Refusal::InvalidSegmentKey),
+        ] {
+            keys.set_observe_override(log_q.db.db, s1.id, Some(Err(override_err)));
+            faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+            assert_eq!(log_q.segment_holding_from(&second.value, Lsn(1)).await, Err(expected));
+        }
+        keys.set_observe_override(log_q.db.db, s1.id, None);
+
+        // 6. Settling both regions via delete proves `Released(Dropped)` even across moved pool-q.
+        keys.delete(&log_p.db, s1.id).await.unwrap();
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log_q.segment_holding_from(&second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
+        );
+
+        // 7. Foreign domain key home refuses `InvalidSegmentKey` on direct observation.
+        let foreign_keys = MemorySegmentKeys::for_domain(DomainId::new("other-domain").unwrap());
+        let foreign_db = DbRef {
+            cell: CellId::new("test").unwrap(),
+            pool: PoolId::new(DomainId::new("other-domain").unwrap(), PoolName::new("p").unwrap()),
+            db: DbId(db.as_u128()),
+        };
+        foreign_keys.create(&foreign_db, s1.id, HeadVersion(1), &Key32::new([5; 32])).await.unwrap();
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            resolve_history_holding(faults_q.as_ref(), Some(&foreign_keys), &log_q.db, &second.value, Lsn(1)).await,
+            Err(Refusal::InvalidSegmentKey)
+        );
+    }
+
+    #[tokio::test]
+    async fn live_segment_reachability_and_pre_barrier_retirement_bound_deletes_and_protect_reachable_keys() {
+        use logkeeper_contract::{DomainId, Key32, ListedSegmentKey, PoolId, PoolName};
+        use logkeeper_testkit::MemorySegmentKeys;
+
+        let db = Uuid::from_u128(904);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let dom = logkeeper_testkit::test_domain();
+        let foreign_dom = DomainId::new("foreign-domain").unwrap();
+        let pool_p = logkeeper_testkit::test_pool("pool-p");
+        let pool_q = logkeeper_testkit::test_pool("pool-q");
+        let foreign_pool = PoolId::new(foreign_dom.clone(), PoolName::new("pool-x").unwrap());
+        let keys = world.lock().unwrap().segment_keys();
+        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: pool_q.clone() };
+        let inner = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+        ));
+        let db_log = PoolLog::over(inner, Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
+        let db_p = DbRef { pool: pool_p.clone(), ..db_log.db.clone() };
+
+        // Create a real Hot head at version 50 so `LiveSegmentReachability::from_walked` has a valid Hot head.
+        let cold = db_log.heads.birth(
+            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: _w1 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let walked_seg = first.value.segment().unwrap();
+        let Sealed::Hot { head: hot, writer: _w2 } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let head_seg = hot.value.segment().unwrap();
+
+        let birth_protected = SegmentId(500);
+        let restore_protected = SegmentId(501);
+        let reachability = LiveSegmentReachability::from_walked(
+            &hot, &[walked_seg.clone()], [birth_protected, restore_protected],
+        ).expect("Hot head yields reachability");
+
+        // Fail closed when head_segment is missing from listed.
+        let missing_head = vec![ListedSegmentKey {
+            segment: SegmentId(10),
+            pool: pool_p.clone(),
+            expected: HeadVersion(0),
+        }];
+        assert_eq!(reachability.pre_barrier_candidates(&dom, &missing_head), None);
+
+        // Pure candidate filter protects head, walked, birth, restore, foreign domain, and >= ceiling keys,
+        // while selecting strictly pre-barrier keys across both moved pool-p and current pool-q oldest-first.
+        let pre_p = SegmentId(11);
+        let pre_q = SegmentId(12);
+        let newer_rival = SegmentId(99);
+        let foreign_seg = SegmentId(100);
+        let listed = vec![
+            ListedSegmentKey { segment: pre_q, pool: pool_q.clone(), expected: HeadVersion(1) },
+            ListedSegmentKey { segment: pre_p, pool: pool_p.clone(), expected: HeadVersion(0) },
+            ListedSegmentKey { segment: birth_protected, pool: pool_p.clone(), expected: HeadVersion(0) },
+            ListedSegmentKey { segment: restore_protected, pool: pool_q.clone(), expected: HeadVersion(0) },
+            ListedSegmentKey { segment: foreign_seg, pool: foreign_pool, expected: HeadVersion(0) },
+            ListedSegmentKey { segment: walked_seg.id, pool: pool_q.clone(), expected: HeadVersion(2) },
+            ListedSegmentKey { segment: newer_rival, pool: pool_q.clone(), expected: HeadVersion(2) },
+            ListedSegmentKey { segment: head_seg.id, pool: pool_q.clone(), expected: HeadVersion(3) },
+        ];
+        let selected = reachability.pre_barrier_candidates(&dom, &listed).unwrap();
+        let selected_ids: Vec<_> = selected.iter().map(|k| k.segment).collect();
+        assert_eq!(selected_ids, vec![pre_p, pre_q]);
+
+        // Bounded `retire_pre_barrier_keys`: 20 pre-barrier live keys across pool-p (moved) require
+        // two bounded passes (16 + 4) while leaving protected & walked/head keys live.
+        let mut fake_hot = hot.clone();
+        fake_hot.version = HeadVersion(100);
+        let custom_keys = Arc::new(MemorySegmentKeys::for_domain(dom.clone()));
+        let key_mat = Key32::new([3; 32]);
+        for i in 1..=20u128 {
+            custom_keys.create(&db_p, SegmentId(1000 + i), HeadVersion(i as u64), &key_mat).await.unwrap();
+        }
+        custom_keys.create(&db_p, birth_protected, HeadVersion(1), &key_mat).await.unwrap();
+        custom_keys.create(&db_log.db, walked_seg.id, HeadVersion(50), &key_mat).await.unwrap();
+        custom_keys.create(&db_log.db, head_seg.id, HeadVersion(60), &key_mat).await.unwrap();
+        custom_keys.create(&db_log.db, newer_rival, HeadVersion(60), &key_mat).await.unwrap();
+        let bounded_log = DatabaseLog { segment_keys: Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>, ..db_log.clone() };
+        let bounded_reach = LiveSegmentReachability::from_walked(
+            &fake_hot, &[walked_seg.clone()], [birth_protected, restore_protected],
+        ).unwrap();
+
+        let pass1 = bounded_log.retire_pre_barrier_keys(&bounded_reach, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS).await.unwrap();
+        assert_eq!(pass1.retired.len(), MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS);
+        assert!(pass1.more_remaining);
+
+        let pass2 = bounded_log.retire_pre_barrier_keys(&bounded_reach, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS).await.unwrap();
+        assert_eq!(pass2.retired.len(), 4);
+        assert!(!pass2.more_remaining);
+
+        // Protected, walked, head, and newer/concurrent keys MUST remain live.
+        for kept in [birth_protected, walked_seg.id, head_seg.id, newer_rival] {
+            assert!(!custom_keys.is_deleted(kept), "reachable or newer key {kept} must stay live");
+        }
+        for i in 1..=20u128 {
+            assert!(custom_keys.is_deleted(SegmentId(1000 + i)));
+        }
+    }
+
+    #[tokio::test]
+    async fn retire_remaining_keys_bounds_deletes_and_fails_closed_without_reconciliation_port() {
+        use logkeeper_contract::{DbId, Key32};
+
+        struct ListingReconciler(Arc<logkeeper_testkit::MemorySegmentKeys>);
+        impl SegmentKeyReconciliation for ListingReconciler {
+            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+                let retired = self.0.is_deleted(segment);
+                Box::pin(async move { if retired { KeyTombstone::Retired } else { KeyTombstone::Pending } })
+            }
+            fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
+                let keys = Arc::clone(&self.0);
+                Box::pin(async move {
+                    let listed = keys.list(db).await.map_err(segment_key_error_to_anomaly)?;
+                    Ok(listed.into_iter().map(|k| k.segment).collect())
+                })
+            }
+        }
+
+        let db = Uuid::from_u128(907);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let keys = world.lock().unwrap().segment_keys();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        ));
+        let log_no_port = PoolLog::over(
+            Arc::clone(&handle), Arc::clone(&keys), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope.clone(),
+        ).database(db);
+        let log_with_port = PoolLog::over(
+            handle, Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+        ).with_segment_key_reconciliation(Arc::new(ListingReconciler(Arc::clone(&keys)))).database(db);
+
+        let cold = log_no_port.heads.birth(
+            &log_no_port.db, Birth::empty(log_no_port.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads.seal(
+            SealEnvelope::new(&log_no_port.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let _ended = log_no_port.heads.seal(
+            SealEnvelope::new(
+                &log_no_port.db,
+                hot.version,
+                Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }),
+            ),
+        ).await.unwrap();
+        let TerminalSegments::Local { ended, .. } = log_no_port.terminal_segments(Lsn(0)).await.unwrap() else {
+            panic!("expected ended local log");
+        };
+
+        let key_mat = Key32::new([4; 32]);
+        let total = MAX_TERMINAL_KEY_DELETES_PER_PASS + 5;
+        for i in 1..=total {
+            keys.create(&log_no_port.db, SegmentId(2000 + i as u128), HeadVersion(1), &key_mat).await.unwrap();
+        }
+        assert!(!log_no_port.retire_remaining_keys(&ended).await.unwrap());
+        assert!(!log_with_port.retire_remaining_keys(&ended).await.unwrap());
+        assert!(log_with_port.retire_remaining_keys(&ended).await.unwrap());
+    }
 
     #[tokio::test]
     async fn history_holding_and_seal_holding_separate_positive_drop_trim_outage_and_explicit_loss() {
@@ -1839,5 +2583,179 @@ mod history_holding_tests {
                 evidence: HistoryLossEvidence::QuorumMissing { segment: s1.id },
             }))
         );
+    }
+}
+
+#[cfg(test)]
+mod retirement_observation_tests {
+    use super::*;
+    use std::time::Duration;
+    use logkeeper_contract::{CellId, Key32, NodeId, NoRoots, ObjectOperation, PoolId, PoolName, SegmentKeyError, SegmentKeys as _};
+    use logkeeper_testkit::{CountingSegmentKeys, MemoryLog, MemorySegmentKeys};
+
+    #[test]
+    fn observation_conversion_preserves_every_distinction_without_turning_missing_proof_into_permission() {
+        assert_eq!(segment_key_state_from_observation(Ok(SegmentKeyRetirement::Retired)), SegmentKeyState::Tombstoned);
+        assert!(SegmentKeyState::Tombstoned.is_tombstoned());
+        assert_eq!(segment_key_state_from_observation(Ok(SegmentKeyRetirement::Present)), SegmentKeyState::Live);
+        assert!(!SegmentKeyState::Live.is_tombstoned());
+        assert_eq!(segment_key_state_from_observation(Ok(SegmentKeyRetirement::Absent)), SegmentKeyState::Missing);
+        assert!(!SegmentKeyState::Missing.is_tombstoned());
+        assert_eq!(segment_key_state_from_observation(Ok(SegmentKeyRetirement::Unsettled)), SegmentKeyState::Unsettled);
+        assert!(SegmentKeyState::Unsettled.is_unsettled());
+        assert!(!SegmentKeyState::Unsettled.is_tombstoned());
+        assert_eq!(SegmentKeyState::Unsettled.refusal(), None);
+        assert_eq!(
+            SegmentRetirementProbe::unresolved_refusal(&SegmentKeyState::Unsettled, Some(&Refusal::Punctured)),
+            Refusal::Busy
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Retry("busy".into()))),
+            SegmentKeyState::Inaccessible(Refusal::Busy)
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Conflict)),
+            SegmentKeyState::Inaccessible(Refusal::SegmentKeyConflict)
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Unavailable("outage".into()))),
+            SegmentKeyState::Inaccessible(Refusal::Unreachable)
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Denied {
+                operation: ObjectOperation::Get,
+                object: "keys/dom/db/1/seg/2".into(),
+            })),
+            SegmentKeyState::Inaccessible(Refusal::StorageDenied {
+                operation: ObjectOperation::Get,
+                object: "keys/dom/db/1/seg/2".into(),
+            })
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Corrupt("bad".into()))),
+            SegmentKeyState::Inaccessible(Refusal::Corrupted)
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Diverged("reset".into()))),
+            SegmentKeyState::Inaccessible(Refusal::Corrupted)
+        );
+        assert_eq!(
+            segment_key_state_from_observation(Err(SegmentKeyObservationError::Invalid("foreign".into()))),
+            SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey)
+        );
+    }
+
+    #[tokio::test]
+    async fn segment_key_state_and_observe_key_state_use_domain_scoped_observation_across_moved_pools_and_partial_writes() {
+        let dom = DomainId::new(logkeeper_testkit::TEST_DOMAIN).unwrap();
+        let foreign = DomainId::new("foreign-domain").unwrap();
+        let db = Uuid::from_u128(77);
+        let other_db = Uuid::from_u128(78);
+        let seg = SegmentId(55);
+
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let mem_keys = Arc::new(MemorySegmentKeys::for_domain(dom.clone()));
+        let counted = CountingSegmentKeys::new(Arc::clone(&mem_keys) as Arc<dyn SegmentKeys>);
+        let scope_q = Scope {
+            cell: CellId::new("test").unwrap(),
+            pool: PoolId::new(dom.clone(), PoolName::new("pool-q").unwrap()),
+        };
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+        ));
+        let db_log = PoolLog::over(
+            handle, Arc::clone(&counted) as Arc<dyn SegmentKeys>, verifier, CellLimits::TEST_DEFAULT, scope_q.clone(),
+        ).database(db);
+
+        let db_p = DbRef {
+            cell: scope_q.cell.clone(),
+            pool: PoolId::new(dom.clone(), PoolName::new("pool-p").unwrap()),
+            db: DbId(db.as_u128()),
+        };
+        let db_other = DbRef {
+            cell: scope_q.cell.clone(),
+            pool: scope_q.pool.clone(),
+            db: DbId(other_db.as_u128()),
+        };
+        let db_foreign = DbRef {
+            cell: scope_q.cell.clone(),
+            pool: PoolId::new(foreign.clone(), PoolName::new("pool-p").unwrap()),
+            db: DbId(db.as_u128()),
+        };
+
+        // Absent key is Missing (never Tombstoned) and never calls `get`.
+        assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Missing);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Missing);
+        assert_eq!(counted.counts.get("get"), 0);
+        assert_eq!(counted.counts.get("observe_retirement"), 2);
+
+        // Live key created in pool-p is observed Live from pool-q (moved pool, zero `get`),
+        // while live decryption under pool-q still refuses Corrupt.
+        let key = Key32::new([9; 32]);
+        mem_keys.create(&db_p, seg, HeadVersion(1), &key).await.unwrap();
+        assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Live);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Live);
+        assert_eq!(counted.counts.get("get"), 0);
+        assert!(matches!(mem_keys.get(&db_log.db, seg).await, Err(SegmentKeyError::Corrupt(_))));
+
+        // Wrong database and foreign domain fail closed before touching storage on DatabaseLog,
+        // and foreign domain is refused InvalidSegmentKey on direct observe_key_state.
+        assert_eq!(
+            db_log.segment_key_state(&db_other, seg).await,
+            SegmentKeyState::Inaccessible(Refusal::InvalidBasis)
+        );
+        assert_eq!(
+            db_log.segment_key_state(&db_foreign, seg).await,
+            SegmentKeyState::Inaccessible(Refusal::InvalidBasis)
+        );
+        assert_eq!(
+            observe_key_state(counted.as_ref(), &foreign, DbId(db.as_u128()), seg).await,
+            SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey)
+        );
+
+        // One-region partial write is Unsettled (not Tombstoned, not loss).
+        mem_keys.mark_unsettled_retirement(&db_p, seg);
+        assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Unsettled);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Unsettled);
+
+        // Settling both regions via delete proves Tombstoned across moved pool-q, while wrong db stays Missing.
+        mem_keys.delete(&db_p, seg).await.unwrap();
+        assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Tombstoned);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Tombstoned);
+        assert_eq!(
+            observe_key_state(counted.as_ref(), &dom, DbId(other_db.as_u128()), seg).await,
+            SegmentKeyState::Missing
+        );
+
+        // Inaccessible outage, conflict, denial, and replica divergence propagate exact refusals.
+        for (error, expected) in [
+            (SegmentKeyObservationError::Unavailable("primary outage".into()), Refusal::Unreachable),
+            (SegmentKeyObservationError::Retry("contended".into()), Refusal::Busy),
+            (SegmentKeyObservationError::Conflict, Refusal::SegmentKeyConflict),
+            (SegmentKeyObservationError::Diverged("primary reset".into()), Refusal::Corrupted),
+            (
+                SegmentKeyObservationError::Denied {
+                    operation: ObjectOperation::Get,
+                    object: "keys/test-domain/db/0/seg/0".into(),
+                },
+                Refusal::StorageDenied {
+                    operation: ObjectOperation::Get,
+                    object: "keys/test-domain/db/0/seg/0".into(),
+                },
+            ),
+        ] {
+            mem_keys.set_observe_override(DbId(db.as_u128()), seg, Some(Err(error)));
+            assert_eq!(
+                db_log.segment_key_state(&db_log.db, seg).await,
+                SegmentKeyState::Inaccessible(expected.clone())
+            );
+            assert_eq!(
+                observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await,
+                SegmentKeyState::Inaccessible(expected)
+            );
+        }
+        mem_keys.set_observe_override(DbId(db.as_u128()), seg, None);
+        assert_eq!(counted.counts.get("get"), 0);
     }
 }

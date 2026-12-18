@@ -65,14 +65,20 @@ impl DeleteOutcome {
 /// Evidence returned by revoking a staged upload (`BlobStore::abort`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AbortOutcome {
-    /// This call revoked the active staged upload; no future `complete` of this token can publish.
+    /// This call revoked the active staged upload and the provider fenced any future completion.
     Revoked,
-    /// The staged upload had already ended (aborted, expired, or consumed by completion).
+    /// The provider confirmed the staged upload had already ended (aborted, expired, or consumed
+    /// by completion) and no late write from this handle can still land.
     /// `completed` carries the verified `BlobMeta` iff THIS exact upload token published the
     /// object (matching operation identity, size, and content digest); `None` means this token
     /// did not publish the current object (or the key is absent). Callers settling an intent must
     /// not assume key absence from `AlreadyEnded { completed: None }` alone.
     AlreadyEnded { completed: Option<BlobMeta> },
+    /// Cancellation ran without confirming that THIS upload completed, and the provider cannot
+    /// rule out a racing or delayed write (such as an in-flight S3 `CompleteMultipartUpload`, a
+    /// delayed Azure `Put Block` / `Put Block List`, or an ambiguous GCS `2xx` cancel with no
+    /// owned object). Callers must keep the upload/intent pending until settled.
+    Unconfirmed,
 }
 
 impl AbortOutcome {
@@ -81,10 +87,20 @@ impl AbortOutcome {
         matches!(self, Self::Revoked)
     }
 
+    /// Whether the provider fenced any future write from this staged upload handle.
+    pub fn is_fenced(&self) -> bool {
+        matches!(self, Self::Revoked | Self::AlreadyEnded { .. })
+    }
+
+    /// Whether cancellation could not confirm completion or fence a racing/delayed write.
+    pub fn is_unconfirmed(&self) -> bool {
+        matches!(self, Self::Unconfirmed)
+    }
+
     /// Returns the verified object metadata if this exact upload had already completed.
     pub fn completed(&self) -> Option<&BlobMeta> {
         match self {
-            Self::Revoked => None,
+            Self::Revoked | Self::Unconfirmed => None,
             Self::AlreadyEnded { completed } => completed.as_ref(),
         }
     }

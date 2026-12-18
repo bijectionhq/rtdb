@@ -176,6 +176,12 @@ impl BlobStore for Probed {
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
         self.inner.cancel_fork(token).await
     }
+
+    async fn completed_fork(
+        &self, token: &ForkUploadToken, expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        self.inner.completed_fork(token, expected).await
+    }
 }
 
 #[cfg(test)]

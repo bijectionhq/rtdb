@@ -1,6 +1,6 @@
 //! Evidence for the restorable floor of a durable head.
 
-use logkeeper_contract::{Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
+use logkeeper_contract::{Head, Lsn, Predecessor, RootBasis, SegmentId};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_log::sealed_frame::{SealedBirth, SignedHomeBoundary};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
@@ -57,11 +57,9 @@ pub async fn restorable_floor(
                 Predecessor::Empty => return Ok(FloorEvidence::Genesis(Some(current.id))),
                 _ => {}
             }
-            segment = match log.segments.predecessor(&current).await {
-                Ok(older) => older,
-                Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
-                Err(error) => return Err(log_error(error)),
-            };
+            segment = log.predecessor_evidence(&current).await.map_err(log_error)?
+                .into_segment_or_loss()?
+                .map(|(older, _)| older);
         }
     }
     if let Some(history) = history
@@ -76,7 +74,7 @@ pub async fn restorable_floor(
         return Ok(FloorEvidence::Genesis(Some(checkpoint.genesis().id())));
     }
     if matches!(value, Head::Cold(..))
-        && let Some(segment) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?
+        && let Some((segment, _)) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?.into_segment_or_loss()?
         && matches!(segment.genesis.predecessor, Predecessor::Empty)
     {
         return Ok(FloorEvidence::Genesis(Some(segment.id)));

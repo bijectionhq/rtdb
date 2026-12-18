@@ -1,7 +1,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, chain_base};
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
@@ -216,7 +216,7 @@ impl SealHistory {
         if let Some(genesis) = archived().await? {
             return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);
         }
-        if let Some(live) = log.segment_holding(first).await.map_err(log_error)?
+        if let Some((live, _)) = log.segment_holding(first).await.map_err(log_error)?.into_segment_or_loss()?
             && matches(&live.genesis)
         {
             return Ok(live.genesis);
@@ -231,10 +231,9 @@ impl SealHistory {
         }
         let held = match archive.cut(at).await? {
             Some(cut) => Some(cut.witness),
-            None => match log.seal_holding(at).await {
-                Ok(Some((genesis, seal))) => Some(WriterSeal { genesis, seal: Some(seal) }),
-                Ok(None) | Err(Refusal::NotFound) => archive.cut(at).await?.map(|cut| cut.witness),
-                Err(error) => return Err(log_error(error).into()),
+            None => match log.seal_holding(at).await.map_err(log_error)?.into_option_or_loss()? {
+                Some((genesis, seal)) => Some(WriterSeal { genesis, seal: Some(seal) }),
+                None => archive.cut(at).await?.map(|cut| cut.witness),
             },
         };
         let held = held.ok_or(HistoryError::Unsealable)?;
@@ -246,19 +245,25 @@ impl SealHistory {
 
     async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<SealedFrames>, HistoryError> {
         let next = Lsn(after.0.checked_add(1).ok_or(HistoryError::Unsealable)?);
-        let Some(segment) = log.segment_holding(next).await.map_err(log_error)? else { return Ok(Vec::new()); };
+        let Some((segment, segment_end)) = log.segment_holding(next).await.map_err(log_error)?.into_segment_or_loss()? else {
+            return Ok(Vec::new());
+        };
         let seals = match log.segments.seals_after(&segment, after, max).await {
             Ok(seals) => seals,
-            Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => return Ok(Vec::new()),
-            Err(error) => return Err(log_error(error).into()),
+            Err(refusal) => match log.classify_segment_read_refusal::<Vec<BatchSeal>>(&segment, next, segment_end, refusal)
+                .await
+                .map_err(log_error)?
+                .into_option_or_loss()?
+            {
+                Some(seals) => seals,
+                None => return Ok(Vec::new()),
+            },
         };
         let mut result = Vec::with_capacity(seals.len());
         for seal in seals {
             let at = Lsn(seal.previous_last.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
-            let frames = match log.frame_batch(&segment, at).await {
-                Ok(frames) => frames,
-                Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => break,
-                Err(error) => return Err(error.into()),
+            let Some(frames) = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()? else {
+                break;
             };
             if !frames.witness.seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }
             result.push(frames);

@@ -251,21 +251,57 @@ impl SeatLifecycle<'_> {
     /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
     /// `Needed` or `Pending` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let has_tail = match self.database.db_log.seat() {
-            Some(seat) => !seat.stand().tail.is_empty(),
+        let (has_tail, immediate_pred) = match self.database.db_log.seat() {
+            Some(seat) => {
+                let stand = seat.stand();
+                (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
+            }
             None => return Err(no_writer()),
         };
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        let has_outstanding = !records.outstanding_segment_drops(self.database.options.database).await?.is_empty();
-        if !has_tail && !has_outstanding {
+        let retirements = records.segment_retirements(self.database.options.database).await?;
+        let has_outstanding = retirements.iter().any(|(_, record)| {
+            matches!(
+                record.state,
+                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
+                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
+            )
+        });
+        let has_untiled_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
+            self.database.flush_cut.cleared_purged_barrier != Some(pred_id)
+                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                )
+        });
+        if !has_tail && !has_outstanding && !has_untiled_barrier {
             return Ok(());
         }
         // Segment retirement requires its predecessor cut to be protected by the root register.
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        let still_outstanding = !records.outstanding_segment_drops(self.database.options.database).await?.is_empty();
-        if still_outstanding || self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
+        let after = records.segment_retirements(self.database.options.database).await?;
+        let still_outstanding = after.iter().any(|(_, record)| {
+            matches!(
+                record.state,
+                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
+                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
+            )
+        });
+        let (still_has_tail, after_pred) = match self.database.db_log.seat() {
+            Some(seat) => {
+                let stand = seat.stand();
+                (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
+            }
+            None => (false, None),
+        };
+        let still_untiled_barrier = after_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
+            self.database.flush_cut.cleared_purged_barrier != Some(pred_id)
+                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                    &after, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                )
+        });
+        if still_outstanding || still_has_tail || still_untiled_barrier {
             return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                 "A rolled segment is still retained; park again once it drops"));
         }

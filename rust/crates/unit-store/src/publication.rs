@@ -287,8 +287,16 @@ struct CancellationEnvelope {
 /// Outcome of passively settling an [`UploadIntent`] against the backing [`BlobStore`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settlement {
+    /// The target unit holds the exact expected immutable content (either committed by this
+    /// upload or converged after a fenced cancellation).
     Written,
+    /// Cancellation was fenced (or direct submission is epoch-fenced by the caller) and the key
+    /// is absent or holds rival bytes: no late write from this intent can land.
     Abandoned,
+    /// Provider cancellation returned [`AbortOutcome::Unconfirmed`] and this exact upload was not
+    /// confirmed as committed: a racing or delayed write cannot be ruled out, so callers must
+    /// retain the intent and cancellation record.
+    Pending,
 }
 
 /// Prefix under [`ImmutableSpace`] holding all [`UploadIntent`] objects for `database`.
@@ -545,6 +553,25 @@ async fn publish_staged_with_token(
 /// - If durably cancelled: returns `Ok(Published)` only when `units.completed(token)` proves THIS
 ///   exact token already published the object; otherwise returns definite `Err(Error::Closed)`.
 /// - If not cancelled: completes via `units.complete_staged(token, intent.digest, intent.size)`.
+async fn observe_intent_content(
+    units: &UnitSpace,
+    intent: &UploadIntent,
+    meta: &rtdb_blob::BlobMeta,
+    ctx: &ReadContext,
+) -> Result<Option<bool>> {
+    if meta.size != intent.size {
+        return Ok(Some(false));
+    }
+    match meta.sha256 {
+        Some(digest) => Ok(Some(digest == intent.digest)),
+        None => match units.read(&intent.key, None, ctx).await {
+            Ok(bytes) => Ok(Some(bytes.len() as u64 == intent.size && sha256(&bytes) == intent.digest)),
+            Err(Error::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error),
+        },
+    }
+}
+
 pub async fn resume_staged_intent(
     intent: &UploadIntent,
     units: &UnitSpace,
@@ -556,23 +583,26 @@ pub async fn resume_staged_intent(
     };
     if is_cancelled(immutable, intent, ctx).await? {
         if let Some(meta) = units.completed(token).await? {
-            if meta.size != intent.size
-                || meta.sha256.is_some_and(|stored| stored != intent.digest)
-            {
-                return Err(Error::ConflictingObject(intent.key.to_string()));
-            }
-            if meta.sha256.is_none() {
-                let bytes = units.read(&intent.key, None, ctx).await?;
-                if bytes.len() as u64 != intent.size || sha256(&bytes) != intent.digest {
-                    return Err(Error::ConflictingObject(intent.key.to_string()));
+            let (observed_present, content_matches) = match observe_intent_content(units, intent, &meta, ctx).await? {
+                Some(matches) => (true, matches),
+                None => (false, false),
+            };
+            return match logkeeper_proto::settle_staged_upload(observed_present, content_matches, true) {
+                logkeeper_proto::StagedUploadSettlement::Owned => Ok(Published {
+                    digest: intent.digest,
+                    size: intent.size,
+                    tag: meta.tag,
+                    version: meta.version,
+                }),
+                logkeeper_proto::StagedUploadSettlement::Conflict => {
+                    Err(Error::ConflictingObject(intent.key.to_string()))
                 }
-            }
-            return Ok(Published {
-                digest: intent.digest,
-                size: intent.size,
-                tag: meta.tag,
-                version: meta.version,
-            });
+                logkeeper_proto::StagedUploadSettlement::OtherOperation
+                | logkeeper_proto::StagedUploadSettlement::Unsettled => Err(Error::Closed(format!(
+                    "staged upload intent for {} was durably cancelled",
+                    intent.key
+                ))),
+            };
         }
         return Err(Error::Closed(format!(
             "staged upload intent for {} was durably cancelled",
@@ -582,12 +612,21 @@ pub async fn resume_staged_intent(
     units.complete_staged(token, intent.digest, intent.size).await
 }
 
-/// Passively settles `intent` against `units` (Pass L §3.2):
+/// Passively settles `intent` against `units` (Pass L §3.2) via
+/// [`logkeeper_proto::settle_cancelled_upload`]:
 /// 1. For [`Submission::Staged`], ALWAYS records a durable [`UploadCancellation`] in `immutable`
 ///    BEFORE calling `units.abort(token)` (`DELETE`), so a later retry encountering an ended
 ///    session tells cancellation apart from lost completion via durable local state.
-/// 2. Uses `AbortOutcome::AlreadyEnded { completed }` and reads back / inspects the target unit
-///    object comparing both length and SHA-256 against `intent.size` and `intent.digest`.
+/// 2. Routes `(provider_fenced, observed_present, content_matches, operation_matches)` through
+///    [`logkeeper_proto::settle_cancelled_upload`]:
+///    - `Committed` (THIS exact upload committed) -> [`Settlement::Written`] even on non-fencing
+///      providers (resolving lost-success unknown-forever on S3/Azure/ambiguous GCS);
+///    - `ConvergedOther` (fenced + identical immutable object) -> [`Settlement::Written`];
+///    - `Conflict | Abandoned` (fenced + rival or absent) -> [`Settlement::Abandoned`];
+///    - `Pending` (`AbortOutcome::Unconfirmed` and not owned) -> [`Settlement::Pending`].
+/// 3. For [`Submission::Direct`], callers invoke this only behind an epoch/job fence
+///    (`provider_fenced = true`), settling matching content as `Written` and absence/conflict as
+///    `Abandoned`.
 /// Stores no retirement state; pass D decides when to call this and removes the intent and
 /// cancellation record through its retirement handle.
 pub async fn settle_intent(
@@ -596,52 +635,49 @@ pub async fn settle_intent(
     immutable: &ImmutableSpace,
     ctx: &ReadContext,
 ) -> Result<Settlement> {
-    if let Submission::Staged(token) = &intent.submission {
-        record_cancellation(immutable, intent).await?;
-        if let AbortOutcome::AlreadyEnded { completed: Some(meta) } = units.abort(token).await? {
-            if meta.size != intent.size {
-                return Ok(Settlement::Abandoned);
+    let (provider_fenced, owned_meta) = match &intent.submission {
+        Submission::Direct => (true, None),
+        Submission::Staged(token) => {
+            record_cancellation(immutable, intent).await?;
+            match units.abort(token).await? {
+                AbortOutcome::Revoked => (true, None),
+                AbortOutcome::AlreadyEnded { completed } => (true, completed),
+                AbortOutcome::Unconfirmed => (false, None),
             }
-            let actual = match meta.sha256 {
-                Some(digest) => digest,
-                None => {
-                    let bytes = units.read(&intent.key, None, ctx).await?;
-                    if bytes.len() as u64 != intent.size {
-                        return Ok(Settlement::Abandoned);
-                    }
-                    sha256(&bytes)
-                }
-            };
-            return Ok(if actual == intent.digest {
-                Settlement::Written
-            } else {
-                Settlement::Abandoned
-            });
-        }
-    }
-    let meta = match units.head(&intent.key, ctx).await {
-        Ok(meta) => meta,
-        Err(Error::MissingObject(_)) => return Ok(Settlement::Abandoned),
-        Err(error) => return Err(error),
-    };
-    if meta.size != intent.size {
-        return Ok(Settlement::Abandoned);
-    }
-    let actual_digest = match meta.sha256 {
-        Some(digest) => digest,
-        None => {
-            let bytes = units.read(&intent.key, None, ctx).await?;
-            if bytes.len() as u64 != intent.size {
-                return Ok(Settlement::Abandoned);
-            }
-            sha256(&bytes)
         }
     };
-    if meta.size == intent.size && actual_digest == intent.digest {
-        Ok(Settlement::Written)
+    let (observed_present, content_matches, operation_matches) = if let Some(meta) = owned_meta {
+        match observe_intent_content(units, intent, &meta, ctx).await? {
+            Some(matches) => (true, matches, true),
+            None => (false, false, false),
+        }
+    } else if !provider_fenced {
+        // Provider cancellation is Unconfirmed and this exact upload is not confirmed committed.
+        // Any non-owned observation stays CancelSettlement::Pending so an unfenced upload is
+        // never dismissed while a racing/delayed write could still land.
+        (false, false, false)
     } else {
-        Ok(Settlement::Abandoned)
-    }
+        match units.head(&intent.key, ctx).await {
+            Ok(meta) => match observe_intent_content(units, intent, &meta, ctx).await? {
+                Some(matches) => (true, matches, false),
+                None => (false, false, false),
+            },
+            Err(Error::MissingObject(_)) => (false, false, false),
+            Err(error) => return Err(error),
+        }
+    };
+    Ok(match logkeeper_proto::settle_cancelled_upload(
+        provider_fenced,
+        observed_present,
+        content_matches,
+        operation_matches,
+    ) {
+        logkeeper_proto::CancelSettlement::Committed
+        | logkeeper_proto::CancelSettlement::ConvergedOther => Settlement::Written,
+        logkeeper_proto::CancelSettlement::Conflict
+        | logkeeper_proto::CancelSettlement::Abandoned => Settlement::Abandoned,
+        logkeeper_proto::CancelSettlement::Pending => Settlement::Pending,
+    })
 }
 
 #[cfg(test)]
@@ -745,6 +781,95 @@ mod tests {
         assert_eq!(
             settle_intent(&intent, &units, &spaces.immutable, &ReadContext::foreground()).await.unwrap(),
             Settlement::Abandoned
+        );
+    }
+
+    #[tokio::test]
+    async fn settle_intent_returns_pending_on_unconfirmed_abort_and_written_only_when_owned() {
+        use std::ops::Range;
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage,
+            NamespaceId, ReplaceOutcome, Tag, UploadToken,
+        };
+
+        struct UnconfirmedAbortStore {
+            inner: Arc<dyn BlobStore>,
+        }
+
+        #[async_trait::async_trait]
+        impl BlobStore for UnconfirmedAbortStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
+                let _ = self.inner.abort(token).await?;
+                match self.inner.completed(token).await? {
+                    Some(meta) => Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) }),
+                    None => Ok(AbortOutcome::Unconfirmed),
+                }
+            }
+            async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        let leaf = MemoryBlobStore::new("ns-unconfirmed-intent");
+        let (opened, _) = leaf
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(UnconfirmedAbortStore { inner }))
+            .unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let ctx = ReadContext::foreground();
+
+        // 1. Unconfirmed abort with absent key -> Pending (never fabricates Abandoned).
+        let key_absent = ObjectKey::new("tables/t/data/racing.unit").unwrap();
+        let payload = Bytes::from_static(b"racing-payload");
+        let token_absent = units.stage(&key_absent, StagePayload::Bytes(payload.clone())).await.unwrap();
+        let intent_absent = UploadIntent {
+            database: Uuid::from_u128(20),
+            origin: TagOrigin::Writer { epoch: WriterEpoch::new(1) },
+            keyring: None,
+            key: key_absent.clone(),
+            digest: sha256(&payload),
+            size: payload.len() as u64,
+            submission: Submission::Staged(token_absent),
+        };
+        assert_eq!(
+            settle_intent(&intent_absent, &units, &spaces.immutable, &ctx).await.unwrap(),
+            Settlement::Pending
+        );
+
+        // 2. Unconfirmed abort when ANOTHER upload wrote identical bytes -> still Pending
+        //    (our unfenced upload must not be dismissed while it could still land after erasure).
+        units.publish(&key_absent, payload.clone()).await.unwrap();
+        assert_eq!(
+            settle_intent(&intent_absent, &units, &spaces.immutable, &ctx).await.unwrap(),
+            Settlement::Pending
+        );
+
+        // 3. Lost success: THIS exact upload committed -> abort reports AlreadyEnded { completed: Some }
+        //    -> settles Written instead of staying Pending forever.
+        let key_owned = ObjectKey::new("tables/t/data/owned.unit").unwrap();
+        let token_owned = units.stage(&key_owned, StagePayload::Bytes(payload.clone())).await.unwrap();
+        units.complete_staged(&token_owned, sha256(&payload), payload.len() as u64).await.unwrap();
+        let intent_owned = UploadIntent {
+            database: Uuid::from_u128(20),
+            origin: TagOrigin::Writer { epoch: WriterEpoch::new(1) },
+            keyring: None,
+            key: key_owned,
+            digest: sha256(&payload),
+            size: payload.len() as u64,
+            submission: Submission::Staged(token_owned),
+        };
+        assert_eq!(
+            settle_intent(&intent_owned, &units, &spaces.immutable, &ctx).await.unwrap(),
+            Settlement::Written
         );
     }
 }

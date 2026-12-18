@@ -431,17 +431,20 @@ impl BlobStore for MemoryBlobStore {
         let bytes = staged.bytes.clone();
         let op = UploadOperationId::from_uuid(id);
         if staged.completed {
-            return match objects.get(&key) {
-                Some(entry) if entry.creator == Some(op) && entry.bytes == bytes => {
-                    Ok(CreateOutcome::Created(entry.tag.clone()))
-                }
-                Some(entry) if entry.bytes != bytes => Err(Error::ConflictingObject(key.to_string())),
-                Some(_) => Err(Error::Closed("staged upload ended without creating the occupying object".into())),
-                None => Err(Error::Remote {
-                    key: key.to_string(),
-                    message: "staged upload already completed and key is absent".into(),
-                }),
+            let observation = match objects.get(&key) {
+                Some(entry) => crate::publish::EndedUploadObservation::Present {
+                    tag: entry.tag.clone(),
+                    content_matches: entry.bytes == bytes,
+                    operation_matches: entry.creator == Some(op),
+                },
+                None => crate::publish::EndedUploadObservation::Absent,
             };
+            return crate::publish::settle_ended_upload_observation(
+                &key,
+                observation,
+                "staged upload ended without creating the occupying object",
+                "staged upload already completed and key is absent",
+            );
         }
         if objects.contains_key(&key) {
             return Ok(CreateOutcome::Occupied);
@@ -539,6 +542,26 @@ impl BlobStore for MemoryBlobStore {
             state.fork_allocations.remove(&allocation);
         }
         Ok(ForkCancellation::Fenced)
+    }
+
+    async fn completed_fork(
+        &self,
+        token: &ForkUploadToken,
+        expected: ExpectedObject,
+    ) -> Result<Option<BlobMeta>> {
+        token.verify_namespace(&self.namespace)?;
+        let _ = Uuid::from_slice(token.opaque())
+            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        let op = UploadOperationId::from_uuid(token.id().0);
+        let state = self.state.lock();
+        Ok(state
+            .objects
+            .get(token.key())
+            .filter(|entry| {
+                entry.creator == Some(op)
+                    && expected.check(token.key(), sha256(&entry.bytes), entry.bytes.len() as u64).is_ok()
+            })
+            .map(|entry| self.meta_of(token.key(), entry)))
     }
 }
 

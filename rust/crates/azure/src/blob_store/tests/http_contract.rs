@@ -54,7 +54,10 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
                 assert!(delete.contains("if-none-match: *"));
                 let verify = respond(&listener, "404 Not Found", "", "").await;
                 assert!(verify.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
-                // Second abort -> uncommitted absent + head 404 => AlreadyEnded { completed: None }
+                // First abort checks completed() -> head 404 => AbortOutcome::Unconfirmed
+                let miss_after_first_abort = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+                assert!(miss_after_first_abort.starts_with("head /cont/contract/beta "));
+                // Second abort -> uncommitted absent + head 404 => AbortOutcome::Unconfirmed
                 let list2 = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
                 assert!(list2.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
                 let miss_after_abort = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
@@ -503,16 +506,16 @@ async fn azure_abort_outcomes_and_stage_partial_failure_cleanup() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let serve = async {
         respond(&listener, "200 OK", "", "").await;
-        // 1. Stage a single block, then abort when already gone (AlreadyEnded { completed: None }),
-        //    abort when already completed by this upload (AlreadyEnded { completed: Some }), and on 503 (Remote).
+        // 1. Stage a single block, then abort when already gone (Unconfirmed),
+        //    abort when 503 (Remote), and zero-byte token abort when absent (Unconfirmed).
         let block = fixture_request(&listener).await;
         let id = block.block_id();
         block.reply("201 Created", "", "").await;
         respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
         respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
-        // Zero-byte token abort checks completed() first -> 404 BlobNotFound -> refuses Remote.
         respond(&listener, "200 OK", "", &uncommitted_xml(&id)).await;
         respond(&listener, "503 Server Busy", "", "").await;
+        // Zero-byte token abort checks completed() -> 404 BlobNotFound -> AbortOutcome::Unconfirmed.
         respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
         // 2. Stage 1 block that fails with 503 -> cleanup runs and fails with 503 -> MultipartAbort.
         let failed_block = fixture_request(&listener).await;
@@ -523,10 +526,10 @@ async fn azure_abort_outcomes_and_stage_partial_failure_cleanup() {
         let (store, _) = fixture_store(&endpoint).await;
         let key = ObjectKey::new("staged").unwrap();
         let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
-        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
         let empty = store.stage(&key, StagePayload::Bytes(Bytes::new())).await.unwrap();
-        assert!(matches!(store.abort(&empty).await, Err(Error::Remote { .. })));
+        assert_eq!(store.abort(&empty).await.unwrap(), AbortOutcome::Unconfirmed);
         let err = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"fail"))).await.unwrap_err();
         assert!(matches!(err, Error::MultipartAbort { .. }), "{err:?}");
     };
