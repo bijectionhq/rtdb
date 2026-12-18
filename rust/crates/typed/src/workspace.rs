@@ -93,11 +93,15 @@ impl AccountNode {
     }
 
     fn admit(&self, bytes: u64) -> Result<()> {
-        self.admit_under(bytes, None)
+        self.admit_up_to(bytes, None, None)
     }
 
     fn admit_under(&self, bytes: u64, ceiling: Option<u64>) -> Result<()> {
-        if bytes == 0 {
+        self.admit_up_to(bytes, ceiling, None)
+    }
+
+    fn admit_up_to(&self, bytes: u64, ceiling: Option<u64>, stop: Option<*const AccountNode>) -> Result<()> {
+        if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
             return Ok(());
         }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -109,7 +113,7 @@ impl AccountNode {
             return Err(exhausted());
         }
         if let Some(parent) = &self.parent {
-            parent.admit_under(bytes, None)?;
+            parent.admit_up_to(bytes, None, stop)?;
         }
         state.held = next;
         state.peak = state.peak.max(next);
@@ -117,7 +121,11 @@ impl AccountNode {
     }
 
     fn release(&self, bytes: u64) {
-        if bytes == 0 {
+        self.release_up_to(bytes, None);
+    }
+
+    fn release_up_to(&self, bytes: u64, stop: Option<*const AccountNode>) {
+        if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
             return;
         }
         let released = {
@@ -127,8 +135,44 @@ impl AccountNode {
             released
         };
         if released > 0 && let Some(parent) = &self.parent {
-            parent.release(released);
+            parent.release_up_to(released, stop);
         }
+    }
+
+    fn set_limit(&self, limit: u64) {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).limit = limit;
+    }
+
+    fn excess(&self) -> u64 {
+        let mut over = {
+            let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.held.saturating_sub(state.limit)
+        };
+        let mut ancestor = self.parent.as_deref();
+        while let Some(parent) = ancestor {
+            let state = parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            over = over.max(state.held.saturating_sub(state.limit));
+            ancestor = parent.parent.as_deref();
+        }
+        over
+    }
+
+    fn lowest_common_ancestor(&self, other: &Self) -> Option<*const AccountNode> {
+        let mut ancestors: Vec<*const AccountNode> = Vec::new();
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            ancestors.push(node as *const AccountNode);
+            cur = node.parent.as_deref();
+        }
+        let mut cursor = Some(other);
+        while let Some(node) = cursor {
+            let ptr = node as *const AccountNode;
+            if ancestors.contains(&ptr) {
+                return Some(ptr);
+            }
+            cursor = node.parent.as_deref();
+        }
+        None
     }
 
     fn charged(&self) -> u64 {
@@ -182,6 +226,17 @@ impl Account {
     }
 
     pub fn limit(&self) -> u64 { self.node.limit() }
+
+    /// Update this account's byte ceiling in place (quota shrink or expansion).
+    /// Existing holds retain their exact bytes so they release cleanly; new growth refuses
+    /// while held bytes exceed the updated ceiling on this account or any ancestor.
+    pub fn set_limit(&self, limit: u64) { self.node.set_limit(limit); }
+
+    /// Maximum bytes by which this account or any ancestor currently exceeds its limit.
+    pub fn excess(&self) -> u64 { self.node.excess() }
+
+    /// True iff this account or any ancestor is currently over its limit.
+    pub fn over_limit(&self) -> bool { self.excess() > 0 }
 
     pub fn charged(&self) -> u64 { self.node.charged() }
 
@@ -311,7 +366,47 @@ impl Hold {
     pub fn absorb(&mut self, mut other: Self) {
         assert!(Arc::ptr_eq(&self.node, &other.node), "Hold::absorb requires holds from the same Account");
         let moved = std::mem::take(&mut other.bytes);
-        self.bytes = self.bytes.saturating_add(moved);
+        self.bytes = self.bytes.checked_add(moved).expect("Combined holds fit their Account");
+    }
+
+    /// Checked merge of `other` (from the same [`Account`]) into `self` without releasing or re-charging.
+    pub fn try_absorb(&mut self, mut other: Self) -> Result<()> {
+        if !Arc::ptr_eq(&self.node, &other.node) {
+            return Err(exhausted());
+        }
+        let next = checked_add_bytes(self.bytes, other.bytes)?;
+        other.bytes = 0;
+        self.bytes = next;
+        Ok(())
+    }
+
+    /// Atomically transfers this hold's bytes onto `target` with zero uncharged gap and zero
+    /// peak double-charging on shared ancestors.
+    ///
+    /// * Same account node: moves bytes directly without locking.
+    /// * Shared ancestor (child <-> parent or siblings): charges `target` up to the lowest common
+    ///   ancestor, then releases `self` up to that ancestor.
+    /// * Disjoint accounts: charges `target`, then releases `self`.
+    ///
+    /// On refusal, `self` remains completely unchanged.
+    pub fn transfer_to(&mut self, target: &Account) -> Result<Hold> {
+        if self.bytes == 0 {
+            return Ok(target.empty_hold());
+        }
+        if Arc::ptr_eq(&self.node, &target.node) {
+            return Ok(self.take());
+        }
+        let bytes = self.bytes;
+        let lca = self.node.lowest_common_ancestor(&target.node);
+        target.node.admit_up_to(bytes, target.ceiling, lca)?;
+        self.bytes = 0;
+        self.node.release_up_to(bytes, lca);
+        Ok(Hold { node: Arc::clone(&target.node), bytes })
+    }
+
+    /// Pair this active [`Hold`] directly with a retained value without releasing or re-charging.
+    pub fn into_retained<T>(self, value: T) -> RetainedEntry<T> {
+        RetainedEntry::from_hold(value, self)
     }
 
     /// Releases this lease explicitly.
@@ -402,6 +497,15 @@ impl RetainedBudget {
 
     pub fn limit(&self) -> u64 { self.account.limit() }
 
+    /// Update this standing budget's byte ceiling in place; callers evict until [`Self::excess`] is 0.
+    pub fn set_limit(&self, limit: u64) { self.account.set_limit(limit); }
+
+    /// Maximum bytes by which this standing budget or any ancestor exceeds its limit.
+    pub fn excess(&self) -> u64 { self.account.excess() }
+
+    /// True iff this standing budget or any ancestor is currently over its limit.
+    pub fn over_limit(&self) -> bool { self.account.over_limit() }
+
     pub fn charged(&self) -> u64 { self.account.charged() }
 
     pub fn peak(&self) -> u64 { self.account.peak() }
@@ -413,6 +517,13 @@ impl RetainedBudget {
     pub fn admit<T>(&self, value: T, bytes: u64) -> Result<RetainedEntry<T>> {
         let hold = self.account.hold(bytes)?;
         Ok(RetainedEntry { value, hold })
+    }
+
+    /// Adopts an existing pre-allocation [`Hold`] (transferring it atomically onto this standing
+    /// budget with zero gap and zero shared-ancestor double-charging) into a [`RetainedEntry`].
+    pub fn admit_with_hold<T>(&self, value: T, mut hold: Hold) -> Result<RetainedEntry<T>> {
+        let transferred = hold.transfer_to(&self.account)?;
+        Ok(RetainedEntry { value, hold: transferred })
     }
 
     /// Acquires a bare [`Hold`] against this standing budget before allocating the retained value.
@@ -459,12 +570,43 @@ pub fn field_bytes(name: &str, value: &Value) -> usize {
     entry_bytes::<String, Value>().saturating_add(name.len()).saturating_add(value.heap_bytes())
 }
 
+/// Checked addition of byte counts, refusing [`BusyKind::ResourceExhausted`] on overflow.
+pub fn checked_add_bytes(a: u64, b: u64) -> Result<u64> {
+    a.checked_add(b).ok_or_else(exhausted)
+}
+
+/// Checked multiplication of a byte count by a factor, refusing [`BusyKind::ResourceExhausted`] on overflow.
+pub fn checked_mul_bytes(bytes: u64, count: u64) -> Result<u64> {
+    bytes.checked_mul(count).ok_or_else(exhausted)
+}
+
+/// Checked sum of byte counts, refusing [`BusyKind::ResourceExhausted`] on overflow.
+pub fn checked_sum_bytes(iter: impl IntoIterator<Item = u64>) -> Result<u64> {
+    iter.into_iter().try_fold(0u64, checked_add_bytes)
+}
+
+/// Checked bytes one named field holds in a row, refusing on overflow.
+pub fn checked_field_bytes(name: &str, value: &Value) -> Result<u64> {
+    let base = u64::try_from(entry_bytes::<String, Value>()).map_err(|_| exhausted())?;
+    let name_len = u64::try_from(name.len()).map_err(|_| exhausted())?;
+    let heap = u64::try_from(value.heap_bytes()).map_err(|_| exhausted())?;
+    checked_add_bytes(checked_add_bytes(base, name_len)?, heap)
+}
+
+/// Checked bytes a lowered row holds across all fields, refusing on overflow.
+pub fn checked_fields_bytes(fields: &BTreeMap<String, Value>) -> Result<u64> {
+    fields.iter().try_fold(0u64, |acc, (name, value)| {
+        checked_add_bytes(acc, checked_field_bytes(name, value)?)
+    })
+}
+
 /// Runs `step` with `bytes` of scratch charged and returns them when it ends, refused or not. Whatever else the step
 /// charged stays charged.
 pub fn with_scratch<B: Admission, T>(budget: &mut B, bytes: usize, step: impl FnOnce(&mut B) -> Result<T>) -> Result<T> {
-    budget.charge(bytes as u64)?;
+    let bytes = u64::try_from(bytes).map_err(|_| exhausted())?;
+    budget.charge(bytes)?;
     let answer = step(budget);
-    budget.release(bytes as u64);
+    budget.release(bytes);
     answer
 }
 
@@ -609,5 +751,64 @@ mod tests {
         drop(resumed);
         drop(sibling);
         assert_eq!(parent.charged(), 0);
+    }
+
+    #[test]
+    fn hold_transfer_moves_across_shared_ancestors_without_peak_double_charging() {
+        let parent = Account::new(100);
+        let seed = parent.child(100);
+        let retained = RetainedBudget::child(&parent, 100);
+        let mut seed_hold = seed.hold(80).unwrap();
+        assert_eq!((seed.charged(), parent.charged(), parent.peak()), (80, 80, 80));
+
+        // Transferring 80 bytes from seed -> retained under a 100-byte parent MUST succeed
+        // without double-charging `parent` to 160 (which would falsely refuse).
+        let entry = retained.admit_with_hold("live-view", seed_hold.take()).unwrap();
+        assert_eq!((seed.charged(), retained.charged(), parent.charged(), parent.peak()), (0, 80, 80, 80));
+
+        // Refused transfer to a tighter sibling leaves the source hold completely intact.
+        let tight = parent.child(40);
+        let (_, mut live_hold) = entry.into_inner();
+        assert!(live_hold.transfer_to(&tight).is_err());
+        assert_eq!((live_hold.bytes(), retained.charged(), tight.charged(), parent.charged()), (80, 80, 0, 80));
+
+        // Transferring upward to parent releases child without uncharged gap on parent.
+        let parent_hold = live_hold.transfer_to(&parent).unwrap();
+        assert_eq!((live_hold.bytes(), retained.charged(), parent.charged(), parent.peak()), (0, 0, 80, 80));
+        drop(parent_hold);
+        assert_eq!(parent.charged(), 0);
+    }
+
+    #[test]
+    fn quota_shrink_reports_excess_blocks_growth_and_releases_cleanly() {
+        let root = Account::new(200);
+        let retained = RetainedBudget::child(&root, 200);
+        let a = retained.admit("a", 90).unwrap();
+        let b = retained.admit("b", 70).unwrap();
+        assert_eq!((retained.charged(), retained.excess(), retained.over_limit()), (160, 0, false));
+
+        // Shrink quota below currently held bytes: excess is reported and new growth refuses.
+        root.set_limit(100);
+        assert_eq!((root.excess(), retained.excess(), retained.over_limit()), (60, 60, true));
+        assert!(retained.hold(1).is_err());
+
+        // Evicting `b` drops usage to 90 <= 100, clearing excess and permitting 10 bytes of new growth.
+        drop(b);
+        assert_eq!((retained.charged(), retained.excess(), retained.over_limit()), (90, 0, false));
+        let c = retained.admit("c", 10).unwrap();
+        assert_eq!(root.charged(), 100);
+        drop(a);
+        drop(c);
+        assert_eq!(root.charged(), 0);
+    }
+
+    #[test]
+    fn checked_byte_arithmetic_refuses_overflow_instead_of_saturating() {
+        use super::{checked_add_bytes, checked_mul_bytes, checked_sum_bytes};
+        assert_eq!(checked_add_bytes(10, 20).unwrap(), 30);
+        assert!(checked_add_bytes(u64::MAX, 1).is_err());
+        assert_eq!(checked_mul_bytes(1024, 4).unwrap(), 4096);
+        assert!(checked_mul_bytes(u64::MAX / 2 + 1, 2).is_err());
+        assert!(checked_sum_bytes([u64::MAX - 5, 10]).is_err());
     }
 }

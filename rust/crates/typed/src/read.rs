@@ -1985,7 +1985,11 @@ fn aggregate_page(
                             break;
                         };
                         // Reserve the candidate's ceiling before decoding it.
-                        let reserved = bytes.saturating_add(analytics::Candidate::ceiling(entry.len(), &remaining, field_overhead));
+                        let reserved = bytes.checked_add(analytics::Candidate::ceiling(entry.len(), &remaining, field_overhead))
+                            .ok_or_else(|| Anomaly::from_code(
+                                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
+                                "Ordered aggregate scratch exceeds addressable memory",
+                            ))?;
                         if reserved > scratch {
                             budget.charge((reserved - scratch) as u64)?;
                             scratch = reserved;
@@ -2006,7 +2010,11 @@ fn aggregate_page(
                         } else { remaining.1.clone() };
                         let selected = (remaining.0.clone().max(prefix.key.to_vec()), bounded_end);
                         let candidate = analytics::Candidate { prefix, range: selected };
-                        let next = bytes.saturating_add(candidate.scratch());
+                        let next = bytes.checked_add(candidate.scratch())
+                            .ok_or_else(|| Anomaly::from_code(
+                                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
+                                "Ordered aggregate scratch exceeds addressable memory",
+                            ))?;
                         // A single large prefix stays scalar. Leave the first
                         // unbuffered key untouched for the next iteration.
                         if next > analytics::BYTES && !batch.is_empty() { break; }
@@ -2024,7 +2032,7 @@ fn aggregate_page(
                         remaining.0 = end;
                     }
                     if batch.is_empty() { break; }
-                    let mask = selection.mask(def, &batch)?;
+                    let mask = selection.mask(def, &batch, budget)?;
                     let mut selected_rows = Vec::new();
                     for i in mask.set_indices() {
                         let analytics::Candidate { prefix, range: selected } = &batch[i];
@@ -2038,9 +2046,13 @@ fn aggregate_page(
                             if let Some(input) = group_inputs.get_mut(&prefix.fields) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
                             } else {
-                                let bytes = workspace::entry_bytes::<BTreeMap<String, TypedValue>, i64>()
-                                    .saturating_add(workspace::fields_bytes(&prefix.fields));
-                                budget.charge(bytes as u64)?;
+                                let entry = u64::try_from(workspace::entry_bytes::<BTreeMap<String, TypedValue>, i64>())
+                                    .map_err(|_| workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+                                let bytes = workspace::checked_add_bytes(
+                                    entry,
+                                    workspace::checked_fields_bytes(&prefix.fields)?,
+                                )?;
+                                budget.charge(bytes)?;
                                 group_inputs.insert(prefix.fields.clone(), rows);
                             }
                             selected_rows.push((&prefix.fields, live));

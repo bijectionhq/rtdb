@@ -577,35 +577,90 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     pub fn finish(
         &mut self,
         global: Option<K>,
+        emit: impl FnMut(&K, &[Cell<V>], i64),
+    ) -> Result<(), Refusal> {
+        self.finish_inner(global, None, emit)
+    }
+
+    /// Finalize touched groups while enforcing `max_bytes` BEFORE allocating the
+    /// update staging vector or committing newly published values (`CH-10`).
+    pub fn finish_within_budget(
+        &mut self,
+        global: Option<K>,
+        max_bytes: u64,
+        base_retained_bytes: u64,
+        key_bytes: impl Fn(&K) -> u64,
+        value_bytes: impl Fn(&V) -> u64,
+        emit: impl FnMut(&K, &[Cell<V>], i64),
+    ) -> Result<(), Refusal> {
+        self.finish_inner(global, Some((max_bytes, base_retained_bytes, &key_bytes, &value_bytes)), emit)
+    }
+
+    fn finish_inner(
+        &mut self,
+        global: Option<K>,
+        budget: Option<(u64, u64, &dyn Fn(&K) -> u64, &dyn Fn(&V) -> u64)>,
         mut emit: impl FnMut(&K, &[Cell<V>], i64),
     ) -> Result<(), Refusal> {
         if let Some(key) = &global { self.touch(key.clone()); }
-        let touched = std::mem::take(&mut self.touched);
-        let mut updates: Vec<(K, Option<Vec<Cell<V>>>, bool)> = Vec::with_capacity(touched.len());
-        let mut removals = 0usize;
-        for key in touched {
-            let group = self.groups.get(&key).expect("Touched group exists");
-            let remove = group.rows == 0 && global.as_ref() != Some(&key);
-            if remove {
-                removals += 1;
+        // Check `self.limit` and `budget` BEFORE clearing `self.touched` or allocating
+        // staging buffers so an over-bound batch leaves `self.touched` intact (`F12-10`, `CH-10`).
+        if let Some(limit) = self.limit {
+            let removals = self
+                .touched
+                .iter()
+                .filter(|key| {
+                    self.groups
+                        .get(*key)
+                        .is_some_and(|group| group.rows == 0 && global.as_ref() != Some(*key))
+                })
+                .count();
+            if self.groups.len().saturating_sub(removals) > limit {
+                return Err(Refusal::GroupBound);
             }
+        }
+        let mut remaining_budget = match budget {
+            Some((max_bytes, base_retained_bytes, _, _)) => {
+                let slot_size = u64::try_from(std::mem::size_of::<(K, Option<Vec<Cell<V>>>, bool)>())
+                    .map_err(|_| Refusal::MemoryBound)?;
+                let staging_slots = u64::try_from(self.touched.len())
+                    .ok()
+                    .and_then(|count| count.checked_mul(slot_size))
+                    .ok_or(Refusal::MemoryBound)?;
+                let room = max_bytes.checked_sub(base_retained_bytes).ok_or(Refusal::MemoryBound)?;
+                Some(room.checked_sub(staging_slots).ok_or(Refusal::MemoryBound)?)
+            },
+            None => None,
+        };
+        let mut updates: Vec<(K, Option<Vec<Cell<V>>>, bool)> = Vec::with_capacity(self.touched.len());
+        for key in &self.touched {
+            let group = self.groups.get(key).expect("Touched group exists");
+            let remove = group.rows == 0 && global.as_ref() != Some(key);
             let next = if remove {
                 None
             } else {
-                Some(
-                    group
-                        .measures
-                        .iter()
-                        .zip(&self.reductions)
-                        .map(|(state, op)| state.answer(*op))
-                        .collect::<Result<Vec<_>, _>>()?,
-                )
+                let cells = group
+                    .measures
+                    .iter()
+                    .zip(&self.reductions)
+                    .map(|(state, op)| state.answer(*op))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if let (Some(room), Some((_, _, key_bytes, value_bytes))) = (remaining_budget.as_mut(), budget) {
+                    let mut entry_cost = key_bytes(key);
+                    for cell in &cells {
+                        let cell_size = u64::try_from(std::mem::size_of_val(cell)).map_err(|_| Refusal::MemoryBound)?;
+                        entry_cost = entry_cost.checked_add(cell_size).ok_or(Refusal::MemoryBound)?;
+                        if let Cell::Ordered(v) = cell {
+                            entry_cost = entry_cost.checked_add(value_bytes(v)).ok_or(Refusal::MemoryBound)?;
+                        }
+                    }
+                    *room = room.checked_sub(entry_cost).ok_or(Refusal::MemoryBound)?;
+                }
+                Some(cells)
             };
-            updates.push((key, next, remove));
+            updates.push((key.clone(), next, remove));
         }
-        if let Some(limit) = self.limit && self.groups.len().saturating_sub(removals) > limit {
-            return Err(Refusal::GroupBound);
-        }
+        self.touched.clear();
         for (key, next, remove) in updates {
             let group = self.groups.get_mut(&key).expect("Touched group exists");
             if group.published != next {

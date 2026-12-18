@@ -441,6 +441,11 @@ impl OrderedGroups {
         self.width
     }
 
+    /// Checked retained memory footprint of this ordered snapshot.
+    pub fn checked_held_bytes(&self) -> Result<u64> {
+        checked_retained_groups_bytes(&self.groups, &self.order)
+    }
+
     /// Exact retained memory footprint of this ordered snapshot.
     pub fn held_bytes(&self) -> u64 {
         retained_groups_bytes(&self.groups, &self.order)
@@ -490,18 +495,29 @@ impl OrderedGroups {
 
 /// Exact retained memory footprint of one [`Group`].
 pub fn group_bytes(group: &Group) -> u64 {
-    let key_bytes = group.key.iter().fold(0usize, |acc, v| acc.saturating_add(v.held_bytes()));
-    let measure_bytes = group.measures.iter().fold(0usize, |acc, v| acc.saturating_add(v.held_bytes()));
-    (size_of::<Group>()
-        .saturating_add(key_bytes)
-        .saturating_add(measure_bytes)) as u64
+    super::group_page::group_bytes(group)
+}
+
+/// Checked retained memory footprint of an [`OrderedGroups`] snapshot.
+pub fn checked_retained_groups_bytes(groups: &[Group], order: &[GroupOrder]) -> Result<u64> {
+    let header = u64::try_from(size_of::<OrderedGroups>())
+        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+    let order_count = u64::try_from(order.len())
+        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+    let order_width = u64::try_from(size_of::<GroupOrder>())
+        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+    let base = crate::workspace::checked_add_bytes(
+        header,
+        crate::workspace::checked_mul_bytes(order_count, order_width)?,
+    )?;
+    groups.iter().try_fold(base, |acc, group| {
+        crate::workspace::checked_add_bytes(acc, super::group_page::checked_group_bytes(group)?)
+    })
 }
 
 /// Exact retained memory footprint of an [`OrderedGroups`] snapshot.
 pub fn retained_groups_bytes(groups: &[Group], order: &[GroupOrder]) -> u64 {
-    let base = size_of::<OrderedGroups>()
-        .saturating_add(order.len().saturating_mul(size_of::<GroupOrder>())) as u64;
-    groups.iter().fold(base, |acc, group| acc.saturating_add(group_bytes(group)))
+    checked_retained_groups_bytes(groups, order).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

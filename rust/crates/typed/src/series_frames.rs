@@ -13,8 +13,8 @@
 //! caller selects from the longest frame's length before the range.
 
 use crate::read::Admission;
-use crate::workspace::entry_bytes;
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use crate::workspace::{checked_add_bytes, checked_mul_bytes, entry_bytes};
+use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
@@ -68,13 +68,38 @@ impl Frame {
 
     pub fn samples(&self) -> usize { self.samples }
 
+    /// The bytes the frame holds (checked against overflow).
+    pub fn checked_held_bytes(&self) -> Result<u64> {
+        let mut total = u64::try_from(size_of::<Self>())
+            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame size overflow"))?;
+        if let Spacing::Offsets(offsets) = &self.spacing {
+            let count = u64::try_from(offsets.len())
+                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame offset count overflow"))?;
+            let width = u64::try_from(size_of::<i64>())
+                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame offset width overflow"))?;
+            total = checked_add_bytes(total, checked_mul_bytes(count, width)?)?;
+        }
+        let entry_overhead = u64::try_from(entry_bytes::<String, Vec<f64>>())
+            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame entry overhead overflow"))?;
+        let val_width = u64::try_from(size_of::<f64>())
+            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame value width overflow"))?;
+        for (name, column) in &self.columns {
+            let name_len = u64::try_from(name.len())
+                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame column name overflow"))?;
+            let samples = u64::try_from(column.len())
+                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame column length overflow"))?;
+            let col_bytes = checked_add_bytes(
+                checked_add_bytes(entry_overhead, name_len)?,
+                checked_mul_bytes(samples, val_width)?,
+            )?;
+            total = checked_add_bytes(total, col_bytes)?;
+        }
+        Ok(total)
+    }
+
     /// The bytes the frame holds.
     pub fn held_bytes(&self) -> u64 {
-        let offsets = if let Spacing::Offsets(offsets) = &self.spacing { offsets.len() * size_of::<i64>() } else { 0 };
-        let columns = self.columns.iter()
-            .map(|(name, column)| entry_bytes::<String, Vec<f64>>() + name.len() + column.len() * size_of::<f64>())
-            .sum::<usize>();
-        (size_of::<Self>() + offsets + columns) as u64
+        self.checked_held_bytes().unwrap_or(u64::MAX)
     }
 
     /// The instant of sample `index`, which `new` admitted on the axis.
@@ -126,18 +151,35 @@ impl FrameWalk {
     pub fn new(from: i64, to: i64) -> Self { Self { from, to, held: None } }
 
     /// Take the next frame, and hand every sample of the one before it to `emit`, ascending. A failing `emit` stops the
-    /// walk. A frame at or before the previous one refuses.
+    /// walk and releases BOTH the emitted frame and the newly buffered frame from `memory`. A frame at or before the
+    /// previous one refuses without charging `memory`.
     pub fn push<A: Admission, E: From<Anomaly>>(
         &mut self, frame: Frame, memory: &mut A, emit: impl FnMut(&Sample<'_>, &mut A) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
         if self.held.as_ref().is_some_and(|held| frame.at <= held.at) {
             return Err(incorrect("A series takes each frame once, ascending").into());
         }
-        memory.charge(frame.held_bytes())?;
+        let new_bytes = frame.checked_held_bytes()?;
+        memory.charge(new_bytes)?;
         let end = frame.at;
         match self.held.replace(frame) {
-            Some(held) => self.emit(held, end, memory, emit),
+            Some(held) => {
+                if let Err(error) = self.emit(held, end, memory, emit) {
+                    if let Some(dropped) = self.held.take() {
+                        memory.release(dropped.held_bytes());
+                    }
+                    return Err(error);
+                }
+                Ok(())
+            }
             None => Ok(()),
+        }
+    }
+
+    /// Drop any currently buffered frame and release its charged bytes from `memory`.
+    pub fn release<A: Admission>(mut self, memory: &mut A) {
+        if let Some(held) = self.held.take() {
+            memory.release(held.held_bytes());
         }
     }
 
@@ -268,6 +310,32 @@ mod tests {
         assert!(walk.push(frame(9, 1, &[1.0, 2.0]), &mut memory, emit).is_err());
         assert_eq!(memory.charged(), held);
         walk.finish(&mut memory, emit).unwrap();
+        assert_eq!(memory.charged(), 0);
+    }
+
+    #[test]
+    fn failing_emit_during_push_releases_both_prior_and_new_frame_charges() {
+        let f1 = frame(0, 10, &[1.0, 2.0]);
+        let f2 = frame(20, 10, &[3.0, 4.0, 5.0]);
+        let mut memory = Workspace::new(f1.held_bytes() + f2.held_bytes());
+        let mut walk = FrameWalk::new(0, 100);
+        let ok_emit = |_: &Sample<'_>, _: &mut Workspace| Ok::<(), Anomaly>(());
+        walk.push(f1.clone(), &mut memory, ok_emit).unwrap();
+        assert_eq!(memory.charged(), f1.held_bytes());
+
+        let fail_emit = |_: &Sample<'_>, _: &mut Workspace| {
+            Err::<(), Anomaly>(Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "forced emit refusal"))
+        };
+        assert!(walk.push(f2.clone(), &mut memory, fail_emit).is_err());
+        // Both f1 (emitted) and f2 (newly buffered) MUST be released on emit error.
+        assert_eq!(memory.charged(), 0);
+        assert_eq!(memory.peak(), f1.held_bytes() + f2.held_bytes());
+
+        // Explicit release drops any buffered frame cleanly without emitting.
+        let mut aborted = FrameWalk::new(0, 100);
+        aborted.push(f1.clone(), &mut memory, ok_emit).unwrap();
+        assert_eq!(memory.charged(), f1.held_bytes());
+        aborted.release(&mut memory);
         assert_eq!(memory.charged(), 0);
     }
 }

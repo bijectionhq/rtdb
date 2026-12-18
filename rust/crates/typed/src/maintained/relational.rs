@@ -384,6 +384,16 @@ fn cell_to_value(cell: &Cell<OrderedValue>) -> Value {
     }
 }
 
+fn cell_value_held_bytes(cell: &Cell<OrderedValue>) -> Result<u64, Refusal> {
+    let bytes = match cell {
+        Cell::Null | Cell::Integer(_) | Cell::Float(_) | Cell::Decimal { .. } => {
+            std::mem::size_of::<Value>()
+        },
+        Cell::Ordered(v) => v.0.held_bytes(),
+    };
+    u64::try_from(bytes).map_err(|_| Refusal::MemoryBound)
+}
+
 fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<OrderedValue>, Refusal> {
     let read = |col: &TupleColumn| tuple.value(col);
     match measure {
@@ -668,8 +678,9 @@ impl MaintainedRelation {
                     return Ok(());
                 }
                 let entry_cost = composed_tuple_bytes(&next_tuple)
-                    .saturating_add(72)
-                    .saturating_mul(weight.unsigned_abs().max(1));
+                    .checked_add(72)
+                    .and_then(|bytes| bytes.checked_mul(weight.unsigned_abs().max(1)))
+                    .ok_or(Refusal::MemoryBound)?;
                 fanout_remaining = fanout_remaining.checked_sub(entry_cost).ok_or(Refusal::Fanout)?;
                 consolidate_entry(&mut next_delta, next_tuple, weight)?;
                 Ok(())
@@ -700,21 +711,51 @@ impl MaintainedRelation {
         }
 
         let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(Vec::new);
+        let retained_before_finish = self.retained_bytes();
         let mut group_deltas = Vec::new();
-        self.groups.finish(global, |key, cells, weight| {
-            group_deltas.push((
-                Group {
-                    key: key.clone(),
-                    measures: cells.iter().map(cell_to_value).collect(),
-                },
-                weight,
-            ));
-        })?;
+        self.groups.finish_within_budget(
+            global,
+            self.spec.max_bytes,
+            retained_before_finish,
+            |key| value_vec_bytes(key),
+            |value| value.0.held_bytes() as u64,
+            |key, cells, weight| {
+                group_deltas.push((
+                    Group {
+                        key: key.clone(),
+                        measures: cells.iter().map(cell_to_value).collect(),
+                    },
+                    weight,
+                ));
+            },
+        )?;
 
         if self.retained_bytes() > self.spec.max_bytes {
             return Err(Refusal::MemoryBound);
         }
         Ok(group_deltas)
+    }
+
+    /// Exact checked byte size of [`Self::snapshot_groups`] (`sum(group_bytes(g))`)
+    /// computed directly from live published groups WITHOUT cloning any rows or groups.
+    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        let group_header = u64::try_from(std::mem::size_of::<Group>()).map_err(|_| Refusal::MemoryBound)?;
+        let mut total = 0u64;
+        for (key, cells) in self.groups.live_groups() {
+            let mut one = group_header;
+            for value in key {
+                let bytes = u64::try_from(value.held_bytes()).map_err(|_| Refusal::MemoryBound)?;
+                one = one.checked_add(bytes).ok_or(Refusal::MemoryBound)?;
+            }
+            for cell in cells {
+                one = one.checked_add(cell_value_held_bytes(cell)?).ok_or(Refusal::MemoryBound)?;
+            }
+            total = total.checked_add(one).ok_or(Refusal::MemoryBound)?;
+        }
+        Ok(total)
     }
 
     /// Current live groups in key order, identical to a fresh `JoinReduction::finish()`.
@@ -1236,6 +1277,14 @@ impl MaintainedTree {
                 Err(refusal)
             },
         }
+    }
+
+    /// Exact checked byte size of [`Self::snapshot_groups`] computed without cloning.
+    pub fn snapshot_groups_bytes(&self) -> Result<u64, Refusal> {
+        if self.poisoned {
+            return Err(Refusal::Poisoned);
+        }
+        self.root.relation.snapshot_groups_bytes()
     }
 
     /// Current live root groups in key order, matching fresh snapshot folding.
@@ -1929,5 +1978,45 @@ mod tests {
             nested.snapshot_groups().unwrap(),
             vec![Group { key: vec![Value::Int64(0)], measures: vec![Value::Int64(1)] }]
         );
+    }
+
+    #[test]
+    fn snapshot_groups_bytes_matches_cloned_group_bytes_and_finish_enforces_budget_before_alloc() {
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "team")],
+            measures: vec![RelationMeasure::Count, RelationMeasure::Max(col_expr(0, "label"))],
+            empty_global: false,
+            group_limit: 16,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut tree = MaintainedTree::from_flat(spec).unwrap();
+        let mut batch = RelationBatch::new();
+        batch.change(0, row(&[("team", text("alpha")), ("label", text(&"x".repeat(512)))]), 1).unwrap();
+        batch.change(0, row(&[("team", text("beta")), ("label", text(&"y".repeat(256)))]), 1).unwrap();
+        tree.apply_batch(batch).unwrap();
+
+        let exact_pre_clone = tree.snapshot_groups_bytes().unwrap();
+        let cloned = tree.snapshot_groups().unwrap();
+        let exact_cloned: u64 = cloned.iter().map(crate::query::group_page::group_bytes).sum();
+        assert_eq!(exact_pre_clone, exact_cloned);
+        assert!(exact_pre_clone < tree.retained_bytes());
+
+        // Tight max_bytes refuses inside finish_within_budget before publishing oversized groups.
+        let mut tight = MaintainedRelation::new(RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "team")],
+            measures: vec![RelationMeasure::Max(col_expr(0, "label"))],
+            empty_global: false,
+            group_limit: 16,
+            max_bytes: 1024,
+        }).unwrap();
+        let mut huge_batch = RelationBatch::new();
+        huge_batch.change(0, row(&[("team", text("g1")), ("label", text(&"z".repeat(4096)))]), 1).unwrap();
+        assert_eq!(tight.apply_batch(huge_batch), Err(Refusal::MemoryBound));
+        assert!(tight.is_poisoned());
+        assert_eq!(tight.snapshot_groups_bytes(), Err(Refusal::Poisoned));
     }
 }

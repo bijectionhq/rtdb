@@ -349,7 +349,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        let capacity = limit.saturating_add(lookahead);
+        let capacity = limit.checked_add(lookahead).ok_or(RefillReason::MemoryBound)?;
         if capacity > MAX_MAINTAINED_TOP_K {
             return Err(RefillReason::MemoryBound);
         }
@@ -381,8 +381,8 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                         });
                         continue;
                     }
-                    let size = entry_bytes(&measure_bytes, &key, &score, &row);
-                    let evicted_size = entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row);
+                    let size = checked_entry_bytes(&measure_bytes, &key, &score, &row)?;
+                    let evicted_size = checked_entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row)?;
                     let projected = retained_bytes.saturating_sub(evicted_size).checked_add(size);
                     if projected.is_none_or(|total| total > max_bytes) {
                         return Err(RefillReason::MemoryBound);
@@ -398,7 +398,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                     }
                     entries.insert(rk, row);
                     by_key.insert(key, score);
-                    retained_bytes = retained_bytes.saturating_add(size);
+                    retained_bytes = retained_bytes.checked_add(size).ok_or(RefillReason::MemoryBound)?;
                 } else {
                     complete = false;
                     cutoff = Some(match cutoff.take() {
@@ -408,13 +408,14 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                 }
                 continue;
             }
-            let size = entry_bytes(&measure_bytes, &key, &score, &row);
-            if retained_bytes.checked_add(size).is_none_or(|total| total > max_bytes) {
+            let size = checked_entry_bytes(&measure_bytes, &key, &score, &row)?;
+            let next_retained = retained_bytes.checked_add(size).ok_or(RefillReason::MemoryBound)?;
+            if next_retained > max_bytes {
                 return Err(RefillReason::MemoryBound);
             }
             entries.insert(rk, row);
             by_key.insert(key, score);
-            retained_bytes = retained_bytes.saturating_add(size);
+            retained_bytes = next_retained;
         }
 
         if !complete && entries.len() <= limit {
@@ -490,20 +491,29 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             .collect()
     }
 
+    /// Checked byte estimate for the current top-`limit` snapshot without cloning any rows.
+    /// Zero if poisoned; refuses [`RefillReason::MemoryBound`] on `u64` overflow.
+    pub fn snapshot_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&K, &S, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut total = 0u64;
+        for (rk, row) in self.entries.iter().take(self.limit) {
+            let one = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, row)?;
+            total = total.checked_add(one).ok_or(RefillReason::MemoryBound)?;
+        }
+        Ok(total)
+    }
+
     /// Exact byte estimate for the current top-`limit` snapshot. Zero if poisoned.
     pub fn snapshot_bytes<F>(&self, measure_bytes: F) -> u64
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        if self.poisoned.is_some() {
-            return 0;
-        }
-        self.entries
-            .iter()
-            .take(self.limit)
-            .fold(0u64, |acc, (rk, row)| {
-                acc.saturating_add(entry_bytes(&measure_bytes, &rk.key, &rk.score, row))
-            })
+        self.snapshot_bytes_checked(measure_bytes).unwrap_or(u64::MAX)
     }
 
     /// Immediately zero all retained entries and poison on erasure closure.
@@ -553,15 +563,22 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.retained_bytes = 0;
         for (old_rk, row) in old_entries {
             let new_score = rescore(&old_rk.key, &row);
-            let size = entry_bytes(&measure_bytes, &old_rk.key, &new_score, &row);
-            if self.retained_bytes.checked_add(size).is_none_or(|total| total > self.max_bytes) {
+            let Ok(size) = checked_entry_bytes(&measure_bytes, &old_rk.key, &new_score, &row) else {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            };
+            let Some(next_retained) = self.retained_bytes.checked_add(size) else {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            };
+            if next_retained > self.max_bytes {
                 self.poison(RefillReason::MemoryBound);
                 return TopKStep::NeedsRefill(RefillReason::MemoryBound);
             }
             let new_rk = RankedKey::new(self.order, new_score.clone(), old_rk.key.clone());
             self.by_key.insert(old_rk.key, new_score);
             self.entries.insert(new_rk, row);
-            self.retained_bytes = self.retained_bytes.saturating_add(size);
+            self.retained_bytes = next_retained;
         }
 
         let mut consolidated: BTreeMap<K, Option<(S, R)>> = BTreeMap::new();
@@ -693,8 +710,14 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                         });
                         continue;
                     }
-                    let size = entry_bytes(&measure_bytes, &rk.key, &rk.score, &row);
-                    let evicted_size = entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row);
+                    let Ok(size) = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, &row) else {
+                        self.poison(RefillReason::MemoryBound);
+                        return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+                    };
+                    let Ok(evicted_size) = checked_entry_bytes(&measure_bytes, &worst_rk.key, &worst_rk.score, worst_row) else {
+                        self.poison(RefillReason::MemoryBound);
+                        return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+                    };
                     let projected = self.retained_bytes.saturating_sub(evicted_size).checked_add(size);
                     if projected.is_none_or(|total| total > self.max_bytes) {
                         self.poison(RefillReason::MemoryBound);
@@ -709,9 +732,13 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                             None => evicted_rk,
                         });
                     }
+                    let Some(next_retained) = self.retained_bytes.checked_add(size) else {
+                        self.poison(RefillReason::MemoryBound);
+                        return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+                    };
                     self.by_key.insert(rk.key.clone(), rk.score.clone());
                     self.entries.insert(rk, row);
-                    self.retained_bytes = self.retained_bytes.saturating_add(size);
+                    self.retained_bytes = next_retained;
                 } else {
                     self.complete = false;
                     self.cutoff = Some(match self.cutoff.take() {
@@ -721,14 +748,21 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
                 }
                 continue;
             }
-            let size = entry_bytes(&measure_bytes, &rk.key, &rk.score, &row);
-            if self.retained_bytes.checked_add(size).is_none_or(|total| total > self.max_bytes) {
+            let Ok(size) = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, &row) else {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            };
+            let Some(next_retained) = self.retained_bytes.checked_add(size) else {
+                self.poison(RefillReason::MemoryBound);
+                return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+            };
+            if next_retained > self.max_bytes {
                 self.poison(RefillReason::MemoryBound);
                 return TopKStep::NeedsRefill(RefillReason::MemoryBound);
             }
             self.by_key.insert(rk.key.clone(), rk.score.clone());
             self.entries.insert(rk, row);
-            self.retained_bytes = self.retained_bytes.saturating_add(size);
+            self.retained_bytes = next_retained;
         }
 
         if !self.complete && self.entries.len() <= self.limit {
@@ -763,9 +797,23 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     }
 }
 
+fn checked_entry_bytes<S, K, R>(
+    measure: &impl Fn(&K, &S, &R) -> u64,
+    key: &K,
+    score: &S,
+    row: &R,
+) -> Result<u64, RefillReason> {
+    let overhead = std::mem::size_of::<K>()
+        .checked_add(std::mem::size_of::<S>())
+        .and_then(|v| v.checked_add(std::mem::size_of::<R>()))
+        .and_then(|v| v.checked_add(64))
+        .and_then(|v| u64::try_from(v).ok())
+        .ok_or(RefillReason::MemoryBound)?;
+    overhead.checked_add(measure(key, score, row)).ok_or(RefillReason::MemoryBound)
+}
+
 fn entry_bytes<S, K, R>(measure: &impl Fn(&K, &S, &R) -> u64, key: &K, score: &S, row: &R) -> u64 {
-    let overhead = (std::mem::size_of::<K>() + std::mem::size_of::<S>() + std::mem::size_of::<R>() + 64) as u64;
-    overhead.saturating_add(measure(key, score, row))
+    checked_entry_bytes(measure, key, score, row).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]
@@ -1140,5 +1188,18 @@ mod tests {
             flat_bytes,
         );
         assert!(matches!(err, Err(RefillReason::MemoryBound)));
+
+        // Overflowing entry byte measurement refuses MemoryBound rather than saturating.
+        let overflow_err = MaintainedTopK::seed(
+            TopKOrder::Ascending,
+            2,
+            1,
+            u64::MAX,
+            vec![item("a", 1.0, "x")],
+            true,
+            None,
+            |_: &String, _: &F64, _: &String| u64::MAX,
+        );
+        assert!(matches!(overflow_err, Err(RefillReason::MemoryBound)));
     }
 }

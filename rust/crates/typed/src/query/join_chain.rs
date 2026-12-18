@@ -14,7 +14,12 @@ use super::{
     tuple_expr::{ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
 };
-use crate::{errors::INVALID_PREDICATE, model::Value, read::Admission, workspace::fields_bytes};
+use crate::{
+    errors::INVALID_PREDICATE,
+    model::Value,
+    read::Admission,
+    workspace::{checked_add_bytes, checked_fields_bytes, fields_bytes},
+};
 use rtdb_value::error::{Anomaly, Result};
 
 /// The most relationships one request composes.
@@ -175,9 +180,13 @@ impl Tuples {
         if rows.len() > SIDE_LIMIT {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
-        let held = rows.iter().fold(0u64, |bytes, row| bytes
-            .saturating_add(size_of::<JoinedRow>() as u64)
-            .saturating_add(qualified_bytes(0, row) as u64));
+        let slot_size = u64::try_from(size_of::<JoinedRow>())
+            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        let held = rows.iter().try_fold(0u64, |bytes, row| {
+            let qualified = u64::try_from(qualified_bytes(0, row))
+                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            checked_add_bytes(checked_add_bytes(bytes, slot_size)?, qualified)
+        })?;
         budget.charge(held)?;
         let count = rows.len();
         Ok(Self { rows: rows.into_iter().map(|row| qualified(0, row)).collect(), present: vec![1u8; count], held })
@@ -240,11 +249,15 @@ impl Tuples {
     pub fn keys(&mut self, relation: usize, field: &str, budget: &mut impl Admission) -> Result<Vec<Option<Value>>> {
         let name = column(relation, field);
         let keys = || self.rows.iter().map(|row| row.get(&name).filter(|value| !value.is_null()));
-        let bytes = keys().fold(0u64, |bytes, key| bytes
-            .saturating_add(key.map_or(size_of::<Option<Value>>(), Value::held_bytes) as u64));
+        let bytes = keys().try_fold(0u64, |bytes, key| {
+            let one = u64::try_from(key.map_or(size_of::<Option<Value>>(), Value::held_bytes))
+                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            checked_add_bytes(bytes, one)
+        })?;
+        let next_held = checked_add_bytes(self.held, bytes)?;
         budget.charge(bytes)?;
         let copied = keys().map(Option::<&Value>::cloned).collect();
-        self.held = self.held.saturating_add(bytes);
+        self.held = next_held;
         Ok(copied)
     }
 
@@ -263,18 +276,26 @@ impl Tuples {
             expr.check().map_err(ScalarError::into_anomaly)?;
             mapped.push(expr.clone().map(&|named: TupleColumn| column(named.relation, &named.field)));
         }
+        let none_slot_bytes = u64::try_from(size_of::<Option<JoinKey>>())
+            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
         let mut keys = Vec::with_capacity(self.rows.len());
         let mut bytes = 0u64;
         for (row, &mask) in self.rows.iter().zip(&self.present) {
             if let Some(parent) = require_present
                 && (parent >= 8 || (mask & (1u8 << parent)) == 0)
             {
-                let slot_bytes = size_of::<Option<JoinKey>>() as u64;
-                if let Err(error) = budget.charge(slot_bytes) {
+                let next_bytes = match checked_add_bytes(bytes, none_slot_bytes) {
+                    Ok(next) => next,
+                    Err(error) => {
+                        budget.release(bytes);
+                        return Err(error);
+                    }
+                };
+                if let Err(error) = budget.charge(none_slot_bytes) {
                     budget.release(bytes);
                     return Err(error);
                 }
-                bytes = bytes.saturating_add(slot_bytes);
+                bytes = next_bytes;
                 keys.push(None);
                 continue;
             }
@@ -296,15 +317,34 @@ impl Tuples {
                     return Err(error);
                 }
             };
-            let slot_bytes = key.as_ref().map_or(size_of::<Option<JoinKey>>(), JoinKey::held_bytes) as u64;
+            let slot_bytes = match u64::try_from(key.as_ref().map_or(size_of::<Option<JoinKey>>(), JoinKey::held_bytes)) {
+                Ok(slot) => slot,
+                Err(_) => {
+                    budget.release(bytes);
+                    return Err(checked_add_bytes(u64::MAX, 1).unwrap_err());
+                }
+            };
+            let next_bytes = match checked_add_bytes(bytes, slot_bytes) {
+                Ok(next) => next,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
             if let Err(error) = budget.charge(slot_bytes) {
                 budget.release(bytes);
                 return Err(error);
             }
-            bytes = bytes.saturating_add(slot_bytes);
+            bytes = next_bytes;
             keys.push(key);
         }
-        self.held = self.held.saturating_add(bytes);
+        self.held = match checked_add_bytes(self.held, bytes) {
+            Ok(total) => total,
+            Err(error) => {
+                budget.release(bytes);
+                return Err(error);
+            }
+        };
         Ok(keys)
     }
 
@@ -316,10 +356,17 @@ impl Tuples {
         if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
-        let bytes = pairs.iter().fold(0u64, |bytes, (left, right)| bytes
-            .saturating_add(size_of::<JoinedRow>() as u64)
-            .saturating_add(fields_bytes(&self.rows[*left]) as u64)
-            .saturating_add(right.as_ref().map_or(0, |row| qualified_bytes(relation, row)) as u64));
+        let slot_size = u64::try_from(size_of::<JoinedRow>())
+            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
+            let left_bytes = checked_fields_bytes(&self.rows[*left])?;
+            let right_bytes = match right.as_ref() {
+                Some(row) => u64::try_from(qualified_bytes(relation, row))
+                    .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?,
+                None => 0,
+            };
+            checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
+        })?;
         budget.charge(bytes)?;
         let mut rows = Vec::with_capacity(pairs.len());
         let mut present = Vec::with_capacity(pairs.len());

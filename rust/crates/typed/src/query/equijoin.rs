@@ -13,7 +13,7 @@ use crate::{
     model::{MAX_DECIMAL_PRECISION, Value},
     planning::{JoinMatches, JoinStrategy, Run, run_workspace},
     read::Admission,
-    workspace::{fields_bytes, with_scratch},
+    workspace::{checked_add_bytes, checked_fields_bytes, with_scratch},
 };
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, ops::Range};
@@ -742,15 +742,35 @@ impl MaterializedRight {
                     return Err(error);
                 }
             };
-            let entry_bytes = (size_of::<Option<JoinKey>>() as u64)
-                .saturating_add(size_of::<JoinedRow>() as u64)
-                .saturating_add(key.as_ref().map_or(0, JoinKey::held_bytes) as u64)
-                .saturating_add(fields_bytes(&row) as u64);
+            let slot_key = u64::try_from(size_of::<Option<JoinKey>>())
+                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+            let slot_row = u64::try_from(size_of::<JoinedRow>())
+                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+            let key_bytes = u64::try_from(key.as_ref().map_or(0, JoinKey::held_bytes))
+                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+            let entry_bytes = slot_key
+                .and_then(|a| slot_row.and_then(|b| checked_add_bytes(a, b)))
+                .and_then(|a| key_bytes.and_then(|b| checked_add_bytes(a, b)))
+                .and_then(|a| checked_fields_bytes(&row).and_then(|b| checked_add_bytes(a, b)));
+            let entry_bytes = match entry_bytes {
+                Ok(entry) => entry,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
+            let next_bytes = match checked_add_bytes(bytes, entry_bytes) {
+                Ok(next) => next,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
             if let Err(error) = budget.charge(entry_bytes) {
                 budget.release(bytes);
                 return Err(error);
             }
-            bytes = bytes.saturating_add(entry_bytes);
+            bytes = next_bytes;
             entries.push((key, ordinal, row));
         }
         entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -771,13 +791,28 @@ impl MaterializedRight {
         }
         let mut kept = Vec::with_capacity(rows.len());
         let mut bytes = 0u64;
+        let slot_row = u64::try_from(size_of::<JoinedRow>())
+            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
         for row in rows {
-            let entry_bytes = (size_of::<JoinedRow>() as u64).saturating_add(fields_bytes(&row) as u64);
+            let entry_bytes = match checked_fields_bytes(&row).and_then(|fields| checked_add_bytes(slot_row, fields)) {
+                Ok(entry) => entry,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
+            let next_bytes = match checked_add_bytes(bytes, entry_bytes) {
+                Ok(next) => next,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
             if let Err(error) = budget.charge(entry_bytes) {
                 budget.release(bytes);
                 return Err(error);
             }
-            bytes = bytes.saturating_add(entry_bytes);
+            bytes = next_bytes;
             kept.push(row);
         }
         Ok(Self { keys: Vec::new(), rows: kept, held: bytes, unkeyed: true })

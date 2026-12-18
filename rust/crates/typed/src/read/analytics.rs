@@ -5,8 +5,9 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, BinaryArray, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow_buffer::BooleanBuffer;
 
-use super::{Column, ColumnType, Filter, KeyRange, TableDef, TypedValue as Value, evaluate_filter_mask,
+use super::{Admission, Column, ColumnType, Filter, KeyRange, TableDef, TypedValue as Value, evaluate_filter_mask,
     filter_supports_vectorized, index::AggregatePrefix, invalid_predicate};
+use crate::workspace::{checked_add_bytes, checked_mul_bytes, with_scratch};
 use rtdb_value::error::Result;
 
 pub(super) const ROWS: usize = 128;
@@ -69,37 +70,73 @@ impl<'a> Selection<'a> {
         Self { filter, columns }
     }
 
-    pub fn mask(&self, def: &TableDef, rows: &[Candidate<'_>]) -> Result<BooleanBuffer> {
+    /// Exact checked upper bound on the transient Arrow column buffers and mask
+    /// allocated by [`Self::mask`] for `rows`.
+    fn arrow_scratch_bytes(&self, rows: &[Candidate<'_>]) -> Result<usize> {
+        let count = u64::try_from(rows.len()).map_err(|_| invalid_predicate("Arrow batch row count overflow"))?;
+        let bitmap = count.div_ceil(8);
+        let mut total = checked_add_bytes(bitmap, 64)?; // output BooleanBuffer + alignment
+        for &(name, ty) in &self.columns {
+            // Validity bitmap + array header alignment per column.
+            total = checked_add_bytes(total, checked_add_bytes(bitmap, 128)?)?;
+            let data_bytes = match ty {
+                ColumnType::Int64 => checked_mul_bytes(count, 8)?,
+                ColumnType::Bool => bitmap,
+                ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id => {
+                    let offsets = checked_mul_bytes(checked_add_bytes(count, 1)?, 4)?;
+                    let mut payload = 0u64;
+                    for row in rows {
+                        let len = match row.prefix.fields.get(name) {
+                            Some(Value::Utf8(s)) => s.len(),
+                            Some(Value::Binary(b) | Value::Id(b)) => b.len(),
+                            _ => 0,
+                        };
+                        let len = u64::try_from(len).map_err(|_| invalid_predicate("Arrow column payload overflow"))?;
+                        payload = checked_add_bytes(payload, len)?;
+                    }
+                    checked_add_bytes(offsets, payload)?
+                },
+                _ => unreachable!("only supported projected fields"),
+            };
+            total = checked_add_bytes(total, data_bytes)?;
+        }
+        usize::try_from(total).map_err(|_| invalid_predicate("Arrow scratch exceeds addressable memory"))
+    }
+
+    pub fn mask(&self, def: &TableDef, rows: &[Candidate<'_>], budget: &mut impl Admission) -> Result<BooleanBuffer> {
         let Some(filter) = self.filter else { return Ok(BooleanBuffer::new_set(rows.len())); };
         if rows.len() == 1 || self.columns.is_empty() {
             return Ok(BooleanBuffer::collect_bool(rows.len(), |i| rows[i].prefix.matches(filter)));
         }
-        let mut arrays = Vec::with_capacity(self.columns.len());
-        for &(name, ty) in &self.columns {
-            let values = rows.iter().map(|row| row.prefix.fields.get(name).unwrap_or(&Value::Null));
-            macro_rules! project {
-                ($array:ty, $pattern:pat => $value:expr) => {{
-                    let array: $array = values.map(|cell| match cell {
-                        Value::Null => Ok(None),
-                        $pattern => Ok(Some($value)),
-                        _ => Err(invalid_predicate("Unexpected ordered field type")),
-                    }).collect::<Result<_>>()?;
-                    Arc::new(array) as ArrayRef
-                }};
+        let scratch = self.arrow_scratch_bytes(rows)?;
+        with_scratch(budget, scratch, |_| {
+            let mut arrays = Vec::with_capacity(self.columns.len());
+            for &(name, ty) in &self.columns {
+                let values = rows.iter().map(|row| row.prefix.fields.get(name).unwrap_or(&Value::Null));
+                macro_rules! project {
+                    ($array:ty, $pattern:pat => $value:expr) => {{
+                        let array: $array = values.map(|cell| match cell {
+                            Value::Null => Ok(None),
+                            $pattern => Ok(Some($value)),
+                            _ => Err(invalid_predicate("Unexpected ordered field type")),
+                        }).collect::<Result<_>>()?;
+                        Arc::new(array) as ArrayRef
+                    }};
+                }
+                let array = match ty {
+                    ColumnType::Int64 => project!(Int64Array, Value::Int64(v) => *v),
+                    ColumnType::Bool => project!(BooleanArray, Value::Bool(v) => *v),
+                    ColumnType::Utf8 => project!(StringArray, Value::Utf8(v) => v.as_str()),
+                    ColumnType::Binary => project!(BinaryArray, Value::Binary(v) => v.as_slice()),
+                    ColumnType::Id => project!(BinaryArray, Value::Id(v) => v.as_slice()),
+                    _ => unreachable!("only supported projected fields"),
+                };
+                arrays.push((name, array));
             }
-            let array = match ty {
-                ColumnType::Int64 => project!(Int64Array, Value::Int64(v) => *v),
-                ColumnType::Bool => project!(BooleanArray, Value::Bool(v) => *v),
-                ColumnType::Utf8 => project!(StringArray, Value::Utf8(v) => v.as_str()),
-                ColumnType::Binary => project!(BinaryArray, Value::Binary(v) => v.as_slice()),
-                ColumnType::Id => project!(BinaryArray, Value::Id(v) => v.as_slice()),
-                _ => unreachable!("only supported projected fields"),
-            };
-            arrays.push((name, array));
-        }
-        let batch = RecordBatch::try_from_iter(arrays)
-            .map_err(|error| invalid_predicate(error.to_string()))?;
-        evaluate_filter_mask(&batch, def, filter).expect("selection checked the residual")
+            let batch = RecordBatch::try_from_iter(arrays)
+                .map_err(|error| invalid_predicate(error.to_string()))?;
+            Ok(evaluate_filter_mask(&batch, def, filter).expect("selection checked the residual"))
+        })
     }
 }
 
@@ -136,9 +173,16 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
     }).collect::<Vec<_>>();
     let selection = Selection::new(&def, Some(&filter));
     assert_eq!(selection.columns, vec![("n", &ColumnType::Int64)]);
-    let mask = selection.mask(&def, &rows).unwrap();
+    let mut budget = crate::workspace::Workspace::default();
+    let mask = selection.mask(&def, &rows, &mut budget).unwrap();
+    assert_eq!(budget.charged(), 0);
+    assert!(budget.peak() > 0);
     assert_eq!(mask.set_indices().collect::<Vec<_>>(), vec![0, 1]);
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(mask.value(i), row.prefix.matches(&filter));
     }
+    // Tight budget smaller than Arrow column scratch refuses BEFORE allocating Arrow arrays.
+    let mut tight = crate::workspace::Workspace::new(16);
+    assert!(selection.mask(&def, &rows, &mut tight).is_err());
+    assert_eq!(tight.charged(), 0);
 }

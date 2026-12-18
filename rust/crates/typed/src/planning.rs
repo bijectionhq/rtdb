@@ -731,6 +731,10 @@ pub struct RightWindow {
     pub target_bytes: u64,
 }
 
+/// Minimum conservative encoded width of an unobserved row used to avoid
+/// requesting a full 1024-row physical page when remaining headroom is tiny.
+const MIN_UNOBSERVED_ROW_BYTES: u64 = 64;
+
 /// Size one right-side batch or run page from disclosed request headroom and observed row width.
 /// Reserves half the remaining account (and at most half the side-read byte budget) so keys,
 /// lowering and output rows retain room beside the window. Always admits at least one row so a
@@ -745,10 +749,11 @@ pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
         (true, false) => inputs.remaining_bytes.min(read_half).max(inputs.remaining_bytes.min(1)),
         (false, false) => inputs.remaining_bytes.min(1),
     };
-    let rows = match inputs.observed_row_bytes.filter(|&bytes| bytes > 0) {
-        Some(width) => usize::try_from((target_bytes / width).clamp(1, cap as u64)).unwrap_or(cap),
-        None => cap,
-    };
+    let width = inputs
+        .observed_row_bytes
+        .filter(|&bytes| bytes > 0)
+        .unwrap_or(MIN_UNOBSERVED_ROW_BYTES);
+    let rows = usize::try_from((target_bytes / width).clamp(1, cap as u64)).unwrap_or(cap);
     RightWindow { rows, target_bytes }
 }
 
@@ -2040,6 +2045,13 @@ mod tests {
                 remaining_bytes: 0, max_rows: 0, observed_row_bytes: Some(1024), max_read_bytes: 0,
             }),
             RightWindow { rows: 1, target_bytes: 0 },
+        );
+        // Tight remaining budget with unobserved row width never inflates to a full 1024-row page.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 2048, max_rows: 1024, observed_row_bytes: None, max_read_bytes: 16 * mb,
+            }),
+            RightWindow { rows: 16, target_bytes: 1024 },
         );
     }
 

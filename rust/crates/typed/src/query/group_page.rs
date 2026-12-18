@@ -32,10 +32,20 @@ pub struct GroupPage {
     pub resume: Option<Vec<Value>>,
 }
 
+/// Checked bytes one finished [`Group`] holds in memory, its own slot included.
+pub fn checked_group_bytes(group: &Group) -> Result<u64> {
+    let base = u64::try_from(std::mem::size_of_val(group))
+        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+    group.key.iter().chain(&group.measures).try_fold(base, |held, value| {
+        let one = u64::try_from(value.held_bytes())
+            .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        crate::workspace::checked_add_bytes(held, one)
+    })
+}
+
 /// The bytes one finished [`Group`] holds in memory, its own slot included.
 pub fn group_bytes(group: &Group) -> u64 {
-    group.key.iter().chain(&group.measures)
-        .fold(std::mem::size_of_val(group), |held, value| held.saturating_add(value.held_bytes())) as u64
+    checked_group_bytes(group).unwrap_or(u64::MAX)
 }
 
 fn invalid(detail: &'static str) -> Anomaly {

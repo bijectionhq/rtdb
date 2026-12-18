@@ -175,7 +175,13 @@ impl Admission {
     /// refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does. A typed read's speculative ceiling
     /// refuses past it the same way, whichever path charges.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
-        let charged = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
+        let charged = self.charged.checked_add(bytes).ok_or_else(|| match &self.scope {
+            Scope::Unpublished(_) => WritePressure::UnpublishedBytes.into_anomaly(),
+            Scope::Read | Scope::Typed => Anomaly::from_code(
+                crate::errors::READ_ADMISSION,
+                "A read's charge exceeds addressable memory",
+            ),
+        })?;
         if self.ceiling.is_some_and(|ceiling| charged > ceiling) {
             return Err(rtdb_typed::optimizer::over_allowance());
         }
@@ -232,8 +238,18 @@ impl Admission {
         }
     }
 
-    /// Returns charged read bytes once the decision that needed them has been applied.
-    pub fn release(&mut self, bytes: u64) { self.charged = self.charged.saturating_sub(bytes); }
+    /// Returns charged read bytes once the decision or operator that needed them has finished.
+    /// For typed read admissions (`Scope::Typed`), shrinks the underlying reservation immediately
+    /// so freed resident memory returns to the shared `MemoryBudget` while the read remains open.
+    pub fn release(&mut self, bytes: u64) {
+        self.charged = self.charged.saturating_sub(bytes);
+        if matches!(self.scope, Scope::Typed) {
+            let keep = usize::try_from(self.charged).unwrap_or(usize::MAX);
+            if keep < self.reservation.bytes() {
+                self.reservation.shrink_to(keep).expect("released typed read charge fits reservation");
+            }
+        }
+    }
 }
 
 impl rtdb_typed::read::Admission for Admission {
@@ -356,8 +372,15 @@ mod tests {
         assert!(typed.charge(1).is_err());
         assert!(typed.hold_prefetched(1).is_err(), "a refused fetch holds nothing");
         assert_eq!((typed.charged(), node.used_bytes()), (100, 100));
-        // State returned before the next fetch is room for it.
+        // State returned before the next fetch is room for it — and returns resident bytes
+        // to the shared node budget immediately for concurrent readers.
         typed.release(40);
+        assert_eq!((typed.charged(), typed.reserved(), node.used_bytes()), (60, 60, 60));
+        let mut sibling = Admission::typed_read(&node).unwrap();
+        sibling.charge(40).unwrap();
+        assert_eq!(node.used_bytes(), 100);
+        drop(sibling);
+        assert_eq!(node.used_bytes(), 60);
         typed.hold_prefetched(40).unwrap();
         assert_eq!((typed.charged(), node.used_bytes()), (100, 100));
         drop(typed);
