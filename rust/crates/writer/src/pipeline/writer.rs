@@ -2726,8 +2726,13 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
         let mut meta = self.database.head().meta.as_ref().clone();
-        if let Some(lo) = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()) {
-            meta = meta.witnessed(Timestamp(lo));
+        if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
+            let max_ahead_us = seat.log.clock_bounds().max_ahead_us;
+            seat.witnessed
+                .pending_lower()
+                .map(|raw| rtdb_value::lapse::safe_folded_lower(Timestamp(raw), max_ahead_us))
+        }) {
+            meta = meta.witnessed(lo);
         }
         if let Some(enrollment) = pin.original_at {
             let held = meta.pin(&pin.name)

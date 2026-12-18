@@ -62,10 +62,14 @@ impl Forks<'_> {
             && pin.after.is_some_and(|pinned| after.0 <= pinned)
         {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
-            // Adjust raw `pending_lower` by X-7 `DEFAULT_MAX_AHEAD_US` so a fast keeper cannot lapse the pin early.
-            let pending = self.database.db_log.seat()
-                .and_then(|seat| seat.witnessed.pending_lower())
-                .map(|lo| rtdb_value::lapse::safe_folded_lower(Timestamp(lo), rtdb_value::lapse::DEFAULT_MAX_AHEAD_US));
+            // Adjust raw `pending_lower` by the seat's configured X-7 `max_ahead_us` so a fast or
+            // restarted keeper cannot lapse the pin early.
+            let pending = self.database.db_log.seat().and_then(|seat| {
+                let max_ahead_us = seat.log.clock_bounds().max_ahead_us;
+                seat.witnessed
+                    .pending_lower()
+                    .map(|lo| rtdb_value::lapse::safe_folded_lower(Timestamp(lo), max_ahead_us))
+            });
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
@@ -90,7 +94,9 @@ impl Forks<'_> {
         let (started, window, append_before) = match existing {
             Some(pin) => (pin.cursor_started.expect("a cursor pin has a start"), CursorPinWindow::from_expiry(pin.expires), pin.expires),
             None => {
-                let folded_safe = head.meta.safe_expiry_lower(rtdb_value::lapse::DEFAULT_MAX_AHEAD_US);
+                let max_ahead_us = self.database.db_log.seat()
+                    .map_or(witnessed.clock_bounds().max_ahead_us, |seat| seat.log.clock_bounds().max_ahead_us);
+                let folded_safe = head.meta.safe_expiry_lower(max_ahead_us);
                 let started = folded_safe.map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
                 let window = CursorPinWindow::starting_for(started, witnessed.upper(), time)?;
                 (started, window, window.warn_at)

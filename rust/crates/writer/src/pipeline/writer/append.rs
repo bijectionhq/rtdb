@@ -122,10 +122,20 @@ async fn encode_group(
 }
 
 impl Authority {
-    /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
-    /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
+    /// The newest true-time-safe keeper-witnessed lower bound on now (subtracting the seat's X-7
+    /// `clock_bounds().max_ahead_us` from raw append-stamp time): a before-T write is known late once
+    /// it reaches T, with no clock of this node's read. `MIN` before anything was witnessed, which
+    /// refuses nothing early.
     pub(in crate::pipeline) fn witnessed_lower(&self) -> Timestamp {
-        self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+        self.db_log
+            .seat()
+            .and_then(|seat| {
+                let max_ahead_us = seat.log.clock_bounds().max_ahead_us;
+                seat.witnessed
+                    .latest()
+                    .map(|witness| rtdb_value::lapse::safe_folded_lower(Timestamp(witness.lo), max_ahead_us))
+            })
+            .unwrap_or(Timestamp::MIN)
     }
 
     /// Compact Schema-ID WAL batch codec sharing this writer's schema registry and segment emission tracker.
@@ -1041,5 +1051,45 @@ mod tests {
         authority.refresh_published(writer.write_view()).unwrap();
         assert_eq!(authority.next, expected_next);
         assert_eq!(authority.writer_epoch.epoch, epoch.epoch);
+    }
+
+    #[tokio::test]
+    async fn witnessed_lower_subtracts_seat_max_ahead_us_before_admit_before_refusal() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![first], 0).await else {
+            panic!("append beacon")
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        authority.refresh_published(writer.write_view()).unwrap();
+
+        let seat = authority.db_log.seat().unwrap();
+        let raw_lo = seat.witnessed.latest().expect("append records witness").lo;
+        let max_ahead = seat.log.clock_bounds().max_ahead_us;
+        let safe_lo = rtdb_value::lapse::safe_folded_lower(Timestamp(raw_lo), max_ahead);
+        assert_eq!(authority.witnessed_lower(), safe_lo);
+        assert!(safe_lo.0 < raw_lo);
+
+        // An admit_before above safe_lo (even at raw_lo) must not be prematurely refused under max_ahead_us.
+        let mut within_margin = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        within_margin.admit_before = Some(Timestamp(raw_lo));
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![within_margin], 0).await else {
+            panic!("append within max_ahead margin must succeed")
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        authority.refresh_published(writer.write_view()).unwrap();
+
+        // An admit_before at or below safe_lo is known past in true time and refuses SHARD_LATE.
+        let mut past_safe = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        past_safe.admit_before = Some(authority.witnessed_lower());
+        assert!(matches!(
+            authority.prepare(vec![past_safe], 0).await,
+            Err(AttemptError::Local(ref err)) if err.code.name == crate::errors::SHARD_LATE_NAME
+        ));
     }
 }
