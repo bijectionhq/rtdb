@@ -15,7 +15,7 @@
 //!   the CAS-bound cell-wide `PoolBacklogCursor` in `ControlFamily::ReceiptSweep`.
 //! - Separates durable scheduler navigation (`PoolBacklogCursor.probe_after_pool`, rotated by
 //!   stable pool name strictly when `live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP` or to pin a
-//!   healthy covering source after a failure) from expiry permission.
+//!   covering source advancing the sampled lower bound) from expiry permission.
 
 use tokio_util::sync::CancellationToken;
 
@@ -154,7 +154,8 @@ impl ControlPlane {
             let mut birth_policy = TargetClockPolicy::CellWide(
                 records.acquire_cell_policy(cell, self.configured_clock_policy).await?,
             );
-            if let Some(persisted) = records.receipt_birth_floor_policy(cell).await? {
+            let snapshot = records.receipt_birth_snapshot(cell).await?;
+            if let Some(persisted) = snapshot.and_then(|sample| sample.policy) {
                 birth_policy = birth_policy.join(persisted);
             }
             let mut required_probe_policy = birth_policy.bounds();
@@ -165,9 +166,9 @@ impl ControlPlane {
                 required_probe_policy = required_probe_policy.join(policy.bounds());
                 pool_policies.push((pool.clone(), policy));
             }
-            Ok((birth_policy, required_probe_policy, pool_policies))
+            Ok((birth_policy, (required_probe_policy, snapshot.map(|sample| sample.lower)), pool_policies))
         }.await;
-        let (birth_policy, required_probe_policy, pool_policies) = match policies {
+        let (birth_policy, probe, pool_policies) = match policies {
             Ok((birth, required, pools)) => (
                 Some(birth), Some(required),
                 pools.into_iter().map(|(pool, policy)| (pool, Some(policy))).collect::<Vec<_>>(),
@@ -187,7 +188,7 @@ impl ControlPlane {
         let live_pools = self.membership().receipt_probe_window(
             base_cursor.probe_after_pool.as_deref(), MAX_FORK_TIME_PROBES_PER_STEP + 1,
         );
-        if let Some(required_probe_policy) = required_probe_policy {
+        if let Some((required_probe_policy, prior)) = probe {
             if live_pools.is_empty() {
                 next_probe_after_pool = None;
             } else {
@@ -208,11 +209,15 @@ impl ControlPlane {
                     if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
                         && let Ok(witness) = answer.fork_time_witness()
                     {
-                        if witness.covers(required_probe_policy.into_inner()) {
+                        if witness.covers(required_probe_policy.into_inner())
+                            && prior.is_none_or(|floor| witness.safe_lower() > floor)
+                        {
                             covering_witness = Some(witness);
                             covered_step = Some(step);
                             break;
                         }
+                        // A stalled lower bound can still serve lagging pools. It cannot
+                        // keep the next window behind this source indefinitely.
                         partial_witnesses.push(witness);
                     }
                 }
@@ -841,8 +846,10 @@ mod tests {
         assert!(records.receipts().read(&records.receipt_key(&pools[4], &k_e).unwrap()).await.unwrap().is_none());
         agent2.withdraw().await;
 
-        // Restart Control AGAIN (Incarnation 3): pool-e is probed FIRST at step 0 and
-        // probe_after_pool stays pinned at Some("pool-d") without rewriting expiry state.
+        let advancing = ForkTimeWitness::from_validated(
+            l_ms * 1_000 + 1, l_ms * 1_000 + 1_000, default_b, default_b,
+        ).unwrap();
+        harness.dispatcher.set_source(pools[4].clone(), PoolTimeSource::Fixed(advancing));
         let (plane3, agent3) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
         let _ = plane3.reclaim_cell_step().await.unwrap();
         assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
@@ -856,10 +863,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pinned_healthy_source_at_step_zero_performs_zero_writes_across_restarts() {
-        // 3 tracked pools (< MAX_RECLAIM_POOLS_PER_STEP = 8), pool-a unreachable,
-        // pool-b healthy: Step 1 pins probe_after_pool = Some("pool-a") when pool-b answers at
-        // step 1; after restart, Step 2 probes pool-b at step 0 with ZERO register writes!
+    async fn repeated_lower_bound_probes_the_remaining_small_window_without_writes() {
         let pools = vec![Pool::new("pool-a"), Pool::new("pool-b"), Pool::new("pool-c")];
         let l_ms = millis(RETRY_FOR) + 65_000;
         let default_b = ValidatedClockBounds::DEFAULT;
@@ -876,13 +880,12 @@ mod tests {
         assert_eq!(harness.dispatcher.take_probed(), vec![pools[0].clone(), pools[1].clone()]);
         agent1.withdraw().await;
 
-        // Restart Control: pool-b is now hit at step 0 and every pool/birth floor is already swept -> 0 writes!
         let (plane2, agent2) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
         harness.reset_writes();
         let more2 = plane2.reclaim_cell_step().await.unwrap();
         assert!(!more2);
-        assert_eq!(harness.dispatcher.take_probed(), vec![pools[1].clone()]);
-        assert_eq!(harness.writes(), 0, "steady healthy covering source at step 0 must perform zero writes");
+        assert_eq!(harness.dispatcher.take_probed(), vec![pools[1].clone(), pools[2].clone(), pools[0].clone()]);
+        assert_eq!(harness.writes(), 0);
         agent2.withdraw().await;
     }
 
@@ -952,6 +955,39 @@ mod tests {
         plane.reclaim_cell_step().await.unwrap();
         assert_eq!(marks.read(&mark).await.unwrap().unwrap().value, 5_000);
         assert!(records.receipts().read(&later).await.unwrap().is_none());
+        agent.withdraw().await;
+    }
+
+    #[tokio::test]
+    async fn stalled_cover_yields_to_an_advancing_fifth_after_restart() {
+        let pools = ["a", "b", "c", "d", "e"].map(Pool::new);
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let floor = (millis(RETRY_FOR) + 65_000) * 1_000;
+        let witness = |lo| PoolTimeSource::Fixed(
+            ForkTimeWitness::from_validated(lo, lo + 1_000, bounds, bounds).unwrap(),
+        );
+        let harness = TestControlHarness::new(BTreeMap::from([
+            (pools[0].clone(), witness(floor)),
+            (pools[4].clone(), witness(floor + 1_000)),
+        ])).await;
+        let records = harness.records();
+        let (plane, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+        plane.reclaim_cell_step().await.unwrap();
+        assert_eq!(harness.dispatcher.take_probed(), pools[..1]);
+        let late = Pool::new("f");
+        records.acquire_pool_policy(&harness.cell, &late, bounds).await.unwrap();
+        assert!(plane.reclaim_cell_step().await.unwrap());
+        assert_eq!(harness.dispatcher.take_probed(), pools[..4]);
+        assert_eq!(records.receipt_birth_floor(&harness.cell).await.unwrap().unwrap().as_micros(), floor);
+        let mark = records.receipt_watermark_key(&late).unwrap();
+        assert_eq!(records.receipt_watermarks().read(&mark).await.unwrap().unwrap().value, 5_000);
+        agent.withdraw().await;
+
+        let changed = ["a", "b", "c", "e", "f"].map(Pool::new);
+        let (resumed, agent) = harness.start_control(&changed, ClockBounds::DEFAULT).await;
+        resumed.reclaim_cell_step().await.unwrap();
+        assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
+        assert_eq!(records.receipt_birth_floor(&harness.cell).await.unwrap().unwrap().as_micros(), floor + 1_000);
         agent.withdraw().await;
     }
 
@@ -1081,7 +1117,7 @@ mod tests {
             assert_eq!(db_log.policy_floor(), ClockBounds::DEFAULT);
             assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_some());
             assert_eq!(
-                records.receipt_birth_floor_policy(&harness.cell).await.unwrap(),
+                records.receipt_birth_snapshot(&harness.cell).await.unwrap().unwrap().policy,
                 Some(ValidatedClockBounds::new(wide_120s()).unwrap()),
             );
             agent2.withdraw().await;
@@ -1127,6 +1163,9 @@ mod tests {
         // across the wrap!) and revisit p01 promptly with p05 (120 s) at step 0 without ever
         // falling back to the 30 s idle interval before p01 is reclaimed.
         for step_idx in 0..6 {
+            let lo = l_ms * 1_000 + step_idx + 1;
+            let newer = ForkTimeWitness::from_validated(lo, lo + 1_000, wide_b, wide_b).unwrap();
+            harness.dispatcher.set_source(pools[4].clone(), PoolTimeSource::Fixed(newer));
             let (plane, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
             let more = plane.reclaim_cell_step().await.unwrap();
             assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);

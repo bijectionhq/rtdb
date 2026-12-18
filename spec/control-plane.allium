@@ -144,13 +144,17 @@
 -- Each turn attempts one principal page and at most eight pool pages of 128 entries and 64 deletions each.
 -- After interruptions, progress requires recurrent target selection and completed turns including a covering dispatch and successful projection for that target.
 -- Repeated cancellation of just the helpful windows or permanent authority or I/O failure defeats liveness.
--- A covering answer pins its predecessor so the next step tries the same source first under unchanged membership.
+-- Control samples the durable principal lower bound and policy from the same floor row.
+-- Only a reply covering the requested join and strictly advancing that sampled lower bound (or establishing the first one) ends the search and pins its predecessor.
+-- An equal or older answer remains eligible for lagging scopes under their own policy checks while the bounded search continues.
+-- Four such replies with a fifth live name leave the reservation in place for a prompt follow-up.
+-- The sample guides navigation only and does not replace the fresh decision checks.
 -- A departed cursor still partitions the new names into strictly greater and wrapped names.
 -- With churn the stable distance bound does not apply.
--- Recurrent overlap of the selected target with a completed prefix containing a source answering the join yields recurrent covering hits, possibly earlier in that prefix.
+-- Recurrent overlap of the selected target with a completed prefix containing a source covering the join and advancing the sample yields recurrent advancing hits, possibly earlier in that prefix.
 -- Successful rank, conditional decision and projection for a useful advancing bound remain separate requirements.
--- If the finite pool set stabilizes, a source continuously covers every requested join, and successive leader turns complete their conditional writes, repeated uncovered windows strictly reduce the circular distance to that source.
--- Earlier covering hits already serve that batch and cannot move beyond that source.
+-- If the finite pool set stabilizes, a source continuously covers every requested join and advances each sampled bound, and successive leader turns complete their conditional writes, repeated uncovered windows strictly reduce the circular distance to that source.
+-- Earlier advancing hits already cover that batch and cannot move beyond that source.
 -- Each turn lists at most 128 candidate rows per selected pool and for principal births, deleting at most 64 per page.
 -- Every `ControlFamily::Receipt` deletion re-verifies the active `AuthorityCut` incarnation, the durable per-pool `ReceiptSweep` lease `(tag, write_id, tenure)`, and the `ReceiptWatermark` row before conditional `delete_tagged`, and steps past contested or malformed front-of-page rows with `incomplete = true` so restarts, dual leaders, and large pool backlogs never stall progress.
 -- Both lookup and bind check `PrincipalReceiptBirthFloor` before and after touching `PrincipalReceiptBirth`, so a deleted or concurrently resurrected expired bounded binding refuses KeyExpired with prior use unknown and can never be misread as unused or rebound to another database.

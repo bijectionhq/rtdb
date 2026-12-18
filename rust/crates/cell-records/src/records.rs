@@ -46,7 +46,7 @@ mod names;
 mod principal_receipt_births;
 pub use principal_receipt_births::{
     BirthFloorAdvance, BirthFloorAdvanceEvidence, MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth,
-    ReceiptBirthOwner, ReceiptBirthSweepLease, ReceiptBirthSweepOutcome, ReceiptBirthSweepPass,
+    ReceiptBirthOwner, ReceiptBirthSnapshot, ReceiptBirthSweepLease, ReceiptBirthSweepOutcome, ReceiptBirthSweepPass,
     ReceiptBirthSweepTenure,
 };
 mod receipt_clock;

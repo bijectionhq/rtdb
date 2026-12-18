@@ -180,6 +180,13 @@ struct ReceiptBirthFloorRow {
     policy_floor: Option<ValidatedClockBounds>,
 }
 
+/// One sample for clock probe navigation, independent of sweep tenure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReceiptBirthSnapshot {
+    pub lower: WitnessedLower,
+    pub policy: Option<ValidatedClockBounds>,
+}
+
 /// Verified, tenure-bound snapshot of the durable `PrincipalReceiptBirthFloor` row.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiptBirthSweepLease {
@@ -278,16 +285,21 @@ impl ControlRecords {
 
     /// The cell's durable monotone keeper-witnessed lower bound for bounded `PrincipalReceiptBirth` expiry.
     pub async fn receipt_birth_floor(&self, cell: &Cell) -> Result<Option<WitnessedLower>> {
-        let key = Self::receipt_birth_floor_key(cell)?;
-        Ok(self.receipt_birth_floors().read(&key).await?.map(|row| {
-            WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(row.value.witnessed_lo_micros))
-        }))
+        Ok(self.receipt_birth_snapshot(cell).await?.map(|sample| sample.lower))
     }
 
-    /// The cell's durably persisted monotone clock policy floor on `PrincipalReceiptBirthFloor`, if any.
-    pub async fn receipt_birth_floor_policy(&self, cell: &Cell) -> Result<Option<ValidatedClockBounds>> {
+    /// Probe navigation compares against the lower bound from the same row as the policy.
+    /// The publication path independently checks the current generation and policy.
+    pub async fn receipt_birth_snapshot(
+        &self, cell: &Cell,
+    ) -> Result<Option<ReceiptBirthSnapshot>> {
         let key = Self::receipt_birth_floor_key(cell)?;
-        Ok(self.receipt_birth_floors().read(&key).await?.and_then(|row| row.value.policy_floor))
+        Ok(self.receipt_birth_floors().read(&key).await?.map(|row| {
+            let lower = WitnessedLower::from_persisted_widened(
+                rtdb_value::timestamp::Timestamp(row.value.witnessed_lo_micros),
+            );
+            ReceiptBirthSnapshot { lower, policy: row.value.policy_floor }
+        }))
     }
 
     /// Advances the cell's durable keeper-witnessed floor monotonically when `witness.policy_floor()`
@@ -1865,7 +1877,9 @@ mod tests {
             records.advance_receipt_birth_floor(&cell, &wide_w, wide_policy).await.unwrap(),
             BirthFloorAdvance::Floor(lo(500)),
         );
-        assert_eq!(records.receipt_birth_floor_policy(&cell).await.unwrap(), Some(wide_bounds));
+        let sample = records.receipt_birth_snapshot(&cell).await.unwrap().unwrap();
+        assert_eq!(sample.lower, lo(500));
+        assert_eq!(sample.policy, Some(wide_bounds));
 
         // After restart, even if a caller passes a narrower target_policy (1.5 s), the durably persisted
         // 120 s policy_floor still blocks a narrow witness from advancing the floor to 900.

@@ -2388,7 +2388,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a decision projects before clearing its exact generation", "self.project_clock(cell, &current.value).await?;", ""),
             ("ordinary receipt projection binds target and cell bounds", "target_policy.join(persisted).join(snapshot.value.bounds)", "target_policy"),
             ("principal projection checks the current policy and rank", "if !leader.ranked(authority).await? {", "if false {"),
-            ("the probe requests the joined policy and rejects a narrow answer", "if witness.covers(required_probe_policy.into_inner()) {", "if true {"),
+            ("the probe requests the joined policy and rejects a narrow answer", "if witness.covers(required_probe_policy.into_inner())", "if true"),
+            ("the probe requests the joined policy and rejects a narrow answer", "witness.safe_lower() > floor", "witness.safe_lower() >= floor"),
+            ("probe navigation samples the lower bound with its policy", "snapshot.map(|sample| sample.lower)", "None"),
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,),
                                              occurrences=2 if law.startswith("principal") else 1)
