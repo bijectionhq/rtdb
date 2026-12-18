@@ -2235,6 +2235,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "integer-encoding"
+version = "3.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bb03732005da905c88227371639bf1ad885cc712789c011c31c5fb3ab3ccf02"
+
+[[package]]
 name = "itertools"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2289,7 +2295,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2409,10 +2415,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "bytes",
  "futures",
+ "getrandom 0.4.3",
  "logkeeper-contract",
  "logkeeper-law",
  "logkeeper-net",
@@ -2422,13 +2429,12 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
- "uuid",
 ]
 
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2442,7 +2448,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "crc32fast",
  "getrandom 0.4.3",
@@ -2457,12 +2463,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2483,7 +2489,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=2ed386523bf6699b6d485ffbace20f0c8358e884#2ed386523bf6699b6d485ffbace20f0c8358e884"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e1da1f4e732a2b007cbfebfbfddb432c29bba2aa#e1da1f4e732a2b007cbfebfbfddb432c29bba2aa"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -2680,6 +2686,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "ordered-float"
+version = "3.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1e1c390732d15f1d48471625cd92d154e66db2c56645e29a9cd26f4699f72dc"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "outref"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2735,6 +2750,36 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "parquet"
+version = "58.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b967e8aa77dbc32719087ff91f0f100948a0a7e4c88609bd91b0ccf47e594d7e"
+dependencies = [
+ "ahash",
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-ipc",
+ "arrow-schema",
+ "arrow-select",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "half",
+ "hashbrown 0.17.1",
+ "lz4_flex",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "paste",
+ "seq-macro",
+ "snap",
+ "thrift",
+ "twox-hash",
+ "zstd",
 ]
 
 [[package]]
@@ -3933,10 +3978,12 @@ dependencies = [
  "arrow-data",
  "arrow-ipc",
  "arrow-schema",
+ "arrow-select",
  "base64 0.22.1",
  "bytes",
  "flatbuffers",
  "lz4_flex",
+ "parquet",
  "prost",
  "prost-build",
  "prost-types",
@@ -4345,6 +4392,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-lineage",
+ "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-scratch",
  "rtdb-store",
@@ -5035,6 +5083,7 @@ dependencies = [
  "keyhome",
  "libc",
  "logkeeper-proto",
+ "lz4_flex",
  "memmap2",
  "parking_lot",
  "rtdb-blob",
@@ -5308,6 +5357,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "seq-macro"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5467,6 +5522,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
+name = "snap"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5584,7 +5645,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -5608,6 +5669,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thrift"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f650151e44bb59950b3adf32de0064813d1148f34f4884b7f5b539f29596859"
+dependencies = [
+ "byteorder",
+ "integer-encoding",
+ "ordered-float",
+ "uuid",
 ]
 
 [[package]]
