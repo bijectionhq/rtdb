@@ -411,6 +411,8 @@ rule DestroyDisposedGenerationSeries {
     -- A disposed database keeps its patch files, erase ledger and link to its parent while a database its erases reached still reads one of those patches.
     -- For an expired archive or other orphan without a retirement record, the pass settles the puncture before deleting the object so a retry still has the stored seal.
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
+    -- Adopting an existing immutable unit on upload retry records that unit's name on its original keyring in the key home before returning (refusing if that keyring is already retired), so orphan collection never mistakes a keyring whose first writer died before `publish()` for empty while a successor references the adopted unit.
+    -- Orphan collection never retires a keyring that protected a reachable object whose upload claim was released in the same pass.
     when: GenerationSeriesDestroyed(state, check)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
         and check.tombstone_observed

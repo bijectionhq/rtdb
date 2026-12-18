@@ -1096,6 +1096,17 @@ impl UnitStore {
         if observed != expected {
             return Err(Error::ConflictingObject(key.to_string()));
         }
+        // Record `key` on the existing unit's keyring in the key home before returning: if an
+        // earlier writer crashed after uploading `key` and before calling `PublicationKeys::publish`,
+        // `key` is absent from `recorded_objects` and collection could otherwise retire its keyring
+        // while a successor commits a root referencing `key`. If the keyring is already retired,
+        // `publish_names` fails and prevents adopting an unreadable object.
+        self.keys
+            .publish_names(
+                header.seal.ring(),
+                &std::collections::BTreeMap::from([(header.seal.object, key.to_string())]),
+            )
+            .await?;
         Ok(StoredUnit {
             sha256: sealed_digest.finalize().into(), length,
             sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }),
@@ -2316,5 +2327,59 @@ mod tests {
         store.put(&reg_key, Bytes::from_static(b"reg-v1")).await.unwrap();
         assert_eq!(spaces.registers.get_tagged(&reg_key, &ctx).await.unwrap().unwrap().0, Bytes::from_static(b"reg-v1"));
         assert!(matches!(raw.read(&ObjectKey::new("data/test/units/collection/roots/db-1").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn adopting_an_existing_unit_records_it_on_its_original_keyring_and_refuses_retired_rings() {
+        let (_, store, clock) = cached_store().await;
+        let unit = ObjectKey::new("catalog/01/0000000000000008").unwrap();
+        let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
+
+        // First writer uploads `unit` under keyring R1, then crashes BEFORE calling `keys.publish()`.
+        let first_store = store.untagged_publication(LINEAGE);
+        let first = first_store
+            .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
+            .await
+            .unwrap();
+        let r1 = first.sealed.expect("unit sealed").seal.ring();
+        assert_eq!(
+            store.keys().recorded_objects(r1).await.unwrap(),
+            Some(Vec::new()),
+            "before publish(), R1 has no recorded objects"
+        );
+
+        // Second writer attempts to write the same deterministic key under a new keyring R2 and
+        // adopts the existing object sealed under R1: `existing_stream` must record `unit` on R1
+        // so collection cannot treat R1 as empty and retire it.
+        let second_store = store.untagged_publication(LINEAGE);
+        let adopted = second_store
+            .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
+            .await
+            .unwrap();
+        assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
+        assert_eq!(
+            store.keys().recorded_objects(r1).await.unwrap(),
+            Some(vec![unit.to_string()]),
+            "adopting an existing unit must record it on its original keyring"
+        );
+
+        // Once R1 is retired (even while cached under L_KEY), adopting `unit` must fail rather than
+        // returning Ok for an object whose keyring is already tombstoned.
+        store.keys().retire(r1).await.unwrap();
+        let third_store = store.untagged_publication(LINEAGE);
+        assert!(
+            third_store
+                .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
+                .await
+                .is_err(),
+            "adopting a unit whose keyring is retired must be refused even within L_KEY"
+        );
+        clock.advance(keyhome::L_KEY);
+        assert!(
+            third_store
+                .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext)
+                .await
+                .is_err()
+        );
     }
 }
