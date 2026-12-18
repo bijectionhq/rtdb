@@ -6,10 +6,11 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_columnar::{ArrowCell, EXTENSION_NAME_KEY};
-use rtdb_format::event::EventRef;
-use rtdb_value::logical::ListKind;
+use rtdb_format::{SystemColumn, event::EventRef};
+use rtdb_typed::model::{ColumnType, EXPIRES, F32, F64, TableName, UNITS, Value};
+use rtdb_value::{coord::Cut as Basis, error::Result, logical::{ListKind, TimeUnit}};
 
-use super::*;
+use super::common::{LATITUDE, LONGITUDE, decimal_value, invalid, type_mismatch};
 
 fn cell<'a>(event: &EventRef<'a>, name: &str) -> Option<ArrowCell<'a>> {
     let (field, array, row) = event.put_column(name)?;
@@ -50,17 +51,16 @@ pub(crate) fn event_units<'a>(
     }))
 }
 
-pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
-    read_row(defined, key, event.header().valid_time, event_binary(event, PLACE),
-        || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
-        || match cell(event, EXPIRES) {
-            Some(cell) if !cell.is_null()? => timestamp_micros(cell).map(Some)
-                .ok_or_else(|| invalid("A stored expiry is not a timestamp")),
-            _ => Ok(None),
-        },
-        event_written_position(event),
-        |name, ty| cell(event, name).map_or(Ok(Value::Null), |cell| value(ty, cell)),
-    )
+pub(super) fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
+    match cell(event, EXPIRES) {
+        Some(cell) if !cell.is_null()? => timestamp_micros(cell).map(Some)
+            .ok_or_else(|| invalid("A stored expiry is not a timestamp")),
+        _ => Ok(None),
+    }
+}
+
+pub(super) fn event_column_value(event: &EventRef<'_>, name: &str, ty: &ColumnType) -> Result<Value> {
+    cell(event, name).map_or(Ok(Value::Null), |cell| value(ty, cell))
 }
 
 fn timestamp_micros(cell: ArrowCell<'_>) -> Option<i64> {

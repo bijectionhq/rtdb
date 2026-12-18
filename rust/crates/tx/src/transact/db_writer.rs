@@ -915,7 +915,7 @@ fn stage_over(
     // Every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69): its own append
     // stages it under that append's reservation, and a share it folds rather than appends publishes it before any later decision.
     let mut automatic_expiries = BTreeMap::new();
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;
+    let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
@@ -961,7 +961,7 @@ fn stage_over(
         meta = meta.with_text_erase_corrections(evidence.clone())?;
     }
     if evidence.is_none_or(TextEraseCorrections::has_sources) {
-        crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
+        crate::index_settlement::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);

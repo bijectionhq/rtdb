@@ -18,7 +18,7 @@ use rtdb_format::SystemColumn;
 use rtdb_typed::model::{EXPIRES, ID, MAX_DECIMAL_PRECISION, PLACE, Row, UNITS, Value, WRITTEN_COLUMN};
 use rtdb_value::{coord::Cut as Basis, error::Result, ordered::OrderedSet};
 
-use super::{LATITUDE, LONGITUDE, UTC, invalid};
+use super::common::{LATITUDE, LONGITUDE, UTC, invalid};
 
 pub(crate) fn document(row: &Row, key: &[u8], basis: Basis, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     let credit = Credit::with_chunk(memory, 0);

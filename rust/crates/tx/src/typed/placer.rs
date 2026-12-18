@@ -25,7 +25,7 @@ use rtdb_value::{
 };
 use rtdb_value::cell::{Cell};
 
-use crate::transact::HeadState;
+use rtdb_fold_persisted::head::HeadState;
 
 /// Locates the logical place `name` of `table` at a [`Place`], at `head`'s catalog: [`declared_place`] in every database.
 /// A writer holds it as the one function its tests replace, with the same signature, to put a place on another owner

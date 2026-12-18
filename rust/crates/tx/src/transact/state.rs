@@ -1502,7 +1502,7 @@ impl TransactState {
         let snapshot = self.head.snapshot();
         let time = tx.receipt.system_time.0;
         let needs = |table: &TableRef, definition: &BranchTable, place: &[u8]| {
-            crate::index_derive::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())
+            crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())
         };
         let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
             snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)

@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
-use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
+use {rtdb_value::unit_digest::UnitDigest, crate::record_effect::whole_table};
 
 use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
 const SAMPLE_LIMIT: usize = 4096;

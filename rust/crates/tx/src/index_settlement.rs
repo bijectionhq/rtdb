@@ -1,0 +1,307 @@
+//! Shared index settlement composing typed and SQL index derivation at one predecessor.
+//!
+//! Both typed tables ([`crate::typed::derive`]) and SQL side indexes ([`crate::index_derive`])
+//! derive signed section deltas and text-statistics epoch transitions against the same
+//! predecessor `HeadState`, `DbHead`, `RowHistories`, and committed router snapshot.
+
+use std::collections::BTreeMap;
+
+use rtdb_fold_persisted::{
+    head::HeadState,
+    history::DbHead,
+    live::StagedWrite,
+    meta::BranchTable,
+    sections::{TextEraseCorrections, TextWriteUpdates},
+};
+use rtdb_index::section::IndexDelta;
+use rtdb_row_deadlines::ExpiryDeadline;
+use rtdb_typed::model::TableName;
+use rtdb_value::{error::Result, id::TableRef};
+
+use crate::{
+    index_derive,
+    record_effect::Effect,
+    typed::{
+        derive::{self as typed_derive, RowHistories, TextPublication},
+        routers::{committed_routers, router_generations_table, router_models_table},
+    },
+};
+
+/// Whether an SQL text index on `table` at `place` requires full-table rows to seed or reconcile
+/// due text-statistics epoch partitions at `time`.
+pub(crate) fn needs_epoch_rows(
+    meta: &DbHead,
+    definition: &BranchTable,
+    table: &TableRef,
+    place: &[u8],
+    time: i64,
+    text_erase: Option<&TextEraseCorrections>,
+    text_writes: Option<&TextWriteUpdates>,
+) -> Result<bool> {
+    index_derive::needs_epoch_rows(meta, definition, table, place, time, text_erase, text_writes)
+}
+
+/// Derives SQL and typed signed index entries together at one predecessor, loading committed
+/// vector routers once and advancing or replaying text-statistics epochs in the same cut.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn settle_write(
+    write: &StagedWrite,
+    at: u64,
+    histories: &dyn RowHistories,
+    base: &HeadState,
+    meta: &mut DbHead,
+    text_erase: Option<&TextEraseCorrections>,
+    mut text_publication: TextPublication<'_>,
+    automatic_expiries: Option<&mut BTreeMap<ExpiryDeadline, bool>>,
+) -> Result<IndexDelta> {
+    let snapshot = base.snapshot();
+    let has_typed = write
+        .tables()
+        .keys()
+        .any(|table| TableName::new(&table.schema, &table.table).is_some());
+    let router_tables = [router_generations_table(), router_models_table()];
+    let sql_routes = || {
+        write.tables().iter().any(|(table, written)| {
+            written.batch().is_some()
+                && meta.table(table).is_some_and(|definition| {
+                    !definition.dropped
+                        && definition
+                            .maintained_sql_indexes(write.tx_key().system_time.0)
+                            .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
+                })
+        })
+    };
+    let routers = if snapshot.contains_table(&router_tables[0]) && (has_typed || sql_routes()) {
+        committed_routers(
+            &histories.catalog_rows(&router_tables[0])?,
+            &histories.catalog_rows(&router_tables[1])?,
+            snapshot,
+        )?
+    } else {
+        Vec::new()
+    };
+
+    let mut delta = index_derive::derive_write(
+        write,
+        at,
+        histories,
+        snapshot,
+        meta,
+        &routers,
+        text_erase,
+        &mut text_publication,
+    )?;
+    let typed_delta = typed_derive::derive_write(
+        write,
+        at,
+        histories,
+        base,
+        meta,
+        &routers,
+        text_erase,
+        text_publication,
+        automatic_expiries,
+    )?;
+    delta.extend(typed_delta);
+    Ok(delta)
+}
+
+/// Republishes or clears text-statistics epochs for both typed and SQL erased rows at one predecessor.
+pub(crate) fn republish_erased_corpora(
+    write: &StagedWrite,
+    effects: &[Effect],
+    histories: &dyn RowHistories,
+    base: &HeadState,
+    meta: &mut DbHead,
+    corrected: Option<&TextEraseCorrections>,
+) -> Result<()> {
+    typed_derive::republish_erased_corpora(write, effects, histories, base, meta, corrected)?;
+    for effect in effects.iter().filter(|effect| effect.is_erase()) {
+        if crate::text_erase::erased_epoch_place(effect).is_none()
+            && let Some(table) = effect.written_table()
+        {
+            index_derive::clear_erased_epochs(table, effect, base.snapshot(), histories, meta, corrected)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use rtdb_fold_persisted::{
+        catalog::PageCache,
+        index::sql,
+        live::{TransactionBuffer, TransactionKey},
+        sections::{SqlTextWriteProjections, TextEraseSources, TextWriteProjections},
+    };
+    use rtdb_format::{
+        derived::IndexDeclaration,
+        event::{StoredEvent, StoredOperation},
+    };
+    use rtdb_typed::{
+        index_projection::index_targets,
+        model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
+    };
+    use rtdb_value::{
+        coord::{Cut, SpaceId, TimedCut},
+        id::{Iid, TableRef},
+        ordered::StructFields,
+        position::TxId,
+        time::Interval,
+        timestamp::Timestamp,
+        value::Value as Stored,
+    };
+
+    use super::*;
+    use crate::typed::cells;
+
+    #[test]
+    fn settle_write_composes_typed_and_sql_index_derivation_at_one_predecessor() -> Result<()> {
+        struct PredecessorHistories {
+            registry: TableRef,
+            definition: StoredEvent,
+        }
+
+        impl RowHistories for PredecessorHistories {
+            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> {
+                Ok(Vec::new())
+            }
+
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+                Ok(Vec::new())
+            }
+
+            fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+                if *table == self.registry {
+                    Ok(vec![vec![self.definition.clone()]])
+                } else {
+                    Ok(Vec::new())
+                }
+            }
+        }
+
+        let before = TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) };
+        let now = TimedCut { basis: Cut::new([1; 16], 3), system_time: Timestamp(30) };
+
+        let typed_name = TableName::new("app", "notes").unwrap();
+        let typed_table = typed_name.table_ref();
+        let defined = Defined::fresh(TableDef {
+            table: typed_name,
+            columns: vec![ColumnDef {
+                name: "body".into(),
+                ty: ColumnType::Utf8,
+                nullable: false,
+                backfill: None,
+            }],
+            indexes: vec![IndexDef {
+                name: "by_body".into(),
+                kind: IndexKind::Text {
+                    column: "body".into(),
+                    analyzer: Default::default(),
+                    filter_fields: Vec::new(),
+                },
+            }],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        });
+        let typed_target = index_targets(&defined, 0, now.system_time.0).next().unwrap();
+
+        let sql_table = TableRef::new("public", "docs");
+        let sql_decl = IndexDeclaration {
+            table: sql_table.clone(),
+            name: "docs_body".into(),
+            kind: sql::SEARCH_KIND,
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: b"\x01\x01\x06simple".to_vec(),
+        };
+        let sql_target = sql::targets(&sql_decl, 1)?.into_iter().next().unwrap();
+
+        let mut base_meta = DbHead::genesis([1; 16]).advance(before)?;
+        base_meta = base_meta.define(
+            sql_table.clone(),
+            BranchTable {
+                side_indexes: BTreeMap::from([(sql_decl.name.clone(), sql_decl)]),
+                generation: 1,
+                ..BranchTable::default()
+            },
+            Timestamp::MIN,
+        )?;
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let base = HeadState::empty(
+            SpaceId([3; 32]),
+            base_meta,
+            &store,
+            PageCache::new(Arc::clone(&memory)),
+            rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+
+        let tx_key = TransactionKey { tx_id: TxId(3), system_time: now.system_time };
+        let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key, memory)?;
+        let typed_row = Row {
+            id: b"n1".to_vec(),
+            place: b"home".to_vec(),
+            units: Default::default(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: BTreeMap::from([("body".into(), Value::Utf8("alpha beta".into()))]),
+        };
+        let mut typed_cells = cells::cells(&typed_row)?;
+        typed_cells.insert("_id".into(), Stored::Binary(typed_row.key()));
+        buffer.put_byte_key(typed_table, typed_cells, Interval::ALL)?;
+
+        let sql_cells = StructFields::from([
+            ("_id".into(), Stored::I64(1)),
+            ("body".into(), Stored::Utf8("gamma delta".into())),
+        ]);
+        buffer.put(sql_table, sql_cells, Interval::ALL)?;
+        let write = buffer.stage()?;
+
+        let definition = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            entity_key: None,
+            iid: Iid([2; 16]),
+            system_from: before.system_time,
+            commit_position: 1,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([(
+                cells::DEFINITION_CELL.into(),
+                cells::encode_definition(&defined)?,
+            )])),
+            recency: None,
+        };
+        let histories = PredecessorHistories { registry: cells::definitions(), definition };
+
+        let mut typed_writes = TextWriteProjections::new();
+        let mut sql_writes = SqlTextWriteProjections::new();
+        let mut erases = TextEraseSources::new();
+        let mut meta = base.meta.advance(now)?;
+        let delta = settle_write(
+            &write,
+            now.basis.position(),
+            &histories,
+            &base,
+            &mut meta,
+            None,
+            TextPublication::Author { writes: &mut typed_writes, sql: &mut sql_writes, erases: &mut erases },
+            None,
+        )?;
+
+        assert!(delta.get(&typed_target.key).is_some_and(|entries| !entries.is_empty()));
+        assert!(delta.get(&sql_target.key).is_some_and(|entries| !entries.is_empty()));
+        assert!(typed_writes.contains_key(&typed_target.key));
+        assert!(sql_writes.contains_key(&sql_target.key));
+        assert!(meta.text_epochs(&typed_target.key, b"home").is_some());
+        assert!(meta.text_epochs(&sql_target.key, b"").is_some());
+        Ok(())
+    }
+}

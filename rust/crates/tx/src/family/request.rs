@@ -1,7 +1,7 @@
 //! A transaction's canonical request as the tx outcome/retry family encodes it: the `rtdb.tx.GuardedWrite` message.
 //!
 //! The encoding is canonical: [`guarded_write`] writes a request's required features ascending and distinct and a row's
-//! cells in name order, and a decoder's caller ([`crate::transact::GuardedWrite::decode_canonical_request`]) refuses
+//! cells in name order, and a decoder's caller ([`GuardedWrite::decode_canonical_request`]) refuses
 //! bytes that do not re-encode to themselves.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -605,5 +605,84 @@ impl GuardedWrite {
         }
         let bytes = self.canonical_request()?.as_bytes().len().saturating_add(self.client_admission_payload_bytes());
         Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        model::{Receipt, recorded_total_bound_refusal},
+        transaction_api::settlement::Outcome,
+    };
+    use rtdb_value::{
+        admission::ClientAdmissionTag,
+        coord::Cut,
+        id::{EntityId, TableRef},
+        retry_identity::RetryIdentity,
+        value::Value,
+    };
+
+    #[test]
+    fn standalone_request_and_receipt_round_trip_canonical_encoding() -> Result<()> {
+        let key = RetryIdentity::bounded(Timestamp(9_000), [7; 16]).unwrap();
+        let table = TableRef::new("public", "items");
+        let row = Row {
+            id: EntityId::String("r1".into()),
+            valid: None,
+            cells: StructFields::from([
+                ("z".into(), Cell::Value(Value::I64(2))),
+                ("a".into(), Cell::Value(Value::Utf8("ok".into()))),
+            ]),
+        };
+        let tag = ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, b"client-tag".to_vec()).unwrap();
+        let request = GuardedWrite {
+            key: key.clone(),
+            require: vec!["b".into(), "a".into(), "b".into()],
+            window: Window { not_before: Some(Timestamp(10)), before: Some(Timestamp(50)) },
+            guards: Vec::new(),
+            then: Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false }]),
+            otherwise: Effects::default(),
+            requires: Vec::new(),
+            adapter: None,
+            request_digest: None,
+            request_memory: None,
+            client_admission_tag: Some(ClientAdmission::Payload(tag.clone())),
+            write_admission: None,
+            anchor: Place::At([1, 2, 3, 4]),
+        };
+
+        let canonical = request.canonical_request()?;
+        assert_eq!(canonical.anchor(), Place::At([1, 2, 3, 4]));
+        assert_eq!(canonical.client_admission_digest()?, Some(tag.commitment()));
+        let decoded = canonical.decode()?;
+        assert_eq!(decoded.anchor, Place::At([1, 2, 3, 4]));
+        assert_eq!(decoded.require, vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(decoded.client_admission_tag, Some(ClientAdmission::Commitment(tag.commitment())));
+        assert_eq!(decoded.canonical_request()?, canonical);
+        assert!(request.admission_bytes()? > canonical.as_bytes().len() as u64);
+
+        let mut non_canonical = guarded_write(&request);
+        non_canonical.require = vec!["z".into(), "a".into()];
+        assert_eq!(
+            GuardedWrite::decode_canonical_request(&non_canonical.encode_to_vec()).unwrap_err().code,
+            crate::errors::TRANSACTION_ENCODING,
+        );
+
+        let receipt = Receipt {
+            key,
+            basis: Cut::new([9; 16], 4),
+            system_time: Timestamp(40),
+            outcome: Outcome::Then,
+            replayed: false,
+            erasure: None,
+            adapter: None,
+            reservation_guard: None,
+            extension: None,
+            cancelled_deadlines: Vec::new(),
+            admission: None,
+        };
+        assert!(!recorded_total_bound_refusal(&receipt));
+        Ok(())
     }
 }

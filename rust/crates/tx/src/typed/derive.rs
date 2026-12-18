@@ -45,8 +45,6 @@ use super::{cells, routers::{committed_routers, router_generations_table, router
 use rtdb_index::router::CommittedRouter;
 use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
-use crate::index_derive;
-
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
@@ -264,22 +262,14 @@ pub(crate) enum TextPublication<'a> {
 pub(crate) fn derive_write(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+    routers: &[CommittedRouter],
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     mut text_publication: TextPublication<'_>,
     mut automatic_expiries: Option<&mut BTreeMap<ExpiryDeadline, bool>>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
-    let router_tables = [router_generations_table(), router_models_table()];
-    let sql_routes = || write.tables().iter().any(|(table, written)| {
-        written.batch().is_some()
-            && meta.table(table).is_some_and(|definition| !definition.dropped && definition.maintained_sql_indexes(write.tx_key().system_time.0)
-                .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND))
-    });
-    let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
-        committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
-    } else { Vec::new() };
-    let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers, text_erase, &mut text_publication)?;
+    let mut delta = IndexDelta::new();
     let replay = match text_publication {
         TextPublication::Replay(updates) => Some(updates.projections()),
         _ => None,
@@ -389,8 +379,7 @@ pub(crate) fn derive_write(
                     // A place several shards own takes this owner's deltas into its own partial: never a seed recounted
                     // from this owner's rows, which would count again the moved rows the giver's partial still counts
                     // (SHARD-v2 R57 §3.1).
-                    let located = super::placer::place_in(snapshot.lineage_keys(), snapshot.placement(table), &place);
-                    if index_derive::shared_text_place(meta, &target.key, &place, located) {
+                    if meta.holds_text_partials(&target.key, &place) {
                         meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
                         continue;
                     }
@@ -536,15 +525,12 @@ pub(crate) fn republish_erased_corpora(
             // A shared place's partials and published history are never cleared, and its statistics never recounted from
             // this owner's rows: the erased rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57
             // §3.1, R51).
-            let located = super::placer::place_in(base.snapshot().lineage_keys(), base.snapshot().placement(table), &place);
-            if index_derive::shared_text_table_place(meta, table, &place, located) { continue; }
+            if meta.holds_text_place_partials(table, &place) { continue; }
             if meta.text_checkpoints_at(table, &place).next().is_some() {
                 held.insert((table, place.clone()));
             }
             meta.clear_text_place_epochs(table, &place);
             places.insert((table, place));
-        } else if let Some(table) = effect.written_table() {
-            index_derive::clear_erased_epochs(table, effect, base.snapshot(), histories, meta, corrected)?;
         }
     }
     if places.is_empty() { return Ok(()); }
@@ -745,7 +731,7 @@ pub fn witness_commits(
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
         valid.section_window()
     });
-    let committed = |event: &StoredEvent| crate::transact::db_writer::event_after(event, after);
+    let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);
     if events.iter().filter(|event| committed(event)).any(|event| {
         event.position.is_none_or(|position| u64::try_from(position.transaction.0)
             .map_or(true, |at| at <= after.basis.position()))
@@ -978,7 +964,7 @@ impl TypedProjections {
         &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
         lease_time: Timestamp, table: Option<&TableRef>,
     ) -> Result<Maintained> {
-        use crate::transact::db_writer::whole_table;
+        use crate::record_effect::whole_table;
         use rtdb_fold_persisted::persisted::ReadKey;
         let registry = cells::definitions();
         let router_tables = [router_generations_table(), router_models_table()];
@@ -1352,7 +1338,11 @@ mod tests {
             row.columns.insert("part".into(), Value::Utf8(text));
             row
         };
-        let mut buf = TransactionBuffer::new(base.snapshot().clone(), crate::transact::db_writer::tx_key(now)?, memory)?;
+        let mut buf = TransactionBuffer::new(
+            base.snapshot().clone(),
+            rtdb_fold_persisted::live::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            memory,
+        )?;
         let StoredOperation::Put(stored) = put(1, 3, &image("one two three four".into())).operation else { unreachable!() };
         buf.put_byte_key(table.clone(), stored, Interval::ALL)?;
         let write = buf.stage()?;
@@ -1373,7 +1363,7 @@ mod tests {
         let mut sql = SqlTextWriteProjections::new();
         let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
-        derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author {
+        derive_write(&write, 3, &histories, &base, &mut decided, &[], None, TextPublication::Author {
             writes: &mut captured, sql: &mut sql, erases: &mut retiring,
         }, None)?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?.into_untyped();
@@ -1384,7 +1374,7 @@ mod tests {
         let masked = base.with_lineage_erasures(Arc::new(masks));
         let mut replayed = masked.meta.advance(now)?;
         let missing = Histories { definition, previous: None };
-        derive_write(&write, 3, &missing, &masked, &mut replayed, None, TextPublication::Replay(&evidence), None)?;
+        derive_write(&write, 3, &missing, &masked, &mut replayed, &[], None, TextPublication::Replay(&evidence), None)?;
         let stats = |head: &rtdb_fold_persisted::history::DbHead| {
             head.text_epochs(&key, b"home").unwrap().statistics(Version(3), &[]).unwrap()
         };
@@ -1444,7 +1434,11 @@ mod tests {
         );
         let mut image = row(b"a", b"");
         image.columns.insert("part".into(), Value::Utf8("one two".into()));
-        let mut buf = TransactionBuffer::new(base.snapshot().clone(), crate::transact::db_writer::tx_key(now)?, memory)?;
+        let mut buf = TransactionBuffer::new(
+            base.snapshot().clone(),
+            rtdb_fold_persisted::live::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            memory,
+        )?;
         let StoredOperation::Put(stored) = put(1, 3, &image).operation else { unreachable!() };
         buf.put_byte_key(table.clone(), stored, Interval::ALL)?;
         let write = buf.stage()?;
@@ -1452,7 +1446,7 @@ mod tests {
             (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
         ])));
         let mut decided = base.meta.advance(now)?;
-        derive_write(&write, 3, &Histories { definition }, &base, &mut decided, None, TextPublication::Derived, None)?;
+        derive_write(&write, 3, &Histories { definition }, &base, &mut decided, &[], None, TextPublication::Derived, None)?;
         // Guessed fixture (unrun): the owner's share is read only as the sum of its partials, never one partial on its own.
         assert!(decided.holds_text_partials(&key, b"home"), "the owner keeps the place as partials");
         let sum = decided.text_partial_sum(&key, b"home")?;

@@ -11,12 +11,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation}};
+use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}};
 use rtdb_index::derive::{cover, uncovered};
 use rtdb_value::{
     coord::Cut as Basis,
     decimal_text::DecimalValue,
-    error::{Anomaly, Result},
+    error::Result,
     list_value::ListValue,
     logical::TimeUnit,
     ordered::StructFields,
@@ -28,20 +28,17 @@ use rtdb_value::{
 use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PRECISION, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
 mod columnar;
+mod common;
 mod encode;
 
 pub(crate) use encode::document;
 
-pub use columnar::{event_binary, event_row, event_visibility_label, event_written_basis};
+pub use columnar::{event_binary, event_visibility_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
 
-const LONGITUDE: &str = "lon";
-const LATITUDE: &str = "lat";
-const UTC: &str = "UTC";
+use common::{LATITUDE, LONGITUDE, UTC, decimal_value, invalid, type_mismatch};
 
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
-
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::STORED_ROW, message.into()) }
 
 fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) } }
 
@@ -176,14 +173,17 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
     )
 }
 
-fn type_mismatch(ty: &ColumnType) -> Anomaly {
-    invalid(format!("A stored cell does not have its column's type {ty:?}"))
-}
-
-fn decimal_value(ty: &ColumnType, scale: i32, unscaled: i128) -> Result<Value> {
-    let value = Value::Decimal { scale: u8::try_from(scale).map_err(|_| type_mismatch(ty))?, unscaled };
-    if !ty.admits(&value) { return Err(type_mismatch(ty)); }
-    Ok(value)
+pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
+    read_row(
+        defined,
+        key,
+        event.header().valid_time,
+        event_binary(event, PLACE),
+        || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
+        || columnar::event_expiry(event),
+        event_written_position(event),
+        |name, ty| columnar::event_column_value(event, name, ty),
+    )
 }
 
 fn read_row(

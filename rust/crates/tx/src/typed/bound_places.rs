@@ -14,7 +14,13 @@ use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bo
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
 use rtdb_value::cell::{Cell};
 
-use crate::{record_effect::Effect, transact::ResolvedTransact};
+use crate::record_effect::Effect;
+
+/// Narrow read view over a replayed transaction record for placed-bound verification.
+pub trait BoundReplayRecord {
+    fn effects(&self) -> &[Effect];
+    fn row_addresses(&self) -> Option<&rtdb_fold_persisted::sections::RowAddresses>;
+}
 
 pub(crate) fn legacy_unplaced_bounds() -> Anomaly {
     Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The database contains legacy unplaced sys.bounds rows")
@@ -58,7 +64,7 @@ fn check_parent_event(head: &HeadState, table: &TableRef, event: &StoredEvent) -
 }
 
 /// A retained transaction encodes the logical put but records the authored IID in its row addresses (R87 §2.7.2).
-pub fn check_replay_bounds(head: &HeadState, tx: &ResolvedTransact) -> Result<()> {
+pub fn check_replay_bounds(head: &HeadState, tx: &impl BoundReplayRecord) -> Result<()> {
     for effect in tx.effects() {
         let Effect::Put { table, cells, .. } = effect else { continue };
         if !rtdb_typed::bound::is_parent_table(table) { continue; }
