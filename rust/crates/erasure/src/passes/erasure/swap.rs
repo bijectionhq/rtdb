@@ -474,7 +474,7 @@ impl<'a> EraseSwap<'a> {
                 }
             }
             match self.storage.units().erase(*ring, edits).await {
-                Ok(()) => {
+                Ok(_) => {
                     landed.insert(*ring);
                 }
                 Err(error) => {

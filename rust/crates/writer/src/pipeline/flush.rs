@@ -1666,7 +1666,7 @@ impl FlushWriter<'_> {
         let (coverage, coverage_from_parked_predecessor) = match coverage.as_ref() {
             Some(published) => (published.checkpoint(), false),
             None => match parked_fallback_checkpoint {
-                Some(cp) => (cp, true),
+                Some(cp) => (cp.as_ref(), true),
                 None => return resumed,
             },
         };

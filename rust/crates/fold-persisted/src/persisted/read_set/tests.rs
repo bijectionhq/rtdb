@@ -561,7 +561,7 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
         let mut tables = BTreeMap::new();
         tables.insert(table.clone(), TableWrite::new(data_types.clone(), Some(data_batch)));
         tables.insert(receipts.clone(), TableWrite::new(data_types, Some(rec_batch)));
-        let staged = StagedWrite::new(tx_key, prev, tables, BTreeMap::new(), Vec::new());
+        let staged = StagedWrite::new(tx_key, prev, tables).unwrap();
         let fp = ReadFootprint::of(pos, &staged).unwrap();
         (fp, staged)
     };
@@ -578,7 +578,10 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     // Disjoint point read + own receipt: both indexed and linear agree only receipt is touched.
     let mut disjoint = read_at(1);
     disjoint.points.insert((table.clone(), Iid([99; 16])), Vec::new());
-    disjoint.receipts.insert((rtdb_value::id::Place::Home, None, b"k-fresh".to_vec()), None);
+    disjoint.receipts.insert(
+        (rtdb_value::id::Place::Home, None, b"k-fresh".to_vec()),
+        ReceiptRead { iid: Iid([199; 16]), events: Vec::new(), at: Timestamp(10) },
+    );
     assert_eq!(
         disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
         disjoint.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),

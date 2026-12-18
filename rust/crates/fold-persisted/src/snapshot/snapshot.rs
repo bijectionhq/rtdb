@@ -865,7 +865,7 @@ fn with_staged_coalesced_matches_sequential_staging() {
         let batch = IndexBatch::copy_events(&[event], &types, &memory).unwrap();
         let mut tables = BTreeMap::new();
         tables.insert(table.clone(), TableWrite::new(types.clone(), Some(batch)));
-        writes.push(Arc::new(StagedWrite::new(tx_key, prev, tables, BTreeMap::new(), Vec::new())));
+        writes.push(Arc::new(StagedWrite::new(tx_key, prev, tables).unwrap()));
         prev = Some(tx_key);
     }
 

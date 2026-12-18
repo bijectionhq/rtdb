@@ -700,7 +700,7 @@ mod tests {
         let (hot1, writer1) = wake_as(&log_a, created.version).await;
         writer1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
 
-        let won = match Withdrawn { log: log_a.clone(), writer: writer1 }.reseal(store.as_ref()).await {
+        let won = match (Withdrawn { log: log_a.clone(), writer: writer1 }).reseal(store.as_ref()).await {
             Ok(won) => won,
             Err(refused) => panic!("expected self-seal to succeed, refused: {}", refused.anomaly),
         };

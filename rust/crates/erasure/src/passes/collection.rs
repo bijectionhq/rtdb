@@ -1885,11 +1885,12 @@ impl Reclamation<'_> {
         // Filter out pages reached by `db`'s own current roots using the shared page cache before probing seals.
         let mut own_pages = BTreeSet::new();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-        let mut names_cache = BTreeMap::new();
+        let mut names_cache: BTreeMap<Uuid, _> = BTreeMap::new();
         for &(owner, through, digest) in &family.roots {
-            let names = match names_cache.get(&owner) {
-                Some(cached) => cached.clone(),
-                None => match self.storage.object_names(owner).await {
+            let names = if let Some(cached) = names_cache.get(&owner).cloned() {
+                cached
+            } else {
+                match self.storage.object_names(owner).await {
                     Ok(loaded) => {
                         names_cache.insert(owner, loaded.clone());
                         loaded
@@ -1899,7 +1900,7 @@ impl Reclamation<'_> {
                             "Skipping retired catalog page sweep while root object names are unreadable");
                         return Ok(0);
                     }
-                },
+                }
             };
             let pages = reachable_pages(
                 root_ref(owner, rtdb_value::coord::Lsn(through), digest),
