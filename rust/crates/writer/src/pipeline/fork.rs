@@ -138,6 +138,11 @@ struct ExactFork {
 struct PinnedFork {
     parent: Checkpoint,
     owed: Vec<AppliedClosure>,
+    selection: ForkSelection,
+}
+
+struct ForkSelection {
+    witnessed_floor: Option<Timestamp>,
     cap: Option<Timestamp>,
     exact: Option<(Version, Timestamp)>,
     window: Duration,
@@ -390,7 +395,7 @@ impl Forks<'_> {
         let state = self.database.state();
         let frontier = state.stream.version(state.head)?;
         let (root, _) = self.local_retained_root_covering(frontier).await?;
-        let (cap, _, _) = self.fork_cut(root.clone(), ForkFrom::AsOf(time), Some(frontier)).await?;
+        let ForkSelection { cap, .. } = self.fork_cut(root.clone(), ForkFrom::AsOf(time), Some(frontier)).await?;
         Ok((root, cap))
     }
 
@@ -676,7 +681,7 @@ impl Forks<'_> {
             };
             let (at, root) = registered.identity();
             let parent_witnessed = self.database.state().transactions.head().meta.witnessed_lo();
-            let PinnedFork { parent, owed, cap, exact, window } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
+            let PinnedFork { parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();
             let witnessed_floor = Some(parent_witnessed.map_or(witnessed.lower(), |lo| lo.max(witnessed.lower())));
@@ -723,7 +728,7 @@ impl Forks<'_> {
             let registered = RegisteredRetainedRoot::require_published(
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
-            let (point, _, owed) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
+            let (point, PinnedFork { owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let born = async {
                 let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
                 let basis = ChildBasis {
@@ -759,9 +764,9 @@ impl Forks<'_> {
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
             let parent = checkpoint(image.clone())?;
             let valid_time = from.valid_time();
-            let (point, exact, owed) = self.fork_over(registered, &image, child, from).await?;
+            let (point, PinnedFork { owed, selection, .. }) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
-            let witnessed_floor = self.database.state().transactions.head().meta.witnessed_lo();
+            let ForkSelection { witnessed_floor, exact, .. } = selection;
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
             Ok(ChildBasis { point, parent, exact, birth_time, witnessed_floor, owed })
         }).await
@@ -771,14 +776,15 @@ impl Forks<'_> {
     /// root, or, where the root places owners other than home, on the line over every root it lists.
     async fn fork_over(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
-    ) -> Result<(PinnedRoot, Option<(Version, Timestamp)>, Vec<AppliedClosure>)> {
+    ) -> Result<(PinnedRoot, PinnedFork)> {
         let registered = registered.at_checkpoint(image.basis.checkpoint().ok_or_else(unrooted)?)?;
         let root = registered.bind(image)?;
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        let PinnedFork { owed, cap, exact, window, .. } = self.open_pinned_fork(registered, child, from, None).await?;
-        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact, owed))
+        let pinned = self.open_pinned_fork(registered, child, from, None).await?;
+        let ForkSelection { cap, window, .. } = pinned.selection;
+        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, pinned))
     }
 
     async fn open_pinned_fork(
@@ -796,8 +802,8 @@ impl Forks<'_> {
                 return Err(Anomaly::gone("The fork parent has been disposed"));
             }
             let (parent, owed) = self.root_checkpoint(&registered).await?;
-            let (cap, exact, window) = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
-            Ok(PinnedFork { parent, owed, cap, exact, window })
+            let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
+            Ok(PinnedFork { parent, owed, selection })
         }.await;
         if result.is_err() {
             rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
@@ -808,7 +814,7 @@ impl Forks<'_> {
     /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
     async fn fork_cut(
         &self, registered: RegisteredRetainedRoot, from: ForkFrom, ceiling: Option<Version>,
-    ) -> Result<(Option<Timestamp>, Option<(Version, Timestamp)>, Duration)> {
+    ) -> Result<ForkSelection> {
         let (request, asserted_time) = match from {
             ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. } => (BasisRequest::Head, None),
             ForkFrom::AsOf(time) | ForkFrom::Bitemporal { system_time: Some(time), position: None, .. } => (BasisRequest::AsOf(time), None),
@@ -829,7 +835,10 @@ impl Forks<'_> {
             self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;
         let exact = (!matches!(from, ForkFrom::Head) || version != publication.frontier).then_some((version, time));
-        Ok((opened.effective_cap(), exact, head.meta.readable_window()))
+        Ok(ForkSelection {
+            cap: opened.effective_cap(), exact, window: head.meta.readable_window(),
+            witnessed_floor: head.meta.witnessed_lo(),
+        })
     }
 }
 

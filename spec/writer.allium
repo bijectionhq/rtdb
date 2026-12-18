@@ -961,6 +961,7 @@ invariant SpeculativeReadObservesDecided {
 -- An awake fork or restore pins a registered catalog root covering its observed version, including untimed records on an otherwise unchanged image.
 -- A fork compares its signed log proof with the position supplied by the checked aligned lifecycle.
 -- The fork of a parked parent uses the witnessed birth time acquired for that operation.
+-- It inherits the witnessed lower bound from the selected registered parent image even when no live writer prefix is installed.
 -- A certified fork request requiring a retired interpreter refuses typed.
 -- An aligned Exact submission returns the original authenticated frame once the receipt is durable.
 -- An aligned erase acknowledges after the ordered masking mark and its staged-part discard.

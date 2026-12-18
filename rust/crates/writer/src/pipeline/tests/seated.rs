@@ -2012,7 +2012,9 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
-    let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
+    let basis = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap();
+    assert_eq!(basis.witnessed_floor, writer.head().meta.witnessed_lo());
+    let point = basis.point;
     assert_eq!(point.cap, Some(cut));
     assert_eq!(Lsn(point.at), sealed.value.recorded(), "the fork inherits the parked root");
     let edges = rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
