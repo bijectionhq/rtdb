@@ -2450,7 +2450,7 @@ mod tests {
     ///   pool are identical.
     #[tokio::test]
     async fn roll_epoch_requires_exact_segment_lineage_pool_and_node_and_rejects_changed_branch() {
-        use logkeeper_contract::{CellId, DbId, Heads, NodeId, NoRoots};
+        use logkeeper_contract::{CellId, DbId, HeadReads, Heads, NodeId, NoRoots};
         use logkeeper_testkit::MemoryLog;
         use std::time::Duration;
 
@@ -2496,7 +2496,7 @@ mod tests {
             version,
             nonce,
             annex: HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: seg.id, writer: seg.genesis.writer, genesis: Box::new(seg.genesis.clone()) },
+            head: Head::Hot { segment: seg.id, writer: seg.genesis.writer, genesis: seg.genesis.clone() },
         };
 
         let store = Arc::new(MemoryRegisters::new());

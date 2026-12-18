@@ -253,7 +253,7 @@ mod tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
-            Arc::clone(&faults), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+            Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
         let cold = db_log.heads.birth(

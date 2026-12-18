@@ -2696,10 +2696,10 @@ mod history_holding_tests {
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
-            Arc::new(inner_p), Arc::clone(&keys), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope_p,
+            Arc::new(inner_p), keys.clone(), verifier.clone(), CellLimits::TEST_DEFAULT, scope_p,
         ).database(db);
         let log_q = PoolLog::over(
-            Arc::clone(&faults_q), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope_q,
+            Arc::clone(&faults_q), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q,
         ).database(db);
 
         let cold = log_p.heads.birth(
@@ -2843,7 +2843,7 @@ mod history_holding_tests {
         let inner = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
         ));
-        let db_log = PoolLog::over(inner, Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
+        let db_log = PoolLog::over(inner, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
         let db_p = DbRef { pool: pool_p.clone(), ..db_log.db.clone() };
 
         // Create a real Hot head chain (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
@@ -2992,7 +2992,7 @@ mod history_holding_tests {
             db_ref: db_p.clone(),
             unsettled_ids: std::sync::Mutex::new(vec![unsettled_seg]),
         });
-        let counted_keys = CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
+        let counted_keys = logkeeper_testkit::CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
         let bounded_log_no_port = DatabaseLog {
             segment_keys: Arc::clone(&counted_keys) as Arc<dyn SegmentKeys>,
             segment_key_reconciliation: None,
@@ -3139,10 +3139,10 @@ mod history_holding_tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
         let log_no_port = PoolLog::over(
-            Arc::clone(&handle), Arc::clone(&keys), Arc::clone(&verifier), CellLimits::TEST_DEFAULT, scope.clone(),
+            Arc::clone(&handle), keys.clone(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone(),
         ).database(db);
         let log_with_port = PoolLog::over(
-            handle, Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+            handle, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).with_segment_key_reconciliation(Arc::new(ListingReconciler(Arc::clone(&keys)))).database(db);
 
         let cold = log_no_port.heads.birth(
@@ -3210,7 +3210,7 @@ mod history_holding_tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
-            Arc::clone(&faults), Arc::clone(&keys), verifier, CellLimits::TEST_DEFAULT, scope,
+            Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
         let cold = db_log.heads.birth(

@@ -2947,7 +2947,7 @@ mod tests {
             version: HeadVersion(3),
             nonce: 99,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: changed_id, writer: s1.genesis.writer, genesis: Box::new(changed_branch) },
+            head: Head::Hot { segment: changed_id, writer: s1.genesis.writer, genesis: changed_branch },
         };
         let cold = HeadRecord {
             db: log.db.clone(),
@@ -2964,7 +2964,7 @@ mod tests {
             version: HeadVersion(2),
             nonce: 2,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: s1.id, writer: s1.genesis.writer, genesis: Box::new(s1.genesis.clone()) },
+            head: Head::Hot { segment: s1.id, writer: s1.genesis.writer, genesis: s1.genesis.clone() },
         };
         let env1 = logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
         let tag2 = logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, rec1.bytes().into(), logkeeper::Condition::Matches(tag1), &env1).await.unwrap();

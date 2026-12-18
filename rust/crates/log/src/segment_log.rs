@@ -3701,7 +3701,7 @@ mod tests {
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
-        let epoch = crate::WriterEpoch(first.version.0);
+        let epoch = WriterEpoch(first.version.0);
         let seat1 = SeatedLog {
             log: db_log.clone(),
             writer: Arc::new(crate::seat::Seat::new(w1, Vec::new(), std::time::Instant::now)),
@@ -3798,7 +3798,7 @@ mod tests {
             logkeeper_contract::SealEnvelope::new(&db_log_reopen.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
-        let epoch2 = crate::WriterEpoch(second.version.0);
+        let epoch2 = WriterEpoch(second.version.0);
         let log_reopen = SegmentLog::new(db)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(SeatedLog {
@@ -3866,7 +3866,7 @@ mod tests {
             .seated(SeatedLog {
                 log: db_log_wide,
                 writer: Arc::new(crate::seat::Seat::new(w3, vec![s1, s2], std::time::Instant::now)),
-                epoch: crate::WriterEpoch(third.version.0),
+                epoch: WriterEpoch(third.version.0),
                 witnessed: Arc::new(crate::WitnessedTime::new()),
             });
         assert!(log_wide.sample_idle_time().await.is_err());
@@ -3908,7 +3908,7 @@ mod tests {
         let log = SegmentLog::new(db).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w2, vec![s1], std::time::Instant::now)),
-            epoch: crate::WriterEpoch(second.version.0),
+            epoch: WriterEpoch(second.version.0),
             witnessed: Arc::new(crate::WitnessedTime::new()),
         });
 
@@ -3942,7 +3942,7 @@ mod tests {
 
         // Concurrent trim past the requested open end (`floor > end`) returns HISTORY_WINDOW instead of an empty prefix (C15-10).
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));
-        let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.unwrap_err();
+        let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.err().expect("trimmed prefix");
         assert_eq!(trimmed.code, crate::errors::HISTORY_WINDOW);
     }
 
@@ -3992,7 +3992,7 @@ mod tests {
         };
         let s1 = first.value.segment().unwrap();
         let members = s1.genesis.header().members;
-        let epoch = crate::WriterEpoch(first.version.0);
+        let epoch = WriterEpoch(first.version.0);
         let seat1 = SeatedLog {
             log: db_log.clone(),
             writer: Arc::new(crate::seat::Seat::new(w1, Vec::new(), std::time::Instant::now)),
@@ -4078,7 +4078,7 @@ mod tests {
             w.set_time(70_000_000);
         }
         let plain3 = log
-            .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Untimed)
+            .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Continuing { time: ContinuingTime::Untimed })
             .await
             .unwrap();
         log.append(vec![(Lsn(3), plain3.record)]).await.unwrap();
@@ -4130,7 +4130,7 @@ mod tests {
             unreachable!()
         };
         let s2 = second.value.segment().unwrap();
-        let epoch2 = crate::WriterEpoch(second.version.0);
+        let epoch2 = WriterEpoch(second.version.0);
         let seat2 = SeatedLog {
             log: db_log2.clone(),
             writer: Arc::new(crate::seat::Seat::new(w2, vec![s1.clone()], std::time::Instant::now)),
@@ -4218,7 +4218,7 @@ mod tests {
                 .seated(SeatedLog {
                     log: db_log_cfg,
                     writer: Arc::new(crate::seat::Seat::new(next_writer, tail.clone(), std::time::Instant::now)),
-                    epoch: crate::WriterEpoch(next_head.version.0),
+                    epoch: WriterEpoch(next_head.version.0),
                     witnessed: Arc::new(crate::WitnessedTime::new()),
                 });
             let page = reopened.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
