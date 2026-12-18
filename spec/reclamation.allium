@@ -3,6 +3,8 @@
 -- A database-wide listing spans its pools in the same domain and each key retains its own wrapping pool.
 -- Orphan collection keeps the parked predecessor and follows a moved edge for covered deletion.
 -- Unreadable moved targets or split successors prevent coverage from being established.
+-- Releasing a split parent requires a complete successor walk that no longer names it and a verified root of the successor itself.
+-- A well-signed checkpoint inside an invalid loss declaration cannot release the parent.
 -- Reclamation covers reachability-based collection, logical and physical erasure, and disposal.
 -- Collection admits a bounded in-memory lineage inventory (`REACH_ENTRIES`) for its fast path, and falls back to paginated streaming closure (`live_birth_catalogs_page`, `children_page`) up to `MAX_CLOSURE_MEMBERS` without silently truncating reachable ancestors or descendants.
 -- Collection refuses rtdb.erasure/owner-reference when a member has a stored entry in the retired owner-reference directory.
