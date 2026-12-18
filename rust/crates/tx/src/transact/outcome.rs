@@ -928,6 +928,32 @@ mod tests {
     }
 
     #[test]
+    fn distinct_native_admission_samples_can_encode_the_same_receipt_row() -> Result<()> {
+        use super::super::receipts::StoredReceipt;
+        use rtdb_format::log_record::AlignedRecordFacts;
+
+        let encode = |sample| -> Result<_> {
+            let mut tx = record(Vec::new(), Metadata::default());
+            tx.receipt.basis = Basis::new([7; 16], 5);
+            tx.receipt.system_time = Timestamp(120);
+            tx.receipt.outcome = Outcome::Then;
+            tx.receipt.erasure = None;
+            tx.census_moment = Timestamp(120);
+            tx.admitted_at = sample;
+            let bytes = TransactionRecord::Tx(tx).encode()?;
+            let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&bytes, &AlignedRecordFacts)?;
+            assert_eq!(decoded.admitted_at, sample);
+            let row = StoredReceipt::of(decoded.receipt.clone(), &decoded)?.encode()?;
+            Ok((bytes, row))
+        };
+        let (early, first) = encode(Timestamp(90))?;
+        let (late, second) = encode(Timestamp(100))?;
+        assert_ne!(early, late);
+        assert_eq!(first, second);
+        Ok(())
+    }
+
+    #[test]
     fn an_aligned_record_round_trips_its_effects_receipt_and_admission() {
         let mut tx = record(every_effect(), Metadata::default());
         tx.census_moment = Timestamp(35);

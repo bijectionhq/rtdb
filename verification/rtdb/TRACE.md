@@ -508,6 +508,9 @@ The original lower input is `admitted_at` in `transact/outcome.rs`.
 `JoinedRetries::answer` reads each waiter's own durable slot.
 The `anchored-receipts`, `window-pending` and `group-commit` shells bind these paths.
 `Retained.original_turn` and `ordered_read` recover the input at the mapped grant, including the actual slot and all demanded reads.
+`Retained.same_answer_different_sample` separates transaction record evidence from a retained answer.
+`transact/outcome.rs` encodes the original sample, while `transact/receipts.rs` can encode identical native rows for distinct samples.
+The historical `lastTx` bound and sample are unnecessary for receipt lookup at a checkpoint.
 `System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
 `Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.

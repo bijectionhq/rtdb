@@ -1189,6 +1189,7 @@ structure Tx (A : Type) where
   time : Time
   decision : Decision A
   units : List Digest
+  /-- The original transaction record carries this sample. A native StoredReceipt can omit it. -/
   admittedAt : Time
   deriving DecidableEq, Repr
 
@@ -1227,6 +1228,7 @@ structure Row (A : Type) where
 structure State (A : Type) where
   floor : Option Time
   rows : Slot → Option (Row A)
+  /-- Historical bound for checking turns, never requested of a receipt lookup. -/
   lastTx : Option (Pos × Time)
 
 variable {A : Type}
@@ -1768,6 +1770,21 @@ theorem sampled_window_controls :
     judge beforeFive { turn with sample := 90 } = .append { fifth with admittedAt := 90 } ∧
     judge (step beforeFive (.floor 110)) turn = .answer .expired := by
   simp only [freshAt, ticket]
+  decide
+
+/-- Historical evidence can distinguish two original records that give
+    the same retained answer. The current reader need not recover the sample. -/
+theorem same_answer_different_sample :
+    let predecessor := { turn.predecessor with time := 119 }
+    let order := { turn with predecessor := predecessor,
+      reads := some ⟨predecessor, ticket.slot, [1, 2]⟩ }
+    let early := { fifth with admittedAt := 90 }
+    let lookup := fun tx => observe (step beforeFive (.tx tx)) (.retry ticket) 10 true true
+    judge beforeFive { order with sample := 90 } = .append early ∧
+    judge beforeFive order = .append fifth ∧
+    early ≠ fifth ∧
+    lookup early = .original 5 (.applied 42) ∧
+    lookup early = lookup fifth := by
   decide
 
 theorem read_round_controls :
