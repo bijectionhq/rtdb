@@ -1470,7 +1470,8 @@ mod tests {
         assert_eq!(first.0, second.0);
         assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1), None).await.is_err());
         let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch, None).await.unwrap();
-        assert!(next.0.lower() > first.0.upper());
+        assert!(next.0.upper() > first.0.upper());
+        assert!(next.0.lower() > first.0.lower());
         let seat = writer.db_log.seat().unwrap();
         let wider = logkeeper_contract::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
         seat.log.widen_policy_floor(wider);
@@ -1513,9 +1514,9 @@ mod tests {
         let mut group = None;
         let (first, _) = GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
         assert!(reads.witness.is_none());
-        assert_eq!(first.upper(), Timestamp(10_000));
+        assert_eq!(first.upper(), Timestamp(10_000 + i64::try_from(first.effective_bounds().max_behind_us).unwrap()));
         let (later, _) = GroupTime::acquire(&mut group, &writer, &put(2, 2, "later"), epoch, None).await.unwrap();
-        assert_eq!(later.lower(), Timestamp(20_000));
+        assert_eq!(later.lower(), Timestamp(20_000 - i64::try_from(later.effective_bounds().max_ahead_us).unwrap()));
     }
 
     #[tokio::test]
@@ -2117,9 +2118,9 @@ mod tests {
             typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
             DecisionVisibility::unrestricted()).await.unwrap();
         let claims = VerifiedClaims::default();
-        cell.at(2_000_000);
+        cell.at(20_000);
         let stamp = db.db_log.seat().unwrap().prepare_witness().await.unwrap();
-        cell.at(5_000_000);
+        cell.at(50_000);
         let mut batch = Vec::new();
         for n in 2..8 {
             let req = GuardedWrite::adapter_admitted([4; 32],
@@ -2136,12 +2137,16 @@ mod tests {
             premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Initial, claims: &claims,
         }).collect();
-        cell.at(9_000_000);
+        cell.at(90_000);
+        let seat = db.db_log.seat().unwrap().clone();
+        let rounds = seat.stamp_rounds();
         let decisions = db.writes().decide_group(inputs).await;
+        assert_eq!(seat.stamp_rounds(), rounds + 1);
+        let suffix_floor = Timestamp(90_000 + i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap());
         assert_eq!(decisions.len(), 6);
         for (index, decision) in decisions.into_iter().enumerate() {
             let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append") };
-            if index > 0 { assert!(write.staged_tx.as_ref().unwrap().receipt().system_time >= Timestamp(9_000_000)); }
+            if index > 0 { assert!(write.staged_tx.as_ref().unwrap().receipt().system_time >= suffix_floor); }
         }
     }
 
