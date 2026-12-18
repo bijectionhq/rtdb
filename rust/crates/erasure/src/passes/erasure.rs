@@ -294,15 +294,32 @@ pub(crate) async fn successor_objects(
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
     let count = objects.len();
-    Ok(follow_successors(store, units, objects, historical).await?.split_off(count))
+    let scope = if historical { SuccessorWalk::Historical } else { SuccessorWalk::Live };
+    Ok(follow_successors(store, units, objects, scope).await?.split_off(count))
 }
 
 /// `keys` and every patch and replacement they lead to, read fresh.
-pub(crate) async fn with_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
-    follow_successors(store, units, keys, false).await
+pub(crate) async fn retirement_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
+    follow_successors(store, units, keys, SuccessorWalk::Disposal).await
 }
 
-async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, historical: bool) -> Result<Vec<ObjectKey>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SuccessorWalk { Live, Historical, Disposal }
+
+impl SuccessorWalk {
+    fn permits_missing_header(self) -> bool {
+        matches!(self, Self::Historical | Self::Disposal)
+    }
+}
+
+#[test]
+fn live_reach_cannot_skip_a_missing_header_that_still_routes_to_a_replacement() {
+    assert!(!SuccessorWalk::Live.permits_missing_header());
+    assert!(SuccessorWalk::Disposal.permits_missing_header());
+}
+
+async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk) -> Result<Vec<ObjectKey>> {
+    let historical = scope == SuccessorWalk::Historical;
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
     let mut all = keys.clone();
     let mut pending = keys;
@@ -310,7 +327,7 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
         if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
+            Err(rtdb_blob::error::Error::MissingObject(_)) if scope.permits_missing_header() => continue,
             Err(error) => return Err(error.into()),
         };
         let successors = match units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await {

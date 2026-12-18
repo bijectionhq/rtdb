@@ -624,7 +624,7 @@ impl<'a> ErasePlan<'a> {
         }
 
         if candidates.is_empty() { return Ok(candidates); }
-        let candidates_with_patches = super::with_successors(store, self.storage.units(), candidates.into_iter().collect()).await?;
+        let candidates_with_patches = super::follow_successors(store, self.storage.units(), candidates.into_iter().collect(), super::SuccessorWalk::Live).await?;
         let mut candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
 
         let mut probes = collection::BranchProbes::new(self.storage);

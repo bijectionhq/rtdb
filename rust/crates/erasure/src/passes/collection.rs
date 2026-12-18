@@ -1362,7 +1362,7 @@ impl Reclamation<'_> {
             let recorded = record.retired_keys();
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
             let seals = retirement_seals::seals(store, &record_key, async {
-                self.seals_of(&super::erasure::with_successors(store, self.storage.units(), recorded.clone()).await?).await
+                self.seals_of(&super::erasure::retirement_successors(store, self.storage.units(), recorded.clone()).await?).await
             }).await?;
             let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(
@@ -1390,7 +1390,7 @@ impl Reclamation<'_> {
         if recorded.is_empty() {
             return Ok(Collected::default());
         }
-        let expanded = super::erasure::with_successors(store, self.storage.units(), recorded.clone()).await?;
+        let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone()).await?;
         let seals = self.seals_of(&expanded).await?;
         let (deleted, left) = self.settle_retired_objects(
             family, db, record.database, None, recorded, seals, &claims, &BTreeSet::new(),
@@ -2168,7 +2168,7 @@ impl Reclamation<'_> {
         if let Some(final_record) = collection.final_retirement(db_id).await? {
             recorded_keys.extend(final_record.retired_keys());
         }
-        let expanded = super::erasure::with_successors(store, self.storage.units(), recorded_keys).await?;
+        let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys).await?;
         for key in expanded {
             match store.head_fresh(&key).await {
                 Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => kept.push(key),
