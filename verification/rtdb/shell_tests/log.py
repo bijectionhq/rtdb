@@ -13,20 +13,27 @@ class LogShellTests(ShellCase):
     def test_completion_retains_each_committed_range_until_ordered_observation(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
-            ("let completed = writer.append_tick();", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
-            ("stamp.chain == ack.chain", "true"),
-            ("self.last = Some(CommittedGroup { at, through, stamps: None });", ""),
+            ("previous.end().0.checked_add(1) != Some(observation.at().0)", "false"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
-            ("time.committed(at, through);", "time.committed(through, through);"),
-            ("time.witnessed(through, stamps);", "time.witnessed(at, stamps);"),
-            ("last.stamps.clone()", "None"),
+            ("self.origin.witnessed.committed(at, end);", "self.origin.witnessed.committed(end, end);"),
+            ("self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);", ""),
+            ("current.same_opening(&self.sent_stand)", "true"),
+            ("is_some_and(|cut| end <= cut)", "is_some()"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "append-witness", "recovery includes every framed and idle witness",
+            "for round in header.idle_rounds() {", ("for round in [] {",),
+        )
+        self.check_rejected_replacements(
+            "append-witness", "recovery settles only the replayed interval and rechecks authority",
+            "seat.witnessed.settle_recovered(&confirmed, self.database.state().witnessed);", ("",),
+        )
         law = "only observation publishes the completed batch to the seat witness"
         for original, replacement in (
-            ("{ self.outcome.await }", "{ self.outcome.await.observe() }"),
-            ("self.landed.observe(&self.witnessed, self.result)", "self.landed.observe(&self.witnessed, Ok(()))"),
+            ("let completed = self.outcome.as_mut().await;", "let completed = self.outcome.as_mut().await.observe();"),
+            ("let completed = seat.writer.append_tick();", ""),
             ("self.writer.append_tick().saturating_duration_since(self.completed)", "std::time::Duration::ZERO"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
@@ -43,7 +50,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "= inflight.next().await {\n                                        landed.group", ("= inflight.next_back().await {\n                                        landed.group",),
+            "= inflight.next().await {\n                                        landed.step", ("= inflight.next_back().await {\n                                        landed.step",),
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
@@ -51,7 +58,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "self.group(quorum, first, last, outcome)?;", ("drop(outcome);",),
+            "self.step(inflight, first, last, outcome).await?;", ("drop(outcome);",),
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
@@ -969,7 +976,7 @@ class LogShellTests(ShellCase):
     def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):
         shell = "seat-roll"
         law = "only a definite expiry gets a single resend at the same position"
-        expired = "Err(WriteError::Definite(Refusal::Expired))"
+        expired = "Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)))"
         self.check_rejected_replacements(
             shell, law, "if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}",
             ("=> {}",),
@@ -983,9 +990,9 @@ class LogShellTests(ShellCase):
             "if segment != writer.segment().id {", ("if false {",),
         )
         self.check_rejected_replacements(
-            shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
+            shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",), occurrences=2,
         )
-        resend = "self.send_waiting(at, &records, kind, max_wall_us).await.1?.await"
+        resend = "self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await"
         self.check_rejected_replacements(
             shell, law, resend, (
                 resend.replace("at,", "Lsn(at.0 + 1),"),

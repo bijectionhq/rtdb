@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime, budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, rtdb_cell_records::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, rtdb_cell_records::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
       }
     },
     {

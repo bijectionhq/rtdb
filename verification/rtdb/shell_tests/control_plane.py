@@ -1262,7 +1262,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the settle that forgets ended fires follows the append",
-            "reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;", ("",),
+            "reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;", ("",),
         )
 
     def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
@@ -2338,7 +2338,21 @@ class ControlPlaneShellTests(ShellCase):
                 original, (replacement,),
             )
 
+    def test_pending_decisions_precede_policy_changes(self):
+        for law, original, mutant in (
+            ("a decision projects before clearing its exact generation", "self.project_clock(cell, &current.value).await?;", ""),
+            ("ordinary receipt projection binds target and cell bounds", "target_policy.join(persisted).join(snapshot.value.bounds)", "target_policy"),
+            ("principal projection checks the current policy and rank", "if !leader.ranked(authority).await? {", "if false {"),
+            ("the probe requests the joined policy and rejects a narrow answer", "if witness.covers(required_probe_policy.into_inner()) {", "if true {"),
+        ):
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,),
+                                             occurrences=2 if law.startswith("principal") else 1)
+
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
+        self.check_rejected_replacements(
+            "staging-disposal", "a drain preserves each attached upload with an unproved outcome",
+            "if uploads.get(&upload.id) != Some(upload) { return Err(staging_pending()); }", ("",),
+        )
         shell = "staging-disposal"
         self.check_rejected_replacements(
             shell, "retirement keeps upload tags while fork staging is unresolved",

@@ -22,7 +22,7 @@
       ],
       "require": {
         "scope determines the Drop writer epoch": "origin: rtdb_cell_records::records::DropOrigin \\{ caller_label, retry: None, scope_epoch: Some\\(writer_epoch\\) \\}",
-        "a scoped Drop opens its original plan before reading keeper time": "let original = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\);\\s*let \\(name, deadline\\) = match original \\{\\s*Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?None => \\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime, budget\\)\\.await\\?"
+        "a scoped Drop opens its original plan before reading keeper time": "let original = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\);\\s*let \\(name, deadline\\) = match original \\{\\s*Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?None => \\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?"
       }
     }
   ]

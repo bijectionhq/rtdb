@@ -286,25 +286,20 @@ class WriterShellTests(ShellCase):
             "cell_paths::GRANT_ROOTS => Some(Route::Public)",
             ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => Some(Route::Public)",))
 
-    def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
+    def test_placed_append_requires_verified_origin_and_current_authority(self):
+        law = "the placed append updates the witness at the acknowledged end and checks that end"
+        for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
+                         "|| verified.segment_key() != origin.sent_stand.segment.genesis.segment_key"):
+            self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
-            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "if appended.end != expected {", ("if false {",),
+            "append-witness", "the sending seat admits the verified head before acknowledgement",
+            "sending.require_settlement(observed.authority)", ("Ok(())",),
         )
         self.check_rejected_replacements(
-            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "let quorum = seat.log.verifier.replication().quorum();",
-            ("let quorum = 1;", "let quorum = logkeeper_contract::Replication::LocalSingleKeeper.quorum();"),
-        )
-        self.check_rejected_replacements(
-            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            " && stamps.keepers() >= quorum", ("",),
-        )
-        upper = ("let upper = witnessed.map_or(Timestamp::MAX, "
-                 "|witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));")
-        self.check_rejected_replacements(
-            "append-witness", "the append upper bound comes from the keepers or fails closed",
-            upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN", 1), upper.replace("time_floor()", "earliest()")),
+            "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
+            "appended.verify(&sent_segment, &bound, verifier.as_ref())",
+            ("{ witnessed.committed(at, end); appended.verify(&sent_segment, &bound, verifier.as_ref()) }",
+             "{ log.observe_clock_bounds(bounds); appended.verify(&sent_segment, &bound, verifier.as_ref()) }"),
         )
 
     def test_unit_binding_retirement_mutants(self):
@@ -1025,10 +1020,10 @@ class WriterShellTests(ShellCase):
              "AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),",
              "AppendFailed::Unknown(AttemptError::Local(_) | AttemptError::BeforeAppend(_)) => withdrawn(),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),",
+             "self.stop(StoppedCause::DefiniteAfterPrefix, err);",
              "            Err(error) => return Err(AppendFailure::of(error)),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "return Err(AppendFailure::Unknown(write_error(error)));\n                }",
+             "let _ = prefix.observe_all();",
              "return Err(AppendFailure::of(error));\n                }"),
             ("only a definite refusal other than equivocation leaves a batch to be sent again",
              "Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })",
@@ -1041,12 +1036,12 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "let appended = observed(&stand, pending.await);\n            drop(held);",
-            ("drop(held);\n            let appended = observed(&stand, pending.await);",),
+            "self.stand.mark_unknown();",
+            ("",),
         )
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind, None).await",
+            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind, None, verifier).await",
             ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
 
@@ -1061,7 +1056,7 @@ class WriterShellTests(ShellCase):
              "task.await.map_err(|_| AppendFailure::Definite(SegmentLogError::Unavailable))"),
             ("completion_to_observation_us = completed.observation_delay()", "completion_to_observation_us = Duration::ZERO"),
             ("completed.observe()", "Ok((Lsn(through), None))"),
-            ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),",
+            ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),",
              "Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
@@ -1080,7 +1075,7 @@ class WriterShellTests(ShellCase):
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
              "reporter.arm_row_deadline(self.reported.0, timer).await", "Ok(())"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
-             "settle_reservation(&self.log, Some(self.append)).await?;", ""),
+             "settle_reservation(&self.log, Some((seat, self.append))).await?;", ""),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
         for original, replacement in (
@@ -1095,12 +1090,12 @@ class WriterShellTests(ShellCase):
     def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
         for law, original, replacement in (
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);",
-             "let upper = ack.stamps.earliest().map_or(Timestamp::MAX, Timestamp);"),
+             "self.seat.require_settlement(observed.authority)",
+             "Ok(())"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "if ack.end != expected {", "if false {"),
+             "return Ok(observed.end);", "if false {"),
             ("the final keeper group's quorum covers the earlier groups of the reserved append",
-             "landed = Some((at, upper));", "landed = landed.or(Some((at, upper)));"),
+             "landed = Some(at);", "landed = landed.or(Some(at));"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 

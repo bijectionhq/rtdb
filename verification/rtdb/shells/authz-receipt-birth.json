@@ -1,6 +1,30 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/records/receipt_clock.rs"],
+      "require": {
+        "a decision projects before clearing its exact generation": "let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+for _ in 0\\.\\.DEFAULT_CAS_BUDGET \\{\\s+let current = rows\\.read_identified\\(\\&key\\)\\.await\\?\\.ok_or_else\\(busy\\)\\?;\\s+if current\\.value\\.pending\\.is_none\\(\\) \\{\\s+return Ok\\(current\\);\\s+\\}\\s+self\\.project_clock\\(cell, \\&current\\.value\\)\\.await\\?;\\s+let ready = ReceiptClock \\{ bounds: current\\.value\\.bounds, pending: None \\};\\s+let mut clear = rows\\.prepare_replace\\(\\&key, \\&current, \\&ready\\)\\?;\\s+if let SendOutcome::Applied\\(tag\\) = rows\\.send\\(\\&mut clear\\)\\.await\\? \\{\\s+return Ok\\(Identified \\{ value: ready, tag, write: clear\\.write_id\\(\\) \\}\\);\\s+\\}\\s+\\}\\s+Err\\(busy\\(\\)\\)\\s+\\}[\\s\\S]*?pub\\(super\\) async fn decide_clock\\(\\s+\\&self, cell: \\&Cell, snapshot: \\&Identified<ReceiptClock>, publication: Publication,\\s+\\) \\-> Result<\\(\\)> \\{\\s+let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+let next = ReceiptClock \\{ bounds: snapshot\\.value\\.bounds, pending: Some\\(publication\\) \\};\\s+let mut proposal = rows\\.prepare_replace\\(\\&key, snapshot, \\&next\\)\\?;\\s+if !matches!\\(rows\\.send\\(\\&mut proposal\\)\\.await\\?, SendOutcome::Applied\\(_\\)\\) \\{\\s+return Err\\(busy\\(\\)\\);\\s+\\}\\s+self\\.ready_clock\\(cell\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-records/src/records/receipt_reclamation.rs"],
+      "require": {
+        "ordinary receipt projection binds target and cell bounds": "let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+let persisted = self\\.pool_sweep_policy_floor\\(cell, pool\\)\\.await\\?\\.ok_or_else\\(\\|\\| \\{\\s+Anomaly::from_code\\(rtdb_store::errors::STORE, \"Missing acquired receipt policy\"\\)\\s+\\}\\)\\?;\\s+let effective = target_policy\\.join\\(persisted\\)\\.join\\(snapshot\\.value\\.bounds\\);\\s+if let ReceiptCutoff::AdvanceTo\\(through\\) = crate::timing::receipt_watermark_cutoff\\(\\s+\\&witness, effective, retry_for, max_future_skew_millis,\\s+\\) \\&\\& self\\.receipt_watermarks\\(\\)\\.read\\(\\&wm_key\\)\\.await\\?\\.is_none_or\\(\\|row\\| row\\.value < through\\) \\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Ok\\(ReceiptReclaimOutcome \\{ fenced: true, more: true, \\.\\.Default::default\\(\\) \\}\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Watermark \\{ pool: pool\\.clone\\(\\), through \\}\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-records/src/records/principal_receipt_births.rs"],
+      "require": {
+        "principal projection checks the current policy and rank": "self\\.acquire_cell_policy\\(cell, target_policy\\.bounds\\(\\)\\)\\.await\\?;\\s+let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+if witness\\.covers\\(snapshot\\.value\\.bounds\\.into_inner\\(\\)\\)\\s+\\&\\& self\\.receipt_birth_floor\\(cell\\)\\.await\\?\\.is_none_or\\(\\|prior\\| prior\\.as_micros\\(\\) < witness\\.lo_micros\\(\\)\\)\\s+\\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_store::errors::CONTENDED, \"Receipt birth leadership changed\"\\)\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Birth \\{ witness \\}\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/control/reclamation.rs"],
+      "require": {
+        "the probe requests the joined policy and rejects a narrow answer": "let request = LifecycleRead::ForkTime \\{ minimum: required_probe_policy \\};\\s+if let Some\\(Ok\\(answer\\)\\) = probe_budget\\.run\\(self\\.dispatcher\\.read\\(pool, request, probe_budget\\)\\)\\.await\\s+\\&\\& let Ok\\(witness\\) = answer\\.fork_time_witness\\(\\)\\s+\\{\\s+if witness\\.covers\\(required_probe_policy\\.into_inner\\(\\)\\) \\{\\s+covering_witness = Some\\(witness\\);\\s+covered_step = Some\\(step\\);\\s+break;\\s+\\}\\s+partial_witnesses\\.push\\(witness\\);\\s+\\}\\s+\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/records/principal_receipt_births.rs"
       ],
