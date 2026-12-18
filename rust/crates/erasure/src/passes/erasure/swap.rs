@@ -63,7 +63,6 @@ impl PublishedPatches {
 pub(super) struct PunctureIntent<'a> {
     /// The erase job's marking store and its keyring, published here so the records stand even if the swap fails.
     pub(super) pass: [u8; 16],
-    pub(super) storage: &'a ErasureStorage,
     pub(super) marking: &'a UnitStore,
     pub(super) marks: &'a PublicationKeys,
     pub(super) domain: &'a str,
@@ -79,8 +78,7 @@ impl PunctureIntent<'_> {
         let intent = EraseProgress::SwapIntent {
             pass: self.pass, attempt: Uuid::new_v4().into_bytes(), send_until, rings,
         };
-        EraseProgressRecords::new(self.marking, self.domain)
-            .write_reviewed(self.storage, self.marks, self.issuer, self.position, &intent).await?;
+        EraseProgressRecords::new(self.marking, self.domain).write(self.issuer, self.position, &intent).await?;
         self.marks.publish().await?;
         Ok(())
     }

@@ -2039,8 +2039,9 @@ value DueInvitation {
 -- A live Cold head wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
 -- A restore derives the invitation again from the restored head.
 
--- ReviewArchive binds the issuer and exact erase cut, and PublishProgress additionally binds a sealed proposal digest.
--- Both follow the database and fire without a writer, using the existing generation and claim rules.
+-- ReviewArchive binds the issuer and exact erase cut and follows its database without a writer wake.
+-- A successful live review re-times the claimed occurrence for an hour later.
+-- Only terminal retirement or settled disposal releases it, using the existing generation and claim rules.
 -- A router retirement invitation names one issuer and exact erase position.
 -- It accepts only the Home router-retirement payload and checks the addressed issuer before firing.
 -- A hold close invitation is keyed by its issuer and carries the fixed Home owner and zero erase on the wire.

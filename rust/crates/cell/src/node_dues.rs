@@ -41,8 +41,8 @@ use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;
-    /// Resume one archive or sealed progress publication without waking a writer.
-    async fn resume_archive(&self, issuer: Db, position: u64, proposal: Option<[u8; 32]>) -> Result<FireOutcome>;
+    /// Resume one archived cut without waking a writer.
+    async fn resume_archive(&self, issuer: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit>;
     /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
@@ -294,23 +294,20 @@ impl PoolDueWork for NodePoolDueWork {
         self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)
     }
 
-    async fn resume_archive(&self, issuer: Db, position: u64, proposal: Option<[u8; 32]>) -> Result<FireOutcome> {
+    async fn resume_archive(&self, issuer: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit> {
         let opener = self.databases.opener();
         let collection = self.databases.collection();
-        let storage = collection.erasure(opener);
-        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&self.log.database(issuer.0)));
+        let time = KeeperTime::new(&self.log.database(issuer.0));
+        let collector = collection.erase_collector(&opener.parked_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
-        let visit = collector.resume_archive(issuer.0, position, proposal).await?;
+        let visit = collector.resume_archive(issuer.0, position).await?;
         if visit == ArchiveVisit::Pending || (visit == ArchiveVisit::Reviewed && collection.erase_retirement_windows().is_some()) {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
             })?;
             reporter.arm_erase_collection(issuer.0).await?;
         }
-        Ok(match visit {
-            ArchiveVisit::Pending => FireOutcome::NotYet,
-            ArchiveVisit::Done | ArchiveVisit::Reviewed => FireOutcome::Done,
-        })
+        Ok(visit)
     }
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
@@ -672,8 +669,19 @@ impl NodeDueExecutor {
         use rtdb_cell_due::due::AfterErasePurpose;
         require_base_erase_follow_up(issuer, after)?;
         match after.purpose {
-            AfterErasePurpose::ReviewArchive => return self.work.resume_archive(issuer, after.position, None).await,
-            AfterErasePurpose::PublishProgress { digest } => return self.work.resume_archive(issuer, after.position, Some(digest)).await,
+            AfterErasePurpose::ReviewArchive => {
+                use rtdb_erasure::ArchiveVisit;
+                return Ok(match self.work.resume_archive(issuer, after.position).await? {
+                    ArchiveVisit::Done => FireOutcome::Done,
+                    ArchiveVisit::Pending => FireOutcome::NotYet,
+                    ArchiveVisit::Reviewed => {
+                        // A loss link alone can reopen the member set. Keep one occurrence until retirement or disposal.
+                        const ARCHIVE_REVIEW_MS: Millis = 3_600_000;
+                        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                        FireOutcome::Later { at: now.saturating_add(ARCHIVE_REVIEW_MS) }
+                    }
+                });
+            }
             AfterErasePurpose::DestroyFrames { member, .. } => return self.work.destroy_frames(issuer, after.position, Db(member)).await,
             AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. } => {}
         }

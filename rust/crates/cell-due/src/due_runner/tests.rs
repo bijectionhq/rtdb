@@ -588,11 +588,6 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let old = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
     let claim = timers.retime(&old, 10, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
     drop(first);
-    let late = AfterErase::publish_progress(issuer.0, 8, [3; 32]);
-    let changed = AfterErase::publish_progress(issuer.0, 8, [4; 32]);
-    for after in [&late, &changed, &late] {
-        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
-    }
     drop(reporter);
     let exec = Arc::new(MockExecutor::default());
     let restarted = DueRunner::new(DueRunnerParts {
@@ -604,18 +599,22 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     for bucket in DueBucket::roots() {
         recovered.extend(timers.rebuild(&pool, &bucket).await.unwrap());
     }
-    assert_eq!(recovered.len(), 3);
-    assert!(recovered.contains(&claim.work));
+    assert_eq!(recovered, [claim.work.clone()]);
     restarted.fire_work(&old, false).await.unwrap();
     assert!(exec.fired.lock().is_empty());
-    for work in recovered {
-        restarted.fire_work(&work, false).await.unwrap();
-    }
-    for after in [archive, late, changed] {
-        let purpose = DuePurpose::AfterErase(after);
-        assert!(purpose.is_pool_level());
-        assert!(exec.fired.lock().contains(&purpose));
-    }
+    let next = rtdb_cell_records::timing::wall_millis(restarted.wall.as_ref()) + 3_600_000;
+    *exec.outcome.lock() = FireOutcome::Later { at: next };
+    restarted.fire_work(&claim.work, false).await.unwrap();
+    let purpose = DuePurpose::AfterErase(archive);
+    assert!(purpose.is_pool_level());
+    assert_eq!(*exec.fired.lock(), [purpose]);
+    let retained = timers.rebuild(&pool, &marker.prefix()).await.unwrap();
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].marker.at, next);
+    *exec.outcome.lock() = FireOutcome::Done;
+    restarted.fire_work(&claim.work, false).await.unwrap();
+    assert_eq!(exec.fired.lock().len(), 1);
+    restarted.fire_work(&retained[0], false).await.unwrap();
     assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty());
 }
 

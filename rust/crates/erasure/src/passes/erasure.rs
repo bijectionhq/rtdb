@@ -387,7 +387,7 @@ pub struct EraseOutcome {
 /// Scheduling outcome only. Neither a timer nor a closed swap is a retirement certificate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArchiveVisit {
-    /// Publication preceded the archive, or the exact work has already left the live ledger.
+    /// The ledger entry has retired or disposal has settled past its lease.
     Done,
     /// Missing evidence or a live hold. Keep this generation's successor.
     Pending,
@@ -751,7 +751,7 @@ impl Collector {
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
             let pass = Uuid::new_v4().into_bytes();
-            let intent = swap::PunctureIntent { pass, storage: &self.storage, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
+            let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired = BTreeSet::new();
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.
             let earlier = prior.claimed_members();
@@ -803,7 +803,7 @@ impl Collector {
             // Count work that landed independently of the fallible recovery settlement and audit.
             if let Some(swept) = outcome.swept(pass, has_claim) {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                    .write_reviewed(&self.storage, &marks, issuer, position, &swept).await?;
+                    .write(issuer, position, &swept).await?;
                 marks.publish().await?;
             }
             content.checkpoint().await?;
@@ -875,7 +875,7 @@ impl Collector {
                         .write(issuer, position, &crate::progress::EraseProgress::Settled {
                             at_micros, family_mask_digest: attested.then_some(family_mask_digest),
                         }).await?;
-                    record_coverage(&intent, &members, &outcome.reached, &retired).await?;
+                    record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                 } else {
                     retired_pending.push((position, entry.erase_by));
                 }
@@ -1024,7 +1024,7 @@ impl Collector {
 
     /// Run one exact invitation without requiring a live head or scanning the retirement prefix.
     /// A missing ledger or mask alone never discharges work.
-    pub async fn resume_archive(&self, issuer: Uuid, position: u64, proposal: Option<[u8; 32]>) -> Result<ArchiveVisit> {
+    pub async fn resume_archive(&self, issuer: Uuid, position: u64) -> Result<ArchiveVisit> {
         let store = self.storage.store().as_ref();
         if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await? {
             return Ok(match disposed.lease_deadline.judge(self.time.witness_scope().await?) {
@@ -1041,23 +1041,7 @@ impl Collector {
             Ok(None) => return Ok(ArchiveVisit::Pending),
             Ok(Some(_)) => {}
         }
-        let archive = marks.purge_archive();
-        if let Some(digest) = proposal {
-            let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
-            if let Some(fact) = records.unpublished(issuer, position, digest).await? {
-                let (marks, marking) = self.progress_writer(issuer).await?;
-                // This exact claim covers the write. Re-arming here would perpetually renew it.
-                crate::progress::EraseProgressRecords::new(&marking, self.storage.domain_name())
-                    .write(issuer, position, &fact).await?;
-                marks.publish().await?;
-            }
-            // Either the archive will inventory this publication, or we observe it and review here.
-            if archive.read(issuer, position).await?.is_none() {
-                return Ok(ArchiveVisit::Done);
-            }
-        } else {
-            archive.publish(issuer, position).await?;
-        }
+        marks.purge_archive().publish(issuer, position).await?;
         Ok(if self.settle_archived(issuer, position).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 
@@ -1080,6 +1064,10 @@ impl Collector {
         let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
         let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
         for &member in &members {
+            // A second declared loss can add a predecessor after every earlier follow-up finished.
+            if (!evidence.frames_destroyed(member) || !evidence.images_retired(member)) && let Some(dues) = &self.follow_ups {
+                dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) }).await?;
+            }
             if !evidence.images_retired(member) {
                 self.review_member_images(member, issuer, position).await?;
             }
@@ -1088,7 +1076,7 @@ impl Collector {
         let current_lost = frames::lost_databases(store, issuer, current.covered.keys().copied()).await?;
         Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled()
             && current.reader_leases_expired(lower) && current.covered == evidence.covered && current_lost == lost
-            && members.iter().all(|member| current.images_retired(*member)))
+            && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired(*member)))
     }
 
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records

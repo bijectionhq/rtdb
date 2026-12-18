@@ -99,7 +99,7 @@ impl DomainCollection {
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `floor`.
     pub fn erasure_for(&self, floor: &ParkedFloor) -> ErasureStorage {
-        let storage = ErasureStorage::new(
+        ErasureStorage::new(
             self.domain.clone(),
             Arc::clone(&self.store),
             Arc::clone(&self.keys),
@@ -112,11 +112,7 @@ impl DomainCollection {
             self.objects.clone(),
         ).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_frame_facts(floor.frame_facts())
-            .with_head_codec(floor.head_codec());
-        match floor.due_reporter() {
-            Some(reporter) => storage.with_progress_dues(Arc::new(ProgressDues(Arc::clone(reporter)))),
-            None => storage,
-        }
+            .with_head_codec(floor.head_codec())
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
@@ -131,6 +127,16 @@ impl DomainCollection {
 
     pub fn reclaim_registers(&self) -> &Registers {
         &self.registers
+    }
+
+    pub(crate) fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
+        let collector = rtdb_erasure::Collector::over(&self.erasure_for(floor), time.clone());
+        match floor.due_reporter() {
+            Some(reporter) => collector.with_follow_ups(Arc::new(FollowUpDues {
+                reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned(),
+            })),
+            None => collector,
+        }
     }
 
     pub fn options(&self) -> &ErasureOptions {
@@ -184,14 +190,7 @@ impl DomainReclaim for DomainCollection {
 
 
     async fn run_erasures(&self, floor: &ParkedFloor, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        let storage = self.erasure_for(floor);
-        let collector = rtdb_erasure::Collector::over(&storage, time.clone());
-        let collector = if let Some(reporter) = floor.due_reporter() {
-            collector.with_follow_ups(Arc::new(FollowUpDues { reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned() }))
-        } else {
-            collector
-        };
-        collector.run_erasures(issuer).await.map(drop)
+        self.erase_collector(floor, time).run_erasures(issuer).await.map(drop)
     }
 
 
@@ -205,15 +204,6 @@ impl DomainReclaim for DomainCollection {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
         })
-    }
-}
-
-struct ProgressDues(Arc<dyn rtdb_writer::due::DueReporter>);
-
-#[async_trait::async_trait]
-impl rtdb_erasure::ProgressDues for ProgressDues {
-    async fn arm_progress(&self, issuer: Uuid, position: u64, digest: [u8; 32]) -> Result<()> {
-        self.0.arm_after_erase(issuer, rtdb_writer::due::AfterErase::publish_progress(issuer, position, digest)).await
     }
 }
 

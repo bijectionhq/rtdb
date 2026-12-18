@@ -40,9 +40,10 @@ An early fire may publish that proposal itself.
 Hosted status rereads live settlement before returning.
 A reader without a reporter observes settlement without publishing.
 The archive preserves a historical observation and bars further swap admission at that position.
-Each hosted swap intent, puncturing work record, coverage and recovery deadline first seals a proposal in the same progress family.
-The proposal is inert until its exact digest invitation or its publisher materializes the fact at its normal create-only name.
-A fire materializes before looking for the archive, so a change that follows the last review carries its own durable visit.
+A successful review leaves one paced occurrence for this live archived cut until retirement or settled disposal.
+The next visit rereads late registrations and loss links even when no new progress record names the added predecessor.
+Missing frame or image evidence arms the existing DestroyFrames invitation for that member.
+The final review independently requires regional confirmation, reader expiry, frame destruction and image retirement.
 The shared subject index handles claims, backoff and moves, while the existing shard summaries and queue supply restart discovery.
 No restart pass lists receipts, issuers or ledgers.
 An exact visit reads one committed cut and reviews its current digest and covered and lost members, even behind a blocked retirement prefix or with removal disabled.

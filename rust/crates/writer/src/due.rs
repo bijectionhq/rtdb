@@ -79,7 +79,6 @@ pub struct AfterErase {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AfterErasePurpose {
     ReviewArchive,
-    PublishProgress { digest: [u8; 32] },
     RouterRetirement,
     RewriteCondemned { issuer: Uuid, cell: String, due: Timestamp },
     /// The issuer's erase waits for `member`'s log frames at or before the erase to be destroyed.
@@ -90,10 +89,6 @@ pub enum AfterErasePurpose {
 impl AfterErase {
     pub fn review_archive(database: Uuid, position: u64) -> Self {
         Self { position, database, purpose: AfterErasePurpose::ReviewArchive }
-    }
-
-    pub fn publish_progress(database: Uuid, position: u64, digest: [u8; 32]) -> Self {
-        Self { position, database, purpose: AfterErasePurpose::PublishProgress { digest } }
     }
 
     pub fn router_retirement(database: Uuid, position: u64) -> Self {
@@ -110,7 +105,7 @@ impl AfterErase {
 
     pub fn issuer(&self) -> Uuid {
         match self.purpose {
-            AfterErasePurpose::ReviewArchive | AfterErasePurpose::PublishProgress { .. }
+            AfterErasePurpose::ReviewArchive
             | AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => self.database,
             AfterErasePurpose::RewriteCondemned { issuer, .. } => issuer,
         }
@@ -126,7 +121,6 @@ impl AfterErase {
 #[derive(Serialize, Deserialize)]
 enum OwedAfterErase {
     ReviewArchive,
-    PublishProgress { digest: [u8; 32] },
     RouterRetirement,
     RewriteCondemned,
     DestroyFrames,
@@ -169,7 +163,6 @@ impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
         let (owed, rewrite, frames) = match after.purpose {
             AfterErasePurpose::ReviewArchive => (OwedAfterErase::ReviewArchive, None, None),
-            AfterErasePurpose::PublishProgress { digest } => (OwedAfterErase::PublishProgress { digest }, None, None),
             AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None, None),
             AfterErasePurpose::RewriteCondemned { issuer, cell, due } => (
                 OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }), None,
@@ -195,7 +188,6 @@ impl TryFrom<AfterEraseWire> for AfterErase {
         }
         match (owed, rewrite, frames) {
             (OwedAfterErase::ReviewArchive, None, None) => Ok(Self::review_archive(database, position)),
-            (OwedAfterErase::PublishProgress { digest }, None, None) => Ok(Self::publish_progress(database, position, digest)),
             (OwedAfterErase::RouterRetirement, None, None) => Ok(Self::router_retirement(database, position)),
             (OwedAfterErase::RewriteCondemned, Some(rewrite), None) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
                 Ok(Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)))
@@ -310,7 +302,7 @@ impl DuePurpose {
         matches!(
             self,
             Self::Erase { .. }
-                | Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive | AfterErasePurpose::PublishProgress { .. }, .. })
+                | Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive, .. })
                 | Self::Collect { .. }
                 | Self::Unbound { .. }
                 | Self::Fork { .. }

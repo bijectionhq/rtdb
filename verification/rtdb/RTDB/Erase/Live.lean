@@ -89,9 +89,8 @@ end RTDB.Erase.Live
 
 namespace RTDB.Erase.Live.Archive
 
-/-- Fixed issuer and position. A token identifies either the create-only receipt or
-a particular sealed proposal. The digest includes every attempt and puncturing pass.
-Membership includes the covered and lost databases. -/
+/-- At one live issuer cut, a new attempt changes the digest, a later regional
+confirmation can extend the deadline and a loss link alone can add a member. -/
 structure Cohort where
   digest : Nat
   members : List Nat
@@ -102,95 +101,88 @@ structure Review where
   observed : Cohort
   confirmed : Option Nat
   lower : Nat
+  frames : List Nat
   images : List Nat
 
 def Ready (current : Cohort) (r : Review) : Prop :=
   r.observed = current ∧ r.confirmed = some current.digest ∧
-  current.deadline ≤ r.lower ∧ ∀ db ∈ current.members, db ∈ r.images
+  current.deadline ≤ r.lower ∧ ∀ db ∈ current.members, db ∈ r.frames ∧ db ∈ r.images
 
-/-- Projection on the last materialization that changed the archived cohort.
-The last of archive publication and a fact write owns the outstanding review.
-A timer for an earlier write can run too. Its final inventory must still match. -/
+/-- After the first arm, until exact retirement or settled disposal.
+The occurrence may be ready, claimed, backed off or paced after a successful review. -/
 structure State where
   current : Cohort
-  owner : Nat
-  due : Nat → Bool
+  due : Option Nat
   reviewed : Option Review
 
-def Covered (s : State) : Prop :=
-  s.due s.owner = true ∨ ∃ r, s.reviewed = some r ∧ Ready s.current r
+def arm (c : Cohort) (generation : Nat) : State :=
+  ⟨c, some generation, none⟩
 
-def arm (s : State) (key : Nat) : State :=
-  { s with due := fun k => if k = key then true else s.due k }
+def retimeClaim (s : State) (claim next : Nat) : State :=
+  if s.due = some claim then { s with due := some next } else s
 
-def publish (s : State) (key : Nat) (next : Cohort) : State :=
-  if s.due key then { s with owner := key, current := next, reviewed := none } else s
+def reopen (s : State) (next : Cohort) : State :=
+  { s with current := next, reviewed := none }
 
-/-- An obsolete claim cannot clear its replacement. A successful visit consumes
-its own generation only after materialization and the final joined review. -/
 inductive Step : State → State → Prop
   | interrupt (s) : Step s s
-  | invite (s key) : Step s (arm s key)
-  | materialize (s key next) : Step s (publish s key next)
-  | finish (s : State) (key : Nat) (r : Review) (claimed : s.due key = true)
+  | retime (s claim next) : Step s (retimeClaim s claim next)
+  | change (s next) : Step s (reopen s next)
+  | finish (s : State) (claim next : Nat) (r : Review) (claimed : s.due = some claim)
       (accepted : Ready s.current r) :
-      Step s { s with due := fun k => if k = key then false else s.due k, reviewed := some r }
+      Step s { s with due := some next, reviewed := some r }
 
-theorem preserves {s t : State} (h : Step s t) (prior : Covered s) : Covered t := by
+theorem stale_claim (s : State) (claim next : Nat) (stale : s.due ≠ some claim) :
+    retimeClaim s claim next = s := by
+  simp [retimeClaim, stale]
+
+theorem preserves {s t : State} (h : Step s t) (prior : ∃ g, s.due = some g) :
+    ∃ g, t.due = some g := by
   cases h with
   | interrupt => exact prior
-  | invite s key =>
-    rcases prior with live | done
-    · left
-      by_cases same : s.owner = key <;> simp [arm, same, live]
-    · exact Or.inr done
-  | materialize s key next =>
-    by_cases active : s.due key = true
-    · left
-      simp [publish, active]
-    · simpa [publish, active] using prior
-  | finish s key r _ accepted => exact Or.inr ⟨r, rfl, accepted⟩
+  | retime s claim next =>
+    unfold retimeClaim
+    split
+    · exact ⟨next, rfl⟩
+    · exact prior
+  | change => exact prior
+  | finish s claim next r claimed accepted => exact ⟨next, rfl⟩
 
-theorem restart_discovery (run : Nat → State) (start : Covered (run 0))
-    (steps : ∀ i, Step (run i) (run (i + 1))) (n : Nat)
-    (debt : ¬ ∃ r, (run n).reviewed = some r ∧ Ready (run n).current r) :
-    (run n).due (run n).owner = true := by
-  have invariant : ∀ i, Covered (run i) := by
-    intro i
-    induction i with
-    | zero => exact start
-    | succ i ih => exact preserves (steps i) ih
-  exact Or.resolve_right (invariant n) debt
+theorem restart_discovery (run : Nat → State) (initial : ∃ g, (run 0).due = some g)
+    (steps : ∀ i, Step (run i) (run (i + 1))) (n : Nat) :
+    ∃ g, (run n).due = some g := by
+  induction n with
+  | zero => exact initial
+  | succ n ih => exact preserves (steps n) ih
 
-theorem early_delivery_or_publisher (s : State) (key : Nat) (next : Cohort) :
-    (publish (arm s key) key next).current = next ∧
-    (publish (arm s key) key next).due key = true := by
-  simp [publish, arm]
-
-/-- A progress visit may leave before an archive only after materializing.
-Even a delayed publisher then adds no new fact. If it saw absence, the later
-archive inventory contains its fact under the fresh complete listing premise. -/
-theorem before_archive {written checked archived listed fact : Nat} {facts : List Nat}
-    (materialized : written ≤ checked) (absence : checked < archived) (review : archived ≤ listed)
-    (listing : written ≤ listed → fact ∈ facts) : fact ∈ facts :=
-  listing (by omega)
+theorem loss_after_success (c : Cohort) (r : Review) (accepted : Ready c r)
+    (db : Nat) (absent : db ∉ r.frames) :
+    let reviewed : State := ⟨c, some 2, some r⟩
+    let later := reopen reviewed { c with members := db :: c.members }
+    Step (arm c 1) reviewed ∧ Step reviewed later ∧ later.due = some 2 ∧ ¬ Ready later.current r := by
+  intro reviewed later
+  refine ⟨.finish _ 1 2 r rfl accepted, .change _ _, rfl, ?_⟩
+  intro ready
+  exact absent (ready.2.2.2 db (by simp [later, reopen])).1
 
 theorem stale_review_refused (current : Cohort) (r : Review)
     (changed : r.observed.digest ≠ current.digest ∨ r.observed.members ≠ current.members ∨
       current.deadline > r.lower ∨ r.confirmed ≠ some current.digest ∨
-      ∃ db ∈ current.members, db ∉ r.images) : ¬ Ready current r := by
+      ∃ db ∈ current.members, db ∉ r.frames ∨ db ∉ r.images) : ¬ Ready current r := by
   rintro ⟨same, confirmed, past, covered⟩
   rcases changed with digest | members | early | missing | ⟨db, member, absent⟩
   · exact digest (congrArg Cohort.digest same)
   · exact members (congrArg Cohort.members same)
   · exact Nat.not_lt_of_ge past early
   · exact missing confirmed
-  · exact absent (covered db member)
+  · rcases absent with frames | images
+    · exact frames (covered db member).1
+    · exact images (covered db member).2
 
 /-- On a stable suffix, project useful actions onto the existing erase rank.
 Activation includes opening the proposal and confirming the full regional cut.
-A useful lower sample reaches the reader deadline. Each image step discharges
-one outstanding member. A final step rereads the cohort and settles the claim.
+A useful lower sample reaches the reader deadline. Each frame and image step discharges
+one outstanding member. A final step rereads the cohort and retains the paced successor.
 Interruptions, unrelated Collect visits and unsuccessful service are idle. -/
 def visit : Phase → Phase
   | .armed n => .rotated n
@@ -209,13 +201,13 @@ theorem useful_decreases (p : Phase) (owed : p ≠ .complete) : Progress p (visi
     | succ n => exact .settle n
   | complete => contradiction
 
-theorem completion_after_quiescence (history : Nat → State) (initial : Covered (history 0))
+theorem completion_after_quiescence (history : Nat → State) (initial : ∃ g, (history 0).due = some g)
     (events : ∀ i, Step (history i) (history (i+1)))
     (run : Nat → Phase) (dispatch service : Nat → Bool)
     (step : ∀ i, run (i+1) = if dispatch i && service i then visit (run i) else run i)
     (projection : ∀ i, run i = .complete ↔
       ∃ r, (history i).reviewed = some r ∧ Ready (history i).current r)
-    (available : ∀ i, (history i).due (history i).owner = true → run i ≠ .complete →
+    (available : ∀ i, (∃ g, (history i).due = some g) → run i ≠ .complete →
       ∃ j ≥ i, dispatch j = true ∧ service j = true)
     (start : Nat) : ∃ later ≥ start, ∃ r, (history later).reviewed = some r ∧
         Ready (history later).current r := by
@@ -238,19 +230,13 @@ theorem completion_after_quiescence (history : Nat → State) (initial : Covered
     intro i _
     have debt := pending (max start i) (Nat.le_max_left _ _)
     have live := restart_discovery history initial events (max start i)
-      (fun r => debt ((projection _).mpr r))
     obtain ⟨j, later, fired, useful⟩ := available _ live debt
     refine ⟨j+1, by omega, ?_⟩
     rw [Nat.add_sub_cancel, step j, if_pos (by simp [fired, useful])]
     exact useful_decreases _ (pending j (by omega))
 
-theorem consumed_collect_alone :
-    let s : State := ⟨⟨1, [7], 10⟩, 0, fun _ => false, none⟩
-    ¬ Covered s ∧ Covered (publish (arm s 8) 8 ⟨2, [7, 9], 13⟩) := by
-  intro s
-  constructor
-  · simp [Covered, s]
-  · left
-    rfl
+theorem consumed_collect_alone (c next : Cohort) :
+    (reopen ⟨c, none, none⟩ next).due = none ∧ (reopen (arm c 1) next).due = some 1 :=
+  ⟨rfl, rfl⟩
 
 end RTDB.Erase.Live.Archive

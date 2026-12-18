@@ -26,8 +26,6 @@ use uuid::Uuid;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum EraseProgress {
-    /// Sealed input for an exact publication invitation. Inert until the inner fact is written.
-    Prepared { fact: Box<EraseProgress> },
     /// The erase pass covered `db` through its published root at `through`.
     Covered { db: [u8; 16], through: u64 },
     /// The audit pass read the object named by its SHA-256 digest `object` clean.
@@ -87,13 +85,6 @@ pub enum EraseProgress {
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
-}
-
-impl EraseProgress {
-    pub(crate) fn changes_review(&self) -> bool {
-        matches!(self, Self::SwapIntent { .. } | Self::Swept { punctured: 1.., .. }
-            | Self::Covered { .. } | Self::RecoveryInStep { .. })
-    }
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -400,45 +391,6 @@ impl<'a> EraseProgressRecords<'a> {
         Ok(())
     }
 
-    /// A late publication can invalidate a review even after the archive's timer finished.
-    /// Both the original writer and an early or restarted fire publish the same content-addressed fact.
-    pub(crate) async fn write_reviewed(
-        &self, storage: &crate::ErasureStorage, marks: &rtdb_unit_store::keyrings::PublicationKeys,
-        issuer: Uuid, position: u64, fact: &EraseProgress,
-    ) -> Result<()> {
-        if let Some(dues) = &storage.progress_dues && fact.changes_review() {
-            let prepared = EraseProgress::Prepared { fact: Box::new(fact.clone()) };
-            let (bytes, digest) = canonical_bytes(&prepared)?;
-            erase_ledger::put_unit(self.store, self.record_key(issuer, position, &digest)?, Bytes::from(bytes)).await?;
-            marks.publish().await?;
-            dues.arm_progress(issuer, position, digest).await?;
-        }
-        self.write(issuer, position, fact).await
-    }
-
-    /// Reopen the exact proposal, including its issuer and cut in the sealed object name.
-    /// A duplicate delivery needs no new publication key.
-    pub(crate) async fn unpublished(&self, issuer: Uuid, position: u64, digest: [u8; 32]) -> Result<Option<EraseProgress>> {
-        let key = self.record_key(issuer, position, &digest)?;
-        let bytes = self.store.read_object(&key, ObjectRead::Whole).await?;
-        let EraseProgress::Prepared { fact } = verify_and_decode(&key, digest, &bytes)? else {
-            return Err(fault("A progress invitation does not name a proposal"));
-        };
-        if !fact.changes_review() {
-            return Err(fault("A progress invitation names an inapplicable fact"));
-        }
-        let (_, digest) = canonical_bytes(&fact)?;
-        let key = self.record_key(issuer, position, &digest)?;
-        match self.store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => {
-                verify_and_decode(&key, digest, &bytes)?;
-                Ok(None)
-            }
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(Some(*fact)),
-            Err(error) => Err(error.into()),
-        }
-    }
-
     /// Reads and verifies every progress record for `issuer`'s erase at `position`.
     /// Lists only to nominate; every listed key is parsed strictly, opened, digest-checked against
     /// its key name, and decoded. Any malformed key, opening error, digest mismatch, or decode
@@ -489,7 +441,6 @@ impl<'a> EraseProgressRecords<'a> {
         let mut out = EraseEvidence::default();
         for record in self.read_all(issuer, position).await? {
             match record {
-                EraseProgress::Prepared { .. } => {}
                 EraseProgress::Covered { db, through } => {
                     let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
                     *entry = (*entry).max(through);
@@ -574,7 +525,7 @@ impl<'a> EraseProgressRecords<'a> {
             match record {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
-                EraseProgress::Prepared { .. } | EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::AuditedBatch { .. } | EraseProgress::Swept { .. }
+                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::AuditedBatch { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::SwapIntent { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::RewriteClaimed { .. }

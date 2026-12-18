@@ -1078,11 +1078,9 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         }
         Ok(())
     }
-    async fn resume_archive(
-        &self, db: Db, position: u64, proposal: Option<[u8; 32]>,
-    ) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
-        self.ops.lock().push(format!("archive:{db}:{position}:{proposal:?}"));
-        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
+    async fn resume_archive(&self, db: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit> {
+        self.ops.lock().push(format!("archive:{db}:{position}"));
+        Ok(rtdb_erasure::ArchiveVisit::Reviewed)
     }
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         self.ops.lock().push(format!("collect:{db}"));
@@ -1223,19 +1221,16 @@ async fn collection_due_retries_held_retirements_without_waking_the_database() {
 }
 
 #[tokio::test]
-async fn archive_and_progress_visits_take_the_exact_cut_without_a_writer() {
+async fn a_reviewed_live_archive_keeps_its_exact_due_without_a_writer() {
     use rtdb_cell_due::due::{AfterErase, DuePurpose};
     use rtdb_cell_due::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(705));
-    for due in [AfterErase::review_archive(db.0, 8), AfterErase::publish_progress(db.0, 8, [1; 32])] {
-        let purpose = DuePurpose::AfterErase(due);
-        assert!(runner.fire_purpose(Db(Uuid::from_u128(706)), &purpose).await.is_err());
-        assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
-    }
-    assert_eq!(work.ops.lock().len(), 2);
-    assert!(work.ops.lock().iter().all(|op| op.starts_with(&format!("archive:{db}:8:"))));
+    let purpose = DuePurpose::AfterErase(AfterErase::review_archive(db.0, 8));
+    assert!(runner.fire_purpose(Db(Uuid::from_u128(706)), &purpose).await.is_err());
+    assert!(matches!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Later { .. }));
+    assert_eq!(*work.ops.lock(), [format!("archive:{db}:8")]);
     assert!(heads.wakes.lock().is_empty());
 }
 

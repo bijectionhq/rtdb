@@ -280,9 +280,10 @@ rule EraseImageRetirement {
     -- A later registration could only obtain a post-expiry admission sample and cannot send.
     -- Final retirement defers these claims to orphan collection.
     -- Disposal keeps progress through claim reconciliation and closes all remaining targets before sweeping the issuer.
-    -- An exact archive or progress invitation drives closure, both regional observations, the reader wait and current image review for covered and lost databases.
+    -- An exact archive invitation drives closure, both regional observations, the reader wait and current frame and image review for covered and lost databases.
     -- This work continues behind an older held position and when ledger removal is disabled.
     -- A pending review keeps its invitation and arms ordinary cleanup.
+    -- A successful live review keeps a paced successor because a later declared loss can change the member set.
     -- Ordered removal independently reviews the prefix and stops at the first held candidate.
     -- When removal is disabled collection skips the retirement scan.
     -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
