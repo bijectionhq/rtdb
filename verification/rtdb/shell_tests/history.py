@@ -951,6 +951,8 @@ class HistoryShellTests(ShellCase):
 
     def test_hot_publication_uses_the_cas_winner_before_fork(self):
         for law, original, mutant in (
+            ("the seated writer certifies a root free of inherited erases",
+             "depth: basis.meta.fork_depth(), owed: Vec::new()", "depth: basis.meta.fork_depth(), owed: inherited"),
             ("writerless promotion requires the exact still protected identity at that epoch",
              "current.epoch != epoch || !current.live.contains(&root)", "current.epoch != epoch"),
             ("writerless promotion requires the exact still protected identity at that epoch",

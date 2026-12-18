@@ -17,6 +17,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
+        "the seated writer certifies a root free of inherited erases": "let root = RootRef \\{ root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: Vec::new\\(\\) \\};\\s+let boundary = boundary_end\\(self\\.tip\\);\\s+let certificate = certify_root\\(seat, boundary, &root\\)\\.await\\?;",
         "the writer withholds before append and clears only for its covered winner": "(?s)async fn append_root\\(.*?self\\.database\\.seat\\.withheld_roots = self\\.database\\.withheld_root\\(\\)\\.into_iter\\(\\)\\.chain\\(std::iter::once\\(root\\)\\)\\.collect\\(\\);\\s+let root_published = self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+if let Err\\(error\\) = self\\.database\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await .*?let covered = self\\.database\\.flush_cut\\.unrooted\\.is_none\\(\\);\\s+let proposed = if covered \\{ WriterRoot::Covered\\(root\\) \\} else \\{ WriterRoot::Withheld\\(root\\) \\};\\s+let winner = self\\.database\\.flush_read\\(\\)\\.replace_writer_roots\\(writer_epoch, Some\\(proposed\\), None\\)\\.await\\?;\\s+if covered && winner == Some\\(root\\) \\{\\s+self\\.database\\.seat\\.withheld_roots\\.clear\\(\\);"
       }
     },

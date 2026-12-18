@@ -546,6 +546,29 @@ theorem omitted_control (row : Nat → R) (decode : R → Option (Retained.Tx A)
     rw [RetirementA.suffix_eq] <;> rfl
   · rfl
 
+/-- The catalog does not carry inherited erases. The independently supplied
+    request names the entire root object, including its obligations. -/
+theorem checked_obligations (s : Survives R A) (l : Lookup R A) (top : Top R A)
+    (ok : Checked s l top) (body : Object R A) (named : s.request.ref.root = hashObject body) :
+    l.fetched.bytes.owed = body.owed := by
+  obtain ⟨_, _, _, _, _, _, _, _, digest, same⟩ := ok.1
+  have bound : hashObject l.fetched.bytes = hashObject body :=
+    digest.trans ((congrArg (fun r : RootRef Nat (Token R A) => r.root) same).trans named)
+  exact congrArg (fun c : Commitment (Object R A) => c.value.owed) (Token.object.inj bound)
+
+/-- A replacement with a self-consistent stored witness and the same catalog
+    still fails against the original request, before any ledger discharge. -/
+theorem changed_obligations (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (v : View R A) (other : List Closure) (different : other ≠ v.owed) :
+    let alt := { v with owed := other }
+    (issue row alt).register = (issue row v).register ∧
+    resume decode emptyLedger { issue row v with lookup := some (objectAt row alt) } = none := by
+  let alt := { v with owed := other }
+  refine ⟨rfl, refused decode (issue row v) (objectAt row alt) (topOf v) v.material v.rows ?_⟩
+  intro ok
+  exact different (checked_obligations (issue row v) (objectAt row alt) (topOf v) ok.1
+    ⟨3, v.head, commit (topOf v), v.owed⟩ rfl)
+
 theorem local_resolution (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode)
     (ledger : Ledger) (owed : List Closure) (debt : Closure) (held : debt ∈ owed) :
     let s := issue row { frozen row decode with owed }
@@ -628,6 +651,7 @@ end
 #print axioms bound_restart
 #print axioms reissued
 #print axioms observations
+#print axioms changed_obligations
 #print axioms local_resolution
 #print axioms points
 #print axioms joint
