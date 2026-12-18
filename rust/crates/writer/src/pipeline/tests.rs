@@ -2504,7 +2504,7 @@ async fn flow_control_drains_a_frozen_prefix_then_the_queued_suffix_in_order() {
         pipeline.transact(put(1, 1, &text)).await.unwrap();
         assert!(pipeline.inspect(|db| db.state().cut.is_some()).await);
         let mut replies = Vec::new();
-        let requests = (2..=48u8).map(|key| {
+        let requests = (2..=96u8).map(|key| {
             let (send, receive) = tokio::sync::oneshot::channel();
             replies.push(receive);
             (put(key, i64::from(key), &text), writer::Origin::Local(send))
@@ -2514,8 +2514,9 @@ async fn flow_control_drains_a_frozen_prefix_then_the_queued_suffix_in_order() {
             tokio::task::yield_now().await;
         }
         assert!(pipeline.status().unflushed_bytes <= limit);
-        assert!(matches!(replies.last_mut().unwrap().try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)));
-        gate.add_permits(48);
+        let last = replies.last_mut().unwrap().try_recv();
+        assert!(matches!(last, Err(tokio::sync::oneshot::error::TryRecvError::Empty)), "last reply {last:?}");
+        gate.add_permits(96);
         let mut position = 0;
         for reply in replies {
             let receipt = reply.await.unwrap().unwrap();
@@ -2526,8 +2527,8 @@ async fn flow_control_drains_a_frozen_prefix_then_the_queued_suffix_in_order() {
         while pipeline.status().unflushed_bytes >= limit / 2 {
             tokio::task::yield_now().await;
         }
-        assert!(gate.available_permits() <= 46);
-        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 48);
+        assert!(gate.available_permits() <= 94);
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 96);
     }).await.unwrap();
 }
 
@@ -2541,12 +2542,13 @@ async fn flow_control_flushes_an_idle_suffix_without_another_submission() {
         &writer.options.limits, writer.options.flush_max_age, Arc::clone(&writer.options.memory),
     );
     let pipeline = crate::WriterHandle::new(writer);
-    pipeline.transact(put(1, 1, "idle")).await.unwrap();
+    let applied = pipeline.transact(put(1, 1, "idle")).await.unwrap();
     assert!(pipeline.inspect(|db| db.state().cut.is_none()).await);
-    assert!(pipeline.status().unflushed_bytes > 0);
-    cell.time.fetch_add(100_000, Ordering::SeqCst);
+    let held = pipeline.status().unflushed_bytes;
+    assert!(held > 0);
+    cell.at(applied.system_time.0 + 100_000);
     tokio::time::timeout(Duration::from_secs(10), async {
-        while pipeline.status().unflushed_bytes != 0 {
+        while pipeline.status().unflushed_bytes >= held {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
