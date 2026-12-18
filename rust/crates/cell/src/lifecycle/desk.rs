@@ -750,9 +750,34 @@ pub enum LifecycleReadAnswer {
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
-    ForkTime { lo_micros: i64, hi_micros: i64 },
+    ForkTime {
+        lo_micros: i64,
+        hi_micros: i64,
+        policy_floor: rtdb_cell_records::timing::ValidatedClockBounds,
+        effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds,
+    },
     RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
     Terminal(TerminalReplay),
+}
+
+impl LifecycleReadAnswer {
+    /// Extracts a validated [`rtdb_cell_records::timing::ForkTimeWitness`] from a `ForkTime` answer.
+    pub fn fork_time_witness(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+        match *self {
+            Self::ForkTime { lo_micros, hi_micros, policy_floor, effective_bounds } => {
+                rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+                    lo_micros,
+                    hi_micros,
+                    policy_floor,
+                    effective_bounds,
+                )
+            }
+            _ => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_ANSWER,
+                "The pool did not answer with a ForkTime witness",
+            )),
+        }
+    }
 }
 
 /// A read admitted by [`LifecycleDesk::read`]: `read` of the database `name` names in `pool`.

@@ -23,8 +23,13 @@ impl LifecycleActs {
                 LifecycleReadAnswer::ForkBirth(birth)
             }
             LifecycleRead::ForkTime => {
-                let (lo_micros, hi_micros) = self.heads.fork_time().await?;
-                LifecycleReadAnswer::ForkTime { lo_micros, hi_micros }
+                let witness = self.heads.fork_time().await?;
+                LifecycleReadAnswer::ForkTime {
+                    lo_micros: witness.lo_micros(),
+                    hi_micros: witness.hi_micros(),
+                    policy_floor: witness.policy_floor(),
+                    effective_bounds: witness.effective_bounds(),
+                }
             }
             LifecycleRead::RestoreTime { db, as_of_micros } => {
                 let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?;

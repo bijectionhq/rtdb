@@ -280,10 +280,15 @@ impl HeadAuthority for FakeHeads {
         Ok(self.births.lock().get(&child).cloned())
     }
 
-    async fn fork_time(&self) -> Result<(i64, i64)> {
+    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         let lo = *self.fork_time_lo.lock();
         let lo = if lo == 0 { 100 } else { lo };
-        Ok((lo, lo + 100))
+        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+            lo,
+            lo + 100,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        )
     }
     async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         Ok((1, TerminalCut { position: 1, time_micros: Some(as_of_micros) }))

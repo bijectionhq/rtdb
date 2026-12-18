@@ -45,13 +45,15 @@ mod loss;
 mod names;
 mod principal_receipt_births;
 pub use principal_receipt_births::{
-    MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth, ReceiptBirthOwner, ReceiptBirthSweepLease,
-    ReceiptBirthSweepOutcome, ReceiptBirthSweepPass, ReceiptBirthSweepTenure,
+    BirthFloorAdvance, BirthFloorAdvanceEvidence, MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth,
+    ReceiptBirthOwner, ReceiptBirthSweepLease, ReceiptBirthSweepOutcome, ReceiptBirthSweepPass,
+    ReceiptBirthSweepTenure,
 };
 mod receipt_reclamation;
 pub use receipt_reclamation::{
-    MAX_RECEIPT_RECLAIM_PAGE, MAX_RECEIPT_RECLAIM_POOLS_PAGE, PoolBacklogCursor, PoolBacklogPhase,
-    PoolReceiptSweepLease, PoolReceiptSweepPass, ReceiptReclaimOutcome, ReceiptSweepTenure,
+    MAX_RECEIPT_RECLAIM_PAGE, MAX_RECEIPT_RECLAIM_POOLS_PAGE, PoolBacklogBatch, PoolBacklogCursor,
+    PoolBacklogPhase, PoolReceiptSweepLease, PoolReceiptSweepPass, ReceiptReclaimOutcome,
+    ReceiptSweepTenure, WatermarkAdvanceEvidence,
 };
 mod quarantine;
 mod restore;
@@ -310,7 +312,7 @@ impl ControlFamily {
             Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ReceiptSweep => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 1,
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 2,
             ),
             Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 5),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
@@ -326,7 +328,7 @@ impl ControlFamily {
                 GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 5,
             ),
             Self::PrincipalReceiptBirthFloor => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 3,
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 4,
             ),
             Self::AuthorityCut => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,

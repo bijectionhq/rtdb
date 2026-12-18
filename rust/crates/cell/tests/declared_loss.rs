@@ -128,7 +128,14 @@ impl HeadAuthority for QuietHeads {
     async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn fork_time(&self) -> Result<(i64, i64)> { Ok((100, 200)) }
+    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+            100,
+            200,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        )
+    }
     async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
     async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8]) -> Result<u64> { Ok(0) }
     async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], _: u64) -> Result<()> { Ok(()) }

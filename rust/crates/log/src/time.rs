@@ -69,6 +69,7 @@ impl RoundTimer {
 pub struct Witnessed {
     lower: Timestamp,
     upper: Timestamp,
+    policy_floor: ClockBounds,
     bounds: ClockBounds,
     origin: EvidenceOrigin,
 }
@@ -79,7 +80,7 @@ impl Witnessed {
         upper: Timestamp,
         bounds: ClockBounds,
     ) -> Result<Self> {
-        Self::from_verified_with_origin(lower, upper, bounds, EvidenceOrigin::Offline)
+        Self::from_verified_with_policy_and_origin(lower, upper, bounds, bounds, EvidenceOrigin::Offline)
     }
 
     pub(crate) fn from_verified_with_origin(
@@ -88,10 +89,20 @@ impl Witnessed {
         bounds: ClockBounds,
         origin: EvidenceOrigin,
     ) -> Result<Self> {
-        if lower > upper || !bounds.is_valid() {
-            return Err(unwitnessed("the witnessed lower bound exceeds its upper bound or has invalid bounds"));
+        Self::from_verified_with_policy_and_origin(lower, upper, bounds, bounds, origin)
+    }
+
+    pub(crate) fn from_verified_with_policy_and_origin(
+        lower: Timestamp,
+        upper: Timestamp,
+        policy_floor: ClockBounds,
+        effective_bounds: ClockBounds,
+        origin: EvidenceOrigin,
+    ) -> Result<Self> {
+        if lower > upper || !policy_floor.is_valid() || !effective_bounds.covers(policy_floor) {
+            return Err(unwitnessed("the witnessed lower bound exceeds its upper bound or has invalid policy/effective bounds"));
         }
-        Ok(Self { lower, upper, bounds, origin })
+        Ok(Self { lower, upper, policy_floor, bounds: effective_bounds, origin })
     }
 
     pub const fn lower(self) -> Timestamp {
@@ -111,6 +122,17 @@ impl Witnessed {
     /// Already-widened RTDB [`WitnessedLower`] (`<= t_end`).
     pub const fn witnessed_lower(self) -> WitnessedLower {
         WitnessedLower::from_safe_lower(self.lower_bound())
+    }
+
+    /// The exact caller minimum per-answer X-7 policy floor enforced on every keeper answer in this round.
+    /// Kept distinct from [`Self::effective_bounds`] so mixed-fleet observations cannot falsely widen policy coverage.
+    pub const fn policy_floor(self) -> ClockBounds {
+        self.policy_floor
+    }
+
+    /// The fleet/provenance X-7 envelope (`signed_bounds ∪ policy_floor`) applied to this round.
+    pub const fn effective_bounds(self) -> ClockBounds {
+        self.bounds
     }
 
     /// The explicit X-7 clock bounds already applied to [`Self::lower`] and [`Self::upper`].
@@ -336,11 +358,17 @@ pub struct KeeperTime {
     log: crate::DatabaseLog,
     seat: Option<Arc<crate::segment_log::SeatedLog>>,
     lower: Arc<AtomicI64>,
+    retained: Arc<parking_lot::Mutex<Option<(i64, ClockBounds)>>>,
 }
 
 impl KeeperTime {
     pub fn new(log: &crate::DatabaseLog) -> Self {
-        Self { log: log.clone(), seat: None, lower: Arc::new(AtomicI64::new(i64::MIN)) }
+        Self {
+            log: log.clone(),
+            seat: None,
+            lower: Arc::new(AtomicI64::new(i64::MIN)),
+            retained: Arc::new(parking_lot::Mutex::new(None)),
+        }
     }
 
     pub fn seated(seat: &crate::segment_log::SeatedLog) -> Self {
@@ -349,6 +377,11 @@ impl KeeperTime {
 
     pub fn lower(&self) -> Timestamp {
         Timestamp(self.lower.load(Ordering::Relaxed))
+    }
+
+    /// Active monotone X-7 policy floor required on every witness answer produced here.
+    pub fn policy_floor(&self) -> ClockBounds {
+        self.log.policy_floor()
     }
 
     /// Explicit X-7 clock bounds applied to every witness interval produced here.
@@ -364,7 +397,26 @@ impl KeeperTime {
     pub fn observe_append(&self, local_wall_us: i64) {
         if let Some(seat) = &self.seat && let Some(latest) = seat.witnessed.latest() {
             // An older append can finish behind a newer Stamp. Advance only the already-widened lower floor.
-            self.lower.fetch_max(latest.safe_lower().as_micros(), Ordering::Relaxed);
+            let observed_lo = latest.safe_lower().as_micros();
+            let observed_policy = seat.log.policy_floor();
+            let mut retained = self.retained.lock();
+            match *retained {
+                Some((prev_lo, prev_policy)) if prev_policy.covers(observed_policy) => {
+                    let next_lo = prev_lo.max(observed_lo);
+                    let next_policy = if observed_lo > prev_lo { observed_policy } else { prev_policy };
+                    *retained = Some((next_lo, next_policy));
+                    self.lower.fetch_max(next_lo, Ordering::Relaxed);
+                }
+                Some((_, prev_policy)) if observed_policy.covers(prev_policy) => {
+                    *retained = Some((observed_lo, observed_policy));
+                    self.lower.store(observed_lo, Ordering::Relaxed);
+                }
+                _ => {
+                    *retained = Some((observed_lo, observed_policy));
+                    self.lower.fetch_max(observed_lo, Ordering::Relaxed);
+                }
+            }
+            drop(retained);
             if let Some(raw) = latest.online_raw() {
                 seat.writer.observe_append_witness(local_wall_us, raw);
             }
@@ -398,6 +450,17 @@ impl KeeperTime {
 
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
     pub async fn witness_scope(&self) -> Result<Witnessed> {
+        self.witness_scope_for_policy(self.log.policy_floor()).await
+    }
+
+    /// Asks the cell clock for a fresh deadline sample strengthened to at least `minimum_policy`
+    /// (`self.log.policy_floor().join(minimum_policy)`), preserving exact `policy_floor` distinct
+    /// from `effective_bounds` and re-strengthening if a stricter policy arrived mid-round.
+    pub async fn witness_scope_for_policy(&self, minimum_policy: ClockBounds) -> Result<Witnessed> {
+        if !minimum_policy.is_valid() {
+            return Err(unwitnessed("the requested clock policy floor is invalid"));
+        }
+        let requested_floor = self.log.policy_floor().join(minimum_policy);
         let timer = RoundTimer::start();
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
         let round_duration_us = timer.elapsed_us();
@@ -405,21 +468,51 @@ impl KeeperTime {
             &self.log.db.cell,
             self.log.verifier.as_ref(),
             round_duration_us,
-            self.log.policy_floor(),
+            requested_floor,
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
-        let round = round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)?;
+        let final_floor = self.log.policy_floor().join(requested_floor);
+        let round = round.strengthen_policy(final_floor).map_err(unwitnessed)?;
         self.advance_online(round.online_bounds())
     }
 
     fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {
         let bounded: BoundedInterval = online.into_bounded_interval();
         let (lo, hi) = bounded.enclosing_interval();
-        let lower = self.lower.fetch_max(lo, Ordering::Relaxed).max(lo);
-        if lower > hi {
-            return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
-        }
-        Witnessed::from_verified_with_origin(Timestamp(lower), Timestamp(hi), bounded.clock_bounds(), bounded.origin())
+        let policy_floor = bounded.policy_floor();
+        let effective_bounds = bounded.clock_bounds();
+        let mut retained = self.retained.lock();
+        // Retain monotonicity ONLY from a previously witnessed lower bound whose policy floor
+        // already covers this round's `policy_floor`. When policy widens mid-process (e.g.
+        // 1.5 s -> 120 s), never relabel an earlier narrow-policy lower bound under the wider policy.
+        let lower = match *retained {
+            Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) => {
+                let merged = prev_lo.max(lo);
+                if merged > hi {
+                    return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
+                }
+                let merged_policy = if lo >= prev_lo { policy_floor } else { prev_policy };
+                *retained = Some((merged, merged_policy));
+                self.lower.fetch_max(merged, Ordering::Relaxed);
+                merged
+            }
+            _ => {
+                if lo > hi {
+                    return Err(unwitnessed("the witnessed lower bound exceeds its upper bound"));
+                }
+                *retained = Some((lo, policy_floor));
+                self.lower.store(lo, Ordering::Relaxed);
+                lo
+            }
+        };
+        drop(retained);
+        Witnessed::from_verified_with_policy_and_origin(
+            Timestamp(lower),
+            Timestamp(hi),
+            policy_floor,
+            effective_bounds,
+            bounded.origin(),
+        )
     }
 }
 
@@ -651,5 +744,86 @@ mod tests {
         let after_withdraw = seat.prepare_witness().await.unwrap();
         let _ = seat_writer.withdraw().await;
         assert!(KeeperTime::seated(&seat).consume(after_withdraw).is_none());
+    }
+
+    #[test]
+    fn witnessed_keeps_policy_floor_distinct_from_effective_bounds_and_rejects_uncovered_effective() {
+        let wide = ClockBounds::new(120_000_000, 120_000_000, 500).unwrap();
+        let mixed = Witnessed::from_verified_with_policy_and_origin(
+            Timestamp(10_000),
+            Timestamp(20_000),
+            ClockBounds::DEFAULT,
+            wide,
+            EvidenceOrigin::Online { round_duration_us: 10 },
+        )
+        .unwrap();
+        assert_eq!(mixed.policy_floor(), ClockBounds::DEFAULT);
+        assert_eq!(mixed.effective_bounds(), wide);
+        assert_eq!(mixed.clock_bounds(), wide);
+        assert!(!mixed.policy_floor().covers(wide));
+
+        let invalid = Witnessed::from_verified_with_policy_and_origin(
+            Timestamp(10_000),
+            Timestamp(20_000),
+            wide,
+            ClockBounds::DEFAULT,
+            EvidenceOrigin::Offline,
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code.name, crate::errors::UNWITNESSED.name);
+    }
+
+    #[test]
+    fn keeper_time_policy_widening_never_relabels_narrow_lower_bound() {
+        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(23),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        )
+        .unwrap();
+        det.block_on(async {
+            let cell = CellId::new("cell").unwrap();
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let pool = logkeeper_testkit::test_pool("pool");
+            let tier = crate::keeper::LogTier::new(
+                crate::keeper::KeeperBoundary::standard(
+                    keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
+                    crate::keeper::Placement::Static(keepers.members()),
+                ),
+                Arc::new(logkeeper::MemoryRegisters::new()),
+                cell.clone(),
+                pool.clone(),
+                1_000,
+                logkeeper::LogConfig::new(Duration::from_millis(1_000)),
+                keepers.identities(),
+                Arc::new(MemorySegmentKeys::new()),
+                Arc::new(NoRoots),
+            )
+            .unwrap();
+            let scope = Scope { cell, pool };
+            let db_log = crate::PoolLog::new(
+                tier.log().unwrap(),
+                keepers.identities(),
+                crate::CellLimits::TEST_DEFAULT,
+                scope,
+            )
+            .database(uuid::Uuid::from_u128(3));
+            let kt = KeeperTime::new(&db_log);
+
+            let narrow = kt.witness_scope().await.unwrap();
+            assert_eq!(narrow.policy_floor(), ClockBounds::DEFAULT);
+
+            let wide = ClockBounds::new(120_000_000, 120_000_000, 500).unwrap();
+            db_log.widen_policy_floor(wide);
+            let widened = kt.witness_scope().await.unwrap();
+            assert_eq!(widened.policy_floor(), wide);
+            assert_eq!(widened.effective_bounds(), wide);
+            // Under the 120 s widened policy at the same wall instant, the widened lower bound must
+            // drop by ~118.5 s rather than reusing the earlier 1.5 s lower bound under a 120 s label.
+            assert!(widened.lower().0 < narrow.lower().0);
+            assert!(narrow.lower().0 - widened.lower().0 >= 100_000_000);
+        });
     }
 }

@@ -232,7 +232,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.birth_evidence(db).await
     }
 
-    async fn fork_time(&self) -> Result<(i64, i64)> {
+    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         self.seats.fork_time().await
     }
 

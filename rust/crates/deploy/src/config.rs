@@ -305,7 +305,7 @@ impl Config {
             Process::Worker(worker) => worker.spec(&self.deployment, wall),
             Process::Follower(follower) => follower.spec(&self.deployment, wall),
             Process::Ingress(ingress) => Ok(ingress.spec()),
-            Process::Control(control) => control.spec(),
+            Process::Control(control) => control.spec(&self.deployment),
             Process::Local(_) => Err(invalid("process.local has both a control spec and a node spec")),
         }
     }
@@ -375,7 +375,7 @@ impl LocalProcess {
         }
         let mut node = self.node.spec(deployment, wall)?;
         node.probe = self.probe_address()?;
-        Ok((self.control.spec()?, node))
+        Ok((self.control.spec(deployment)?, node))
     }
 }
 
@@ -591,12 +591,13 @@ impl ControlProcess {
     }
 
     /// The control process's spec.
-    pub fn spec(&self) -> Result<ProcessSpec> {
+    pub fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec> {
         let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)
             .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", error.message.unwrap_or_default())))?;
         if legal_erasure_bound.is_zero() {
             return Err(invalid("The control legalErasureBound must be positive"));
         }
+        let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
         Ok(ProcessSpec {
             probe: self.probe,
             role: Role::Control(ControlSections {
@@ -605,6 +606,7 @@ impl ControlProcess {
                 home_account: self.home_account.clone(),
                 assignment_root: self.assignment_root.clone(),
                 genesis_databases: self.genesis_databases.clone(),
+                clock_bounds,
                 legal_erasure_bound,
                 configured_access: rtdb_host::config::configured_access(self.configured_access.clone())?,
             }),

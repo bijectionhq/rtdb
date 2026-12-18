@@ -436,7 +436,7 @@ impl LifecycleActs {
             }
             view.standing.require_not_resuming()?;
             self.retain_completed_resume(db, &view.standing).await?;
-            let (lo, _) = self.heads.fork_time().await?;
+            let lo = self.heads.fork_time().await?.lo_micros();
             let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
             let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
             let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;

@@ -75,7 +75,12 @@ impl ActDispatcher for RecordingDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.reads.lock().push(read.clone());
         match read {
-            LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
+            LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime {
+                lo_micros: 1_000,
+                hi_micros: 2_000,
+                policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            }),
             LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3,
                 position: 5,

@@ -35,7 +35,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let ControlSections {
-        peer, operator, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound, configured_access,
+        peer, operator, advertise_host, home_account, assignment_root, genesis_databases, clock_bounds, legal_erasure_bound, configured_access,
     } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
@@ -66,7 +66,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         Arc::new(StatelessDrain),
     )?);
     let (plane, appender) = ControlPlane::new(
-        store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound,
+        store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound, clock_bounds,
     );
     let active = match plane.open_authority_epoch().await? {
         rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {

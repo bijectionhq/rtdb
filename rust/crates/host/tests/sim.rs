@@ -639,6 +639,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
                 tenant_grants: None,
                 explicit_ceilings: Default::default(),
             }],
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),
         }),

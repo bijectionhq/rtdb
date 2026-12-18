@@ -1,8 +1,9 @@
 //! Pool-side peer calls to the control lifecycle desk.
 
-use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use parking_lot::Mutex;
 use rtdb_cell_membership::{
     dispatch::DispatchBudget,
     membership::{ControlQuery, ControlRank, Membership},
@@ -10,6 +11,7 @@ use rtdb_cell_membership::{
 use rtdb_cell_records::{
     records::{ControlRecords, LifecycleOutcome, ReceiptBirth, ReceiptBirthOwner},
     standing::ReceiptKey,
+    timing::{ForkTimeWitness, ValidatedClockBounds},
 };
 use rtdb_domain::tenant::{TenantMember, TenantSelector};
 use rtdb_effects::WallClock;
@@ -24,12 +26,12 @@ pub struct ControlLifecycleClient {
     records: ControlRecords,
     dialer: Dialer,
     wall: Arc<dyn WallClock>,
-    reported_floor: AtomicI64,
+    reported_floor: Mutex<Option<(i64, ValidatedClockBounds)>>,
 }
 
 impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
-        Self { records, dialer, wall, reported_floor: AtomicI64::new(i64::MIN) }
+        Self { records, dialer, wall, reported_floor: Mutex::new(None) }
     }
 
     pub async fn rotate_grant_root(
@@ -68,26 +70,36 @@ impl ControlLifecycleClient {
         }
     }
 
-    /// Reports an X-7 keeper-witnessed lower bound (`WitnessedLower`) to Control and runs one
-    /// bounded reclamation step behind the durable `PrincipalReceiptBirthFloor`. Control's durable
-    /// sweep cursor and `ControlPlane::run_reclamation` drain any remaining pages across restarts.
+    /// Reports a validated X-7 keeper [`ForkTimeWitness`] (carrying exact `policy_floor` and
+    /// `effective_bounds`) to Control and runs one bounded reclamation step behind the durable
+    /// `PrincipalReceiptBirthFloor`. Control's durable sweep cursor and
+    /// `ControlPlane::run_reclamation` drain any remaining pages across restarts.
     pub async fn reclaim_expired_receipt_births(
-        &self, witnessed_lo: rtdb_value::lapse::WitnessedLower, limit: u32,
+        &self, witness: ForkTimeWitness, limit: u32,
     ) -> Result<u64> {
-        if witnessed_lo.as_micros() <= self.reported_floor.load(Ordering::Relaxed) {
+        let already_reported = self.reported_floor.lock().is_some_and(|(prev_lo, prev_policy)| {
+            witness.lo_micros() <= prev_lo && prev_policy.covers(witness.policy_floor())
+        });
+        if already_reported {
             return Ok(0);
         }
         let cell = self.dialer.identity().scope().cell;
         match self
             .ask_ranked(
                 ControlRank::Reclamation(cell.as_str()),
-                peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.as_micros(), limit },
+                peer::Request::ReclaimReceiptBirths { witness, limit },
             )
             .await?
         {
             Answer::ReceiptBirthsReclaimed(deleted) => {
                 if limit == 0 || deleted < u64::from(limit) {
-                    self.reported_floor.fetch_max(witnessed_lo.as_micros(), Ordering::Relaxed);
+                    let mut slot = self.reported_floor.lock();
+                    *slot = Some(match *slot {
+                        Some((prev_lo, prev_policy)) if prev_policy.covers(witness.policy_floor()) => {
+                            (prev_lo.max(witness.lo_micros()), prev_policy)
+                        }
+                        _ => (witness.lo_micros(), witness.policy_floor()),
+                    });
                 }
                 Ok(deleted)
             }

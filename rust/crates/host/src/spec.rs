@@ -175,6 +175,9 @@ pub struct ControlSections {
     pub assignment_root: Option<rtdb_trust::access::AssignmentRoot>,
     /// The deployment's database declarations, commissioned before the process reports ready.
     pub genesis_databases: Vec<rtdb_cell::lifecycle::desk::GenesisDatabase>,
+    /// The deployment's resolved X-7 keeper clock uncertainty policy floor (`deployment.keepers.clockBounds`),
+    /// enforced by Control before advancing receipt watermarks or birth floors.
+    pub clock_bounds: logkeeper_contract::ClockBounds,
     /// The deployment's `domainStorage.legalErasureBound`: every database drop the process admits stamps its deadline
     /// with the bound in force at its admission (K11). The deployment states it; the process reads no default.
     pub legal_erasure_bound: Duration,

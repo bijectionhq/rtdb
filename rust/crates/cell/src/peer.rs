@@ -133,8 +133,8 @@ pub enum Request {
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
     BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
-    /// Live data-pool node advances Control's monotone keeper-witnessed floor and sweeps up to `limit` expired bounded births.
-    ReclaimReceiptBirths { witnessed_lo_micros: i64, limit: u32 },
+    /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
+    ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.

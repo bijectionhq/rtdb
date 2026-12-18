@@ -9,6 +9,7 @@ pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
 mod reclamation;
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,7 +50,7 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::registers::Registers;
-use rtdb_cell_records::timing::ACT_TIMEOUT;
+use rtdb_cell_records::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{CellRouter, RouteControl};
 use rtdb_cell_records::standing::Standing;
 
@@ -249,15 +250,18 @@ pub struct ControlPlane {
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
     dialer: Dialer,
-    dispatcher: Arc<ControlDispatcher>,
+    dispatcher: Arc<dyn ActDispatcher>,
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
     instance: Uuid,
+    /// Cell-wide admissible X-7 clock policy floor configured for this cell (monotonically widenable).
+    clock_policy_floor: parking_lot::RwLock<ValidatedClockBounds>,
+    /// Optional per-pool target clock policy overrides (each always joined with `clock_policy_floor`
+    /// and any durably persisted `PoolReceiptSweepRow.policy_floor`).
+    pool_clock_policies: parking_lot::RwLock<BTreeMap<Pool, TargetClockPolicy>>,
     /// Serializes Control's background reclamation loop and incoming `ReclaimReceiptBirths` RPCs
     /// so one Control replica never self-fences its own durable sweep tenure.
     reclamation_turn: tokio::sync::Mutex<()>,
-    /// Rotating offset into live pools for bounded `ForkTime` probing across degraded pools.
-    reclamation_probe_offset: std::sync::atomic::AtomicUsize,
 }
 
 impl ControlPlane {
@@ -395,6 +399,7 @@ impl ControlPlane {
 
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
     /// from any other pool.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         registers: rtdb_blob::RegisterSpace,
         heads: rtdb_log::scoped_head::HeadCensus,
@@ -403,7 +408,10 @@ impl ControlPlane {
         instance: Uuid,
         wall: Arc<dyn WallClock>,
         legal_erasure_bound: Duration,
+        clock_bounds: logkeeper_contract::ClockBounds,
     ) -> (Arc<Self>, RouteAppender) {
+        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
+            .expect("ControlPlane requires valid X-7 ClockBounds");
         let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
@@ -415,7 +423,7 @@ impl ControlPlane {
         let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)));
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
-        let dispatcher = Arc::new(ControlDispatcher {
+        let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
             edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(),
             heads: Arc::clone(&heads),
         });
@@ -441,9 +449,97 @@ impl ControlPlane {
             desk,
             route_appender,
             instance,
+            clock_policy_floor: parking_lot::RwLock::new(clock_policy_floor),
+            pool_clock_policies: parking_lot::RwLock::new(BTreeMap::new()),
             reclamation_turn: tokio::sync::Mutex::new(()),
-            reclamation_probe_offset: std::sync::atomic::AtomicUsize::new(0),
         }), appender_driver)
+    }
+
+    /// Constructs a [`ControlPlane`] using a caller-supplied [`ActDispatcher`] (e.g., to exercise
+    /// `reclaim_cell_step` directly across real `LifecycleActs` / `Seats::fork_time` in tests).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_dispatcher(
+        registers: rtdb_blob::RegisterSpace,
+        heads: rtdb_log::scoped_head::HeadCensus,
+        cell: Cell,
+        dialer: Dialer,
+        instance: Uuid,
+        wall: Arc<dyn WallClock>,
+        legal_erasure_bound: Duration,
+        clock_bounds: logkeeper_contract::ClockBounds,
+        dispatcher: Arc<dyn ActDispatcher>,
+    ) -> (Arc<Self>, RouteAppender) {
+        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
+            .expect("ControlPlane requires valid X-7 ClockBounds");
+        let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
+        let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
+        let registers = Registers::new(registers);
+        let (route_appender, appender_driver) = RouteAppends::new(
+            registers.control_records(), cell.clone(), instance, Arc::new(ControlAppendAuthority {
+                records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
+            }),
+        );
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)));
+        let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
+        let heads = Arc::new(heads);
+        let desk = LifecycleDesk::new(
+            cell.clone(),
+            registers.control_records(),
+            HistoryPolicy::default(),
+            MAX_FUTURE_SKEW_MILLIS,
+            Arc::new(AllowAuthorized),
+            Arc::clone(&dispatcher),
+            legal_erasure_bound,
+        );
+        (Arc::new(Self {
+            grant_roots,
+            proof_clock,
+            edge,
+            wall,
+            control: RouteControl { registers: registers.directory().clone(), cell },
+            registers,
+            heads,
+            dialer,
+            dispatcher,
+            desk,
+            route_appender,
+            instance,
+            clock_policy_floor: parking_lot::RwLock::new(clock_policy_floor),
+            pool_clock_policies: parking_lot::RwLock::new(BTreeMap::new()),
+            reclamation_turn: tokio::sync::Mutex::new(()),
+        }), appender_driver)
+    }
+
+    /// Current cell-wide admissible X-7 clock policy floor.
+    pub fn clock_policy_floor(&self) -> ValidatedClockBounds {
+        *self.clock_policy_floor.read()
+    }
+
+    /// Monotonically widens the cell-wide admissible X-7 clock policy floor (e.g., when a stronger
+    /// policy arrives mid-pass or on sealing).
+    pub fn widen_clock_policy_floor(&self, required: ValidatedClockBounds) -> ValidatedClockBounds {
+        let mut guard = self.clock_policy_floor.write();
+        *guard = guard.join(required);
+        *guard
+    }
+
+    /// Registers or monotonically widens a pool-specific target clock policy floor.
+    pub fn set_pool_clock_policy(&self, pool: Pool, policy: TargetClockPolicy) {
+        let mut policies = self.pool_clock_policies.write();
+        policies
+            .entry(pool)
+            .and_modify(|existing| *existing = existing.join(policy.bounds()))
+            .or_insert(policy);
+    }
+
+    /// Admissible target clock policy for `pool`: the cell-wide floor joined with any configured
+    /// per-pool policy.
+    pub fn target_policy_for_pool(&self, pool: &Pool) -> TargetClockPolicy {
+        let cell_floor = self.clock_policy_floor();
+        match self.pool_clock_policies.read().get(pool).copied() {
+            Some(pool_policy) => pool_policy.join(cell_floor),
+            None => TargetClockPolicy::CellWide(cell_floor),
+        }
     }
 
     pub fn membership(&self) -> &Arc<rtdb_cell_membership::membership::Membership> { self.edge.membership() }
@@ -1193,16 +1289,14 @@ impl ControlHandler {
         records.bind_receipt_birth(cell, owner, birth, &pool).await
     }
 
-    async fn reclaim_receipt_births(&self, peer: Certified, witnessed_lo_micros: i64, limit: u32) -> Result<u64> {
+    async fn reclaim_receipt_births(&self, peer: Certified, witness: ForkTimeWitness, limit: u32) -> Result<u64> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         let authority = records.active_authority_incarnation(cell).await?;
         let bound = (limit as usize).min(rtdb_cell_records::records::MAX_RECEIPT_BIRTH_SWEEP_PAGE);
-        let witnessed_lo = rtdb_value::lapse::WitnessedLower::from_persisted_widened(
-            rtdb_value::timestamp::Timestamp(witnessed_lo_micros),
-        );
+        let target_policy = TargetClockPolicy::CellWide(self.plane.clock_policy_floor());
         let _turn = self.plane.reclamation_turn.lock().await;
         if bound > 0 && self.plane.reclamation_leader_authority().await? == Some(authority) {
             let outcome = records
@@ -1210,7 +1304,7 @@ impl ControlHandler {
                     cell,
                     self.plane.instance,
                     Some(authority),
-                    Some(witnessed_lo),
+                    rtdb_cell_records::records::BirthFloorAdvanceEvidence::Witness { witness, target_policy },
                     bound,
                     bound,
                     true,
@@ -1218,13 +1312,7 @@ impl ControlHandler {
                 .await?;
             return Ok(outcome.deleted as u64);
         }
-        if records
-            .receipt_birth_floor(cell)
-            .await?
-            .is_none_or(|current| witnessed_lo.as_micros() > current.as_micros())
-        {
-            records.advance_receipt_birth_floor(cell, witnessed_lo).await?;
-        }
+        let _ = records.advance_receipt_birth_floor(cell, &witness, target_policy).await?;
         Ok(0)
     }
 
@@ -1342,8 +1430,8 @@ impl Handler for ControlHandler {
                 Ok(birth) => Answer::ReceiptBirth(Some(birth)),
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::ReclaimReceiptBirths { witnessed_lo_micros, limit } => {
-                match self.reclaim_receipt_births(peer, witnessed_lo_micros, limit).await {
+            peer::Request::ReclaimReceiptBirths { witness, limit } => {
+                match self.reclaim_receipt_births(peer, witness, limit).await {
                     Ok(deleted) => Answer::ReceiptBirthsReclaimed(deleted),
                     Err(error) => Answer::refused(&error),
                 }

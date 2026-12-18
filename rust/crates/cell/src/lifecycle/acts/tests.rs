@@ -351,8 +351,13 @@ impl HeadAuthority for Trace {
         Ok(self.births.lock().iter().any(|(born, _)| *born == child).then(|| child.0.as_bytes().to_vec()))
     }
 
-    async fn fork_time(&self) -> Result<(i64, i64)> {
-        Ok((100, 200))
+    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+            100,
+            200,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        )
     }
 
     async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
@@ -1459,7 +1464,12 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
         panic!("a born database answers its head");
     };
     assert_eq!((view.version, view.position, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
-    assert_eq!(acts.read(LifecycleRead::ForkTime).await.unwrap(), LifecycleReadAnswer::ForkTime { lo_micros: 100, hi_micros: 200 });
+    assert_eq!(acts.read(LifecycleRead::ForkTime).await.unwrap(), LifecycleReadAnswer::ForkTime {
+        lo_micros: 100,
+        hi_micros: 200,
+        policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+    });
     assert_eq!(acts.read(LifecycleRead::ForkBirth { child: db, log_cut: None }).await.unwrap(), LifecycleReadAnswer::ForkBirth(None));
     assert_eq!(
         acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap(),

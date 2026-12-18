@@ -503,10 +503,13 @@ impl Agent {
             let Ok(witnessed) = rtdb_log::KeeperTime::new(&log).witness_scope().await else {
                 continue;
             };
+            let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed) else {
+                continue;
+            };
             if let Err(error) = self
                 .residency
                 .control()
-                .reclaim_expired_receipt_births(witnessed.witnessed_lower(), IDLE_RECLAIM_LIMIT)
+                .reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT)
                 .await
             {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");

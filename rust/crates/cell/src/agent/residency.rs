@@ -629,7 +629,8 @@ impl NodeServing {
         if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))
             .witness_scope()
             .await
-            && let Err(error) = self.control.reclaim_expired_receipt_births(witnessed.witnessed_lower(), 64).await
+            && let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
+            && let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await
         {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }

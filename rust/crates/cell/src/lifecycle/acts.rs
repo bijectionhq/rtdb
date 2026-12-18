@@ -327,8 +327,8 @@ pub trait HeadAuthority: Send + Sync {
 
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
     async fn birth_evidence(&self, _db: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    /// The keepers' witnessed time, checked, as its lower and upper bounds in micros.
-    async fn fork_time(&self) -> Result<(i64, i64)>;
+    /// The keepers' witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
+    async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness>;
     /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's
     /// pending basis first), with that head's writer epoch.
     async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)>;

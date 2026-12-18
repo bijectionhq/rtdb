@@ -937,7 +937,12 @@ impl ActDispatcher for ReadDispatcher {
     }
     async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.0.lock().push((pool.clone(), read));
-        Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 })
+        Ok(LifecycleReadAnswer::ForkTime {
+            lo_micros: 1,
+            hi_micros: 2,
+            policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        })
     }
 }
 
@@ -961,7 +966,12 @@ async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_re
     assert!(dispatcher.0.lock().is_empty(), "a refused read reaches no node");
 
     let answer = desk.read(&caller, request).await.unwrap();
-    assert_eq!(answer, LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 });
+    assert_eq!(answer, LifecycleReadAnswer::ForkTime {
+        lo_micros: 1,
+        hi_micros: 2,
+        policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+    });
     assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
 }
 
@@ -1068,7 +1078,12 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             assert!(matches!(read, LifecycleRead::ForkTime));
             let lo_micros = 10_000 + 20_000 * self.clock_reads.fetch_add(1, Ordering::SeqCst) as i64;
-            Ok(LifecycleReadAnswer::ForkTime { lo_micros, hi_micros: lo_micros + 100 })
+            Ok(LifecycleReadAnswer::ForkTime {
+                lo_micros,
+                hi_micros: lo_micros + 100,
+                policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            })
         }
 
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {

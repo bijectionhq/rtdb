@@ -172,7 +172,8 @@ impl Seats {
     /// passes `expires_at`, only closes its own `attempt`, and parent collection prunes any expired `BirthAttempt`
     /// edge even if a delayed open lands after the due item fired.
     pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<ArmedForkEdge> {
-        let (lo, hi) = self.fork_time().await?;
+        let witness = self.fork_time().await?;
+        let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
         let attempt = uuid::Uuid::new_v4();
@@ -546,7 +547,8 @@ impl Seats {
         let Some(until) = evidence.and_then(|evidence| evidence.retain_until_micros) else {
             return Ok(false);
         };
-        let (lower, upper) = self.fork_time().await?;
+        let witness = self.fork_time().await?;
+        let (lower, upper) = (witness.lo_micros(), witness.hi_micros());
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
         if rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(until), Some(rtdb_value::timestamp::Timestamp(lower))) {
             return Ok(false);
@@ -751,7 +753,7 @@ impl Seats {
         let attempt = uuid::Uuid::new_v4();
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
-        let (_, hi) = self.fork_time().await?;
+        let hi = self.fork_time().await?.hi_micros();
         let bound_ms = rtdb_cell_records::timing::millis(STAGING_BOUND);
         let keeper_deadline = hi.div_euclid(1_000).saturating_add(bound_ms);
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
@@ -788,10 +790,11 @@ impl Seats {
         self.log(child).fork_birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
     }
 
-    /// The keepers' X-7 witnessed true-time interval (`earliest_end_us`, `latest_begin_us`),
-    /// checked against this cell under cluster consistency and the pool's clock bounds:
-    /// fork expiry and cell-level idle reclamation rely on it without needing any held database.
-    pub async fn fork_time(&self) -> Result<(i64, i64)> {
+    /// The keepers' X-7 witnessed true-time interval (`earliest_end_us`, `latest_begin_us`) paired
+    /// with exact `policy_floor` and fleet `effective_bounds`, checked against this cell under
+    /// cluster consistency and the pool's clock bounds: fork expiry and cell-level idle
+    /// reclamation rely on it without needing any held database.
+    pub async fn fork_time(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(uuid::Uuid::nil()))
             .witness_scope()
             .await
@@ -801,6 +804,6 @@ impl Seats {
                     format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
                 )
             })?;
-        Ok((witnessed.witnessed_lower().as_micros(), witnessed.upper().0))
+        rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
     }
 }

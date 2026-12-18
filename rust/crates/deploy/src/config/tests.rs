@@ -523,9 +523,22 @@ fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_i
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let root = sections.assignment_root.expect("the deployment's assignment root");
     assert_eq!(root, AssignmentRoot::try_from(ASSIGNMENT_KEY.to_owned()).unwrap());
+    assert_eq!(sections.clock_bounds, logkeeper_contract::ClockBounds::DEFAULT);
     for refused in ["not-base64!", "AAAA"] {
         assert!(Config::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
     }
+
+    let wide_yaml = local("  control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D}\n")
+        .replace(
+            "keepers: {zones: [euw1-az1], quietMs: 1000}",
+            "keepers: {zones: [euw1-az1], quietMs: 1000, clockBounds: {maxBehindUs: 120000000, maxAheadUs: 120000000, maxRatePpm: 500}}",
+        );
+    let wide_control = Config::decode(&wide_yaml).unwrap();
+    let ProcessSpec { role: Role::Control(wide_sections), .. } = wide_control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    assert_eq!(
+        wide_sections.clock_bounds,
+        logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+    );
 }
 
 #[test]

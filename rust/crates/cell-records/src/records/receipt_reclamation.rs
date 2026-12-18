@@ -15,14 +15,10 @@
 
 use std::collections::BTreeSet;
 
-use logkeeper_contract::ClockBounds;
 use rtdb_store::register::{
     DeleteSendOutcome, DeleteSettlement, Identified, SendOutcome, WriteId, WriteSettlement,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    lapse::WitnessedLower,
-};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::routes::RouteState;
@@ -30,6 +26,7 @@ use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
     LifecycleOutcome, Pool, Register, RegisterKey, Tag, Uuid,
 };
+use crate::timing::{ForkTimeWitness, ReceiptCutoff, TargetClockPolicy, ValidatedClockBounds};
 
 /// Upper bound on pool lifecycle receipt keys listed or deleted in a single reclamation step.
 pub const MAX_RECEIPT_RECLAIM_PAGE: usize = 256;
@@ -76,6 +73,8 @@ struct PoolReceiptSweepRow {
     pass: Option<PoolReceiptSweepPass>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     swept_watermark_millis: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    policy_floor: Option<ValidatedClockBounds>,
 }
 
 /// Verified, tenure-bound snapshot of a pool's durable `ControlFamily::ReceiptSweep` row.
@@ -87,6 +86,7 @@ pub struct PoolReceiptSweepLease {
     sweep_write: WriteId,
     pass: Option<PoolReceiptSweepPass>,
     swept_watermark_millis: Option<i64>,
+    policy_floor: Option<ValidatedClockBounds>,
 }
 
 impl PoolReceiptSweepLease {
@@ -96,6 +96,7 @@ impl PoolReceiptSweepLease {
     pub fn cursor(&self) -> Option<&str> { self.pass.as_ref().map(|pass| pass.cursor.as_str()) }
     pub fn pass(&self) -> Option<&PoolReceiptSweepPass> { self.pass.as_ref() }
     pub const fn swept_watermark_millis(&self) -> Option<i64> { self.swept_watermark_millis }
+    pub const fn policy_floor(&self) -> Option<ValidatedClockBounds> { self.policy_floor }
 
     /// Whether a clean full pass at `watermark_millis` has not yet completed.
     pub fn has_work_at(&self, watermark_millis: i64) -> bool {
@@ -109,6 +110,7 @@ impl PoolReceiptSweepLease {
                 tenure: self.tenure,
                 pass: self.pass.clone(),
                 swept_watermark_millis: self.swept_watermark_millis,
+                policy_floor: self.policy_floor,
             },
             tag: self.sweep_tag.clone(),
             write: self.sweep_write,
@@ -123,6 +125,7 @@ impl PoolReceiptSweepLease {
             sweep_write: identified.write,
             pass: identified.value.pass,
             swept_watermark_millis: identified.value.swept_watermark_millis,
+            policy_floor: identified.value.policy_floor,
         }
     }
 }
@@ -149,8 +152,10 @@ impl PoolBacklogPhase {
     }
 }
 
-/// Durable cell-wide cursor rotating fairly across live, draining, closed, and previously tracked
-/// (including lost) pools without full scans or starvation under > `MAX_RECEIPT_RECLAIM_POOLS_PAGE` backlogs.
+/// Durable cell-wide scheduler cursor rotating fairly across live, draining, closed, and
+/// previously tracked (including lost) pools without full scans or starvation under large backlogs,
+/// plus durable `ForkTime` probe rotation (`probe_after_pool`) separated cleanly from expiry
+/// permission.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoolBacklogCursor {
@@ -163,16 +168,56 @@ pub struct PoolBacklogCursor {
     /// True if an earlier batch in the current multi-batch pool cycle reported remaining work.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cycle_more: bool,
+    /// Exclusive stable pool name of the last failed/uncovered live pool probed for `ForkTime`.
+    /// Persisted separately from expiry permission so a cell with more live pools than the
+    /// per-step probe cap rotates cleanly across repeated Control restarts while performing zero
+    /// writes once a healthy covering source keeps answering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_after_pool: Option<String>,
 }
 
 impl PoolBacklogCursor {
     pub fn initial(authority: Option<Uuid>) -> Self {
-        Self { authority, phase: PoolBacklogPhase::Live, cursor: None, cycle_more: false }
+        Self {
+            authority,
+            phase: PoolBacklogPhase::Live,
+            cursor: None,
+            cycle_more: false,
+            probe_after_pool: None,
+        }
     }
 
     pub fn is_wrapped(&self) -> bool {
         self.phase == PoolBacklogPhase::Live && self.cursor.is_none()
     }
+}
+
+/// Selection-time pool reclamation batch carrying the exact observed [`PoolBacklogCursor`]
+/// identity (`observed`) used to compute `next_cursor`, so [`ControlRecords::advance_pool_backlog_cursor`]
+/// binds its CAS strictly to the selection-time state rather than rereading a newer concurrent write.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolBacklogBatch {
+    pub pools: Vec<Pool>,
+    pub observed: Option<Identified<PoolBacklogCursor>>,
+    pub base_cursor: PoolBacklogCursor,
+    pub next_cursor: PoolBacklogCursor,
+    pub more: bool,
+}
+
+/// Explicit time and policy evidence supplied to [`ControlRecords::reclaim_expired_receipts_owned`].
+///
+/// Advancing a pool's durable `ReceiptWatermark` requires both a validated [`ForkTimeWitness`]
+/// and an explicit admissible [`TargetClockPolicy`]; there is no `None` fallback for clock bounds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WatermarkAdvanceEvidence {
+    /// No live covering witness available; never advance `ReceiptWatermark`, while still allowing
+    /// bounded cleanup behind an already-persisted durable watermark.
+    NoWitness,
+    /// A verified keeper `ForkTime` witness paired with the target pool's admissible clock policy.
+    Witness {
+        witness: ForkTimeWitness,
+        target_policy: TargetClockPolicy,
+    },
 }
 
 /// Result of one bounded pool `ControlFamily::Receipt` reclamation step.
@@ -217,10 +262,21 @@ impl ControlRecords {
         self.active_authority_incarnation(cell).await.is_ok_and(|active| active == expected)
     }
 
+    /// Returns the durably persisted monotone clock policy floor for `pool`'s receipt sweep, if any.
+    pub async fn pool_sweep_policy_floor(
+        &self,
+        cell: &Cell,
+        pool: &Pool,
+    ) -> Result<Option<ValidatedClockBounds>> {
+        let key = Self::pool_receipt_sweep_key(cell, pool)?;
+        Ok(self.pool_receipt_sweeps().read(&key).await?.and_then(|row| row.value.policy_floor))
+    }
+
     /// Selects up to `limit` distinct pools across live, draining, closed, and tracked (including lost)
-    /// pools using the cell's durable [`PoolBacklogCursor`], returning `(pools, next_cursor, backlog_more)`.
+    /// pools using the cell's durable [`PoolBacklogCursor`], returning a [`PoolBacklogBatch`] that
+    /// carries the exact selection-time `observed` register version for CAS binding.
     ///
-    /// Old cursors from a prior `AuthorityCut` incarnation reset cleanly to `(PoolBacklogPhase::Live, None)`.
+    /// Old cursors from a prior `AuthorityCut` incarnation reset cleanly to `PoolBacklogCursor::initial`.
     /// Never performs an unbounded `list_all`; every phase call lists at most `limit` keys with strict
     /// cursor monotonicity verification.
     pub async fn next_reclaim_pools_batch(
@@ -229,10 +285,17 @@ impl ControlRecords {
         live_pools: &[Pool],
         authority: Option<Uuid>,
         limit: usize,
-    ) -> Result<(Vec<Pool>, PoolBacklogCursor, bool)> {
+    ) -> Result<PoolBacklogBatch> {
         let limit = limit.min(MAX_RECEIPT_RECLAIM_POOLS_PAGE);
         if limit == 0 {
-            return Ok((Vec::new(), PoolBacklogCursor::initial(authority), false));
+            let initial = PoolBacklogCursor::initial(authority);
+            return Ok(PoolBacklogBatch {
+                pools: Vec::new(),
+                observed: None,
+                base_cursor: initial.clone(),
+                next_cursor: initial,
+                more: false,
+            });
         }
         if !self.receipt_authority_matches(cell, authority).await {
             return Err(Anomaly::from_code(
@@ -243,10 +306,11 @@ impl ControlRecords {
 
         let backlog_key = Self::pool_backlog_cursor_key(cell)?;
         let stored = self.pool_backlog_cursors().read_identified(&backlog_key).await?;
-        let mut cursor_state = match stored {
-            Some(row) if row.value.authority == authority => row.value,
+        let base_cursor = match &stored {
+            Some(row) if row.value.authority == authority => row.value.clone(),
             _ => PoolBacklogCursor::initial(authority),
         };
+        let mut cursor_state = base_cursor.clone();
         let prev_cycle_more = cursor_state.cycle_more;
 
         let live_sorted: Vec<Pool> = live_pools
@@ -337,39 +401,48 @@ impl ControlRecords {
         let wrapped = cursor_state.is_wrapped();
         cursor_state.cycle_more = if wrapped { false } else { prev_cycle_more };
         let backlog_more = !wrapped || prev_cycle_more;
-        Ok((selected.into_iter().collect(), cursor_state, backlog_more))
+        Ok(PoolBacklogBatch {
+            pools: selected.into_iter().collect(),
+            observed: stored,
+            base_cursor,
+            next_cursor: cursor_state,
+            more: backlog_more,
+        })
     }
 
-    /// Persists `next` as the cell's durable [`PoolBacklogCursor`] when it differs from the stored cursor.
+    /// Persists `next` as the cell's durable [`PoolBacklogCursor`] strictly conditioned on the
+    /// selection-time `observed` register identity (never rereading a newer version).
     ///
-    /// Returns `Ok(true)` if committed or already unchanged, or `Ok(false)` if authority changed or CAS
-    /// contended concurrently.
+    /// Performs zero writes when `next` is identical to `observed` (or equals `initial` when
+    /// `observed.is_none()`). Returns `Ok(true)` if committed or unchanged, or `Ok(false)` if
+    /// authority changed or a concurrent leader already updated the backlog cursor.
     pub async fn advance_pool_backlog_cursor(
         &self,
         cell: &Cell,
+        observed: Option<&Identified<PoolBacklogCursor>>,
         next: &PoolBacklogCursor,
     ) -> Result<bool> {
         if !self.receipt_authority_matches(cell, next.authority).await {
             return Ok(false);
         }
-        let key = Self::pool_backlog_cursor_key(cell)?;
-        let register = self.pool_backlog_cursors();
-        let current = register.read_identified(&key).await?;
-        if let Some(existing) = &current
+        if let Some(existing) = observed
             && existing.value == *next
         {
             return Ok(true);
         }
-        if current.is_none() && *next == PoolBacklogCursor::initial(next.authority) {
+        if observed.is_none() && *next == PoolBacklogCursor::initial(next.authority) {
             return Ok(true);
         }
-        let mut prepared = register.prepare_cas(&key, current.as_ref(), next)?;
+        let key = Self::pool_backlog_cursor_key(cell)?;
+        let register = self.pool_backlog_cursors();
+        let mut prepared = register.prepare_cas(&key, observed, next)?;
         match register.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(true),
             SendOutcome::NotApplied => Ok(false),
             SendOutcome::Unknown => match register.settle(&prepared).await? {
                 WriteSettlement::Applied(_) => Ok(true),
-                WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
+                WriteSettlement::NotApplied(_) => Ok(false),
+                WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
                     Err(Anomaly::from_code(
                         rtdb_store::errors::OUTCOME_UNKNOWN,
                         "Pool reclamation backlog cursor CAS outcome is unknown",
@@ -380,18 +453,19 @@ impl ControlRecords {
     }
 
     /// Claims a fresh monotone sweep tenure `(epoch, owner, authority)` on `ControlFamily::ReceiptSweep`
-    /// for `pool`.
+    /// for `pool`, monotonically joining `required_policy` into the row's durable `policy_floor`.
     ///
     /// Every claim increments `epoch` strictly and installs a fresh `WriteId` so retired owners (even
     /// after UUID reuse) cannot satisfy the successor's tenure. When `authority` changes relative to the
     /// prior tenure, any mid-pass cursor and `swept_watermark_millis` from the old authority are reset
-    /// so old cursors never cross authority changes.
+    /// while `policy_floor` is preserved monotonically.
     pub async fn claim_pool_receipt_sweep(
         &self,
         cell: &Cell,
         pool: &Pool,
         owner: Uuid,
         authority: Option<Uuid>,
+        required_policy: Option<ValidatedClockBounds>,
     ) -> Result<PoolReceiptSweepLease> {
         if !self.receipt_authority_matches(cell, authority).await {
             return Err(Anomaly::from_code(
@@ -428,10 +502,18 @@ impl ControlRecords {
                     current.as_ref().and_then(|row| row.value.swept_watermark_millis),
                 )
             };
+            let current_policy = current.as_ref().and_then(|row| row.value.policy_floor);
+            let next_policy = match (current_policy, required_policy) {
+                (Some(a), Some(b)) => Some(a.join(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
             let next_row = PoolReceiptSweepRow {
                 tenure,
                 pass: next_pass,
                 swept_watermark_millis: next_swept,
+                policy_floor: next_policy,
             };
             let mut prepared = sweeps.prepare_cas(&key, current.as_ref(), &next_row)?;
             match sweeps.send(&mut prepared).await? {
@@ -443,6 +525,7 @@ impl ControlRecords {
                         sweep_write: prepared.write_id(),
                         pass: next_row.pass,
                         swept_watermark_millis: next_row.swept_watermark_millis,
+                        policy_floor: next_row.policy_floor,
                     });
                 }
                 SendOutcome::NotApplied => {
@@ -616,6 +699,8 @@ impl ControlRecords {
 
             // Preserve any unexpired, unfinished, or live-referenced receipt.
             if observed.value.issued_at_millis > watermark.value {
+                had_live_retained = true;
+                retained_live += 1;
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
@@ -759,6 +844,7 @@ impl ControlRecords {
             tenure: lease.tenure,
             pass: next_pass,
             swept_watermark_millis: next_swept_wm,
+            policy_floor: lease.policy_floor,
         };
         let sweeps = self.pool_receipt_sweeps();
         let observed_lease = lease.as_identified();
@@ -802,14 +888,19 @@ impl ControlRecords {
         }
     }
 
-    /// Advances `pool`'s monotone `ReceiptWatermark` (when `witnessed_lo` yields a non-negative
-    /// cutoff under `retry_for`, `max_future_skew_millis`, and optional X-7 `clock_bounds`), claims
-    /// a durable tenure on `ControlFamily::ReceiptSweep`, and drains one bounded page of expired,
-    /// settled, unreferenced `ControlFamily::Receipt` rows.
+    /// Advances `pool`'s monotone `ReceiptWatermark` using the single scope-aware
+    /// [`crate::timing::receipt_watermark_cutoff`] when `advance` supplies a validated
+    /// [`ForkTimeWitness`] covering the pool's effective target policy (`target_policy` joined with
+    /// any durably persisted `PoolReceiptSweepRow.policy_floor`), claims a durable tenure on
+    /// `ControlFamily::ReceiptSweep`, and drains one bounded page of expired, settled, unreferenced
+    /// `ControlFamily::Receipt` rows.
     ///
+    /// Never falls back to an optional `None` clock-bounds cutoff. When `advance` is `NoWitness` or
+    /// its witness policy does not cover the target policy, `ReceiptWatermark` is NOT advanced,
+    /// while bounded cleanup behind any already-persisted durable watermark still progresses.
     /// When `skip_if_idle` is true and the pool has already completed a clean sweep through its
-    /// current `ReceiptWatermark` under matching `authority` (with no mid-pass cursor or live-retained
-    /// rows pending), performs zero register writes and zero listing or deletion work.
+    /// current `ReceiptWatermark` under matching `authority` and covering `policy_floor`, performs
+    /// zero register writes and zero listing or deletion work.
     #[allow(clippy::too_many_arguments)]
     pub async fn reclaim_expired_receipts_owned(
         &self,
@@ -817,8 +908,7 @@ impl ControlRecords {
         pool: &Pool,
         owner: Uuid,
         authority: Option<Uuid>,
-        witnessed_lo: Option<WitnessedLower>,
-        clock_bounds: Option<ClockBounds>,
+        advance: WatermarkAdvanceEvidence,
         retry_for: Duration,
         max_future_skew_millis: i64,
         page_limit: usize,
@@ -837,28 +927,28 @@ impl ControlRecords {
             ));
         }
 
-        if let Some(lo) = witnessed_lo {
-            let safe_lower_millis = lo.as_micros().div_euclid(1_000);
-            let cutoff = match clock_bounds {
-                Some(bounds) => crate::timing::receipt_watermark_cutoff_for_bounds(
-                    safe_lower_millis,
+        let persisted_policy = self.pool_sweep_policy_floor(cell, pool).await?;
+        let required_policy = match advance {
+            WatermarkAdvanceEvidence::NoWitness => persisted_policy,
+            WatermarkAdvanceEvidence::Witness { witness, target_policy } => {
+                let effective_target = match persisted_policy {
+                    Some(persisted) => target_policy.join(persisted),
+                    None => target_policy,
+                };
+                if let ReceiptCutoff::AdvanceTo(cutoff) = crate::timing::receipt_watermark_cutoff(
+                    &witness,
+                    effective_target,
                     retry_for,
                     max_future_skew_millis,
-                    bounds,
-                ),
-                None => crate::timing::receipt_watermark_cutoff(
-                    safe_lower_millis,
-                    retry_for,
-                    max_future_skew_millis,
-                ),
-            };
-            if cutoff >= 0 {
-                if !self.receipt_authority_matches(cell, authority).await {
-                    return Ok(ReceiptReclaimOutcome { fenced: true, more: true, ..Default::default() });
+                ) {
+                    if !self.receipt_authority_matches(cell, authority).await {
+                        return Ok(ReceiptReclaimOutcome { fenced: true, more: true, ..Default::default() });
+                    }
+                    let _ = self.advance_receipt_watermark(pool, cutoff).await?;
                 }
-                let _ = self.advance_receipt_watermark(pool, cutoff).await?;
+                Some(effective_target.bounds())
             }
-        }
+        };
 
         let wm_key = self.receipt_watermark_key(pool)?;
         let Some(watermark) = self.receipt_watermarks().read_identified(&wm_key).await? else {
@@ -867,17 +957,22 @@ impl ControlRecords {
 
         if skip_if_idle {
             let sweep_key = Self::pool_receipt_sweep_key(cell, pool)?;
-            if let Some(existing) = self.pool_receipt_sweeps().read_identified(&sweep_key).await?
-                && existing.value.pass.is_none()
-                && existing.value.tenure.authority == authority
-                && existing.value.swept_watermark_millis.is_some_and(|done| done >= watermark.value)
-            {
-                return Ok(ReceiptReclaimOutcome::default());
+            if let Some(existing) = self.pool_receipt_sweeps().read_identified(&sweep_key).await? {
+                let policy_widened = required_policy.is_some_and(|req| {
+                    existing.value.policy_floor.is_none_or(|cur| !cur.covers(req))
+                });
+                if !policy_widened
+                    && existing.value.pass.is_none()
+                    && existing.value.tenure.authority == authority
+                    && existing.value.swept_watermark_millis.is_some_and(|done| done >= watermark.value)
+                {
+                    return Ok(ReceiptReclaimOutcome::default());
+                }
             }
         }
 
         let lease = self
-            .claim_pool_receipt_sweep(cell, pool, owner, authority)
+            .claim_pool_receipt_sweep(cell, pool, owner, authority, required_policy)
             .await?;
         if skip_if_idle && !lease.has_work_at(watermark.value) {
             return Ok(ReceiptReclaimOutcome::default());
@@ -895,6 +990,7 @@ fn is_per_row_decode_error(error: &Anomaly) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use logkeeper_contract::ClockBounds;
     use rtdb_store::register::{Db, RegisterStore};
     use uuid::Uuid;
 
@@ -904,8 +1000,16 @@ mod tests {
 
     use super::*;
 
-    fn lo_millis(ms: i64) -> WitnessedLower {
-        WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(ms * 1_000))
+    fn witness_micros(lo_micros: i64, policy: ValidatedClockBounds, effective: ValidatedClockBounds) -> ForkTimeWitness {
+        ForkTimeWitness::from_validated(lo_micros, lo_micros.saturating_add(1_000), policy, effective).unwrap()
+    }
+
+    fn evidence_default_ms(lo_ms: i64) -> WatermarkAdvanceEvidence {
+        let b = ValidatedClockBounds::DEFAULT;
+        WatermarkAdvanceEvidence::Witness {
+            witness: witness_micros(lo_ms * 1_000, b, b),
+            target_policy: TargetClockPolicy::PoolPolicy(b),
+        }
     }
 
     fn settled_receipt(issued_at_millis: i64, db: Db, pool: &Pool) -> ReceiptRecord {
@@ -966,7 +1070,18 @@ mod tests {
 
         // No trusted quorum and no prior watermark deletes nothing.
         let no_floor = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(1), None, None, None, RETRY_FOR, 60_000, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(1),
+                None,
+                WatermarkAdvanceEvidence::NoWitness,
+                RETRY_FOR,
+                60_000,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(no_floor.deleted, 0);
@@ -981,8 +1096,7 @@ mod tests {
                 &pool,
                 Uuid::from_u128(1),
                 None,
-                Some(lo_millis(safe_lower_ms)),
-                None,
+                evidence_default_ms(safe_lower_ms),
                 RETRY_FOR,
                 skew_ms,
                 64,
@@ -1030,7 +1144,7 @@ mod tests {
         records.advance_receipt_watermark(&pool, 5_000).await.unwrap();
 
         // Simulate Control restarting with a fresh handle and brand-new instance UUID after EVERY bounded step,
-        // with no live pools supplying a new keeper witness (witnessed_lo = None).
+        // with no live pools supplying a new keeper witness (NoWitness).
         let mut total_deleted = 0usize;
         let mut steps = 0usize;
         loop {
@@ -1043,8 +1157,7 @@ mod tests {
                     &pool,
                     Uuid::from_u128(1_000 + steps as u128),
                     None,
-                    None,
-                    None,
+                    WatermarkAdvanceEvidence::NoWitness,
                     RETRY_FOR,
                     60_000,
                     3,
@@ -1089,11 +1202,11 @@ mod tests {
         // Owner o1 claims epoch 1 under auth_1 while ReceiptWatermark stays completely unchanged.
         let o1 = Uuid::from_u128(1);
         let o2 = Uuid::from_u128(2);
-        let stale_o1 = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_1)).await.unwrap();
+        let stale_o1 = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_1), None).await.unwrap();
         assert_eq!(stale_o1.tenure(), ReceiptSweepTenure { epoch: 1, owner: o1, authority: Some(auth_1) });
 
         // Replacement owner o2 takes over epoch 2 WITHOUT touching ReceiptWatermark.
-        let o2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1)).await.unwrap();
+        let o2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1), None).await.unwrap();
         assert_eq!(o2_lease.tenure(), ReceiptSweepTenure { epoch: 2, owner: o2, authority: Some(auth_1) });
 
         // Stalled o1 wakes up: fenced immediately by ReceiptSweep tenure with 0 deletes (even though watermark never moved!).
@@ -1109,7 +1222,7 @@ mod tests {
         assert!(page1.next_cursor.is_some());
 
         // Capture a fresh auth_1 lease holding that mid-pass cursor, then rotate AuthorityCut auth_1 -> auth_2.
-        let auth1_cursor_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1)).await.unwrap();
+        let auth1_cursor_lease = records.claim_pool_receipt_sweep(&cell, &pool, o2, Some(auth_1), None).await.unwrap();
         assert!(auth1_cursor_lease.cursor().is_some());
         let auth_2 = Uuid::from_u128(2002);
         records.rotate_authority_incarnation_for_test(&cell, auth_2).await.unwrap();
@@ -1120,7 +1233,7 @@ mod tests {
         assert_eq!(fenced_auth.deleted, 0);
 
         // Claiming under auth_2 resets old cursor cleanly and finishes remaining receipts.
-        let auth2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_2)).await.unwrap();
+        let auth2_lease = records.claim_pool_receipt_sweep(&cell, &pool, o1, Some(auth_2), None).await.unwrap();
         assert_eq!(auth2_lease.tenure().authority, Some(auth_2));
         assert_eq!(auth2_lease.cursor(), None, "old pool cursor must not cross authority change");
         let done = records.sweep_expired_receipts_page(&cell, &auth2_lease, 64, 64).await.unwrap();
@@ -1151,7 +1264,7 @@ mod tests {
         }
         let lost_pool = Pool::new("lost-99");
         records.advance_receipt_watermark(&lost_pool, 5_000).await.unwrap();
-        let _ = records.claim_pool_receipt_sweep(&cell, &lost_pool, Uuid::from_u128(1), None).await.unwrap();
+        let _ = records.claim_pool_receipt_sweep(&cell, &lost_pool, Uuid::from_u128(1), None, None).await.unwrap();
         expected_pools.insert(lost_pool);
 
         // Rotate with bounded batch size 3 across fresh ControlRecords handles (restarting after every step).
@@ -1161,14 +1274,14 @@ mod tests {
             steps += 1;
             assert!(steps <= 12, "durable pool backlog cursor must visit every pool in bounded steps");
             let restarted = ControlRecords::on(store.clone());
-            let (batch, next_cursor, backlog_more) = restarted
+            let batch = restarted
                 .next_reclaim_pools_batch(&cell, &[], None, 3)
                 .await
                 .unwrap();
-            assert!(batch.len() <= 3, "work per step must remain strictly bounded");
-            visited.extend(batch);
-            assert!(restarted.advance_pool_backlog_cursor(&cell, &next_cursor).await.unwrap());
-            if !backlog_more {
+            assert!(batch.pools.len() <= 3, "work per step must remain strictly bounded");
+            visited.extend(batch.pools);
+            assert!(restarted.advance_pool_backlog_cursor(&cell, batch.observed.as_ref(), &batch.next_cursor).await.unwrap());
+            if !batch.more {
                 break;
             }
         }
@@ -1186,7 +1299,18 @@ mod tests {
         let k_zero = ReceiptKey { issued_at_millis: 0, principal: "p".into(), key: "zero".into() };
         records.begin_receipt(&pool, &k_zero, &settled_receipt(0, Db(Uuid::from_u128(1)), &pool)).await.unwrap().unwrap();
         let too_early = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(1), None, Some(lo_millis(1_000)), None, RETRY_FOR, skew_ms, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(1),
+                None,
+                evidence_default_ms(1_000),
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(too_early.deleted, 0);
@@ -1208,22 +1332,50 @@ mod tests {
         records.begin_receipt(&pool, &k_fork_above, &fork_above).await.unwrap().unwrap();
 
         let exact_micros = (5_000 + millis(RETRY_FOR) + skew_ms) * 1_000 + 999;
-        let lo_exact = WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(exact_micros));
-        // Wide ClockBounds (120 s ahead > 60 s skew) via receipt_watermark_cutoff_for_bounds reserves the wider bound!
-        let wide_bounds = ClockBounds {
-            max_behind_us: 120_000_000,
-            max_ahead_us: 120_000_000,
-            max_rate_ppm: 500,
-        };
+        let wide_bounds = ValidatedClockBounds::new(
+            ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+        )
+        .unwrap();
+        let wide_witness = witness_micros(exact_micros, wide_bounds, wide_bounds);
+        // Wide ClockBounds (120 s > 60 s skew) reserves the wider bound => cutoff -55_000 ms < 0 (no advance).
         let wide_out = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(1), None, Some(lo_exact), Some(wide_bounds), RETRY_FOR, skew_ms, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(1),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: wide_witness,
+                    target_policy: TargetClockPolicy::PoolPolicy(wide_bounds),
+                },
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(wide_out.deleted, 0, "wide ClockBounds (120s) reserves 60s more than skew_ms, yielding cutoff < 0");
 
-        // Under DEFAULT bounds (1.5 s <= 60 s skew), cutoff is exact 5_000 ms: k_zero, k_at, k_fork_at delete; k_above & k_fork_above stay.
+        // Under DEFAULT target policy (1.5 s <= 60 s skew), the wide 120 s witness covers the narrow target
+        // WITHOUT double-widening, yielding exact 5_000 ms: k_zero, k_at, k_fork_at delete; k_above & k_fork_above stay.
         let exact_out = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(1), None, Some(lo_exact), Some(ClockBounds::DEFAULT), RETRY_FOR, skew_ms, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(1),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: wide_witness,
+                    target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT),
+                },
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(exact_out.deleted, 3);
@@ -1297,7 +1449,18 @@ mod tests {
 
         // Pass 1 hits Conflict on k1: must still delete k2 & k3 and keep more=true so k1 retries.
         let p1 = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(9), None, None, None, RETRY_FOR, 60_000, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(9),
+                None,
+                WatermarkAdvanceEvidence::NoWitness,
+                RETRY_FOR,
+                60_000,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(p1.deleted, 2);
@@ -1310,12 +1473,159 @@ mod tests {
         // Clear fault: Pass 2 deletes k1 and settles cleanly.
         *target.lock().unwrap() = None;
         let p2 = records
-            .reclaim_expired_receipts_owned(&cell, &pool, Uuid::from_u128(9), None, None, None, RETRY_FOR, 60_000, 64, 64, true)
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &pool,
+                Uuid::from_u128(9),
+                None,
+                WatermarkAdvanceEvidence::NoWitness,
+                RETRY_FOR,
+                60_000,
+                64,
+                64,
+                true,
+            )
             .await
             .unwrap();
         assert_eq!(p2.deleted, 1);
         assert_eq!(p2.deferred, 0);
         assert!(!p2.more);
         assert!(records.receipts().read(&k1_reg).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn overlapping_leader_backlog_cas_rejects_stale_batch_without_overwriting_newer_cursor() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store);
+        let cell = Cell::new("c1");
+        let pools: Vec<Pool> = ["a", "b", "c", "d", "e"].into_iter().map(Pool::new).collect();
+
+        // Both Leader 1 and Leader 2 observe the initial cursor (None) and select [a, b].
+        let leader1_batch = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        let leader2_batch = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        assert_eq!(leader1_batch.observed, None);
+        assert_eq!(leader2_batch.observed, None);
+
+        // Leader 2 advances cursor to v1 (after "b"), then runs a second batch to v2 (after "d").
+        assert!(records.advance_pool_backlog_cursor(&cell, leader2_batch.observed.as_ref(), &leader2_batch.next_cursor).await.unwrap());
+        let leader2_step2 = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        assert_eq!(leader2_step2.pools, vec![Pool::new("c"), Pool::new("d")]);
+        assert!(records.advance_pool_backlog_cursor(&cell, leader2_step2.observed.as_ref(), &leader2_step2.next_cursor).await.unwrap());
+
+        // Stalled Leader 1 now tries to commit its stale batch (observed = None): MUST return false
+        // and leave Leader 2's v2 cursor intact (never rereading v2 as CAS predecessor!).
+        assert!(!records.advance_pool_backlog_cursor(&cell, leader1_batch.observed.as_ref(), &leader1_batch.next_cursor).await.unwrap());
+        let after = records.next_reclaim_pools_batch(&cell, &pools, None, 2).await.unwrap();
+        assert_eq!(after.pools, vec![Pool::new("e")], "stale leader must not clobber newer backlog cursor");
+    }
+
+    #[tokio::test]
+    async fn stronger_policy_mid_pass_and_lost_pool_persisted_policy_block_narrow_witness_advances() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c1");
+        let lost_pool = Pool::new("lost-wide");
+        let skew_ms = 60_000;
+        let default_b = ValidatedClockBounds::DEFAULT;
+        let wide_b = ValidatedClockBounds::new(ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap();
+
+        let k_old = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "old".into() };
+        let k_mid = ReceiptKey { issued_at_millis: 10_000, principal: "p".into(), key: "mid".into() };
+        records.begin_receipt(&lost_pool, &k_old, &settled_receipt(1_000, Db(Uuid::from_u128(1)), &lost_pool)).await.unwrap().unwrap();
+        records.begin_receipt(&lost_pool, &k_mid, &settled_receipt(10_000, Db(Uuid::from_u128(2)), &lost_pool)).await.unwrap().unwrap();
+
+        // Step 1: initial sweep under 1.5 s policy advances watermark to 5_000 and leaves mid-pass state.
+        let l1_ms = 5_000 + millis(RETRY_FOR) + skew_ms;
+        let step1 = records
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &lost_pool,
+                Uuid::from_u128(1),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: witness_micros(l1_ms * 1_000, default_b, default_b),
+                    target_policy: TargetClockPolicy::PoolPolicy(default_b),
+                },
+                RETRY_FOR,
+                skew_ms,
+                1,
+                1,
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(step1.deleted, 1);
+        assert_eq!(records.receipt_watermarks().read(&records.receipt_watermark_key(&lost_pool).unwrap()).await.unwrap().unwrap().value, 5_000);
+
+        // Step 2: stronger 120 s policy arrives mid-pass while only a narrow 1.5 s witness at a later time is present.
+        // Watermark MUST NOT advance past 5_000, while the stronger 120 s policy persists on the pool sweep row.
+        let l2_ms = 20_000 + millis(RETRY_FOR) + 120_000;
+        let _step2 = records
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &lost_pool,
+                Uuid::from_u128(1),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: witness_micros(l2_ms * 1_000, default_b, default_b),
+                    target_policy: TargetClockPolicy::PoolPolicy(wide_b),
+                },
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(records.receipt_watermarks().read(&records.receipt_watermark_key(&lost_pool).unwrap()).await.unwrap().unwrap().value, 5_000);
+        assert_eq!(records.pool_sweep_policy_floor(&cell, &lost_pool).await.unwrap(), Some(wide_b));
+
+        // Step 3: after Control restarts (forgetting in-memory pool config for lost_pool), even passing
+        // default 1.5 s target_policy still enforces the durably persisted 120 s policy_floor!
+        let restarted = ControlRecords::on(store);
+        let blocked = restarted
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &lost_pool,
+                Uuid::from_u128(2),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: witness_micros(l2_ms * 1_000, default_b, wide_b),
+                    target_policy: TargetClockPolicy::PoolPolicy(default_b),
+                },
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked.deleted, 0);
+        assert_eq!(restarted.receipt_watermarks().read(&restarted.receipt_watermark_key(&lost_pool).unwrap()).await.unwrap().unwrap().value, 5_000);
+
+        // Step 4: a covering 120 s witness advances watermark to 20_000 and reclaims k_mid.
+        let covered = restarted
+            .reclaim_expired_receipts_owned(
+                &cell,
+                &lost_pool,
+                Uuid::from_u128(2),
+                None,
+                WatermarkAdvanceEvidence::Witness {
+                    witness: witness_micros(l2_ms * 1_000, wide_b, wide_b),
+                    target_policy: TargetClockPolicy::PoolPolicy(default_b),
+                },
+                RETRY_FOR,
+                skew_ms,
+                64,
+                64,
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(covered.deleted, 1);
+        assert_eq!(restarted.receipt_watermarks().read(&restarted.receipt_watermark_key(&lost_pool).unwrap()).await.unwrap().unwrap().value, 20_000);
+        assert!(restarted.receipts().read(&restarted.receipt_key(&lost_pool, &k_mid).unwrap()).await.unwrap().is_none());
     }
 }

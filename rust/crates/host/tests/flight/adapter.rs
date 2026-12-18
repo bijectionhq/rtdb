@@ -1365,7 +1365,12 @@ mod pool_desk {
 
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
-                LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
+                LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime {
+                    lo_micros: 1_000,
+                    hi_micros: 2_000,
+                    policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                    effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                }),
                 other => panic!("unexpected read: {other:?}"),
             }
         }
@@ -1752,7 +1757,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap();
     assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
-    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT);
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "[::1]:1".into(), client: None, serves_cache: false,
         cache: None, schemas: Default::default(), draining: false,

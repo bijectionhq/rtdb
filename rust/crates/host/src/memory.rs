@@ -111,6 +111,7 @@ impl MemoryMedia {
                 home_account: None,
                 assignment_root: None,
                 genesis_databases: Vec::new(),
+                clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         }

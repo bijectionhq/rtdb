@@ -150,7 +150,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
         role: Role::Control(ControlSections {
             peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
-            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            genesis_databases: Vec::new(), clock_bounds: logkeeper_contract::ClockBounds::DEFAULT, legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (control, driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
@@ -225,6 +225,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 tenant_grants: None,
                 explicit_ceilings: Default::default(),
             }],
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -327,6 +328,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -836,6 +838,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -868,6 +871,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -892,6 +896,7 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -1025,7 +1030,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
         probe: None,
         role: Role::Control(ControlSections {
             peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
-            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            genesis_databases: Vec::new(), clock_bounds: logkeeper_contract::ClockBounds::DEFAULT, legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
@@ -1072,6 +1077,7 @@ async fn control_operator_records_cell_accounts_over_operator_v1() {
             home_account: Some(AccountId::parse("111122223333").unwrap()),
             assignment_root: None,
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -1149,6 +1155,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
                 home_account: None,
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
                 genesis_databases: Vec::new(),
+                clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         };
@@ -1207,6 +1214,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 ])).unwrap()),
                 explicit_ceilings: Default::default(),
             }],
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -1406,6 +1414,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };

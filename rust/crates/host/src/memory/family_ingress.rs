@@ -107,6 +107,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let control = ProcessSpec { probe: None, role: Role::Control(ControlSections {
         peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
         assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())), genesis_databases: Vec::new(),
+        clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
         legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
     }) };
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
