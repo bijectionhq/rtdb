@@ -216,10 +216,21 @@ struct UnitKeys<'a> {
     keyring: UnitKeyring<'a>,
     object: &'a ObjectKey,
     seal: UnitSeal,
+    /// Cached page-0 key derived during salt generation and reused by page-0 chunk sealing.
+    page0: std::cell::OnceCell<rtdb_keys::keyrings::PageKey>,
 }
 
 impl UnitKeys<'_> {
     fn page_key(&self, ring: &Keyring, page: u32) -> Result<rtdb_keys::keyrings::PageKey> {
+        if page == 0 {
+            if let Some(cached) = self.page0.get() {
+                return Ok(cached.clone());
+            }
+            let key = ring.page_key(Leaf { object: u32::from(self.seal.object), page: 0 })
+                .map_err(|error| key_error(self.object, error))?;
+            let _ = self.page0.set(key.clone());
+            return Ok(key);
+        }
         ring.page_key(Leaf { object: u32::from(self.seal.object), page })
             .map_err(|error| key_error(self.object, error))
     }
@@ -276,7 +287,7 @@ fn seal_to(
     let Some(initial) = keyring.current() else { return Ok(Err(LeaseStopped)) };
     check_layout(object, layout)?;
     let io = |error| Error::io("unit", error);
-    let keys = UnitKeys { keyring: UnitKeyring::Write(keyring), object, seal };
+    let keys = UnitKeys { keyring: UnitKeyring::Write(keyring), object, seal, page0: std::cell::OnceCell::new() };
     let salt = match source.plaintext_digest().map_err(io)? {
         Some(digest) => SaltMode::Derived(keys.derived_salt(initial, layout, &digest)?),
         None => SaltMode::Random(&SystemEffects),
@@ -375,7 +386,7 @@ pub fn open(keyring: &Keyring, object: &ObjectKey, sealed: &[u8]) -> Result<Byte
 }
 
 pub(crate) fn open_with_header(keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
-    let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal };
+    let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
     let chunks = sealed.get(LOCATOR_BYTES + header.frame.header_bytes()..)
         .ok_or_else(|| corrupt(object, "The framed ciphertext is truncated"))?;
     Frames::open_body(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, chunks)
@@ -388,7 +399,7 @@ impl UnitHeader {
     pub(crate) fn open_chunks(
         &self, keyring: &Keyring, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
     ) -> Result<Vec<u8>> {
-        let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal };
+        let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal, page0: std::cell::OnceCell::new() };
         Frames::open_chunks(&keys, &binding(object, &encode_locator(self.seal)), &self.frame, chunks, sealed)
             .map_err(|error| open_error(object, error))
     }
@@ -398,7 +409,7 @@ impl UnitHeader {
 pub fn open_range(
     keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],
 ) -> Result<Bytes> {
-    let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal };
+    let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
     Frames::open_range(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, range.clone(), sealed)
         .map_err(|error| match error {
             FrameError::Envelope(error) if error.code == rtdb_seal::errors::INVALID_RANGE => header.invalid_range(object, &range),
@@ -487,7 +498,7 @@ mod tests {
         let layout = columnar(1);
         let sealed = seal(&BareKeyring(&keys), SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
-        let keys = UnitKeys { keyring: UnitKeyring::Read(&keys), object: &name, seal: SEAL };
+        let keys = UnitKeys { keyring: UnitKeyring::Read(&keys), object: &name, seal: SEAL, page0: std::cell::OnceCell::new() };
         let salt = header.frame.salt();
         let column0 = keys.chunk_key(1, ChunkOf::Column(0), salt).unwrap().unwrap();
         let column1 = keys.chunk_key(1, ChunkOf::Column(1), salt).unwrap().unwrap();

@@ -219,6 +219,9 @@ impl UnitKeyrings {
 
     pub async fn range_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
         let slot = self.leases.slot(seal.ring());
+        if let Some((held, until)) = slot.live() {
+            return Ok(held.open(&self.clock, until));
+        }
         let _guard = slot.lock().await;
         if let Some((held, until)) = slot.live() {
             return Ok(held.open(&self.clock, until));
@@ -658,31 +661,40 @@ impl PublicationKeys {
     /// Every object after the first leases the keyring as a read does, so a keyring retired or a lineage destroyed
     /// while the publication runs refuses the next object it would seal, within [`L_KEY`].
     pub async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
-        let mut objects = self.objects.lock().await;
-        let name = object.as_str();
-        let ordinal = match objects.ordinals.get(name) {
-            Some(ordinal) => *ordinal,
-            None => u16::try_from(objects.ordinals.len())
-                .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?,
-        };
-        let (keyring, until) = if objects.created {
-            self.keyrings.lease(object, self.seal(ordinal)).await?
-        } else {
-            let until = self.keyrings.now() + L_KEY;
-            let failed = |error| key_error(object, error);
-            self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
-            let keyring = Keyring::new().map_err(failed)?;
-            let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
-            objects.created = true;
-            if self.keyrings.now() >= until {
-                let assigned = self.keyrings.fresh_assignment(object, self.seal(ordinal)).await?;
-                (assigned.keyring, assigned.until)
+        let (ordinal, created) = {
+            let mut objects = self.objects.lock().await;
+            let name = object.as_str();
+            let ordinal = match objects.ordinals.get(name) {
+                Some(ordinal) => *ordinal,
+                None => {
+                    let next = u16::try_from(objects.ordinals.len())
+                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?;
+                    objects.ordinals.insert(name.to_owned(), next);
+                    next
+                }
+            };
+            if objects.created {
+                (ordinal, true)
             } else {
-                (Arc::new(held), until)
+                let until = self.keyrings.now() + L_KEY;
+                let failed = |error| key_error(object, error);
+                self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
+                let keyring = Keyring::new().map_err(failed)?;
+                let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
+                objects.created = true;
+                let (keyring, until) = if self.keyrings.now() >= until {
+                    let assigned = self.keyrings.fresh_assignment(object, self.seal(ordinal)).await?;
+                    (assigned.keyring, assigned.until)
+                } else {
+                    (Arc::new(held), until)
+                };
+                return Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) });
             }
         };
-        objects.ordinals.insert(name.to_owned(), ordinal);
-        Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })
+        debug_assert!(created);
+        let seal = self.seal(ordinal);
+        let (keyring, until) = self.keyrings.lease(object, seal).await?;
+        Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
     }
 
     /// `assigned` as it may seal `object` now: itself while its lease holds, else the keyring read afresh from the key

@@ -63,8 +63,8 @@ fn encode(keyring: &Keyring) -> Vec<u8> {
     let mut out = Vec::new();
     out.put_u8(OBJECT_BITS);
     out.put_u8(PAGE_BITS);
-    out.put_u32(u32::try_from(keyring.cover.0.len()).expect("a cover is bounded by its punctures"));
-    for node in &keyring.cover.0 {
+    out.put_u32(u32::try_from(keyring.cover.nodes.len()).expect("a cover is bounded by its punctures"));
+    for node in &keyring.cover.nodes {
         out.put_u8(node.at.depth);
         out.put_u64(node.at.prefix);
         out.put_slice(node.seed.as_bytes());
@@ -186,7 +186,7 @@ fn decode(mut bytes: &[u8]) -> Result<Keyring> {
         return Err(Error::Corrupt("trailing bytes after a keyring".into()));
     }
     Ok(Keyring {
-        cover: Cover(nodes),
+        cover: Cover::from_nodes(nodes),
         punctures,
         successors,
         names,
