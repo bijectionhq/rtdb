@@ -256,6 +256,8 @@ theorem interrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
   have branch := (NativePublication.interruptions row digest).2.2.2.1 .unknownLanded (by simp)
   exact ⟨rfl,rfl,rfl,branch.2⟩
 
+/-- Consistency of a jointly issued object and register. This does not
+    identify the writer image. The served history uses only frozen. -/
 theorem promoted (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
     Checked (issue row v) (objectAt row v) (topOf v) := by
   have check : (objectAt row v).stored.Checked (policy (NativeHistory.root row).chain) :=
@@ -516,46 +518,65 @@ theorem local_resolution (row : Nat → R) (decode : R → Option (Retained.Tx A
 
 section Example
 
-open Multi.Record.ExampleA (req issued)
+open Multi.Record.ExampleA (req issued effect)
+open NativeHistory (atLsn)
 
-private def sample (p : Nat) := (NativeHistory.atLsn p, p)
+def keyed (r : Option Frame) : Option (Retained.Tx Nat) := do
+  let f ← r
+  match NativeHistory.Interpretation.item f with
+  | .tx t _ => some t
+  | .control .. => none
 
-private def keyed : Option Frame × Nat → Option (Retained.Tx Nat)
-  | (some ⟨1,2,42,.authorization,40,0,41,100,3⟩, 2) => some (issued 2 42 100 90)
-  | (some ⟨1,3,43,.sibling,42,100,42,120,3⟩, 3) => some (issued 3 43 120 90)
-  | (some ⟨2,12,52,.terminal,43,120,51,200,13⟩, 12) => some (issued 12 52 200 190)
-  | (some ⟨2,13,53,.sibling,52,200,52,220,13⟩, 13) => some (issued 13 53 220 190)
-  | _ => none
-
-private theorem valid_example : Valid sample keyed :=
+private theorem valid_example : Valid atLsn keyed :=
   ⟨issued 2 42 100 90, issued 3 43 120 90, issued 12 52 200 190, issued 13 53 220 190,
     rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨42,rfl⟩,⟨52,rfl⟩⟩
 
+/-- On the frame projection every replay header is obtained from the
+    surviving records. The two retained payloads project the original
+    operations. Point authentication remains a separate read. -/
+theorem projected :
+    let s := issue atLsn (frozen atLsn keyed)
+    let prefixItems := NativeHistory.Interpretation.items.take 13
+    Record.Valid NativeHistory.Interpretation.producer (Retained.project [])
+      NativeHistory.Interpretation.items ∧
+    s.records.mapM id = some s.frames ∧
+    (recover atLsn keyed).map View.rows =
+      some (directory (Retained.project (prefixItems.map Record.Item.events).flatten)) ∧
+    (recover atLsn keyed).map (fun v =>
+      let writes := v.material.filterMap fun entry => entry.2.map NativeHistory.Interpretation.item
+      (Record.writesAt (req 2).slot writes, Record.writesAt (req 12).slot writes)) =
+        some ([effect 10, effect 20], [effect 11]) := by
+  refine ⟨NativeHistory.Interpretation.valid, ?_, ?_, ?_⟩
+  · change (RetirementA.suffix atLsn).mapM id = _
+    rw [RetirementA.suffix_eq] <;> rfl
+  · rw [recovered atLsn keyed valid_example] <;> rfl
+  · rw [recovered atLsn keyed valid_example] <;> rfl
+
 theorem retries :
     let read := fun q available caughtUp =>
-      (recover sample keyed).map fun v => v.rows.observe q 3600 available caughtUp
+      (recover atLsn keyed).map fun v => v.rows.observe q 3600 available caughtUp
     read (.retry (req 2)) true true = some (.original 42 (.applied 42)) ∧
     read (.retry (req 12)) true true = some (.original 52 (.applied 52)) ∧
     read (.retry { req 2 with canonical := [9] }) true true = some .conflict ∧
     read (.retry (req 2)) false true = some .unavailable ∧
     read (.retry (req 12)) true false = some .behind ∧
-    (recover sample keyed).map (fun v =>
+    (recover atLsn keyed).map (fun v =>
       (v.rows.step (.restore 43 53)).observe (.retry (req 12)) 3600 true true) =
         some (.unverifiable 52) := by
   dsimp only
-  rw [recovered sample keyed valid_example]
+  rw [recovered atLsn keyed valid_example]
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem debt_controls :
     let debt : Closure := ⟨2,17,100,150,5,[Vector.replicate 32 7]⟩
-    let s := issue sample { frozen sample keyed with owed := [debt] }
+    let s := issue atLsn { frozen atLsn keyed with owed := [debt] }
     let read := fun (mark : Option Nat) (member version : Nat) =>
       (resume keyed ⟨fun _ => mark, [⟨member,version,[(2,17)]⟩]⟩ s).map View.owed
     read none 1 52 = some [debt] ∧ read (some 51) 1 52 = some [debt] ∧
     read (some 53) 2 52 = some [debt] ∧ read (some 54) 1 54 = some [debt] ∧
     read (some 53) 1 53 = some [] := by
   dsimp only
-  simp only [resumed sample keyed valid_example, Option.map_some]
+  simp only [resumed atLsn keyed valid_example, Option.map_some]
   exact ⟨rfl,rfl,rfl,rfl,rfl⟩
 
 end Example
@@ -567,5 +588,6 @@ end
 #print axioms local_resolution
 #print axioms points
 #print axioms joint
+#print axioms projected
 
 end RTDB.System.Multi.Restart
