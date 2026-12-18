@@ -1030,3 +1030,33 @@ theorem interrupted_window (s : Navigation) (fourth : Nat) :
   simp [reserve]
 
 end RTDB.Cell.ReceiptRace.Clock
+
+namespace RTDB.Cell.ReceiptRace.Clock
+
+/-- Completed windows since the last interruption with no covering hit on the chosen target.
+Distance counts names ahead of a stable source covering every batch.
+A hit on another batch pins a predecessor at most three steps closer.
+A miss with fewer than four predecessors would have reached the stable source. -/
+inductive Waiting : Nat → Nat → Nat → Prop where
+  | start (d : Nat) : Waiting d d 0
+  | miss {initial d visits : Nat} (prior : Waiting initial d visits)
+      (outside : 4 ≤ d) (selected : Bool) :
+      Waiting initial (d - 4) (visits + if selected then 1 else 0)
+  | otherHit {initial d visits : Nat} (prior : Waiting initial d visits)
+      (index : Nat) (within : index < 4) (beforeOrAt : index ≤ d) :
+      Waiting initial (d - index) visits
+
+theorem missed_visits {initial d visits : Nat} (trace : Waiting initial d visits) :
+    4 * visits + d ≤ initial := by
+  induction trace with
+  | start => omega
+  | miss prior outside selected ih => cases selected <;> simp <;> omega
+  | otherHit => omega
+
+theorem recurrent_batch {initial d visits : Nat} (trace : Waiting initial d visits) :
+    visits < windows initial := by
+  have bound := missed_visits trace
+  unfold windows
+  omega
+
+end RTDB.Cell.ReceiptRace.Clock

@@ -469,3 +469,7 @@ RTDB.Read.Fresh.WireClock.unique_route and timed_reply_is_offline separate adapt
 online_origin assumes process-local timer lifetime and Logkeeper src/log/clock.rs challenge binding.
 strengthen_input models the per-answer lower input of law/src/clock.rs, leaving the quorum and signed cluster checks to Logkeeper.
 The shell bindings are authz-receipt-birth.json and exact-before-fence.json.
+
+Read.Fresh.WireClock.applyRetryFloor projects Core.FoldMetaLaws.State.witnessLower into Core.Resolve.Retained.step.
+silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt observation at equality.
+Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.

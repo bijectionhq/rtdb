@@ -1,3 +1,5 @@
+import RTDB.Core.FoldMetaLaws
+import RTDB.Core.Resolve
 import RTDB.Recovery.Readiness
 import RTDB.Read.Ack
 
@@ -240,5 +242,30 @@ theorem strengthen_input (atUs : Int) (signed old requested : Bounds) :
 example : duration ⟨1, 3, 5, 0⟩ (.measured 1 3 6 1000) = none := by decide
 example : duration ⟨1, 3, 5, 0⟩ (.measured 1 2 5 1000) = none := by decide
 example : duration ⟨1, 3, 5, 0⟩ (.measured 2 3 5 1000) = none := by decide
+
+end RTDB.Read.Fresh.WireClock
+
+namespace RTDB.Read.Fresh.WireClock
+
+open RTDB.Core.Resolve.Retained
+
+/-- DbHead.effective_retry_floor consumes the folded value directly.
+The Control watermark is in milliseconds and never enters this transition. -/
+def applyRetryFloor {A : Type} (head : RTDB.Core.FoldMetaLaws.State) (s : State A) : State A :=
+  match head.witnessLower with
+  | none => s
+  | some t => step s (.floor t)
+
+theorem silent_fold {A : Type} (head : RTDB.Core.FoldMetaLaws.State) (s : State A)
+    (silent : head.witnessLower = none) : applyRetryFloor head s = s := by
+  simp [applyRetryFloor, silent]
+
+theorem folded_equality {A : Type} (head : RTDB.Core.FoldMetaLaws.State) (s : State A)
+    (q : Query) (t : Int) (d : Nat) (available : Bool)
+    (folded : head.witnessLower = some t) (horizon : q.slot.horizon = some t)
+    (monotone : s.floor.getD t ≤ t) :
+    observe (applyRetryFloor head s) q d available true = .expired := by
+  apply bounded_equality _ q d available t horizon
+  simp [applyRetryFloor, folded, step, Int.max_eq_left monotone]
 
 end RTDB.Read.Fresh.WireClock
