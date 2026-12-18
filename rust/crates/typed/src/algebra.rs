@@ -570,13 +570,46 @@ impl Properties {
         self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted
     }
 
-    /// Whether a ranked read is algebraically eligible for bounded spatial top-k maintenance.
+    /// Whether a ranked read is algebraically eligible for bounded top-k maintenance across
+    /// exact spatial, vector, text, or depth-bounded exact fused orders (`F06-1`, `F16-07`).
+    ///
+    /// Recall-bounded approximate vector and approximate fused plans are always refused with
+    /// [`FastPathRefusal::NotExact`].
     pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
-        if let Err(refusal) = self.can_use_maintained_answers() {
-            return Err(refusal);
+        if self.approximation.is_recall_bounded() {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if self.disclosure.per_row_admitted {
+            return Err(FastPathRefusal::PerRowAdmitted);
+        }
+        if self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound {
+            return Err(FastPathRefusal::ErasureUnitSensitive);
+        }
+        if self.disclosure.expiry_enforced {
+            return Err(FastPathRefusal::ExpiryEnforced);
+        }
+        if !matches!(self.valid_time, ValidTime::Atemporal) {
+            return Err(FastPathRefusal::TemporalAxisNotAtemporal);
+        }
+        if self.dependency.clock_bound {
+            return Err(FastPathRefusal::ClockBound);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
         }
         match &self.order {
-            Order::Rank { kind: RankOrder::SpatialDistance | RankOrder::SpatialLeaf, tie_broken: true } => Ok(()),
+            Order::Rank {
+                kind:
+                    RankOrder::SpatialDistance
+                    | RankOrder::SpatialLeaf
+                    | RankOrder::VectorDistance
+                    | RankOrder::TextBm25
+                    | RankOrder::FusedScore,
+                tie_broken: true,
+            } => Ok(()),
             _ => Err(FastPathRefusal::UnsupportedRankOrder),
         }
     }
@@ -2129,5 +2162,57 @@ mod tests {
             interval_scan.can_use_governed_maintained_answers(GovernedMaintenanceProof::VERIFIED),
             Err(FastPathRefusal::TemporalAxisNotAtemporal)
         );
+    }
+
+    #[test]
+    fn f16_07_exact_text_vector_spatial_and_fused_ranked_maintenance_admitted_while_approximate_refused() {
+        for (kind, approx) in [
+            (RankOrder::SpatialDistance, Approximation::Exact),
+            (RankOrder::SpatialLeaf, Approximation::Exact),
+            (RankOrder::VectorDistance, Approximation::Exact),
+            (RankOrder::TextBm25, Approximation::Exact),
+            (RankOrder::FusedScore, Approximation::DepthTruncated),
+        ] {
+            let props = Properties::ranked(kind, approx, Disclosure::PUBLIC, false, Some(16)).unwrap();
+            let admitted = AdmittedPlan::admit(
+                RequestedProperties {
+                    multiplicity: Multiplicity::Unique,
+                    valid_time: ValidTime::Atemporal,
+                    approximation: if matches!(approx, Approximation::DepthTruncated) {
+                        RequestedApproximation::DepthBounded
+                    } else {
+                        RequestedApproximation::ExactOnly
+                    },
+                    paged: false,
+                    ordered: true,
+                    logical_limit: Some(16),
+                },
+                props,
+            )
+            .unwrap();
+            assert_eq!(admitted.can_use_ranked_top_k_maintenance(), Ok(()));
+            assert!(DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::MaintainedRankedHit,
+                    approximation: approx,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedRankedHit,
+                    complete: true,
+                    truncated: false,
+                },
+            )
+            .is_ok());
+        }
+
+        let approx_vec = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            Disclosure::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+        assert_eq!(approx_vec.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
     }
 }
