@@ -14,6 +14,10 @@ use zeroize::Zeroizing;
 use rtdb_crypto::symmetric::fill_random;
 use crate::unit::{self, SealingKeyring};
 
+// Keep one puncturable page. A second authenticated chunk separates the salt from an LZ4 block.
+const MAX_COMPRESSED_INPUT: usize = 16 << 20;
+const EXTRA_CHUNK_BUDGET: usize = 32;
+
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
 
 impl RecordPayload {
@@ -72,22 +76,61 @@ impl RecordPayload {
         hiding_digest(self.salt(), self.plaintext())
     }
 
+    fn compressed(&self) -> Option<Zeroizing<Vec<u8>>> {
+        let body = self.plaintext();
+        if !(64..=MAX_COMPRESSED_INPUT).contains(&body.len()) { return None; }
+        let mut wire = Zeroizing::new(vec![0; 36 + lz4_flex::block::get_maximum_output_size(body.len())]);
+        wire[..32].copy_from_slice(self.salt());
+        wire[32..36].copy_from_slice(&(body.len() as u32).to_le_bytes());
+        let size = lz4_flex::block::compress_into(body, &mut wire[36..]).expect("maximum LZ4 output buffer");
+        if size + 4 + EXTRA_CHUNK_BUDGET >= body.len() { return None; }
+        wire.truncate(36 + size);
+        Some(wire)
+    }
+
+    fn decode(chunks: usize, bytes: &[u8]) -> Result<Self> {
+        let (salt, body) = bytes.split_first_chunk::<32>().ok_or_else(invalid_payload)?;
+        match chunks {
+            1 => Ok(Self::with_salt(salt, body)),
+            2 => {
+                let (size, block) = body.split_first_chunk::<4>().ok_or_else(invalid_payload)?;
+                let size = u32::from_le_bytes(*size) as usize;
+                if size > MAX_COMPRESSED_INPUT || size <= body.len() { return Err(invalid_payload()); }
+                let mut raw = Zeroizing::new(vec![0; 32 + size]);
+                raw[..32].copy_from_slice(salt);
+                let written = lz4_flex::block::decompress_into(block, &mut raw[32..]).map_err(|_| invalid_payload())?;
+                if written != size { return Err(invalid_payload()); }
+                Ok(Self(raw))
+            }
+            _ => Err(invalid_payload()),
+        }
+    }
+
     fn seal(&self, keyring: &impl SealingKeyring, seal: UnitSeal, name: &ObjectKey) -> Result<Bytes> {
-        let length = u32::try_from(self.0.len()).map_err(|_| invalid_payload())?;
-        let layout = PageLayout::new(vec![vec![Chunk { length, of: ChunkOf::Page }]])?;
-        unit::seal(keyring, seal, name, &layout, self.0.as_ref())?.map_err(|_| expired_lease())
+        let compressed = self.compressed();
+        let chunk = |length| Chunk { length, of: ChunkOf::Page };
+        let (wire, page) = match &compressed {
+            Some(data) => (data, vec![chunk(32), chunk((data.len() - 32) as u32)]),
+            None => (&self.0, vec![chunk(u32::try_from(self.0.len()).map_err(|_| invalid_payload())?)]),
+        };
+        let layout = PageLayout::new(vec![page])?;
+        unit::seal(keyring, seal, name, &layout, wire)?.map_err(|_| expired_lease())
+    }
+
+    fn unseal(keyring: &Keyring, name: &ObjectKey, bytes: &[u8]) -> Result<Option<Self>> {
+        let framing = unit::UnitHeader::parse(name, bytes)?;
+        let bytes = match unit::open_with_header(keyring, name, &framing, bytes) {
+            Ok(bytes) => bytes,
+            Err(Error::KeyPunctured { .. }) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Self::decode(framing.chunk_count(), &bytes).map(Some)
     }
 
     fn open(
         keyring: &Keyring, name: &ObjectKey, bytes: &[u8], header: &FrameHeader, commit: &[u8; 32],
     ) -> Result<Option<Self>> {
-        let bytes = match unit::open(keyring, name, bytes) {
-            Ok(bytes) => bytes,
-            Err(Error::KeyPunctured { .. }) => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        if bytes.len() < 32 { return Err(invalid_payload()); }
-        let payload = Self(Zeroizing::new(bytes.to_vec()));
+        let Some(payload) = Self::unseal(keyring, name, bytes)? else { return Ok(None); };
         if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
             return Err(Anomaly::from_code(crate::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
         }
@@ -199,13 +242,11 @@ impl RecordKeys {
     }
 
     fn open_staged_raw(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<StagedForkFilter>> {
-        let plain = match unit::open(keys, name, sealed) {
-            Ok(plain) => plain,
-            Err(Error::KeyPunctured { .. }) => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let (salt, filter) = plain.split_first_chunk::<32>().ok_or_else(invalid_payload)?;
-        Ok(Some(StagedForkFilter { salt: *salt, filter: ForkFilter::from_split_bytes(filter)? }))
+        let Some(payload) = RecordPayload::unseal(keys, name, sealed)? else { return Ok(None); };
+        Ok(Some(StagedForkFilter {
+            salt: *payload.salt(),
+            filter: ForkFilter::from_split_bytes(payload.plaintext())?,
+        }))
     }
 
     fn open_staged(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
@@ -235,5 +276,48 @@ impl RecordKeys {
         let header = unit::UnitHeader::parse(name, bytes)?;
         if header.seal.lineage != self.lineage || header.page_count() != 1 { return Err(invalid_payload()); }
         Ok(header.seal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestRing(Keyring);
+
+    impl SealingKeyring for TestRing {
+        fn current(&self) -> Option<&Keyring> { Some(&self.0) }
+    }
+
+    #[test]
+    fn authenticated_chunk_count_distinguishes_raw_and_compressed_records() {
+        let keys = TestRing(Keyring::new().unwrap());
+        let name = ObjectKey::new("~objects/a/0").unwrap();
+        let seal = UnitSeal { lineage: rtdb_keys::names::LineageId([3; 16]), keyring: [4; 16], object: 2 };
+        for (body, chunks) in [(vec![], 1), (vec![0, 1], 1), (vec![1, 0], 1), (vec![7; 8192], 2)] {
+            let payload = RecordPayload::with_salt(&[9; 32], &body);
+            let sealed = payload.seal(&keys, seal, &name).unwrap();
+            let header = unit::UnitHeader::parse(&name, &sealed).unwrap();
+            assert_eq!(header.page_count(), 1);
+            assert_eq!(header.chunk_count(), chunks);
+            let wire = unit::open(&keys.0, &name, &sealed).unwrap();
+            if chunks == 1 { assert_eq!(wire.as_ref(), payload.0.as_slice()); }
+            else { assert!(sealed.len() < body.len()); }
+            let opened = RecordPayload::unseal(&keys.0, &name, &sealed).unwrap().unwrap();
+            assert_eq!(opened.plaintext(), body);
+            assert_eq!(opened.digest(), payload.digest());
+            assert_eq!(opened.leaf(), payload.leaf());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_record_framing_and_inconsistent_lz4_lengths() {
+        let mut wire = RecordPayload::with_salt(&[0; 32], &[42; 4096]).compressed().unwrap();
+        assert!(RecordPayload::decode(3, &wire).is_err());
+        assert!(RecordPayload::decode(2, &wire[..35]).is_err());
+        for size in [0u32, 4095, 4097, u32::MAX] {
+            wire[32..36].copy_from_slice(&size.to_le_bytes());
+            assert!(RecordPayload::decode(2, &wire).is_err());
+        }
     }
 }

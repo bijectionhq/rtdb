@@ -313,7 +313,7 @@ pub fn seal(
     if layout.length() != plaintext.len() as u64 {
         return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(plaintext.len() + LOCATOR_BYTES + 128);
     Ok(seal_to(keyring, seal, object, layout, &mut &plaintext[..], &mut bytes)?.map(|_| Bytes::from(bytes)))
 }
 
