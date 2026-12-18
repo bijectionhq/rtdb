@@ -530,10 +530,29 @@ theorem alternate_joint (row : Nat → R) (decode : R → Option (Retained.Tx A)
     read header decode ledger { s with frames := [] } = some (alternateReached row decode) := by
   let s := alternateIssue row decode
   refine ⟨NativeHistory.Alt.verified_applied row, rfl, rfl, rfl, rfl, ?_, ?_⟩
-  · exact (RetirementA.alternateSuffix_eq row).symm
+  · exact (NativeHistory.Alt.scheduled row).2.2.2.2.trans (RetirementA.alternateSuffix_eq row).symm
   · change read header decode ledger s = _
     rw [read_eq header decode ledger s faithful]
     exact alternate_recovered row decode h ledger
+
+/-- The packet extent is available at the live log before replay.
+    Looking up a position uses the signed range even where the commit
+    advertised by an overlapping send trails the previous packet. -/
+def packetEnd {D : Type} (packets : List (_root_.Logkeeper.Ideal.BatchSeal D)) (f : Frame) :=
+  (packets.find? fun p => _root_.decide (p.previousLast < f.lsn ∧ f.lsn ≤ p.last)).map
+    fun p => p.last
+
+open _root_.Logkeeper.Ideal.Export in
+theorem packet_ends (row : Nat → R) :
+    let first := (NativeHistory.frames.drop 3).take 10
+    let second := (NativeHistory.alternate.drop 11).take 6
+    PacketRun NativeHistory.link NativeHistory.seed ((NativeHistory.restart row).log 2)
+      3 13 (NativeHistory.livePackets row) ∧
+    first.mapM (packetEnd (NativeHistory.livePackets row)) = some (first.map Frame.packetEnd) ∧
+    PacketRun NativeHistory.link NativeHistory.seed ((NativeHistory.Alt.restart row).log 3)
+      11 17 (NativeHistory.Alt.livePackets row) ∧
+    second.mapM (packetEnd (NativeHistory.Alt.livePackets row)) = some (second.map Frame.packetEnd) :=
+  ⟨NativeHistory.live_run row, rfl, NativeHistory.Alt.live_run row, rfl⟩
 
 theorem alternate_observations (row : Nat → R) (decode : R → Option (Retained.Tx A))
     (h : AlternateValid row decode) (ledger : Ledger)
@@ -990,9 +1009,29 @@ theorem alternate_warm :
   exact result.trans ((alternate_recovered alternateAt keyed alternate_example emptyLedger).trans
     both_readers.2.symm)
 
+def selectedWrites (slot : Retained.Slot) (v : View (Option Frame) Nat) :=
+  Record.writesAt slot (v.material.filterMap fun x => x.2.map NativeHistory.Interpretation.item)
+
+/-- Every held slot agrees with the producer's accepted effects up to
+    restart. The two later decisions are outside the reader's cut. -/
+theorem by_slot (slot : Retained.Slot) :
+    let expected := NativeHistory.Interpretation.selected slot
+      (NativeHistory.Interpretation.order.take 4)
+    firstRead.map (selectedWrites slot) = some expected ∧
+    secondRead.map (selectedWrites slot) = some expected := by
+  rw [both_readers.1, both_readers.2]
+  let project := fun (version : Nat) => Record.writesAt slot
+    ([.tx (issued 2 42 100 90) [effect 10,effect 20],
+      .tx (issued 12 version 200 190) [effect 11]] : List (Record.Item Nat Nat NativeHistory.Kind))
+  have ok (version : Nat) : project version = NativeHistory.Interpretation.selected slot
+      (NativeHistory.Interpretation.order.take 4) := by
+    by_cases first : (req 2).slot = slot <;> by_cases last : (req 12).slot = slot <;>
+      simp [project, Record.writesAt, Record.operationsAt, issued,
+        NativeHistory.Interpretation.selected, NativeHistory.Interpretation.order, first, last]
+  exact ⟨congrArg some (ok 52), congrArg some (ok 56)⟩
+
 def business (v : View (Option Frame) Nat) :=
-  let items := v.material.filterMap fun x => x.2.map NativeHistory.Interpretation.item
-  (Record.writesAt (req 2).slot items, Record.writesAt (req 12).slot items,
+  (selectedWrites (req 2).slot v, selectedWrites (req 12).slot v,
     [2,3,12,13].map fun k =>
       (v.rows.lookup (req k).slot).map fun e => (e.time, e.body.map Kept.fingerprint))
 
@@ -1113,6 +1152,8 @@ end
 #print axioms joint
 #print axioms projected
 #print axioms points
+#print axioms packet_ends
+#print axioms by_slot
 #print axioms corresponding
 #print axioms alternate_warm
 #print axioms interleaved
