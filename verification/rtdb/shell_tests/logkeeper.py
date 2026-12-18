@@ -8,6 +8,32 @@ from shell_tests.base import ShellCase
 
 
 class LogkeeperShellTests(ShellCase):
+    def test_checkpoint_and_key_authority_are_not_interchangeable_with_bytes(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for manifest, law, original, changed in (
+            (LOGKEEPER_FRAME_COMMITMENT, "checkpoint opening rechecks the full stored reference and its evidence",
+             "if fetched.reference().as_ref() != Some(&reference) {", "if fetched.through != self.through {"),
+            (LOGKEEPER_FRAME_COMMITMENT, "checkpoint opening rechecks the full stored reference and its evidence",
+             "&self.db, self.through, &self.chain, self.last_masking, None, verifier, None,",
+             "&self.db, self.through, &self.chain, Lsn(0), None, verifier, None,"),
+            (LOGKEEPER_FRAME_COMMITMENT, "the fetched reference comes from its own decoded checkpoint and root bytes",
+             "&& cp.names(&self.bytes)).then(|| cp.reference())", ").then(|| cp.reference())"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "closure includes the boundary generation",
+             "    closed_through < generation\n}", "    closed_through <= generation\n}"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
+             "base, payload, Some(generation)", "base, payload, None"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
+             "envelope(revision, base.closed_through, payload)?", "envelope(revision, 0, payload)?"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
+             "envelope(next, generation, &live.payload)?", "envelope(next, generation, &old.payload)?"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
+             "self.follow(&path, target).await?;", ""),
+        ):
+            self.check_rejected_replacements(
+                manifest.stem, law, original, (changed,), source=self.logkeeper, manifest=manifest,
+            )
+
     def test_logkeeper_fence_counts_only_zone_matching_replies(self):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")

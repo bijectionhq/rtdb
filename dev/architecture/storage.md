@@ -106,6 +106,10 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
 Both copies are under the domain's own multi-Region KMS key, whose replica the module creates in the recovery region; it is RTDB's key, and the only key the module replicates.
+KeyHome live envelopes use RKH3 with a revision, an inclusive generation floor, a random write identity and the payload.
+This changes every live KeyHome key, including segment and wrapping keys.
+Start with a fresh key domain.
+RKX1 retirement is terminal.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
 A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
 `rtdb-keys` owns the publication keyrings and lineage secrets on the shared Logkeeper bucket port.

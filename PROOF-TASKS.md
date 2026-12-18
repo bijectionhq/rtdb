@@ -3359,6 +3359,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-06-successor-readable-history Refine replication, member read tally, typed history holdings, and trim/restore guards into successor-readable history
 
 - status: todo
+- Phase 13 source assessment (unverified). The installed history authenticates a cut.
+  RootReference selects the original checkpoint database, position, chain, digest and masking frontier even when flush and park store the same bytes.
+  RootRef.matches_exact and materialized_unique concern a checked fetch and publication, conditional on X-1 and honest decoding.
+  Neither supplies a missing root, decrypted payload or restored application state.
 - Phase 12 source assessment (unverified). HistoryRunSteps.authenticated_position binds the full signed packet.
   Reading a repaired slot still requires a verified opening or retained application evidence.
 - Phase 11 source assessment. Conditional. Log/Logkeeper.lean extends an ordered history through explicit installation. database_scope.rs walks linked holdings across pools. Verified page openings, predecessor completeness and regional read availability remain obligations.
@@ -3390,6 +3394,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-07-retirement-evidence Positive-evidence-only below-root and parked segment retirement without silent drops
 
 - status: todo
+- Phase 13 source assessment (unverified). A reader can still be active at the bare key duration.
+  regional_reader_expired uses the post-settlement upper bound, the effective rate and a later lower bound.
+  stalled_window_refuses and window_checks_through_return bound chunk use and synchronous return, subject to X-5 through X-7.
+  Existing plaintext recipients and suspended processes remain in the custody boundary.
 - Phase 12 source assessment (unverified). SegmentExtent retains predecessor identity across empty spans.
   Lost log disposal requires affirmative evidence.
   Key destruction also needs regional settlement and lease expiry.
@@ -4200,6 +4208,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-12-stale-shells-and-dependencies Consolidated Codex rebind and retirement queue for drifted RTDB shells, shell_tests, TRACE.md, and Logkeeper dependency shells
 
 - status: todo
+- Phase 13 source assessment (unverified). logkeeper-frame-commitment binds exact root selection and stored witness validation.
+  logkeeper-restorable-floor binds the KeyHome revision, inclusive generation guard and replica follow.
+  keyring-lease binds read acquisition after ciphertext I/O and checks at each chunk and return.
+  These source controls do not establish provider behavior or completion.
 - Phase 12 source assessment (unverified). The keeper bindings follow FenceCertificate.check and packet_position.
   Paired controls challenge a substituted certificate, a split cut and a wrong interior commitment.
 - Phase 11 source assessment. Open pending authorized verification. See the Phase 11 binding map below. Earlier line numbers and revision selections are historical investigation leads only.

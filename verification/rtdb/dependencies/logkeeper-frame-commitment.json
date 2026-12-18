@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["contract/src/verify.rs"],
+      "require": {
+        "checkpoint opening rechecks the full stored reference and its evidence": "(?s)self\\.verify_evidence\\(verifier\\)\\?;\\s+if self\\.root == NO_ROOT \\{\\s+return Err\\(CheckpointError::RootUnavailable\\);\\s+\\}\\s+let reference = self\\.reference\\(\\);\\s+let fetched = fetch\\.fetch_root\\(&reference\\)\\.ok_or\\(CheckpointError::RootUnavailable\\)\\?;\\s+if fetched\\.reference\\(\\)\\.as_ref\\(\\) != Some\\(&reference\\) \\{\\s+return Err\\(CheckpointError::RootMismatch\\);\\s+\\}.*?fetched\\.basis\\.check\\(\\s+&self\\.db, self\\.through, &self\\.chain, self\\.last_masking, None, verifier, None,\\s+\\)\\.map_err\\(\\|_\\| CheckpointError::RootMismatch\\)\\?;\\s+Ok\\(fetched\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/basis.rs"],
+      "require": {
+        "the fetched reference comes from its own decoded checkpoint and root bytes": "let cp = self\\.basis\\.checkpoint\\(\\)\\?;\\s+\\(cp\\.db == self\\.db && cp\\.through == self\\.through && cp\\.chain == self\\.chain\\s+&& cp\\.names\\(&self\\.bytes\\)\\)\\.then\\(\\|\\| cp\\.reference\\(\\)\\)"
+      }
+    },
+    {
       "paths": ["contract/src/roles.rs"],
       "require": {
         "the signed path uses the original entire packet and exact position": "(?s)pub fn authenticated_position\\(.*?self\\.validate_origin\\(origin, verifier\\)\\?;\\s+self\\.packet_position\\(origin, batch, pos, verifier\\.replication\\(\\)\\).*?fn packet_position\\(.*?if pos < self\\.at\\(\\) \\|\\| pos > self\\.last\\(\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+let seal = &batch\\.seal;\\s+if seal\\.previous_last\\.0 != self\\.at\\(\\)\\.0 - 1 \\|\\| seal\\.last != self\\.last\\(\\)\\s+\\|\\| seal\\.plain_root != self\\.plain_root\\(\\)\\s+\\|\\| self\\.commitment\\(\\)\\.sealed_chain\\(\\)\\.is_some_and\\(\\|pair\\| pair != \\(seal\\.previous, seal\\.chain\\)\\)\\s+\\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let path = batch\\.path\\(pos\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let commit = batch\\.commits\\[\\(pos\\.0 - self\\.at\\(\\)\\.0\\) as usize\\];\\s+if !seal\\.verifies_plain_commitment_with_replication\\(\\s+&origin\\.genesis\\.header\\(\\), pos, &commit, &path, replication,\\s+\\) \\{\\s+return Err\\(Refusal::Corrupted\\);",

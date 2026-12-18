@@ -6383,3 +6383,12 @@ These are source bindings. The gate and mutation suite still need independent ex
   The archive fallback requires a signed version from the selected database.
 
 These bindings and their mutation controls are unexecuted.
+
+## Checkpoint and key authority after interruption
+
+| Binding | Evidence carried | Limit |
+| --- | --- | --- |
+| `logkeeper-frame-commitment` | `Checkpoint::verify` excludes rootless evidence, compares the full reference reconstructed by `FetchedRoot::reference` and checks the stored basis locally. | A fetched root still needs publication, application decoding and custody. |
+| `floor-raise` | A retained checkpoint selector survives through `object_at` and the registered catalog identity check. | An unrelated publisher at the same physical position cannot supply that reference. |
+| `logkeeper-restorable-floor` | A guarded replacement carries one generation, preserves the floor and compares the original primary tag. Closure consumes the current revision and follows the selected result. | A closed generation may have landed earlier. Ambiguous results require reconciliation. |
+| `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Chunk derivation and return check the lease. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |

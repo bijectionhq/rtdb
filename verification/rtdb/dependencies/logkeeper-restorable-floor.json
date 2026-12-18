@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["law/src/keyhome.rs"],
+      "require": {
+        "closure includes the boundary generation": "pub fn generation_open\\(closed_through: u64, generation: u64\\) -> bool \\{\\s+closed_through < generation\\s+\\}"
+      }
+    },
+    {
+      "paths": ["keyhome/src/home/commit.rs"],
+      "require": {
+        "guarded replacement preserves the floor on its one primary base": "(?s)Change::ReplaceThrough \\{ base, payload, generation \\} => \\{\\s+self\\.replace\\(&path, base, payload, Some\\(generation\\)\\)\\.await\\?.*?if !base\\.primary \\{\\s+return Err.*?if generation\\.is_some_and\\(\\|g\\| !generation_open\\(base\\.closed_through, g\\)\\) \\{\\s+return Err.*?let bytes = envelope\\(revision, base\\.closed_through, payload\\)\\?;\\s+let mut sends = MutationSends::default\\(\\);\\s+let result = self\\.put\\(path, bytes, revision, Condition::Matches\\(base\\.tag\\.clone\\(\\)\\), &mut sends\\)\\.await;.*?if generation\\.is_some\\(\\) && sends\\.preserves_doubt\\(\\)",
+        "closure follows the selected revision and retries only the current payload": "(?s)Change::CloseThrough\\(generation\\) => self\\.close_through\\(&path, generation\\)\\.await\\?.*?self\\.follow\\(&path, target\\)\\.await\\?;.*?async fn close_through\\(.*?if !generation_open\\(live\\.closed_through, generation\\) \\{\\s+return Ok\\(\\(false, current\\)\\);.*?let closed = envelope\\(next, generation, &live\\.payload\\)\\?;\\s+let \\(won, held\\) = self\\.put\\(\\s+path, closed, next, Condition::Matches\\(tag\\.clone\\(\\)\\), &mut MutationSends::default\\(\\),\\s+\\)\\.await\\?;.*?current = held;.*?self\\.primary\\.put_if\\(path, bytes\\.clone\\(\\), condition\\.clone\\(\\)\\)\\.await"
+      }
+    },
+    {
       "paths": [
         "src/log/heads.rs"
       ],

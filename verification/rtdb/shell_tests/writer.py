@@ -2051,6 +2051,9 @@ class WriterShellTests(ShellCase):
              "at: Some(self.pin.at.0),",
              ("at: Some(0),",)),
             ("a registered root opens its exact digest-bound catalog",
+             "let image = object_at(store, self.database, self.through, named).await?;",
+             ("let image = object_at(store, self.database, self.through, RootNamed::Catalog(self.digest)).await?;",)),
+            ("a registered root opens its exact digest-bound catalog",
              "(root.root_publish.through, root.root_publish.root) == self.identity()",
              ("root.root_publish.through == self.identity().0",)),
         ):
