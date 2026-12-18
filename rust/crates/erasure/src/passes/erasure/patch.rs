@@ -358,6 +358,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_metadata_only_rewrite_identifies_the_condemning_erase() {
+        let issuer = Uuid::from_u128(17);
+        let patch = patch_key("test", issuer, 19, PatchKind::Metadata).unwrap();
+        assert_eq!(super::super::condemned_by(patch.as_str()), Some((issuer, 19)));
+        assert_eq!(super::super::condemned_by("data/test/objects/ordinary"), None);
+    }
+
+    #[test]
     fn a_metadata_patch_encodes_only_the_replacing_file_and_refuses_missing_metadata() {
         let file = publication::File { metadata: Some(publication::PhysicalObject::default()), ..publication::File::default() };
         let key = ObjectKey::new("data/test/patches/p/0000000000000001-x.meta").unwrap();

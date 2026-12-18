@@ -560,9 +560,11 @@ impl<'a> ErasePlan<'a> {
                 if !inherited_root && file.admitted != Version(0) {
                     continue;
                 }
-                let Some((key, seal, pages)) = super::data_object(&file.descriptor, self.storage.incidents())? else { continue; };
-                let successors = self.storage.units().keys().fresh_object_successors(&key, seal, pages).await?;
-                if successors.iter().any(|(_, successor)| super::condemned_by(&successor.patch) == Some((issuer, position))) {
+                if super::data_object(&file.descriptor, self.storage.incidents())?.is_none() { continue; }
+                let successors = super::successor_objects(
+                    self.storage.store().as_ref(), self.storage.units(), &file.descriptor, false,
+                ).await?;
+                if successors.iter().any(|object| super::condemned_by(object.as_str()) == Some((issuer, position))) {
                     return Ok(true);
                 }
             }

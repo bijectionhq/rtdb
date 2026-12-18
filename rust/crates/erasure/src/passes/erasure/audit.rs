@@ -349,12 +349,13 @@ impl<'a> ErasureAudit<'a> {
                             }
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
-                        if !scope.may_puncture(&key) { continue; }
-                        let source = sources.bind(file.source_catalog)?;
-                        if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
-                            files.insert(key.clone());
+                        if scope.may_puncture(&key) {
+                            let source = sources.bind(file.source_catalog)?;
+                            if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
+                                files.insert(key.clone());
+                            }
                         }
-                        if !replaced.insert(key.clone()) || !content.charge() { continue; }
+                        if !replaced.insert((key, file.meta.object.name)) || !content.charge() { continue; }
                         for object in self.replaced_by(erased.issuer, descriptor).await? {
                             if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
                             if !content.charge() { break; }

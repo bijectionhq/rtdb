@@ -1093,3 +1093,5 @@ rule FamilyEraseCompletesInTwoPhases {
 -- ImagesRetired for a live member covers exactly that digest and a witnessed lower bound reaching every recorded deadline for it.
 -- A later intent even on the same ring reopens this physical surface.
 -- Purged can report pending surfaces until these reviews complete and cannot then be archived as settled.
+-- Inherited readers follow both metadata and data successors for rewrite scheduling.
+-- Protection of original data by another fork does not waive audit of independently disposable intermediate replacements.
