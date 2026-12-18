@@ -268,15 +268,23 @@ struct StepCompiled<'a> {
 }
 
 #[derive(Clone, Debug)]
-enum IntermediateFrontier {
+pub(super) enum IntermediateFrontier<K> {
     All,
-    From(JoinKey),
-    After(JoinKey),
+    From(K),
+    After(K),
     Done,
 }
 
-impl IntermediateFrontier {
-    fn admits(&self, key: &JoinKey) -> bool {
+impl<K: Ord + Clone> IntermediateFrontier<K> {
+    pub(super) fn opened(least: &K, below: Option<&K>) -> (bool, Self) {
+        match below {
+            None => (true, Self::Done),
+            Some(bound) if bound <= least => (false, Self::After(least.clone())),
+            Some(bound) => (true, Self::From(bound.clone())),
+        }
+    }
+
+    pub(super) fn admits(&self, key: &K) -> bool {
         match self {
             Self::All => true,
             Self::From(least) => key >= least,
@@ -311,7 +319,7 @@ struct IntermediateTableState<C> {
     // Ephemeral slice state; dropped before pushing any child level.
     slice_started: bool,
     plan: ProbeInputs,
-    frontier: IntermediateFrontier,
+    frontier: IntermediateFrontier<JoinKey>,
     windows: [Option<BatchWindow>; 2],
     pairs: Vec<(usize, Option<JoinedRow>)>,
     pair_holds: Hold,
@@ -752,12 +760,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
             Awaiting::IntermediateBatch { slot, probes } => {
                 validate_batch_reply(&probes, &reply)?;
                 let least = probes[0].clone();
-                let settled_any = reply.below.as_ref().is_none_or(|below| least < *below);
-                let next_frontier = match &reply.below {
-                    None => IntermediateFrontier::Done,
-                    Some(_) if !settled_any => IntermediateFrontier::After(least.clone()),
-                    Some(below) => IntermediateFrontier::From(below.clone()),
-                };
+                let (settled_any, next_frontier) = IntermediateFrontier::opened(&least, reply.below.as_ref());
                 let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
                 let LevelState::IntermediateTable(st) = &mut level.state else {
                     return Err(invalid("Batch reply mismatched intermediate table level"));
