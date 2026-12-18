@@ -435,15 +435,38 @@ pub fn same_value_domain(left: &Value, right: &Value) -> bool {
     )
 }
 
+/// Rank of each `Value` variant for [`compare_values`]'s total preorder.
+/// `Int64` and `Decimal` share rank `2` because they compare numerically across scales,
+/// preserving strict transitivity of `Ord` across all 14 `Value` variants (`F12-18`).
+const fn value_order_rank(value: &Value) -> u8 {
+    match value {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Int64(_) | Value::Decimal { .. } => 2,
+        Value::Float64(_) => 3,
+        Value::Utf8(_) => 4,
+        Value::Binary(_) => 5,
+        Value::Timestamp(_) => 6,
+        Value::Id(_) => 7,
+        Value::Vector(_) => 8,
+        Value::Point { .. } => 9,
+        Value::List(_) => 10,
+        Value::Struct(_) => 11,
+        Value::Geometry(_) => 12,
+    }
+}
+
 /// Total comparison order matching the relation IR:
-/// `Null` is lowest and equals `Null`; decimals compare numerically across scales;
-/// floats follow `F64`'s binary64 total order (`-0 < +0 < +inf < NaN`);
-/// other same-typed values compare by `Value::cmp`.
+/// `Null` is lowest and equals `Null`; decimals and integers share one exact numeric rank
+/// and compare numerically across scales without rounding; floats follow `F64`'s binary64
+/// total order (`-0 < +0 < +inf < NaN`); other same-variant values compare by `Value::cmp`.
 pub fn compare_values(left: &Value, right: &Value) -> Ordering {
+    let rank_ord = value_order_rank(left).cmp(&value_order_rank(right));
+    if rank_ord.is_ne() {
+        return rank_ord;
+    }
     match (left, right) {
         (Value::Null, Value::Null) => Ordering::Equal,
-        (Value::Null, _) => Ordering::Less,
-        (_, Value::Null) => Ordering::Greater,
         (
             Value::Decimal { scale: s1, unscaled: u1 },
             Value::Decimal { scale: s2, unscaled: u2 },
@@ -1066,5 +1089,58 @@ mod tests {
 
         let over_limit = apply(ScalarOp::Not, vec![at_limit]);
         assert!(matches!(over_limit.check(), Err(ScalarError::Invalid(_))));
+    }
+
+    #[test]
+    fn compare_values_obeys_total_preorder_transitivity_across_int_decimal_float_and_text() {
+        let samples = [
+            Value::Null,
+            Value::Bool(false),
+            Value::Bool(true),
+            Value::Int64(-1),
+            Value::Decimal { scale: 2, unscaled: -100 },
+            Value::Int64(10),
+            Value::Decimal { scale: 1, unscaled: 100 },
+            Value::Decimal { scale: 2, unscaled: 1001 },
+            Value::Float64(F64(-0.0)),
+            Value::Float64(F64(0.0)),
+            Value::Float64(F64(10.0)),
+            Value::Float64(F64(f64::NAN)),
+            Value::Utf8("x".into()),
+            Value::Binary(vec![1]),
+            Value::Timestamp(0),
+            Value::Id(vec![1]),
+            Value::Geometry(vec![1]),
+        ];
+        // Explicitly verify the F12-18 counterexamples: Int64 and Decimal share one rank,
+        // so both order strictly below Float64 and Utf8.
+        let int10 = Value::Int64(10);
+        let dec10 = Value::Decimal { scale: 1, unscaled: 100 };
+        let flt10 = Value::Float64(F64(10.0));
+        let txt = Value::Utf8("x".into());
+        assert_eq!(compare_values(&int10, &dec10), Ordering::Equal);
+        assert_eq!(compare_values(&int10, &flt10), Ordering::Less);
+        assert_eq!(compare_values(&dec10, &flt10), Ordering::Less);
+        assert_eq!(compare_values(&int10, &txt), Ordering::Less);
+        assert_eq!(compare_values(&dec10, &txt), Ordering::Less);
+
+        // Verify reflexivity, antisymmetry, and transitivity across all triples in `samples`.
+        for a in &samples {
+            assert_eq!(compare_values(a, a), Ordering::Equal);
+            for b in &samples {
+                let ab = compare_values(a, b);
+                assert_eq!(ab.reverse(), compare_values(b, a));
+                for c in &samples {
+                    let bc = compare_values(b, c);
+                    let ac = compare_values(a, c);
+                    if ab.is_le() && bc.is_le() {
+                        assert!(ac.is_le(), "transitivity violated for ({a:?}, {b:?}, {c:?})");
+                        if ab.is_lt() || bc.is_lt() {
+                            assert!(ac.is_lt(), "strict transitivity violated for ({a:?}, {b:?}, {c:?})");
+                        }
+                    }
+                }
+            }
+        }
     }
 }
