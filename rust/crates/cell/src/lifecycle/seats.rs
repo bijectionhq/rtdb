@@ -399,6 +399,10 @@ impl Seats {
     /// errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
+        if crate::residency::withdrawn_vacant(&held.seat, held.writer_epoch) {
+            self.release(db).await;
+            return Ok(());
+        }
         let current = self.observe(db).await?;
         if !current.is_some_and(|observed| self.in_tenure(&observed, &held.seat, held.writer_epoch)) {
             self.release(db).await;

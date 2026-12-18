@@ -185,6 +185,19 @@ pub(crate) fn handed_off(serving: &Seat) -> bool {
     serving.writer().status().handed_off
 }
 
+/// Whether `serving` still holds an active writer at `writer_epoch` (neither handed off nor withdrawn to `Vacant`).
+pub(crate) fn active_writer(serving: &Seat, writer_epoch: u64) -> bool {
+    let status = serving.writer().status();
+    !status.handed_off && matches!(status.role, rtdb_writer::Role::Writer(epoch) if epoch.0 == writer_epoch)
+}
+
+/// Whether `serving` withdrew its writer without an adapter handoff (e.g., fenced or failed recovery),
+/// leaving a stale `Vacant` seat that residency hygiene must release so a fresh writer can be seated.
+pub(crate) fn withdrawn_vacant(serving: &Seat, writer_epoch: u64) -> bool {
+    let status = serving.writer().status();
+    !status.handed_off && !matches!(status.role, rtdb_writer::Role::Writer(epoch) if epoch.0 == writer_epoch)
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct JobInputs {
     pub(crate) home: Option<JobRoot>,

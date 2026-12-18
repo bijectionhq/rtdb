@@ -6,7 +6,7 @@ use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
-use crate::residency::handed_off;
+use crate::residency::{active_writer, handed_off};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
@@ -279,7 +279,7 @@ impl NodeServing {
                 match self.seats.observe(db).await {
                     Ok(Some(observed))
                         if self.seats.in_tenure(&observed, &serving, writer_epoch)
-                            && !handed_off(&serving)
+                            && active_writer(&serving, writer_epoch)
                             && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
                                 Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch == writer_epoch
                             }) =>
@@ -664,7 +664,9 @@ impl NodeServing {
         }
         let still_held = self.residency.get(db).and_then(|tenancy| tenancy.held())
             .is_some_and(|seated| {
-                Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch == writer_epoch && !handed_off(&serving)
+                Arc::ptr_eq(&seated.seat, &serving)
+                    && seated.writer_epoch == writer_epoch
+                    && active_writer(&serving, writer_epoch)
             });
         if !still_held {
             return Err(not_held());
