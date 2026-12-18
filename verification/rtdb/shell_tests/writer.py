@@ -193,6 +193,30 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_serialized_writer_mutants(self):
+        window = "a fresh retry must be above the effective floor and within the smaller window"
+        stage = "stage_decided takes only a decided append and marks its key as deciding at its position"
+        for law, original, mutant in (
+            (window, "if witnessed_lower >= not_after {", "if witnessed_lower > not_after {"),
+            (window, "if span > i128::try_from", "if span >= i128::try_from"),
+            (window, "configured.min(history_window)", "configured"),
+            (window, "folded.max(witnessed_lower)", "witnessed_lower"),
+            (stage, "!Arc::ptr_eq(&predecessor, self.predecessor_meta())", "false"),
+            (stage, "generation != self.generation() || !Arc::ptr_eq", "!Arc::ptr_eq"),
+            (stage, "pending.write.predecessor() != self.tx_basis()", "false"),
+            ("missing decision reads take precedence over any provisional append",
+             "let misses = reads.misses();\n    if !misses.is_empty() || matches!(&result,",
+             "let misses = reads.misses();\n    if matches!(&result,"),
+            ("the stored sample is distinct from the assigned receipt instant",
+             "admitted_at: Some(tx.admitted_at.0)", "admitted_at: Some(tx.receipt.system_time.0)"),
+            ("follower application uses exactly the checked record effects",
+             "self.publish(tx.receipt.clone(), &tx, tx.effects.clone())",
+             "self.publish(tx.receipt.clone(), &tx, Vec::new())"),
+            ("staged adoption checks the ordered group before installing its writes",
+             "writes.push(frame.write.as_ref());", "writes.extend([frame.write.as_ref(); 2]);"),
+        ):
+            self.check_rejected_replacements("window-pending", law, original, (mutant,))
+
     def test_native_retry_cutoff_mutants(self):
         self.check_rejected_replacements(
             "window-pending", "Native decodes the typed retry key independently of the transaction window",

@@ -25,7 +25,7 @@ theorem provisioned_retry_keeps_first_outcome
     (retryProvisioned : env.authorization.transportIdentity retry = databasePrincipal)
     {A : Type} (history : List (Event A)) (tx : Tx A) (duration : Nat)
     (bound : tx.request = authorRequest (env := env) encode first tx.request)
-    (fresh : admissible (project history) tx.request.slot)
+    {orders : Orders A} (run : Serialized orders (project []) (history ++ [.tx tx]))
     (live : lapsed (project history).floor tx.request.slot tx.time duration = false) :
     observe (project (history ++ [.tx tx])) (.retry (authorRequest (env := env) encode retry tx.request))
       duration true true = .original tx.pos tx.decision := by
@@ -33,7 +33,10 @@ theorem provisioned_retry_keeps_first_outcome
     (((shared.aAuth firstCap first firstAccepted).1.trans firstProvisioned).symm)
   have same : authorRequest (env := env) encode retry tx.request = tx.request := by
     simpa [authorRequest, samePrincipal] using bound.symm
+  have last : Serialized orders (project history) [.tx tx] :=
+    ((serialized_append _ _ _ _).mp run).2
+  obtain ⟨_, _, _, fresh⟩ := original_turn last
   rw [same, checkpoint]
-  exact Core.Resolve.Retained.exact _ _ _ fresh live
+  exact Core.Resolve.Retained.exact _ _ _ fresh.1 live
 
 end RTDB.System.Assumptions

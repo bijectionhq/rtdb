@@ -572,7 +572,13 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
 -- A retained row must agree with the outer ticket and namespace before it can answer.
 -- Neither unfinished reads nor missing publication intent supply absence.
 -- A fresh decision needs a complete miss at its serialized predecessor and a bounded ticket inside the admission window at the greater of the new sample and effective floor.
+-- The serialized turn binds the completed anchored read and every requested dependency to its speculative predecessor.
+-- A bounded miss requires lower < horizon and horizon - lower <= min(one hour, history window).
+-- The recorded admission sample is the ordering lower input, separate from the assigned transaction time.
 -- A validation or an unrecorded refusal creates no directory entry.
+-- Application consumes the selected mutations of the authenticated transaction in their original order, once per decided slot.
+-- A recorded refusal occupies that slot without applying either arm, even if it carries retirement bookkeeping.
+-- Replay never manufactures an admission sample from the checkpoint clock or repeats a historical receipt search.
 invariant OccupiedOrLapsedNeverOrdersAgain {
     for attempt in KeyedAttempt:
         (attempt.retained_receipt or attempt.adapter_lapsed) implies

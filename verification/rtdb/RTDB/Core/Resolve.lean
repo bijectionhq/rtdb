@@ -1189,6 +1189,7 @@ structure Tx (A : Type) where
   time : Time
   decision : Decision A
   units : List Digest
+  admittedAt : Time
   deriving DecidableEq, Repr
 
 inductive Event (A : Type) where
@@ -1226,6 +1227,7 @@ structure Row (A : Type) where
 structure State (A : Type) where
   floor : Option Time
   rows : Slot → Option (Row A)
+  lastTx : Option (Pos × Time)
 
 variable {A : Type}
 
@@ -1261,7 +1263,9 @@ def redact (s : State A) (covered : Tx A → Bool) : State A :=
 def step (s : State A) : Event A → State A
   | .tx tx =>
     if admissible s tx.request.slot then
-      { s with rows := fun k => if k = tx.request.slot then
+      { s with
+        lastTx := some (tx.pos, tx.time)
+        rows := fun k => if k = tx.request.slot then
           some ⟨tx.pos, tx.time, some tx⟩ else s.rows k }
     else s
   | .erase u => redact s (fun tx => tx.units.contains u)
@@ -1269,7 +1273,7 @@ def step (s : State A) : Event A → State A
   | .floor t => { s with floor := some (max t (s.floor.getD t)) }
 
 def project (events : List (Event A)) : State A :=
-  events.foldl step ⟨none, fun _ => none⟩
+  events.foldl step ⟨none, (fun _ => none), none⟩
 
 def compareBody (q : Query) (tx : Tx A) : Observation A :=
   match q with
@@ -1483,4 +1487,332 @@ theorem retired_at_checkpoint (xs : List (Event A)) (tx : Tx A) (d : Nat)
     rw [checkpoint, List.foldl_cons, List.foldl_nil, «exact» _ tx d fresh live, refused]
   · simp [root, checkpoint, observe, Query.slot, step, fresh, fresh.1]
 
+/-- The selected speculative head after validating the contiguous suffix.
+    Positions here are database versions, including any intervening controls. -/
+structure Predecessor where
+  generation : Nat
+  pos : Pos
+  time : Time
+  deriving DecidableEq, Repr
+
+/-- The final read round. Dependency identifiers stand for full ReadKeys.
+    The receipt is read separately, at its own anchored directory key. -/
+structure Prefetch where
+  cut : Predecessor
+  slot : Slot
+  dependencies : List Nat
+  deriving DecidableEq, Repr
+
+/-- Inputs of the ordering turn, distinct from the record that survives.
+    required includes dynamically discovered reads.
+    result is the route's judgment after its authority and guard checks.
+    None covers an answer without recording, including an unrecorded refusal. -/
+structure Turn (A : Type) where
+  request : Request
+  predecessor : Predecessor
+  reads : Option Prefetch
+  required : List Nat
+  pending : List Slot
+  sample : Time
+  historyWindow : Nat
+  retention : Nat
+  grant : Pos
+  assigned : Time
+  result : Option (Decision A)
+  units : List Digest
+
+abbrev Orders (A : Type) := Pos → Option (Turn A)
+
+def Turn.window (t : Turn A) : Nat := min 3600000000 t.historyWindow
+
+/-- The in-flight TxKey omits the anchor. Joining only delays the caller.
+    Its eventual lookup still has to read its own anchored slot. -/
+def joins (k other : Slot) : Bool :=
+  decide ({ k with anchor := none } = { other with anchor := none })
+
+def Turn.ready (s : State A) (t : Turn A) : Bool :=
+  match t.reads with
+  | none => false
+  | some r =>
+    decide (r.cut = t.predecessor) && decide (r.slot = t.request.slot) &&
+    t.required.all (fun key => r.dependencies.contains key) &&
+    decide (t.predecessor.pos < t.grant ∧ t.sample ≤ t.assigned ∧
+      (0 < t.predecessor.pos → t.predecessor.time ≤ t.assigned)) &&
+    match s.lastTx with
+    | none => true
+    | some (p, time) =>
+      decide (p ≤ t.predecessor.pos ∧ time ≤ t.predecessor.time ∧
+        (p = t.predecessor.pos → time = t.predecessor.time))
+
+inductive Verdict (A : Type) where
+  | join
+  | unavailable
+  | answer (observation : Observation A)
+  | tooLong
+  | unrecorded
+  | append (record : Tx A)
+  deriving DecidableEq, Repr
+
+inductive WindowCheck where
+  | expired
+  | tooLong
+  | valid
+  deriving DecidableEq, Repr
+
+/-- ledger::check_not_after with an unbounded signed difference. -/
+def checkWindow (s : State A) (t : Turn A) : WindowCheck :=
+  match t.request.slot.horizon with
+  | none => .valid
+  | some h =>
+    let lower := max t.sample (s.floor.getD t.sample)
+    if h ≤ lower then .expired
+    else if Int.ofNat t.window < h - lower then .tooLong
+    else .valid
+
+/-- The input row comes from the actual prefix, never from a caller's
+    claimed miss. Neither a validation nor a retry consumes a grant. -/
+def judge (s : State A) (t : Turn A) : Verdict A :=
+  if t.pending.any (joins t.request.slot) then .join else
+  if !t.ready s then
+    (if reached s.floor t.request.slot.horizon then .answer .expired else .unavailable)
+  else
+  match observe s (.retry t.request) t.retention true true with
+  | .miss =>
+    match checkWindow s t with
+    | .expired => .answer .expired
+    | .tooLong => .tooLong
+    | .valid =>
+      match t.result with
+      | none => .unrecorded
+      | some decision => .append ⟨t.request, t.grant, t.assigned, decision, t.units, t.sample⟩
+  | prior => .answer prior
+
+theorem miss_vacant (s : State A) (r : Request) (duration : Nat)
+    (miss : observe s (.retry r) duration true true = .miss) : admissible s r.slot := by
+  cases floor : reached s.floor r.slot.horizon with
+  | true => simp [observe, Query.slot, floor] at miss
+  | false =>
+    refine ⟨floor, ?_⟩
+    cases row : s.rows r.slot with
+    | none => rfl
+    | some stored =>
+      cases late : lapsed s.floor r.slot stored.time duration <;>
+        cases body : stored.body <;>
+        simp [observe, Query.slot, floor, row, late, body, compareBody] at miss
+      all_goals split at miss <;> contradiction
+
+theorem window_fresh (s : State A) (t : Turn A)
+    (empty : admissible s t.request.slot) (ok : checkWindow s t = .valid) :
+    freshAt s t.request.slot t.sample t.window := by
+  refine ⟨empty, ?_⟩
+  cases horizon : t.request.slot.horizon with
+  | none => trivial
+  | some h =>
+    simp only [checkWindow, horizon] at ok
+    split at ok
+    · contradiction
+    · split at ok
+      · contradiction
+      · change max t.sample (s.floor.getD t.sample) < h ∧
+          h ≤ max t.sample (s.floor.getD t.sample) + Int.ofNat t.window
+        omega
+
+/-- Output inversion recovers the original read, clock and cap. The
+    equality covers every fingerprint component, grant, answer and unit. -/
+theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
+    (made : judge s t = .append tx) :
+    t.ready s = true ∧ t.pending.any (joins t.request.slot) = false ∧
+    t.request = tx.request ∧ t.grant = tx.pos ∧ t.assigned = tx.time ∧
+    t.result = some tx.decision ∧ t.units = tx.units ∧ t.sample = tx.admittedAt ∧
+    freshAt s tx.request.slot tx.admittedAt t.window := by
+  cases waiting : t.pending.any (joins t.request.slot) with
+  | true => simp [judge, waiting] at made
+  | false =>
+    cases ready : t.ready s with
+    | false =>
+      cases h : reached s.floor t.request.slot.horizon <;> simp [judge, waiting, ready, h] at made
+    | true =>
+      cases prior : observe s (.retry t.request) t.retention true true <;>
+        simp [judge, waiting, ready, prior] at made
+      cases window : checkWindow s t with
+      | expired | tooLong => simp [window] at made
+      | valid =>
+        cases result : t.result with
+        | none => simp [window, result] at made
+        | some d =>
+          simp [window, result] at made
+          subst tx
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            window_fresh s t (miss_vacant _ _ _ prior) window⟩
+
+theorem ordered_read (s : State A) (t : Turn A) (tx : Tx A)
+    (made : judge s t = .append tx) :
+    ∃ r, t.reads = some r ∧ r.cut = t.predecessor ∧ r.slot = tx.request.slot ∧
+      (∀ key ∈ t.required, key ∈ r.dependencies) ∧ t.predecessor.pos < tx.pos := by
+  obtain ⟨ready, _, request, grant, _⟩ := judge_append s t tx made
+  cases reads : t.reads with
+  | none => simp [Turn.ready, reads] at ready
+  | some r =>
+    simp only [Turn.ready, reads, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at ready
+    obtain ⟨cut, slot, complete, afterHead, _⟩ := ready
+    refine ⟨r, rfl, cut, slot.trans (congrArg Request.slot request), ?_, grant ▸ afterHead⟩
+    simpa [List.all_eq_true] using complete
+
+/-- Historical provenance for one selected run. The same turn map
+    applies across page boundaries. Followers only consume decoded events. -/
+def Serialized (orders : Orders A) (s : State A) : List (Event A) → Prop
+  | [] => True
+  | e :: es =>
+    (match e with
+      | .tx tx => (orders tx.pos).map (judge s) = some (.append tx)
+      | _ => True) ∧ Serialized orders (step s e) es
+
+theorem serialized_append (orders : Orders A) (s : State A) (xs ys : List (Event A)) :
+    Serialized orders s (xs ++ ys) ↔
+      Serialized orders s xs ∧ Serialized orders (xs.foldl step s) ys := by
+  induction xs generalizing s with
+  | nil => simp [Serialized]
+  | cons e xs ih => simp only [List.cons_append, Serialized, List.foldl_cons, ih, and_assoc]
+
+theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
+    (run : Serialized orders s (.tx tx :: es)) :
+    ∃ t, orders tx.pos = some t ∧ judge s t = .append tx ∧
+      freshAt s tx.request.slot tx.admittedAt t.window := by
+  rw [Serialized] at run
+  have made : (orders tx.pos).map (judge s) = some (.append tx) := run.1
+  cases h : orders tx.pos with
+  | none => simp [h] at made
+  | some t =>
+    have issued : judge s t = .append tx := by simpa [h] using made
+    exact ⟨t, rfl, issued, (judge_append s t tx issued).2.2.2.2.2.2.2.2⟩
+
+/-- Keep every occurrence, even a duplicate the receipt fold would ignore. -/
+def decisionsAt (k : Slot) (es : List (Event A)) : List (Tx A) :=
+  es.filterMap fun e => match e with
+    | .tx tx => if tx.request.slot = k then some tx else none
+    | _ => none
+
+def applications (k : Slot) (es : List (Event A)) : List (Tx A) :=
+  (decisionsAt k es).filter fun tx => match tx.decision with
+    | .applied _ => true
+    | .refused _ | .sourcesRetired => false
+
+/-- The selected arm's ordered mutations, tagged by their original
+    transaction. Refusal bookkeeping (e.g. retirement) is outside the
+    application projection. No slot lookup, admission or dedup on replay. -/
+def mutations {E : Type} (writes : A → List E) (tx : Tx A) : List (Tx A × E) :=
+  match tx.decision with
+  | .applied answer => (writes answer).map fun op => (tx, op)
+  | .refused _ | .sourcesRetired => []
+
+def replayMutations {E : Type} (writes : A → List E) (es : List (Event A)) :
+    List (Tx A × E) :=
+  es.flatMap fun e => match e with
+    | .tx tx => mutations writes tx
+    | .erase _ | .restore .. | .floor _ => []
+
+theorem mutations_at {E : Type} (writes : A → List E) (k : Slot) (es : List (Event A)) :
+    (replayMutations writes es).filter (fun pair => decide (pair.1.request.slot = k)) =
+      (decisionsAt k es).flatMap (mutations writes) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | tx tx =>
+      have localOps : (mutations writes tx).filter (fun pair => decide (pair.1.request.slot = k)) =
+          if tx.request.slot = k then mutations writes tx else [] := by
+        cases d : tx.decision with
+        | refused _ | sourcesRetired => simp [mutations, d]
+        | applied a =>
+          simp only [mutations, d]
+          generalize writes a = ops
+          induction ops with
+          | nil => simp
+          | cons op ops ih =>
+            by_cases same : tx.request.slot = k <;>
+              simpa [same, List.filter_cons] using ih
+      unfold replayMutations decisionsAt at ih ⊢
+      by_cases same : tx.request.slot = k <;>
+        simp [List.filterMap_cons, List.filter_append, ih, localOps, same]
+    | erase _ | restore .. | floor _ => exact ih
+
+theorem mutations_checkpoint {E : Type} (writes : A → List E) (xs ys : List (Event A)) :
+    replayMutations writes (xs ++ ys) = replayMutations writes xs ++ replayMutations writes ys := by
+  simp [replayMutations]
+
+section WriterControls
+
+private def ticket : Request :=
+  ⟨⟨some 1, none, none, false, [5], some 110⟩, [42], none, none, none, [], none, none⟩
+
+private def beforeFive : State Nat :=
+  project [.floor 100]
+
+private def fifth : Tx Nat :=
+  ⟨ticket, 5, 120, .applied 42, [], 100⟩
+
+private def turn : Turn Nat :=
+  ⟨ticket, ⟨1, 4, 99⟩, some ⟨⟨1, 4, 99⟩, ticket.slot, [1, 2]⟩,
+    [1, 2], [], 100, 10, 10, 5, 120, some (.applied 42), []⟩
+
+private def seventh : Turn Nat :=
+  { turn with grant := 7, assigned := 130, predecessor := ⟨1, 6, 121⟩,
+    reads := some ⟨⟨1, 6, 121⟩, ticket.slot, [1, 2]⟩ }
+
+theorem sampled_window_controls :
+    admissible beforeFive ticket.slot ∧
+    ¬ freshAt beforeFive ticket.slot 110 10 ∧
+    judge beforeFive { turn with sample := 110 } = .answer .expired ∧
+    judge beforeFive { turn with historyWindow := 9 } = .tooLong ∧
+    judge beforeFive turn = .append fifth ∧
+    judge beforeFive { turn with sample := 90 } = .append { fifth with admittedAt := 90 } ∧
+    judge (step beforeFive (.floor 110)) turn = .answer .expired := by
+  simp only [freshAt, ticket]
+  decide
+
+theorem read_round_controls :
+    judge beforeFive { turn with reads := none } = .unavailable ∧
+    judge (step beforeFive (.floor 110)) { turn with reads := none } = .answer .expired ∧
+    judge beforeFive { turn with reads := some ⟨turn.predecessor, ticket.slot, [1]⟩ } = .unavailable ∧
+    judge beforeFive { turn with reads := some ⟨⟨0, 4, 99⟩, ticket.slot, [1, 2]⟩ } = .unavailable ∧
+    judge beforeFive { turn with reads := some ⟨turn.predecessor,
+      { ticket.slot with anchor := some 2 }, [1, 2]⟩ } = .unavailable ∧
+    judge (step beforeFive (.tx fifth)) { turn with grant := 7 } = .unavailable ∧
+    judge beforeFive { turn with pending := [ticket.slot] } = .join ∧
+    judge beforeFive { turn with result := none } = .unrecorded := by
+  decide
+
+theorem retained_refusal_controls :
+    let refused := { fifth with decision := Decision.sourcesRetired }
+    let record := { turn with result := some Decision.sourcesRetired }
+    let root := step beforeFive (.tx refused)
+    judge beforeFive record = .append refused ∧
+    replayMutations (fun n => [n]) [.tx refused] = [] ∧
+    judge root seventh = .answer (.original 5 .sourcesRetired) ∧
+    judge root { seventh with request := { ticket with intent := some (Vector.replicate 32 1) } } =
+      .answer .conflict ∧
+    judge (step root (.restore 4 6)) seventh = .answer (.unverifiable 5) ∧
+    judge (step (step beforeFive (.tx { fifth with units := [Vector.replicate 32 7] }))
+      (.erase (Vector.replicate 32 7))) seventh = .answer (.unverifiable 5) ∧
+    judge beforeFive seventh = .append { fifth with pos := 7, time := 130 } := by
+  decide
+
+/-- The inadmissible trace has two actual writes even though lookup
+    still returns the first answer. A valid trace retains that whole arm. -/
+theorem application_controls :
+    let rival := { fifth with pos := 7, time := 130, decision := Decision.applied 43 }
+    let writes := fun n : Nat => [n, n + 1]
+    let orders : Orders Nat := fun v =>
+      if v = 5 then some turn else if v = 7 then some { seventh with result := some (.applied 43) } else none
+    Serialized orders beforeFive [.tx fifth] ∧
+    ¬ Serialized orders beforeFive [.tx { fifth with admittedAt := 101 }] ∧
+    ¬ Serialized orders beforeFive [.tx fifth, .tx rival] ∧
+    observe (step (step beforeFive (.tx fifth)) (.tx rival)) (.retry ticket) 10 true true =
+      .original 5 (.applied 42) ∧
+    replayMutations writes [.tx fifth, .tx rival] =
+      [(fifth, 42), (fifth, 43), (rival, 43), (rival, 44)] := by
+  simp only [Serialized]
+  decide
+
+end WriterControls
 end RTDB.Core.Resolve.Retained

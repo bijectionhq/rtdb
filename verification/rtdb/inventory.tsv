@@ -1968,4 +1968,6 @@ verification/rtdb/shells/xact-take-respects-global-gate.json	-	shell	retire	s3e	
 verification/rtdb/shells/xact-take-terminal-bounds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/xact-void-reader.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/selftest-stale.allow	-	shell	keep	r-w0-infra	Negative controls clear their stale exceptions when they bind again [RTDB shell gate]	design	active
+verification/rtdb/RTDB/Core/Resolve.lean	-	lean	keep	kernel13-05	Retained.judge_append, ordered_read, original_turn, serialized_append, mutations_at, mutations_checkpoint, sampled_window_controls, read_round_controls, retained_refusal_controls, application_controls [spec/transaction.allium and spec/writer.allium]	design	active
+verification/rtdb/RTDB/System/Multi/Logkeeper.lean	-	lean	keep	kernel13-05	serialized_ordered, serialized_distinct_versions, ordered_decisions, ordered_application, ordered_mutations, serialized_mutations [KeyedRetryOnce]	design	active
 verification/rtdb/RTDB/Core/Resolve.lean	-	lean	keep	kernel12-02	Receipt.erased_receipt_status_withholds_outcome, Retained.installed_checkpoint, exact, no_second_use, later_use_is_not_five, retired_at_checkpoint and restored [transaction.allium keyed retries]	design	active

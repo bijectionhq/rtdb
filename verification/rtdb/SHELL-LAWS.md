@@ -578,6 +578,15 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Owner disposal requires materialization and every still-live cursor strictly past the recorded cut. | MOVED | `r60-dprime` binds the predecessor, materialized ancestry, and each strict hold comparison in `shard/src/multi/loss/home_loss/disposal.rs`. |
 | The successor's history-floor receipt waits for each required disposal receipt and its elapsed lease. | MOVED | `r60-dprime` binds the selected lineage opening and exact predecessor before waiting in Erasure. It rejects omitting the owner index or accepting a different predecessor or a missing reciprocal record. |
 
+## Serialized writer admission
+
+The `window-pending` and `group-commit` bindings follow an unpublished decision through staging.
+The writer rechecks generation, predecessor metadata, transaction basis, receipt and pending identity before the first conflict-window mutation.
+The `window-pending` controls also change the strict horizon comparison, inclusive cap, folded lower bound, completeness check and recorded sample.
+The staged and follower controls duplicate a staged write or drop checked effects.
+The corresponding Lean laws are `Retained.judge_append`, `ordered_read`, `System.Multi.serialized_ordered` and `serialized_mutations`.
+The shell checks are source bindings and do not establish codec or Rust refinement.
+
 ## Retained positioned-frame binding
 
 | Law | Disposition | Binding |

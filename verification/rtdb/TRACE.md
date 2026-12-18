@@ -491,6 +491,24 @@ online_origin assumes process-local timer lifetime and Logkeeper src/log/clock.r
 strengthen_input models the per-answer lower input of law/src/clock.rs, leaving the quorum and signed cluster checks to Logkeeper.
 The shell bindings are authz-receipt-birth.json and exact-before-fence.json.
 
+For KeyedRetryOnce, `Core.Resolve.Retained.judge` consumes the completed predecessor read at the anchor, receipt namespace and typed ticket of the request.
+`writer/src/pipeline/writer/decisions.rs` checks durable retries, revalidates the suffix in `first_reads`, and repeats `resolve_reads` on misses.
+The fast paths use `SpeculativeHead::{judge_preresolved,validate_preresolved_for_parallel}`, conflict footprints, deciding identities and per-grant rebinding.
+`tx/src/transact/{db_writer,receipts,state}.rs` supply anchored reads, stale-cut refusal and missing-dependency precedence.
+`decide_request` and `resolve_adapter` compare the occupied slot before `ledger::admit_key`.
+The original lower input is `admitted_at` in `transact/outcome.rs`.
+`stage_ordered` installs exactly that candidate before taking the grant.
+`publish_staged_with_evidence` binds settlement to the accepted group.
+`Committed::apply_staged_group` checks the prefix and matching sections before `adopt_staged_group`.
+`Committed::fold_entry` applies an uncovered transaction through `apply_prefetched` and `apply_staged`.
+`JoinedRetries::answer` reads each waiter's own durable slot.
+The `anchored-receipts`, `window-pending` and `group-commit` shells bind these paths.
+`Retained.original_turn` and `ordered_read` recover the input at the mapped grant, including the actual slot and all demanded reads.
+`System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
+`System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
+The model takes the actual resolver's demand set, window configuration, guard result and faithful owner decode as inputs.
+Its selected mutations exclude refusal housekeeping and the proof does not verify codecs, quorum evidence or the resolver implementation.
+
 Read.Fresh.WireClock.applyRetryFloor projects Core.FoldMetaLaws.State.witnessLower into Core.Resolve.Retained.step.
 silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt observation at equality.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.

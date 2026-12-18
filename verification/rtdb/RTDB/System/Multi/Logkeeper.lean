@@ -251,6 +251,130 @@ theorem ordered_distinct (s : Retained.State A) (x y : Retained.Tx A)
   rw [same] at free
   exact Retained.not_fresh_again s x middle fresh free
 
+/-- Admission belongs to the original owner. Neither decoding the page
+    nor folding its receipt slots is a proof of ordered admission. -/
+theorem serialized_ordered {orders : Retained.Orders A} {s : Retained.State A}
+    {es : List (Retained.Event A)} (run : Retained.Serialized orders s es) :
+    orderedEvents s es := by
+  induction es generalizing s with
+  | nil => trivial
+  | cons e es ih =>
+    rw [orderedEvents]
+    constructor
+    · cases e with
+      | tx tx =>
+        obtain ⟨_, _, _, fresh⟩ := Retained.original_turn run
+        exact fresh.1
+      | erase _ | restore .. | floor _ => trivial
+    · rw [Retained.Serialized] at run
+      exact @ih _ run.2
+
+/-- Two transaction events cannot even share a version under different
+    slots. Both would have to be the output of the same original turn. -/
+theorem serialized_distinct_versions {orders : Retained.Orders A} {s : Retained.State A}
+    {x y : Retained.Tx A} {middle tail : List (Retained.Event A)}
+    (run : Retained.Serialized orders s (.tx x :: (middle ++ .tx y :: tail))) :
+    y.pos ≠ x.pos := by
+  intro same
+  have different := ordered_distinct _ _ _ _ _ (serialized_ordered run)
+  obtain ⟨first, atFirst, madeFirst, _⟩ := Retained.original_turn run
+  rw [Retained.Serialized] at run
+  obtain ⟨later, atLater, madeLater, _⟩ :=
+    Retained.original_turn (((Retained.serialized_append _ _ _ _).mp run.2).2)
+  rw [same, atFirst] at atLater
+  have equal := Option.some.inj atLater
+  subst later
+  have left := (Retained.judge_append _ _ _ madeFirst).2.2.1
+  have right := (Retained.judge_append _ _ _ madeLater).2.2.1
+  exact different (congrArg Retained.Request.slot (right.symm.trans left))
+
+private theorem occupied_no_decisions {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) (k : Retained.Slot) (used : (s.rows k).isSome = true) :
+    Retained.decisionsAt k es = [] := by
+  induction es generalizing s with
+  | nil => rfl
+  | cons e es ih =>
+    rw [orderedEvents] at run
+    have later := @ih _ run.2 (Retained.occupied_step _ _ _ used)
+    cases e with
+    | tx tx =>
+      have free : Retained.admissible s tx.request.slot := run.1
+      have ne : tx.request.slot ≠ k := by
+        intro same
+        rw [same] at free
+        have vacant := free.2
+        cases row : s.rows k <;> simp [row] at used vacant
+      unfold Retained.decisionsAt at later ⊢
+      simp [List.filterMap_cons, ne, later]
+    | erase _ | restore .. | floor _ => exact later
+
+theorem ordered_decisions {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) (k : Retained.Slot) :
+    (Retained.decisionsAt k es).length ≤ 1 := by
+  induction es generalizing s with
+  | nil => exact Nat.zero_le _
+  | cons e es ih =>
+    rw [orderedEvents] at run
+    have later := @ih _ run.2
+    cases e with
+    | tx tx =>
+      by_cases same : tx.request.slot = k
+      · have fresh : Retained.admissible s tx.request.slot := run.1
+        subst k
+        have noneLater := occupied_no_decisions run.2 tx.request.slot (by simp [Retained.step, fresh])
+        unfold Retained.decisionsAt at noneLater ⊢
+        simp [List.filterMap_cons, noneLater]
+      · unfold Retained.decisionsAt at later ⊢
+        simpa [List.filterMap_cons, same] using later
+    | erase _ | restore .. | floor _ => exact later
+
+theorem ordered_application {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) (k : Retained.Slot) :
+    (Retained.applications k es).length ≤ 1 :=
+  Nat.le_trans (List.length_filter_le _ _) (ordered_decisions run k)
+
+/-- Project the actual application trace, including every occurrence,
+    at a member of this very history. The result is the complete ordered
+    mutation list for that arm, or empty for a recorded refusal. -/
+theorem ordered_mutations {E : Type} {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) (writes : A → List E)
+    {tx : Retained.Tx A} (member : Retained.Event.tx tx ∈ es) :
+    (Retained.replayMutations writes es).filter
+      (fun pair => decide (pair.1.request.slot = tx.request.slot)) =
+        Retained.mutations writes tx := by
+  rw [Retained.mutations_at]
+  have bound := ordered_decisions run tx.request.slot
+  have found : tx ∈ Retained.decisionsAt tx.request.slot es := by
+    unfold Retained.decisionsAt
+    exact List.mem_filterMap.mpr ⟨_, member, by simp⟩
+  cases ds : Retained.decisionsAt tx.request.slot es with
+  | nil => simp [ds] at found
+  | cons first rest =>
+    cases rest with
+    | nil =>
+      simp [ds] at found
+      subst first
+      simp
+    | cons next more =>
+      rw [ds, List.length_cons, List.length_cons] at bound
+      omega
+
+/-- The selected application is precisely the output of the turn at its
+    mapped grant. This uses no second read of the original dependencies. -/
+theorem serialized_mutations {E : Type} {orders : Retained.Orders A}
+    {s : Retained.State A} {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys)) (writes : A → List E) :
+    ∃ t, orders tx.pos = some t ∧
+      Retained.judge (xs.foldl Retained.step s) t = .append tx ∧
+      Retained.freshAt (xs.foldl Retained.step s) tx.request.slot tx.admittedAt t.window ∧
+      (Retained.replayMutations writes (xs ++ .tx tx :: ys)).filter
+        (fun pair => decide (pair.1.request.slot = tx.request.slot)) =
+          Retained.mutations writes tx := by
+  obtain ⟨t, original, issued, fresh⟩ :=
+    Retained.original_turn (((Retained.serialized_append _ _ _ _).mp run).2)
+  exact ⟨t, original, issued, fresh, ordered_mutations (serialized_ordered run) writes
+    (List.mem_append.mpr (.inr (List.mem_cons.mpr (.inl rfl))))⟩
+
 def openSlot (openFrame : Nat → B → Option (Core.Framed V))
     (slot : B × Nat) : Option (Core.Framed V) :=
   (openFrame slot.2 slot.1).bind fun f => if f.pos = slot.2 then some f else none
@@ -607,7 +731,7 @@ private def historyRequest (ticket : UInt8) : Retained.Request :=
   ⟨⟨some 1, none, none, false, [ticket], none⟩, [42, ticket], none, none, none, [], none, none⟩
 
 private def historyTx (ticket : UInt8) (p : Nat) : Retained.Event Nat :=
-  .tx ⟨historyRequest ticket, p, 30, .applied p, []⟩
+  .tx ⟨historyRequest ticket, p, 30, .applied p, [], 30⟩
 
 /-- These histories represent the aligned stream after successful opening.
     The second branch has an independently ordered decision at seven.
@@ -620,7 +744,7 @@ theorem repaired_five_and_discarded_five :
     lookup first 2 = .original 2 (.applied 2) ∧
     lookup first 5 = .miss ∧ lookup repaired 5 = .original 5 (.applied 5) ∧
     lookup later 5 = .original 7 (.applied 7) ∧
-    lookup (first ++ [.tx ⟨historyRequest 5, 5, 30, .sourcesRetired, []⟩]) 5 =
+    lookup (first ++ [.tx ⟨historyRequest 5, 5, 30, .sourcesRetired, [], 30⟩]) 5 =
       .original 5 .sourcesRetired := by
   decide
 
