@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::future::BoxFuture;
+use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_format::trie::proto::TemporalMetadata;
@@ -119,31 +119,40 @@ pub async fn flush_cut(
             "The frozen cut precedes a table's flushed position",
         ));
     }
-    let mut names = FreshNames::new();
+    // Keep at most two files in preparation. Ordered collection preserves the batch-time
+    // prefix and catalog order even when a later object store finishes first.
+    let mut pending = FuturesOrdered::new();
     let mut publications = Vec::new();
     for (table, live) in tables {
         let flushed = catalog.flushed(table).unwrap_or_default();
-        if flushed == through {
-            continue;
+        if flushed == through { continue; }
+        pending.push_back(async move {
+            let mut names = FreshNames::new();
+            let table_oid = catalog.table_catalog().require_entry(table)?.oid;
+            let store = stores.publication(table);
+            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &mut names).await?;
+            // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
+            let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
+            file.sections = write_sections(sections, &store, &mut names).await?;
+            let publication = Publication {
+                table_oid,
+                // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
+                base: rtdb_value::coord::Lsn(through.0),
+                inputs: Vec::new(),
+                tail: Some((flushed, through)),
+                outputs: vec![ObjectRef::try_from(&file)?],
+                drop_markers_below: None,
+                absorbs_erase: None,
+                horizon: None,
+            };
+            PublishRecord::new(&publication, vec![file])
+        });
+        if pending.len() == 2 {
+            publications.push(pending.next().await.expect("two pending tables")?);
         }
-        let table_oid = catalog.table_catalog().require_entry(table)?.oid;
-        let store = stores.publication(table);
-        let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &mut names).await?;
-        // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
-        let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
-        file.sections = write_sections(sections, &store, &mut names).await?;
-        let publication = Publication {
-            table_oid,
-            // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
-            base: rtdb_value::coord::Lsn(through.0),
-            inputs: Vec::new(),
-            tail: Some((flushed, through)),
-            outputs: vec![ObjectRef::try_from(&file)?],
-            drop_markers_below: None,
-            absorbs_erase: None,
-            horizon: None,
-        };
-        publications.push(PublishRecord::new(&publication, vec![file])?);
+    }
+    while let Some(record) = pending.next().await {
+        publications.push(record?);
     }
     Ok(publications)
 }
@@ -649,6 +658,12 @@ mod tests {
             Interval::ALL,
         )
         .unwrap();
+        let other = TableRef::new("z", "later");
+        tx.put(
+            other.clone(),
+            StructFields::from([("_id".into(), Value::I64(2))]),
+            Interval::ALL,
+        ).unwrap();
         let staged = tx.stage().unwrap();
         let live = head.live().apply(&staged).unwrap();
         let frozen = live.freeze(key).unwrap();
@@ -669,7 +684,7 @@ mod tests {
             .iter()
             .map(|record| catalog.published_table(record).unwrap().clone())
             .collect::<Vec<_>>();
-        assert_eq!(names, [batches_table(), table]);
+        assert_eq!(names, [batches_table(), table, other]);
         let summary = records[1].wire().outputs[0].summary.as_ref().unwrap();
         assert_eq!(
             summary.positions,

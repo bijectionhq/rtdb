@@ -663,6 +663,8 @@ rule ReplayRecordedReceipt {
 
 rule FlushOnBytesOrAge {
     -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
+    -- Two table files may be prepared concurrently under the shared memory budget.
+    -- Publication order keeps the batch-time table first and the other tables in catalog key order.
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
     -- Prepared leaf statistics retain the same funded membership through serialization.
     -- The writer resolves lineage erases after upload and selects the exact table erase witnesses required by the current catalog.
