@@ -439,10 +439,12 @@ impl NodeProcess {
             job_every: configuration.domain_storage.job_interval,
             ..defaults
         };
+        let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
         let peer = self.peer;
         Ok(ProcessSpec { probe: self.probe, role: Role::Node(NodeSections {
             configuration, allocation_limit_bytes, memory,
-            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes),
+            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes)
+                .with_clock_bounds(clock_bounds),
             scale: self.scale()?,
             peer,
             client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(NODE_CLIENT_PORT)),
@@ -492,9 +494,11 @@ impl FollowerProcess {
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();
         let admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
+        let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
         Ok(ProcessSpec { probe: self.probe, role: Role::Follower(FollowerSections {
             configuration, allocation_limit_bytes, memory,
-            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0),
+            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0)
+                .with_clock_bounds(clock_bounds),
             scale: self.scale()?,
             peer: self.peer,
             advertise_host: self.advertise_host.clone(),

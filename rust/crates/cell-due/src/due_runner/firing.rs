@@ -88,10 +88,19 @@ impl DueRunner {
         act: impl std::future::Future<Output = Result<FireOutcome>>,
         mut held: DueWork,
         mut last_confirmed_send: rtdb_effects::Tick,
+        mut last_confirmed_boot: Option<Duration>,
     ) -> Option<(FireOutcome, DueWork)> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
-        if claim_monotonic_exhausted(self.monotonic.now().saturating_duration_since(last_confirmed_send), ceiling) {
+        let bounds = self.config.clock_bounds;
+        let elapsed_since = |send_tick: rtdb_effects::Tick, send_boot: Option<Duration>| {
+            claim_elapsed(
+                self.monotonic.now().saturating_duration_since(send_tick),
+                send_boot,
+                self.monotonic.through_suspend(),
+            )
+        };
+        if claim_monotonic_exhausted(elapsed_since(last_confirmed_send, last_confirmed_boot), ceiling, bounds) {
             tracing::warn!(key = %held.marker.key(), "A due item's initial claim exhausted its safe lease window before start; the act stops");
             return None;
         }
@@ -111,14 +120,17 @@ impl DueRunner {
                 }
                 () = self.monotonic.sleep(ceiling / 4) => {
                     let send_tick = self.monotonic.now();
+                    let send_boot = self.monotonic.through_suspend();
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     match timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
                         Ok(Some(renewed)) => {
                             last_confirmed_send = send_tick;
+                            last_confirmed_boot = send_boot;
                             held = renewed.work;
                             if claim_monotonic_exhausted(
-                                self.monotonic.now().saturating_duration_since(last_confirmed_send),
+                                elapsed_since(last_confirmed_send, last_confirmed_boot),
                                 ceiling,
+                                bounds,
                             ) {
                                 tracing::warn!(key = %held.marker.key(), "A due item's delayed renewal exhausted its safe lease window; the act stops");
                                 return None;
@@ -130,8 +142,9 @@ impl DueRunner {
                         }
                         Err(error)
                             if claim_lease_exhausted(
-                                self.monotonic.now().saturating_duration_since(last_confirmed_send),
+                                elapsed_since(last_confirmed_send, last_confirmed_boot),
                                 ceiling,
+                                bounds,
                                 held.marker.at,
                                 now,
                             ) =>
@@ -183,10 +196,13 @@ impl DueRunner {
             return Ok(());
         }
         let claim_send = self.monotonic.now();
+        let claim_boot = self.monotonic.through_suspend();
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
-        let Some((outcome, held)) = self.run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send).await
+        let Some((outcome, held)) = self
+            .run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send, claim_boot)
+            .await
         else {
             return Ok(());
         };
@@ -352,37 +368,77 @@ pub(super) fn extension_required() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }
 
-/// Whether monotonic elapsed time since the send of the last confirmed claim or renewal has exhausted half the
-/// escalation ceiling (minus two-sided X-5/X-7 rate drift and timer precision).
-fn claim_monotonic_exhausted(elapsed: Duration, ceiling: Duration) -> bool {
+/// Combines runtime monotonic elapsed time with suspend-counting boot clock elapsed time (`CLOCK_BOOTTIME` on
+/// Linux / `CLOCK_MONOTONIC` on Apple) so host/VM suspension never hides elapsed lease time. If the suspend-counting
+/// clock was present at send and later disappears or regresses, fails closed to `Duration::MAX`.
+fn claim_elapsed(
+    monotonic_elapsed: Duration,
+    send_boot: Option<Duration>,
+    now_boot: Option<Duration>,
+) -> Duration {
+    match (send_boot, now_boot) {
+        (Some(start), Some(now)) => match now.checked_sub(start) {
+            Some(boot_elapsed) => monotonic_elapsed.max(boot_elapsed),
+            None => Duration::MAX,
+        },
+        (Some(_), None) => Duration::MAX,
+        (None, _) => monotonic_elapsed,
+    }
+}
+
+/// Whether elapsed time since the send of the last confirmed claim or renewal has exhausted the safe holder lease
+/// window under `bounds`: reserves at least `max(ceiling / 2, bounds.max_ahead_us + bounds.max_behind_us)` for
+/// cross-node wall skew plus two-sided `bounds.max_rate_ppm` rate drift and timer precision. Invalid bounds or a
+/// cross-node skew band `>= ceiling` fail closed (`true`).
+fn claim_monotonic_exhausted(
+    elapsed: Duration,
+    ceiling: Duration,
+    bounds: logkeeper_contract::ClockBounds,
+) -> bool {
+    if !bounds.is_valid() {
+        return true;
+    }
+    let cross_node_skew = Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us));
+    let skew_budget = (ceiling / 2).max(cross_node_skew);
     !rtdb_value::lapse::holder_lease_holds(
         elapsed,
         ceiling,
-        ceiling / 2,
-        rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+        skew_budget,
+        bounds.max_rate_ppm,
     )
 }
 
-/// Whether a failed claim renewal must stop the running act: either monotonic elapsed time since the last confirmed
-/// send exhausted the safe lease window (immune to host wall-clock backwards jumps), or wall-clock remaining time fell
-/// to half the ceiling or less (conservative under forward wall-clock skew).
-fn claim_lease_exhausted(elapsed: Duration, ceiling: Duration, marker_at: Millis, wall_now: Millis) -> bool {
-    claim_monotonic_exhausted(elapsed, ceiling) || marker_at.saturating_sub(wall_now) <= millis(ceiling / 2)
+/// Whether a failed claim renewal must stop the running act: either suspend-aware monotonic elapsed time since the last
+/// confirmed send exhausted the safe lease window (immune to host wall-clock backwards jumps and host suspend), or
+/// wall-clock remaining time fell to the reserved skew budget or less (conservative under forward wall-clock skew).
+fn claim_lease_exhausted(
+    elapsed: Duration,
+    ceiling: Duration,
+    bounds: logkeeper_contract::ClockBounds,
+    marker_at: Millis,
+    wall_now: Millis,
+) -> bool {
+    let cross_node_skew = Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us));
+    let skew_budget = (ceiling / 2).max(cross_node_skew);
+    claim_monotonic_exhausted(elapsed, ceiling, bounds)
+        || marker_at.saturating_sub(wall_now) <= millis(skew_budget)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper_contract::ClockBounds;
 
     #[test]
     fn a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim() {
         let ceiling = Duration::from_secs(60);
+        let bounds = ClockBounds::DEFAULT;
         let marker_at = 1_060_000;
         // Host wall clock jumped backwards by 120 seconds (so wall says 180s remain!),
         // but monotonic elapsed time since the last confirmed renewal send reached 30s.
         let jumped_back_wall = 880_000;
         assert!(
-            claim_lease_exhausted(Duration::from_secs(30), ceiling, marker_at, jumped_back_wall),
+            claim_lease_exhausted(Duration::from_secs(30), ceiling, bounds, marker_at, jumped_back_wall),
             "monotonic lease guard stops the act even when host wall clock jumped backwards",
         );
     }
@@ -390,13 +446,40 @@ mod tests {
     #[test]
     fn a_forward_wall_skew_or_rate_margin_boundary_stops_conservatively() {
         let ceiling = Duration::from_secs(60);
+        let bounds = ClockBounds::DEFAULT;
         let marker_at = 1_060_000;
         // Inside both monotonic safe window and wall remaining: keep running.
-        assert!(!claim_lease_exhausted(Duration::from_secs(15), ceiling, marker_at, 1_015_000));
+        assert!(!claim_lease_exhausted(Duration::from_secs(15), ceiling, bounds, marker_at, 1_015_000));
         // Wall clock jumped forward so <= ceiling/2 remains: stop conservatively.
-        assert!(claim_lease_exhausted(Duration::from_secs(15), ceiling, marker_at, 1_030_000));
+        assert!(claim_lease_exhausted(Duration::from_secs(15), ceiling, bounds, marker_at, 1_030_000));
         // Inside monotonic 30s minus ~31ms rate+precision margin: still holds; at 30s: exhausted.
-        assert!(!claim_monotonic_exhausted(Duration::from_millis(29_960), ceiling));
-        assert!(claim_monotonic_exhausted(Duration::from_secs(30), ceiling));
+        assert!(!claim_monotonic_exhausted(Duration::from_millis(29_960), ceiling, bounds));
+        assert!(claim_monotonic_exhausted(Duration::from_secs(30), ceiling, bounds));
+    }
+
+    #[test]
+    fn host_suspend_high_rate_ppm_and_wide_cross_node_skew_bound_due_claims() {
+        let ceiling = Duration::from_secs(60);
+        // Host suspended 35s while monotonic paused at 1s: boot clock catches the suspend.
+        let elapsed = claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(135)));
+        assert_eq!(elapsed, Duration::from_secs(35));
+        assert!(claim_monotonic_exhausted(elapsed, ceiling, ClockBounds::DEFAULT));
+        // Boot clock regression or disappearance after send fails closed.
+        assert_eq!(claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(99))), Duration::MAX);
+        assert_eq!(claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), None), Duration::MAX);
+
+        // Higher rate error (3000 ppm) tightens the monotonic lease window compared to 500 ppm.
+        let high_rate = ClockBounds::new(500_000, 1_500_000, 3_000).unwrap();
+        assert!(!claim_monotonic_exhausted(Duration::from_millis(29_900), ceiling, ClockBounds::DEFAULT));
+        assert!(claim_monotonic_exhausted(Duration::from_millis(29_900), ceiling, high_rate));
+
+        // Cross-node skew band (40s > ceiling/2 = 30s) shrinks safe claim budget to < 20s.
+        let wide_skew = ClockBounds::new(5_000_000, 35_000_000, 500).unwrap();
+        assert!(!claim_monotonic_exhausted(Duration::from_secs(19), ceiling, wide_skew));
+        assert!(claim_monotonic_exhausted(Duration::from_secs(20), ceiling, wide_skew));
+
+        // Cross-node skew band >= ceiling fails closed immediately.
+        let excessive_skew = ClockBounds::new(10_000_000, 50_000_000, 500).unwrap();
+        assert!(claim_monotonic_exhausted(Duration::ZERO, ceiling, excessive_skew));
     }
 }

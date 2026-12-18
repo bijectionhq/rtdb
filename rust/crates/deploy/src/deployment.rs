@@ -224,13 +224,46 @@ pub struct S3Location {
     pub prefix: Option<String>,
 }
 
-/// The cell's keepers: the zones whose hints a node reads, and their writer silence `q`, which must equal every
-/// keeper's `[segments].quiet_ms`.
+/// Optional X-7 clock uncertainty envelope configured for the cell's keepers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClockBoundsConfig {
+    pub max_behind_us: u64,
+    pub max_ahead_us: u64,
+    pub max_rate_ppm: u32,
+}
+
+impl ClockBoundsConfig {
+    pub fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds> {
+        logkeeper_contract::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
+            .ok_or_else(|| {
+                invalid(
+                    "keepers.clockBounds requires maxBehindUs <= maxAheadUs <= MAX_CLOCK_BOUND_US \
+                     and maxRatePpm <= MAX_CLOCK_RATE_PPM",
+                )
+            })
+    }
+}
+
+/// The cell's keepers: the zones whose hints a node reads, their writer silence `q` (which must equal every
+/// keeper's `[segments].quiet_ms`), and optional X-7 clock uncertainty bounds floor.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Keepers {
     pub zones: Vec<String>,
     pub quiet_ms: u64,
+    #[serde(default)]
+    pub clock_bounds: Option<ClockBoundsConfig>,
+}
+
+impl Keepers {
+    /// Resolved X-7 clock bounds floor (defaulting to [`logkeeper_contract::ClockBounds::DEFAULT`]).
+    pub fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds> {
+        match self.clock_bounds {
+            Some(cfg) => cfg.to_bounds(),
+            None => Ok(logkeeper_contract::ClockBounds::DEFAULT),
+        }
+    }
 }
 
 /// Where a cloud storage domain's objects live.
@@ -378,6 +411,7 @@ impl Deployment {
         if keepers.quiet_ms == 0 {
             return Err(invalid("keepers.quietMs must be positive"));
         }
+        let _ = keepers.resolved_clock_bounds()?;
         let replication = match self {
             Self::Local(_) if keepers.zones.len() == 1 => Replication::LocalSingleKeeper,
             Self::Local(_) | Self::Cloud(_) => Replication::Standard,

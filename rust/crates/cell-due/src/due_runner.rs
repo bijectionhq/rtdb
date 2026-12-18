@@ -201,13 +201,15 @@ impl<K: Ord + Copy> Deadlines<K> {
     }
 }
 
-/// Configuration for [`DueRunner`]; enforces a non-zero escalation ceiling (T34).
+/// Configuration for [`DueRunner`]; enforces a non-zero escalation ceiling (T34) and valid X-7 [`ClockBounds`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DueRunnerConfig {
     pub max_attempts: u32,
     pub initial_backoff: Duration,
     pub escalation_ceiling: Duration,
     pub max_wake_concurrency: usize,
+    /// Explicit X-7 clock uncertainty envelope governing claim rate-drift and cross-node skew budgets.
+    pub clock_bounds: logkeeper_contract::ClockBounds,
 }
 
 impl DueRunnerConfig {
@@ -225,7 +227,17 @@ impl DueRunnerConfig {
             initial_backoff,
             escalation_ceiling,
             max_wake_concurrency: max_wake_concurrency.max(1),
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
         })
+    }
+
+    /// Sets validated X-7 clock bounds on this due runner configuration.
+    pub fn with_clock_bounds(mut self, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
+        if !clock_bounds.is_valid() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
+        }
+        self.clock_bounds = clock_bounds;
+        Ok(self)
     }
 }
 
@@ -236,6 +248,7 @@ impl Default for DueRunnerConfig {
             initial_backoff: Duration::from_secs(1),
             escalation_ceiling: Duration::from_secs(60),
             max_wake_concurrency: 16,
+            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
         }
     }
 }

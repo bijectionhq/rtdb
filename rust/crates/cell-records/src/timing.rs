@@ -29,6 +29,19 @@ pub fn receipt_watermark_cutoff(
         .saturating_sub(skew)
 }
 
+/// Computes the safe lifecycle-receipt watermark cutoff from a true-time-safe lower bound `safe_lower_millis` under
+/// explicit X-7 `ClockBounds`: reserves `retry_for` plus `max(max_future_skew_millis, ceil(bounds.max_ahead_us / 1_000))`
+/// so widened keeper ahead bounds never prematurely expire lifecycle receipts admitted under cross-node skew.
+pub fn receipt_watermark_cutoff_for_bounds(
+    safe_lower_millis: i64,
+    retry_for: Duration,
+    max_future_skew_millis: i64,
+    bounds: logkeeper_contract::ClockBounds,
+) -> i64 {
+    let ahead_ms = i64::try_from(bounds.max_ahead_us.div_ceil(1_000)).unwrap_or(i64::MAX);
+    receipt_watermark_cutoff(safe_lower_millis, retry_for, max_future_skew_millis.max(ahead_ms))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

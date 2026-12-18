@@ -273,6 +273,15 @@ pub struct PoolLog {
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     clock_bounds: ClockBounds,
+    observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
+}
+
+fn join_clock_bounds(a: ClockBounds, b: ClockBounds) -> ClockBounds {
+    ClockBounds {
+        max_behind_us: a.max_behind_us.max(b.max_behind_us),
+        max_ahead_us: a.max_ahead_us.max(b.max_ahead_us),
+        max_rate_ppm: a.max_rate_ppm.max(b.max_rate_ppm),
+    }
 }
 
 impl PoolLog {
@@ -289,6 +298,7 @@ impl PoolLog {
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
+        debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
         Self {
             heads: Arc::clone(&log) as Arc<dyn Heads>,
             head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
@@ -304,20 +314,31 @@ impl PoolLog {
             append_capacity: None,
             recovery: None,
             cell_write_fence: None,
-            clock_bounds: ClockBounds::DEFAULT,
+            clock_bounds: limits.clock_bounds,
+            observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
-    /// Configures the explicit X-7 clock uncertainty bounds applied to every
+    /// Configures the explicit X-7 clock uncertainty bounds floor applied to every
     /// witness round and append ceiling on this pool.
     pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
         debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
         self.clock_bounds = clock_bounds;
+        self.limits.clock_bounds = clock_bounds;
         self
     }
 
-    pub const fn clock_bounds(&self) -> ClockBounds {
-        self.clock_bounds
+    /// Effective X-7 clock uncertainty bounds on this pool: componentwise union of the
+    /// configured floor and any authenticated keeper bounds observed so far.
+    pub fn clock_bounds(&self) -> ClockBounds {
+        let observed = *self
+            .observed_clock_bounds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match observed {
+            Some(obs) => join_clock_bounds(self.clock_bounds, obs),
+            None => self.clock_bounds,
+        }
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
@@ -381,6 +402,7 @@ impl PoolLog {
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
             clock_bounds: self.clock_bounds,
+            observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
         }
     }
 }
@@ -406,6 +428,7 @@ pub struct DatabaseLog {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
     clock_bounds: ClockBounds,
+    observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
 }
 
 impl DatabaseLog {
@@ -481,18 +504,55 @@ impl DatabaseLog {
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_bounds: self.clock_bounds,
+            observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
         }
     }
 
-    /// The explicit X-7 clock uncertainty envelope enforced on this database's log.
-    pub const fn clock_bounds(&self) -> ClockBounds {
-        self.clock_bounds
+    /// Effective X-7 clock uncertainty envelope enforced on this database's log:
+    /// componentwise union of configured bounds floor and authenticated keeper bounds.
+    pub fn clock_bounds(&self) -> ClockBounds {
+        let observed = *self
+            .observed_clock_bounds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match observed {
+            Some(obs) => join_clock_bounds(self.clock_bounds, obs),
+            None => self.clock_bounds,
+        }
     }
 
-    /// Overrides the X-7 clock uncertainty envelope for this database log handle.
+    /// Authenticated X-7 clock uncertainty bounds observed from verified keeper
+    /// witness/stamp rounds (joined with any configured floor), or `None` before
+    /// any authenticated keeper reading has been observed on this pool handle.
+    pub fn authenticated_clock_bounds(&self) -> Option<ClockBounds> {
+        let observed = *self
+            .observed_clock_bounds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        observed.map(|obs| join_clock_bounds(self.clock_bounds, obs))
+    }
+
+    /// Records authenticated keeper-signed `ClockBounds` observed from a verified
+    /// witness or stamp round, widening the shared pool envelope monotonically.
+    pub fn observe_clock_bounds(&self, observed: ClockBounds) {
+        if !observed.is_valid() {
+            return;
+        }
+        let mut slot = self
+            .observed_clock_bounds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(match *slot {
+            Some(current) => join_clock_bounds(current, observed),
+            None => observed,
+        });
+    }
+
+    /// Overrides the configured X-7 clock uncertainty envelope floor for this database log handle.
     pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
         debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
         self.clock_bounds = clock_bounds;
+        self.limits.clock_bounds = clock_bounds;
         self
     }
 
@@ -586,12 +646,13 @@ impl DatabaseLog {
     }
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged,
-    /// inflating `L_KEY` by the X-5/X-7 boot-clock rate margin plus timer precision on top of `observed.upper()`.
+    /// inflating `L_KEY` by the witnessed round's actual X-5/X-7 boot-clock rate margin plus timer precision
+    /// on top of `observed.upper()`.
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;
         let wait = rtdb_value::lapse::rate_inflated(
             logkeeper_contract::L_KEY,
-            rtdb_value::lapse::DEFAULT_MAX_RATE_PPM,
+            observed.clock_bounds().max_rate_ppm,
         );
         crate::WitnessedDeadline::after(observed, wait)
     }

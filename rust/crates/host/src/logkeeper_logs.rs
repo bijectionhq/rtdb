@@ -306,6 +306,7 @@ impl PoolLogs for LogkeeperLogs {
         let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
+            .with_clock_bounds(self.limits.clock_bounds)
             .with_scoped_heads(self.tier.scoped_heads())
             .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
         let log = match &self.recovery {

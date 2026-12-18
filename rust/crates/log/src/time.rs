@@ -342,7 +342,7 @@ impl KeeperTime {
     }
 
     /// Explicit X-7 clock bounds applied to every witness interval produced here.
-    pub const fn clock_bounds(&self) -> ClockBounds {
+    pub fn clock_bounds(&self) -> ClockBounds {
         self.log.clock_bounds()
     }
 

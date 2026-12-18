@@ -404,6 +404,7 @@ impl Agent {
             databases,
             Arc::clone(residency.acts()),
         ).with_family_peers(Arc::clone(&mover)));
+        let due_clock_bounds = log.clock_bounds();
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell_id,
             pool: pool.clone(),
@@ -420,7 +421,7 @@ impl Agent {
             node: presence.node().clone(),
             monotonic,
             wall,
-            config: DueRunnerConfig::default(),
+            config: DueRunnerConfig::default().with_clock_bounds(due_clock_bounds)?,
             registers: registers.clone(),
             executor,
             ownership,

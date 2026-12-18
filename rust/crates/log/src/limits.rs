@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
+use logkeeper_contract::ClockBounds;
 use rtdb_value::error::{Anomaly, Result};
 
-/// Required cell limits in a single unit: writer silence `q` in microseconds, retained byte quota, and maximum record
-/// size.
+/// Required cell limits in a single unit: writer silence `q` in microseconds, retained byte quota, maximum record
+/// size, and configured X-7 clock uncertainty bounds floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellLimits {
     /// `q`: how long keepers wait on a silent writer before admitting another's fence, in microseconds. Writers and
@@ -16,6 +17,8 @@ pub struct CellLimits {
     pub quota_bytes: u64,
     /// The largest record a database appends.
     pub max_record_bytes: usize,
+    /// Configured X-7 clock uncertainty envelope floor (`ClockBounds`), joined with authenticated keeper bounds.
+    pub clock_bounds: ClockBounds,
 }
 
 impl CellLimits {
@@ -25,7 +28,14 @@ impl CellLimits {
             quiet_micros: quiet_ms.saturating_mul(1_000),
             quota_bytes,
             max_record_bytes,
+            clock_bounds: ClockBounds::DEFAULT,
         }
+    }
+
+    /// Sets the configured X-7 clock uncertainty envelope floor on these cell limits.
+    pub const fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
+        self.clock_bounds = clock_bounds;
+        self
     }
 
     /// Standard test defaults (100 ms quiet window, 64 MiB quota, 1 MiB max record).

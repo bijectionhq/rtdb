@@ -72,19 +72,22 @@ impl CursorPinWindow {
     }
 
     /// Computes a fresh enrollment window from the safe lower bound `started_lower` and verifies that the pre-expiry
-    /// warning leaves positive progress time above `witnessed_upper` under the default X-7 clock-uncertainty envelope.
+    /// warning leaves positive progress time above `witnessed_upper` under the cell's actual X-7 `ClockBounds`.
     pub fn starting_for(
         started_lower: Timestamp,
         witnessed_upper: Timestamp,
         cut_time: Option<Timestamp>,
+        bounds: logkeeper_contract::ClockBounds,
     ) -> Result<Self> {
         let window = Self::starting(started_lower, cut_time)?;
-        if !rtdb_value::lapse::renewal_notice_sufficient(
-            CURSOR_PIN_NOTICE,
-            rtdb_value::lapse::DEFAULT_MAX_BEHIND_US,
-            rtdb_value::lapse::DEFAULT_MAX_AHEAD_US,
-            Duration::ZERO,
-        ) || window.warn_at <= witnessed_upper
+        if !bounds.is_valid()
+            || !rtdb_value::lapse::renewal_notice_sufficient(
+                CURSOR_PIN_NOTICE,
+                bounds.max_behind_us,
+                bounds.max_ahead_us,
+                Duration::ZERO,
+            )
+            || window.warn_at <= witnessed_upper
         {
             return Err(Anomaly::from_code(
                 OUT_OF_WINDOW,
@@ -263,10 +266,21 @@ mod tests {
     #[test]
     fn cursor_pin_starting_for_rejects_enrollment_whose_warning_is_already_passed_by_upper_bound() {
         let started = Timestamp(10_000_000);
-        let ok = CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None).unwrap();
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let ok = CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, bounds).unwrap();
         assert!(ok.warn_at > Timestamp(started.0 + 2_000_000));
         // If witnessed_upper already reaches warn_at (e.g. wide skew or cut near MAX_HISTORY_WINDOW), refuse.
-        let refused = CursorPinWindow::starting_for(started, ok.warn_at, None).unwrap_err();
+        let refused = CursorPinWindow::starting_for(started, ok.warn_at, None, bounds).unwrap_err();
         assert_eq!(refused.code, OUT_OF_WINDOW);
+        // Invalid or excessive clock bounds whose uncertainty band covers the notice window are rejected.
+        let invalid = logkeeper_contract::ClockBounds {
+            max_behind_us: 2_000_000,
+            max_ahead_us: 1_000_000,
+            max_rate_ppm: 500,
+        };
+        assert_eq!(
+            CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, invalid).unwrap_err().code,
+            OUT_OF_WINDOW
+        );
     }
 }

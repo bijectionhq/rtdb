@@ -92,7 +92,7 @@ impl Forks<'_> {
             None => {
                 // `head.meta.witnessed_lo()` is already widened once before folding (zero double margin).
                 let started = head.meta.witnessed_lo().map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
-                let window = CursorPinWindow::starting_for(started, witnessed.upper(), time)?;
+                let window = CursorPinWindow::starting_for(started, witnessed.upper(), time, witnessed.clock_bounds())?;
                 (started, window, window.warn_at)
             }
         };
