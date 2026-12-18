@@ -310,16 +310,16 @@ impl Keyrings {
         Ok(())
     }
 
-    /// Close through this generation on the primary. A crash or failed follow
-    /// leaves the caller owing the same operation on restart.
-    pub(super) async fn close_swaps(&self, lineage: LineageId, name: &KeyringName, through: NonZeroU64) -> Result<Settled> {
-        let settled = self.lineages.home().commit(&path(lineage, name), Change::CloseThrough(through.get())).await?;
-        match settled.held {
-            Held::Live(key) if key.closed_through() >= through.get() => Ok(Settled::Live),
-            Held::Live(_) => Err(Error::Busy(format!("Unconfirmed swap closure for {}", name.as_str()))),
-            Held::Retired => Ok(Settled::Retired),
-            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
-        }
+    pub(super) async fn close_swaps(
+        &self, lineage: LineageId, name: &KeyringName, through: NonZeroU64,
+    ) -> Result<keyhome::Closure<'_>> {
+        self.lineages.home().close_through(&path(lineage, name), through.get()).await
+    }
+
+    pub(super) async fn confirm_swaps(
+        &self, lineage: LineageId, name: &KeyringName, through: NonZeroU64, closure: &keyhome::Closure<'_>,
+    ) -> Result<keyhome::Closed> {
+        self.lineages.home().confirm_closure(&path(lineage, name), through.get(), closure).await
     }
 
     /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and

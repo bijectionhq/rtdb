@@ -198,16 +198,35 @@ impl EraseEvidence {
         floors
     }
 
-    /// Complete every selected primary fence before any regional comparison or negative reach probe.
+    /// Collection and disposal need exclusion before probing reach. Neither
+    /// starts a reader deadline or confirms an entire recovery cohort here.
     pub(crate) async fn close_swaps(&self, store: &UnitStore, through: u64) -> Result<bool> {
-        use rtdb_unit_store::keyrings::KeyringRegions;
         for (ring, generation) in self.swap_floors(through) {
-            match store.keys().close_swaps(ring, generation).await? {
-                KeyringRegions::Live | KeyringRegions::Retired => {}
-                KeyringRegions::Behind => return Ok(false),
-                KeyringRegions::Absent => return Err(rtdb_blob::error::Error::UnitKeyMissing {
-                    key: format!("keyring {}", hex_bytes(&ring.keyring)),
-                }.into()),
+            if store.keys().close_swaps(ring, generation).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Every recorded ring comes from a SwapIntent. Preserve one followed receipt
+    /// per maximum until all paths are fenced. Another writer may advance a live
+    /// ring during this walk, so confirm it against the primary after the barrier.
+    pub(crate) async fn settle_keyrings(&self, store: &UnitStore) -> Result<bool> {
+        let floors = self.swap_floors(u64::MAX);
+        if !floors.keys().eq(self.keyrings.iter()) {
+            return Err(fault("Erase keyrings disagree with registered swap targets"));
+        }
+        let mut receipts = Vec::with_capacity(floors.len());
+        for (ring, generation) in floors {
+            let Some(closure) = store.keys().close_swaps(ring, generation).await? else {
+                return Ok(false);
+            };
+            receipts.push((ring, generation, closure));
+        }
+        for (ring, generation, closure) in receipts {
+            if !store.keys().confirm_swaps(ring, generation, &closure).await? {
+                return Ok(false);
             }
         }
         Ok(true)
@@ -742,7 +761,10 @@ mod tests {
         let reopened = read.evidence(issuer, 1).await.unwrap();
         assert!(!reopened.reader_leases_expired(i64::MAX));
         units.keys().retire(missing).await.unwrap();
-        assert!(reopened.close_swaps(&units, u64::MAX).await.unwrap());
+        assert!(reopened.settle_keyrings(&units).await.unwrap());
+        let mut changed = reopened;
+        changed.keyrings.remove(&missing);
+        assert!(changed.settle_keyrings(&units).await.is_err());
         assert!(!read.evidence(issuer, 1).await.unwrap().recovery_settled());
     }
 

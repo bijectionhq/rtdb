@@ -168,7 +168,14 @@ Ordinary commits can advance during replication lag, while effects with causes a
 ### Erasure across regions
 
 An erase is purged only when every copy in every region is gone (spec/erasure.allium, `PurgedOnlyOnceEveryRegionCovered`).
-A pass records each keyring it is about to puncture before it swaps any, reads the punctures in its swap and audit, then settles each recorded keyring, and records the set once every one settled live or retired; until a pass has done so for every recorded keyring the erase answers pending, against its 30-day legal deadline.
+A pass records every target keyring before its first swap and settles the entire registered cohort before audit.
+Each close follows the primary through the greatest registered generation of that ring.
+The pass keeps the KeyHome receipts locally until the last close finishes.
+A terminal receipt needs no more work.
+For a live receipt the pass confirms the current primary revision, following any advance including an ordinary edit or retirement.
+Only then does the keeper upper bound start the reader wait for this digest.
+The pass rereads the digest after recording and repeats on growth, including a new attempt on an existing ring.
+Until every recorded keyring settles the erase answers pending against its 30-day legal deadline.
 A keyring that settles behind keeps the erase pending and fails the pass (`rtdb.multi/erase-recovery-behind`); a recorded keyring the primary does not hold fails it with `rtdb/unit-key-missing`, since a keyring is only ever retired and nothing then confirms the recovery copy gone.
 A recovery region out of reach therefore shows as an overdue pending erase and a failing, paging pass, never as a receipt.
 A keyring retirement still in flight leaves the recovery copy readable, and a fallback read may serve it, so an erase counts a retired keyring only once it settles retired, and collection keeps a retired keyring's record and fails its pass until it does.

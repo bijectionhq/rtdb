@@ -626,13 +626,23 @@ class ReclamationShellTests(ShellCase):
             )
 
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
+        law = "every ring confirms after the entire cohort closes"
+        for original, changed in (
+            ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
+            ("for (ring, generation) in floors {", "for (ring, generation) in floors.into_iter().take(1) {"),
+            ("receipts.push((ring, generation, closure));", ""),
+            ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
+            ("!store.keys().confirm_swaps(ring, generation, &closure).await?", "false"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (changed,))
+        law = "only successful confirmation counts and missing keyrings refuse"
+        self.check_rejected_replacements("page-successors", law, "Self::closure_result(ring, result)?.is_some()", ("true",))
+        self.check_rejected_replacements("page-successors", law,
+                                         "Err(keyhome::Error::NotFound(_)) => Err(Error::UnitKeyMissing", ("_ => Ok(None), _ => Err(Error::UnitKeyMissing",))
+        self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
+                                         "confirm_closure(&path(lineage, name), through.get(), closure)", ("confirm_closure(&other, 1, closure)",))
         for original, replacements in (
-            ("KeyringRegions::Behind => return Ok(false),", ("KeyringRegions::Behind => {}",)),
-            ("KeyringRegions::Live | KeyringRegions::Retired => {}",
-             ("KeyringRegions::Live | KeyringRegions::Retired => return Ok(true),",)),
-            ("KeyringRegions::Absent => return Err(", ("KeyringRegions::Absent => return Ok(true), _ if false => return Err(",)),
-            ("for ring in &evidence.keyrings {", ("for ring in evidence.keyrings.iter().take(1) {",)),
-            ("!evidence.close_swaps(self.storage.units(), u64::MAX).await?", ("false",)),
+            ("!evidence.settle_keyrings(self.storage.units()).await?", ("false",)),
             ("after_key_lease(self.time.witness_scope().await?)", ("after(now, L_KEY)",)),
         ):
             self.check_rejected_replacements(

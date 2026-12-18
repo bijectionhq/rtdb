@@ -3,7 +3,13 @@
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
 -- KeyHome preserves the inclusive swap floor on every ordinary replacement.
 -- An erase retry carries the original generation through the slot lock, every new base and every conditional put.
--- CloseThrough preserves a live payload while advancing the floor or observes a covering revision or permanent tombstone.
+-- KeyHome.close_through preserves a live payload while advancing the floor or observes a covering revision or permanent tombstone.
+-- Only a completed follow yields evidence for the open home and full keyring path.
+-- A live receipt records the inclusive floor and the primary revision followed.
+-- Confirmation checks the requested generation and reads the authoritative primary for a live receipt.
+-- An unchanged revision, floor and tag reuse that follow.
+-- An advance requires following the observed revision, including a new tombstone.
+-- A completed tombstone remains terminal without another read.
 -- A missing keyring supplies no closure.
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.

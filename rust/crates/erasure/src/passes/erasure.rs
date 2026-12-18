@@ -27,7 +27,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
-use rtdb_unit_store::keyrings::{KeyringRead, KeyringRegions, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, Verdict};
@@ -1053,17 +1053,8 @@ impl Collector {
         if evidence.recovery_settled() {
             return Ok(true);
         }
-        if !evidence.close_swaps(self.storage.units(), u64::MAX).await? {
+        if !evidence.settle_keyrings(self.storage.units()).await? {
             return Ok(false);
-        }
-        for ring in &evidence.keyrings {
-            match self.storage.units().keys().settle(*ring).await? {
-                KeyringRegions::Live | KeyringRegions::Retired => {}
-                KeyringRegions::Behind => return Ok(false),
-                KeyringRegions::Absent => return Err(rtdb_blob::error::Error::UnitKeyMissing {
-                    key: format!("keyring {}", ring.keyring.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
-                }.into()),
-            }
         }
         self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
             keyrings: evidence.keyrings_digest(),

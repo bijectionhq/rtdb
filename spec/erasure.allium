@@ -797,12 +797,18 @@ rule PunctureReachesEveryRegion {
     -- Repeating a swap that already punctured the serving copy performs no write, so the recorded keyring carries the outstanding settlement obligation.
     -- Before audit, close each target through the greatest registered generation of that ring across all attempts.
     -- A live primary must carry the inclusive floor or a permanent tombstone must replace it.
-    -- Only after all closures does the pass follow every recorded serving revision through the key home again.
+    -- Each close must follow its observed revision and return evidence for this home, path and generation.
+    -- The complete set of registered paths must equal the recorded keyring set.
+    -- After every closure, confirm each receipt against its ring.
+    -- A terminal receipt settles directly and an unchanged live revision reuses its follow after a fresh primary read.
+    -- A later revision needs its own follow even if an ordinary writer preserved the floor.
+    -- A retry after interruption closes the full set again.
     -- Settlement requires the recovery copy to hold that revision or a later one.
     -- A later live revision retains every earlier puncture.
     -- A settled retired keyring has a tombstone in both regions.
     -- In-flight retirement leaves recovery fallback potentially readable.
-    -- The pass records the keyring set it confirmed, and a later recorded keyring reopens that obligation.
+    -- The pass samples a reader deadline after confirmation and rereads the digest after recording.
+    -- A new attempt, completed puncturing pass or additional ring invalidates the old reader and recovery evidence.
     -- A lagging recovery copy, an unreachable serving copy or a missing serving record leaves the purge pending and the pass retryable.
     -- Key-home drift cannot establish destruction.
     -- Only the key home writes recovery keyring copies.

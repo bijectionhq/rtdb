@@ -3599,7 +3599,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - Phase 13 source assessment (unverified). SwapIntent seals the generation across retries.
-  CloseThrough excludes a delayed conditional write and every fresh base through that generation.
+  KeyHome.close_through excludes a delayed conditional write and every fresh base through that generation.
+  Phase 14 (unverified) binds recovery to per-path receipts and the post-barrier revision in RTDB.Reclaim.Residual.current_revision_covered.
   An unknown past landing still requires regional settlement, image inspection and a witnessed reader wait.
   A missing closure or reader record leaves debt.
 - Phase 12 source assessment (unverified). Fork authorization consumes a recorded allocation by exact operation.
