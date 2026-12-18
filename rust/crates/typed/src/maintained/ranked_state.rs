@@ -1393,7 +1393,9 @@ impl RankedInner {
             Self::Vector { operator, .. } => operator.truncated(),
             Self::Text { operator, .. } => operator.truncated(),
             Self::Fused { operator, .. } => operator.pre_require_all_truncated(),
-            Self::Joined { left, .. } => left.truncated(),
+            Self::Joined { left, join_state, .. } => {
+                left.truncated() || join_state.current_output().is_some_and(|out| out.has_more)
+            }
         }
     }
 
@@ -1581,7 +1583,7 @@ impl RankedInner {
                         projection_with_extra(projection, partner.left_key_column.declared_field());
                     RankedSnapshot::JoinedLeft {
                         left: Box::new(left.snapshot_answer(&left_proj)),
-                        left_complete: join_state.is_left_complete(),
+                        left_complete: join_state.is_left_complete() && !left.truncated(),
                     }
                 }
             }
@@ -1961,7 +1963,16 @@ impl RankedInner {
                 }
             }
             Self::Joined { left, partner, join_state } => {
-                // 1. Step partner mutations first so partner-only groups never slip past a quiet left leg.
+                // A sparse join can read beyond the maintained left prefix. Even a
+                // quiet top-k edit there can alter the first page of eligible pairs.
+                if (!left.is_complete() || left.truncated()) && events.iter().any(|event| match event {
+                    RankedChangeEvent::Put { table, .. }
+                    | RankedChangeEvent::Delete { table, .. }
+                    | RankedChangeEvent::Touched { table, .. } => left.watches_table(table),
+                    RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => false,
+                }) {
+                    return Err(RefillReason::PartnerMutation);
+                }
                 let partner_changes = match extract_partner_row_batch(partner, events) {
                     Ok(changes) => changes,
                     Err(reason) => {
@@ -1970,6 +1981,31 @@ impl RankedInner {
                         return Err(reason);
                     }
                 };
+                let left_changed = match left.step_group(events, max_bytes) {
+                    Ok(changed) => changed,
+                    Err(reason) => {
+                        join_state.invalidate_with(reason);
+                        return Err(reason);
+                    }
+                };
+
+                // Retire unused buckets before applying this commit's additions.
+                // Only keys still referenced at the new cut consume partner slots.
+                let visible = if left_changed && join_state.is_partner_complete() {
+                    if !left.is_complete() || left.truncated() {
+                        return Err(RefillReason::PartnerMutation);
+                    }
+                    let keys = left.left_visible_join_keys(&partner.left_key_column);
+                    let active = keys.iter().flatten().cloned().collect::<BTreeSet<_>>();
+                    if !active.is_subset(join_state.left_keys()) {
+                        return Err(RefillReason::PartnerKeyUncached);
+                    }
+                    join_state.prune_unused_left_keys(&active);
+                    Some(keys)
+                } else {
+                    None
+                };
+
                 let partner_repaired = if !partner_changes.is_empty() {
                     match join_state.step_partner_changes(partner_changes) {
                         PartnerRepairStep::Quiet => false,
@@ -1983,15 +2019,6 @@ impl RankedInner {
                     false
                 };
 
-                // 2. Step left ranked state.
-                let left_changed = match left.step_group(events, max_bytes) {
-                    Ok(changed) => changed,
-                    Err(reason) => {
-                        join_state.invalidate_with(reason);
-                        return Err(reason);
-                    }
-                };
-
                 if !join_state.is_partner_complete() {
                     // Guard-only mode: any observable left change requires native recomputation;
                     // quiet left refreshes resident keys (lookahead) and stays quiet.
@@ -2000,7 +2027,7 @@ impl RankedInner {
                         join_state.invalidate_with(RefillReason::PartnerMutation);
                         return Err(RefillReason::PartnerMutation);
                     }
-                    let left_complete = left.is_complete();
+                    let left_complete = left.is_complete() && !left.truncated();
                     let left_keys = left.collect_resident_join_keys(&partner.left_key_column);
                     join_state.update_guard_left_keys(left_complete, left_keys);
                     let total = left.checked_retained_bytes().and_then(|l| {
@@ -2018,63 +2045,18 @@ impl RankedInner {
                     };
                 }
 
-                // Full bounded local partner repair mode (`partner_complete == true`).
-                if !left_changed {
-                    if !partner_repaired {
-                        return Ok(false);
-                    }
-                    let left_visible = left.left_visible_join_keys(&partner.left_key_column);
-                    let output_changed = match join_state.recompute_output(&left_visible) {
-                        Ok(changed) => changed,
-                        Err(reason) => {
-                            left.invalidate_with(reason);
-                            join_state.invalidate_with(reason);
-                            return Err(reason);
-                        }
-                    };
-                    let total = left.checked_retained_bytes().and_then(|l| {
-                        join_state
-                            .retained_bytes_dedup_checked(|entry| entry.held_bytes())
-                            .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
-                    });
-                    return match total {
-                        Ok(bytes) if bytes <= max_bytes => Ok(output_changed),
-                        _ => {
-                            left.invalidate_with(RefillReason::MemoryBound);
-                            join_state.invalidate_with(RefillReason::MemoryBound);
-                            Err(RefillReason::MemoryBound)
-                        }
-                    };
+                if !left_changed && !partner_repaired {
+                    return Ok(false);
                 }
-
-                // Left changed while partner_complete == true.
-                if !left.is_complete() || left.truncated() {
-                    left.invalidate_with(RefillReason::PartnerMutation);
-                    join_state.invalidate_with(RefillReason::PartnerMutation);
-                    return Err(RefillReason::PartnerMutation);
-                }
-                let left_visible = left.left_visible_join_keys(&partner.left_key_column);
-                let active_keys: BTreeSet<Value> = left_visible.iter().flatten().cloned().collect();
-                if active_keys.iter().any(|k| !join_state.left_keys().contains(k)) {
-                    // Left introduced a non-null join key whose partners are not cached locally ->
-                    // bounded refill at the new cut!
-                    left.invalidate_with(RefillReason::PartnerKeyUncached);
-                    join_state.invalidate_with(RefillReason::PartnerKeyUncached);
-                    return Err(RefillReason::PartnerKeyUncached);
-                }
-                join_state.prune_unused_left_keys(&active_keys);
-                if let Err(reason) = join_state.recompute_output(&left_visible) {
-                    left.invalidate_with(reason);
-                    join_state.invalidate_with(reason);
-                    return Err(reason);
-                }
+                let keys = visible.unwrap_or_else(|| left.left_visible_join_keys(&partner.left_key_column));
+                let output_changed = join_state.recompute_output(&keys)?;
                 let total = left.checked_retained_bytes().and_then(|l| {
                     join_state
                         .retained_bytes_dedup_checked(|entry| entry.held_bytes())
                         .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
                 });
                 match total {
-                    Ok(bytes) if bytes <= max_bytes => Ok(true),
+                    Ok(bytes) if bytes <= max_bytes => Ok(left_changed || output_changed),
                     _ => {
                         left.invalidate_with(RefillReason::MemoryBound);
                         join_state.invalidate_with(RefillReason::MemoryBound);
@@ -3548,7 +3530,7 @@ fn build_inner_from_seed(
                         by_row,
                     )?
                 } else {
-                    let left_complete = left_inner.is_complete();
+                    let left_complete = left_inner.is_complete() && !left_inner.truncated();
                     let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
                     MaintainedRankedJoinState::new_guard_only(
                         partner.predicate.table.clone(),
@@ -3562,7 +3544,7 @@ fn build_inner_from_seed(
                     )
                 }
             } else {
-                let left_complete = left_inner.is_complete();
+                let left_complete = left_inner.is_complete() && !left_inner.truncated();
                 let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
                 MaintainedRankedJoinState::new_guard_only(
                     partner.predicate.table.clone(),
@@ -5735,6 +5717,42 @@ mod tests {
             examined: 1,
             beyond: 0,
         };
+
+        // A certified first pair is not a complete joined answer.
+        let mut prefix_spec = spec.clone();
+        let RankedStateSpec::Joined { partner, .. } = &mut prefix_spec else { unreachable!() };
+        partner.pair_limit = 1;
+        let mut prefix = RankedSeedSession::new(prefix_spec, 1 << 20).unwrap();
+        prefix.ingest_ranked_page(0, RankedPage {
+            rows: vec![((left_row.clone(), origin(1)), F64(0.0))],
+            resume: None,
+            footprint: ReadFootprint::from(&left_leg.predicate),
+            meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        }, Some(vec_served)).unwrap();
+        prefix.ingest_describe(1, &described).unwrap();
+        prefix.ingest_partner_rows(2, vec![
+            (p_row2.clone(), origin(2)), (p_row1.clone(), origin(3)),
+        ], None).unwrap();
+        let mut prefix = prefix.finish().unwrap();
+        assert!(prefix.is_partner_complete() && prefix.truncated());
+        assert!(matches!(prefix.snapshot_answer(), RankedSnapshot::Joined { has_more: true, .. }));
+        // Removing the final left reference frees its bucket before a third
+        // right row in this same commit can exceed the old fanout.
+        let mut third = p_row1.clone();
+        third.id = b"p3".to_vec();
+        assert!(matches!(prefix.step_page(&clear_page(vec![
+            RankedChangeEvent::Put {
+                table: table("heads"),
+                after: RankedEntry { row: third, origin: origin(4) },
+                before: vec![],
+            },
+            RankedChangeEvent::Delete {
+                table: table("chunks"), id: left_row.id.clone(), place: left_row.place.clone(),
+                before: vec![left_row.clone()],
+            },
+        ])), RankedStateStep::Changed { .. }));
+        assert!(!prefix.truncated());
+        assert!(matches!(prefix.snapshot_answer(), RankedSnapshot::Joined { pairs, .. } if pairs.is_empty()));
 
         let mut sess = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
         // Step 0: Left ranked page.

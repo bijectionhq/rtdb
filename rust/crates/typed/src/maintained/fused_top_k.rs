@@ -1823,6 +1823,48 @@ mod tests {
     }
 
     #[test]
+    fn partner_limits_are_inclusive_and_deletion_promotes_the_next_tied_place() {
+        use crate::filter::{Column, OrderKey};
+        let order = [OrderKey { column: Column::Field("body".into()), descending: false }];
+        for (limit, keys) in [(64usize, 1usize), (512, 9)] {
+            let visible: Vec<_> = (0..keys).map(|k| Some(Value::Utf8(k.to_string()))).collect();
+            let mut state = MaintainedRankedJoinState::new_repaired(
+                docs_table(), version(1, 1), JoinedMode::Inner, 1,
+                DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
+                &visible, visible.iter().flatten().cloned().collect(),
+                BTreeMap::new(), BTreeMap::new(),
+            ).unwrap();
+            let insert = |n: usize| {
+                let key = (n % keys).to_string();
+                let row = mk_doc("same", &format!("p{n:04}"), &key, None);
+                let keyset = Keyset::of_page(&order, &row, true, false);
+                JoinedPartnerRowChange::Upsert {
+                    key: (row.id.clone(), row.place.clone()),
+                    before: PriorRowState::Absent,
+                    after: Some((Value::Utf8(key), keyset, PartnerStored::Row(Arc::new(row)))),
+                }
+            };
+            for n in 0..limit {
+                assert_eq!(state.step_partner_changes([insert(n)]), PartnerRepairStep::Repaired);
+                assert_eq!(state.partner_row_count(), n + 1);
+            }
+            assert!(state.recompute_output(&visible).unwrap());
+            assert!(state.current_output().unwrap().has_more);
+            assert_eq!(state.step_partner_changes([JoinedPartnerRowChange::Delete {
+                key: (b"same".to_vec(), b"p0000".to_vec()),
+                before: PriorRowState::Known(visible[0].clone()),
+            }]), PartnerRepairStep::Repaired);
+            assert!(state.recompute_output(&visible).unwrap());
+            let next = state.current_output().unwrap().pairs[0].1.as_ref().unwrap();
+            assert_eq!(next.place, format!("p{keys:04}").as_bytes());
+            assert_eq!(state.step_partner_changes([insert(0)]), PartnerRepairStep::Repaired);
+            assert_eq!(state.step_partner_changes([insert(limit)]),
+                PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation));
+            assert!(state.current_output().is_none());
+        }
+    }
+
+    #[test]
     fn bounded_join_state_local_repair_modes_tie_shift_multi_place_and_fanout() {
         use crate::filter::{Column, OrderKey};
 
