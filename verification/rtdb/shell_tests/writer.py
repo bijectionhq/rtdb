@@ -293,7 +293,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
             "append-witness", "the sending seat admits the verified head before acknowledgement",
-            "sending.require_settlement(observed.authority)", ("Ok(())",),
+            "seat.require_settlement(&packets)", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
@@ -1092,15 +1092,26 @@ class WriterShellTests(ShellCase):
                 original, (replacement,),
             )
 
+    def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
+        for law, original, replacement in (
+            ("the placed append updates the witness at the acknowledged end and checks that end",
+             "packet.end <= end", "packet.end.0 <= end.0 + 1"),
+            ("a reserved keeper group updates its own acknowledged witness and checks the end",
+             "self.seat.require_settlement(prior)", "Ok(())"),
+            ("the sending seat admits the verified head before acknowledgement",
+             "still_owned(self.database)?;\n        let acknowledging = now();", "let acknowledging = now();"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
     def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
         for law, original, replacement in (
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "self.seat.require_settlement(observed.authority)",
+             "self.seat.require_settlement(std::slice::from_ref(&observed.packet))",
              "Ok(())"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "return Ok(observed.end);", "if false {"),
-            ("the final keeper group's quorum covers the earlier groups of the reserved append",
-             "landed = Some(at);", "landed = landed.or(Some(at));"),
+             "return Ok(observed.packet);", "if false {"),
+            ("the reserved append retains every packet through settlement",
+             "landed.push(at);", "landed.clear(); landed.push(at);"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
