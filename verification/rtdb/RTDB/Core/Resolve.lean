@@ -922,10 +922,10 @@ structure Ticket where
 
 inductive Record (Result : Type) where
   | intact (pos : Pos) (expiresAt : Time) (body : Digest) (result : Result) (writes : List (TableRef × Iid))
-  | redacted (pos : Pos) (expiresAt : Time) (result : Result)
+  | redacted (pos : Pos) (expiresAt : Time)
 
 def Record.expiresAt : Record Result → Time
-  | .intact _ untilTime _ _ _ | .redacted _ untilTime _ => untilTime
+  | .intact _ untilTime _ _ _ | .redacted _ untilTime => untilTime
 
 abbrev State (Result : Type) := RetryKey → Option (Record Result)
 
@@ -944,7 +944,7 @@ def answer (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Dec
     if record.expiresAt ≤ t then .expired else
       match record with
       | .intact pos _ original result _ => if body = original then .original pos result else .conflict
-      | .redacted pos _ _ => .unverifiable pos
+      | .redacted pos _ => .unverifiable pos
 
 def record (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (pos : Pos) (result : Result) (writes : List (TableRef × Iid)) : State Result :=
@@ -956,7 +956,7 @@ def applyErase (s : State Result) (scope : EraseScope) (bound : Pos) : State Res
   match s k with
   | some (.intact pos untilTime body result writes) =>
     if pos < bound ∧ writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid)
-    then some (.redacted pos untilTime result)
+    then some (.redacted pos untilTime)
     else some (.intact pos untilTime body result writes)
   | other => other
 
@@ -967,12 +967,17 @@ def applyOp (s : State Result) : Op V → State Result
 def applyBatch (s : State Result) (batch : Batch V) : State Result :=
   batch.ops.foldl applyOp s
 
-def lookup (s : State Result) (key : RetryKey) (t : Time) : Option (Record Result) :=
-  (s key).filter fun r => decide (t < r.expiresAt)
+/-- The bounded projection checks the ticket before reading a possibly reclaimed row. -/
+def lookup (s : State Result) (ticket : Ticket) (t : Time) : Option (Decision Result) :=
+  if ticket.expiresAt ≤ t then some .expired else
+    match s ticket.key with
+    | none => none
+    | some (.redacted pos _) => some (.unverifiable pos)
+    | some (.intact pos _ _ result _) => some (.original pos result)
 
-theorem expired_status_is_unknown (s : State Result) (key : RetryKey) (t : Time) (r : Record Result)
-    (known : s key = some r) (expired : r.expiresAt ≤ t) : lookup s key t = none := by
-  simpa [lookup, known] using expired
+theorem expired_status_ignores_reclamation (s : State Result) (ticket : Ticket) (t : Time)
+    (expired : ticket.expiresAt ≤ t) : lookup s ticket t = some .expired := by
+  simp [lookup, expired]
 
 theorem first_execution_records_receipt (s : State Result) (ticket : Ticket) (t : Time)
     (body : Digest) (pos : Pos) (result : Result) (writes : List (TableRef × Iid))
@@ -998,7 +1003,7 @@ theorem reply_identifies_committed_receipt (s : State Result) (ticket : Ticket) 
     by_cases expired : ticket.expiresAt ≤ t <;> simp [answer, known, expired] at reply
   | some saved =>
     cases saved with
-    | redacted _ expires _ =>
+    | redacted _ expires =>
       by_cases expired : expires ≤ t <;> simp [answer, known, Record.expiresAt, expired] at reply
     | intact savedPos expires savedBody savedResult writes =>
       by_cases expired : expires ≤ t
@@ -1041,7 +1046,7 @@ abbrev RetryUnverifiableDefinite (admission : Digest → Decision Result)
     ∀ p result writes, remember body p result writes = s
 
 theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Time)
-    (redacted : s ticket.key = some (.redacted pos expires result)) (openWindow : t < expires) :
+    (redacted : s ticket.key = some (.redacted pos expires)) (openWindow : t < expires) :
     RetryUnverifiableDefinite (answer s ticket t) (record s ticket t) s pos := by
   intro body
   have refused : answer s ticket t body = .unverifiable pos := by
@@ -1051,15 +1056,16 @@ theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Ti
 theorem erase_redacts_receipt (s : State Result) (scope : EraseScope) (bound : Pos)
     (old : s k = some (.intact pos expires body result writes)) (before : pos < bound)
     (touches : writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid) = true) :
-    applyErase s scope bound k = some (.redacted pos expires result) := by
+    applyErase s scope bound k = some (.redacted pos expires) := by
   simp only [applyErase, old, before, touches, and_true, ite_true]
 
-theorem erased_receipt_status_retains_outcome (s : State Result) (scope : EraseScope) (bound : Pos)
-    (old : s k = some (.intact pos expires body result writes)) (before : pos < bound)
+theorem erased_receipt_status_withholds_outcome (s : State Result) (scope : EraseScope) (bound : Pos)
+    (ticket : Ticket) (old : s ticket.key = some (.intact pos ticket.expiresAt body result writes))
+    (before : pos < bound)
     (touches : writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid) = true)
-    (openWindow : t < expires) :
-    lookup (applyErase s scope bound) k t = some (.redacted pos expires result) := by
-  simp [lookup, erase_redacts_receipt s scope bound old before touches, Record.expiresAt, openWindow]
+    (openWindow : t < ticket.expiresAt) :
+    lookup (applyErase s scope bound) ticket t = some (.unverifiable pos) := by
+  simp [lookup, erase_redacts_receipt s scope bound old before touches, Int.not_le.mpr openWindow]
 
 end Receipt
 
@@ -1449,5 +1455,32 @@ theorem miss_outside_window (s : State A) (r : Request) (d window : Nat) (sample
     have span := fresh.2
     rw [bounded] at span
     exact (not_lt_of_ge (le_trans late (le_max_left _ _))) span.1
+
+/-- A new admission after exclusion of the lost packet can only identify
+    its own position, even for an identical request. -/
+theorem later_use_is_not_five (xs : List (Event A)) (later : Tx A) (d window : Nat) (sample : Time)
+    (ordered : freshAt (project xs) later.request.slot sample window)
+    (live : lapsed (project xs).floor later.request.slot later.time d = false)
+    (seven : later.pos = 7) :
+    observe (project (xs ++ [.tx later])) (.retry later.request) d true true ≠
+      .original 5 later.decision := by
+  rw [checkpoint, List.foldl_cons, List.foldl_nil, «exact» _ later d ordered.1 live, seven]
+  simp
+
+/-- A retained frameless decision can be recovered from the checkpoint
+    without any page or application frame. A missing row read cannot do so. -/
+theorem retired_at_checkpoint (xs : List (Event A)) (tx : Tx A) (d : Nat)
+    (fresh : admissible (project xs) tx.request.slot)
+    (live : lapsed (project xs).floor tx.request.slot tx.time d = false)
+    (refused : tx.decision = .sourcesRetired) :
+    let root := project (xs ++ [.tx tx])
+    observe root (.retry tx.request) d true true = .original tx.pos .sourcesRetired ∧
+    observe root (.retry tx.request) d false true = .unavailable ∧
+    observe root (.retry tx.request) d true false = .behind := by
+  intro root
+  constructor
+  · unfold root
+    rw [checkpoint, List.foldl_cons, List.foldl_nil, «exact» _ tx d fresh live, refused]
+  · simp [root, checkpoint, observe, Query.slot, step, fresh, fresh.1]
 
 end RTDB.Core.Resolve.Retained
