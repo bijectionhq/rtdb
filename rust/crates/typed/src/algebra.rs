@@ -509,6 +509,45 @@ impl Properties {
         Ok(())
     }
 
+    /// Whether an admitted read may consult a governed host-maintained incremental
+    /// relational view over protected, erasable (under F12-2 unit exclusion),
+    /// row-level expiring (under RG-129), or point valid-time (`FixedInstant` /
+    /// `MovingPresent`) inputs when the caller supplies a verified
+    /// [`GovernedMaintenanceProof`].
+    pub const fn can_use_governed_maintained_answers(
+        &self,
+        proof: GovernedMaintenanceProof,
+    ) -> Result<(), FastPathRefusal> {
+        if !self.approximation.is_exact() {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
+        }
+        if matches!(self.valid_time, ValidTime::Interval { .. }) {
+            return Err(FastPathRefusal::TemporalAxisNotAtemporal);
+        }
+        if !proof.authority_bound || !proof.epochs_verified || !proof.standing_bound {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if (self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound)
+            && !proof.unit_free
+        {
+            return Err(FastPathRefusal::ErasureUnitSensitive);
+        }
+        if (self.disclosure.expiry_enforced
+            || self.dependency.clock_bound
+            || matches!(self.valid_time, ValidTime::MovingPresent))
+            && !proof.time_boundary_bound
+        {
+            return Err(FastPathRefusal::ClockBound);
+        }
+        Ok(())
+    }
+
     /// Whether an admitted read may stream pages via stateless deterministic ordered seek.
     pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
         if !self.approximation.is_exact() {
@@ -1117,6 +1156,39 @@ impl FastPathRefusal {
     }
 }
 
+/// Host/kernel-attested governance verification predicates required to admit
+/// a governed incremental maintained relational hit over protected, erasable,
+/// expiring, or point valid-time (`FixedInstant` / `MovingPresent`) inputs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GovernedMaintenanceProof {
+    /// Reader scope, grants, authority digest, branch, and exact per-table
+    /// admitted places were verified at the policy boundary.
+    pub authority_bound: bool,
+    /// All five live Store head structural epochs (`schema`, `erasure`,
+    /// `erased`, `grants`, `program`) were verified unchanged against the cut.
+    pub epochs_verified: bool,
+    /// F12-2 unit exclusion: every admitted row in the view has empty erasure
+    /// units, frame exposure has zero units, and no staged erasure is pending.
+    pub unit_free: bool,
+    /// RG-129 / valid-time boundary: monotonic clock is within
+    /// `[valid_from_floor, min(earliest_expiry, next_valid_boundary))`.
+    pub time_boundary_bound: bool,
+    /// RG-964 standing check: frame open duration and view age are within the
+    /// standing recheck window and caller standing has not lapsed.
+    pub standing_bound: bool,
+}
+
+impl GovernedMaintenanceProof {
+    /// All five governance verification checks satisfied.
+    pub const VERIFIED: Self = Self {
+        authority_bound: true,
+        epochs_verified: true,
+        unit_free: true,
+        time_boundary_bound: true,
+        standing_bound: true,
+    };
+}
+
 /// Proof-carrying token constructed only after full algebraic admission succeeds.
 ///
 /// Fast paths (`MaintainedAnswers`, `RetainedPages`, `OrderedSeek`) take `&AdmittedPlan` so
@@ -1169,6 +1241,13 @@ impl AdmittedPlan {
         self.eligible.can_use_maintained_answers()
     }
 
+    pub const fn can_use_governed_maintained_answers(
+        &self,
+        proof: GovernedMaintenanceProof,
+    ) -> Result<(), FastPathRefusal> {
+        self.eligible.can_use_governed_maintained_answers(proof)
+    }
+
     pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
         self.eligible.can_use_ordered_seek()
     }
@@ -1209,6 +1288,7 @@ impl FallbackReason {
 pub enum ExecutionSource {
     Fresh,
     MaintainedDeltaHit,
+    MaintainedGovernedDeltaHit(GovernedMaintenanceProof),
     MaintainedRankedHit,
     RetainedPageHit,
     OrderedSeekPage,
@@ -1281,6 +1361,11 @@ impl DeliveredProperties {
             ExecutionSource::MaintainedDeltaHit => {
                 admitted
                     .can_use_maintained_answers()
+                    .map_err(FastPathRefusal::into_composition_refusal)?;
+            },
+            ExecutionSource::MaintainedGovernedDeltaHit(proof) => {
+                admitted
+                    .can_use_governed_maintained_answers(proof)
                     .map_err(FastPathRefusal::into_composition_refusal)?;
             },
             ExecutionSource::MaintainedRankedHit => {
@@ -1938,6 +2023,111 @@ mod tests {
         assert_eq!(
             compose_union_all(&[counted, public], false, Some(128)),
             Err(CompositionRefusal::MultiplicityCollapse)
+        );
+    }
+
+    #[test]
+    fn governed_maintained_answers_require_verified_proof_and_reject_intervals() {
+        let governed_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::MovingPresent,
+            Disclosure {
+                per_row_admitted: true,
+                clear_fields_only: true,
+                erasure_unit_sensitive: true,
+                expiry_enforced: true,
+            },
+            false,
+            Some(64),
+        );
+        let grouped = compose_group(
+            &governed_scan,
+            GroupSpec {
+                by: vec!["k".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let admitted = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::MovingPresent,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            grouped,
+        )
+        .unwrap();
+
+        // Plain unverified maintained path stays refused.
+        assert!(admitted.can_use_maintained_answers().is_err());
+
+        // Governed maintained path succeeds with full proof and realizes cleanly.
+        assert_eq!(
+            admitted.can_use_governed_maintained_answers(GovernedMaintenanceProof::VERIFIED),
+            Ok(())
+        );
+        let delivered = DeliveredProperties::realize(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::MaintainedGovernedDeltaHit(
+                    GovernedMaintenanceProof::VERIFIED,
+                ),
+                approximation: Approximation::Exact,
+                continuation: Continuation::None,
+                maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                complete: true,
+                truncated: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            delivered.execution_source,
+            ExecutionSource::MaintainedGovernedDeltaHit(GovernedMaintenanceProof::VERIFIED)
+        );
+
+        // Missing any single required governance proof fails closed.
+        assert_eq!(
+            admitted.can_use_governed_maintained_answers(GovernedMaintenanceProof {
+                unit_free: false,
+                ..GovernedMaintenanceProof::VERIFIED
+            }),
+            Err(FastPathRefusal::ErasureUnitSensitive)
+        );
+        assert_eq!(
+            admitted.can_use_governed_maintained_answers(GovernedMaintenanceProof {
+                time_boundary_bound: false,
+                ..GovernedMaintenanceProof::VERIFIED
+            }),
+            Err(FastPathRefusal::ClockBound)
+        );
+        assert_eq!(
+            admitted.can_use_governed_maintained_answers(GovernedMaintenanceProof {
+                standing_bound: false,
+                ..GovernedMaintenanceProof::VERIFIED
+            }),
+            Err(FastPathRefusal::DisclosureRestricted)
+        );
+
+        // Interval valid-time plans are never eligible even with a verified proof.
+        let interval_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::Interval { closed: true },
+            Disclosure::PUBLIC,
+            false,
+            Some(64),
+        );
+        assert_eq!(
+            interval_scan.can_use_governed_maintained_answers(GovernedMaintenanceProof::VERIFIED),
+            Err(FastPathRefusal::TemporalAxisNotAtemporal)
         );
     }
 }
