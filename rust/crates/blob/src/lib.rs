@@ -485,6 +485,7 @@ mod tests {
         let (opened, _) = fenced.open_with_retirement(&StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
+        let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         let published = units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await.unwrap();
         assert!(published.into_publication(&token, &key, digest, 5).is_some());
@@ -496,6 +497,7 @@ mod tests {
         let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
+        let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         assert!(matches!(
             units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await,
@@ -506,6 +508,7 @@ mod tests {
         let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
         let opened = OpenedProvider::from_probed(opened.profile, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         assert!(matches!(
             units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes), digest, 5).await,

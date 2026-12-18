@@ -18,7 +18,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_blob::{
-    ForkUploadId, ObjectKey, Published, ReadContext, StagePayload, UnitSpace,
+    ForkUploadId, ObjectKey, Published, ReadContext, StagePayload, spaces::ForkSpace,
     error::{Error, Result},
     file_sha256, sha256,
 };
@@ -220,9 +220,9 @@ pub enum TagOrigin {
     Job { issuer: Uuid, attempt: JobAttempt },
 }
 
-/// Publishes sealed bytes through the due-armed fork attempt.
+/// Publishes sealed bytes or an immutable birth object through the due-armed fork attempt.
 pub async fn publish_fork_staged_bytes(
-    units: &UnitSpace,
+    units: &ForkSpace<'_>,
     key: &ObjectKey,
     bytes: Bytes,
     fork: &WritingForkStaging,
@@ -234,7 +234,7 @@ pub async fn publish_fork_staged_bytes(
 
 /// Publishes a sealed file through the same admission and transfer as sealed bytes.
 pub async fn publish_fork_staged_file(
-    units: &UnitSpace,
+    units: &ForkSpace<'_>,
     key: &ObjectKey,
     source: &Path,
     fork: &WritingForkStaging,
@@ -246,11 +246,11 @@ pub async fn publish_fork_staged_file(
     publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await
 }
 
-/// Checks whether `key` already holds immutable sealed bytes matching `(digest, size)` before
+/// Checks whether `key` already holds immutable bytes matching `(digest, size)` before
 /// allocating a provider upload handle, preserving immutable dedup on retries across unfenced
 /// providers (S3/Azure) without minting an unfenced handle.
 async fn existing_immutable_unit(
-    units: &UnitSpace,
+    units: &ForkSpace<'_>,
     key: &ObjectKey,
     expected_digest: [u8; 32],
     expected_size: u64,
@@ -286,7 +286,7 @@ async fn existing_immutable_unit(
 }
 
 async fn publish_fork_staged(
-    units: &UnitSpace,
+    units: &ForkSpace<'_>,
     key: &ObjectKey,
     payload: StagePayload,
     digest: [u8; 32],

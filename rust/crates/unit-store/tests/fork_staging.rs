@@ -1143,6 +1143,7 @@ async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
         length: 4, digest: sha256(&bytes), fence: ForkUploadFence::Unarmed,
     };
     a.admit(&upload).await.unwrap();
+    let space = space.fork_uploads();
     let token = space.allocate_fork(&upload.key, upload.id, 4).await.unwrap();
     let allocated = a.record_allocation(&upload, token.clone()).await.unwrap();
     let attached = a.authorize(&allocated).await.unwrap();

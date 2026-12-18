@@ -1242,7 +1242,7 @@ impl ScanWindow {
 #[async_trait]
 impl ForkUploadSettler for UnitStore {
     async fn settle_fork_upload(&self, obligation: &ForkObligation) -> Result<UploadReceipt> {
-        obligation.settle(&self.inner.units).await
+        obligation.settle(&self.inner.units.fork_uploads()).await
     }
 }
 
@@ -1301,7 +1301,7 @@ impl ProviderBackend {
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_bytes(&self.units, key, bytes, fork).await?;
+                crate::publication::publish_fork_staged_bytes(&self.units.fork_uploads(), key, bytes, fork).await?;
                 Ok(())
             }
         }
@@ -1314,7 +1314,7 @@ impl ProviderBackend {
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_file(&self.units, key, source, fork).await?;
+                crate::publication::publish_fork_staged_file(&self.units.fork_uploads(), key, source, fork).await?;
                 Ok(())
             }
         }

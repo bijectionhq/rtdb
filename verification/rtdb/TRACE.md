@@ -485,10 +485,10 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 | `CapabilityIsolation` | `StablePrincipal`, `Signature.Unforgeable` | trust, transaction | `Trust/ReceiptScope` (`another_actor_cannot_change_lookup`), `Read/Visibility` (`label_noninterference`); Verus `capability_admission`, `receipt_f2`; shells `capability-use`, `decisions-refuse` (DecisionClearance) and the 24 `authz-*.json` rules | partial (credential validation and scoped rights per database, pool, label scope and action are checked statically, not proved; decision noninterference outside cleared support has no theorem, see PROOF-TASKS "Decision clearance noninterference") |
 | `BoundedResources` | none | read, sql, writer, control-plane | `Query/MemoryAdmission` (`admitted_charge_stays_within_its_limits`), `Multi/GroupCommit` (`a_group_of_two_or_more_holds_at_most_G_frames`); Verus `limit_bounds`; shells `capacity-refusal`, `quota-backstop`, `head-annex-budget`, `escrow-bounds`, `shard-capacity`, `total-bound` | partial (spill, derivation concurrency, fork-filter ranges and census register entries have no bound theorem) |
 
-ForkStaging::drain reserves one of at most 64 ids before UnitSpace::settle_attached races cancellation against an exact lookup.
+ForkStaging::drain reserves one of at most 64 ids before ForkSpace::settle_attached races cancellation against an exact lookup.
 Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and indefinite_sibling a permanently ambiguous last handle.
 BlobStore leaves bind transfer and completion replies to the native token and expected content, and cancellation to the token.
-UnitSpace opens ForkReply before using the outcome.
+ForkSpace opens ForkReply before using the outcome.
 Fork.foreign_native_unpaid and completion_needs_request cover cross-operation replies, while attached_discharge_is_exact consumes Logkeeper.MutationSettlement.authorized_discharge.
 Only an unsent allocation can rely on allocation release alone.
 ForkObligation::settle issues UploadReceipt for the entire allocation or attachment under the caller’s attempt key.

@@ -115,7 +115,7 @@
 -- A failed read refuses the callback and an unstarted Preparing row cannot transfer.
 -- Both ordinary and prepared fork births pass the staged store to birth publication and check Writing for the intended child after acquiring their time witness.
 -- The domain, child and fresh attempt name the register, whose ordered slots bind unique operation, relative key, size and digest.
--- UnitSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
+-- ForkSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
 -- Each operation names one single-use allocation and is never recycled, including after a lost allocation reply.
 -- Unarmed authorizes no payload and contains no native token.
 -- An interruption before durable token recording leaves only empty provider resources.
@@ -136,13 +136,13 @@
 -- The closed-only diagnostic retains the register key on each entry and never supplies negative disposal evidence.
 -- Each native leaf binds transfer, cancellation and completion replies to the exact token before any decorator forwards them.
 -- Transfer and completion also bind the supplied digest and length even when the lookup misses or the provider reports no digest.
--- UnitSpace checks the reply before using any outcome, including the cancellation needed to converge on an occupied object.
+-- ForkSpace checks the reply before using any outcome, including the cancellation needed to converge on an occupied object.
 -- A substituted reply cannot settle the requested slot even if an adjacent operation wrote identical bytes to the same physical key.
--- UnitSpace refuses contradictory completion keys, lengths or supplied digests before treating a provider lookup as owned.
+-- ForkSpace refuses contradictory completion keys, lengths or supplied digests before treating a provider lookup as owned.
 -- Fenced Conflict pays the handle without accepting rival content.
 -- Only verified exact completion or a true cancellation fence with read-back pays Attached.
 -- No settlement grants publication, disposition, object deletion or a child route.
--- A successful UnitSpace transfer issues a single-use receipt bound to its token, key, size and digest.
+-- A successful ForkSpace transfer issues a single-use receipt bound to its token, key, size and digest.
 -- An open writer rejects an absent slot even with a valid receipt for a sibling attempt.
 -- A late receipt may resolve only the matching attachment in its attempt and cannot return success after observing closure.
 -- Only a successful Writing.finish CAS with no remaining uploads lets that staging call return its root for adoption.

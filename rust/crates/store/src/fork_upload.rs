@@ -58,7 +58,7 @@ impl ForkObligation {
 
     pub fn upload(&self) -> &ForkUpload { &self.upload }
 
-    pub async fn settle(&self, units: &rtdb_blob::UnitSpace) -> Result<UploadReceipt> {
+    pub async fn settle(&self, units: &rtdb_blob::spaces::ForkSpace<'_>) -> Result<UploadReceipt> {
         let upload = &self.upload;
         let outcome = match &upload.fence {
             ForkUploadFence::Unarmed => return Err(rtdb_blob::error::Error::Closed("missing fork allocation".into())),

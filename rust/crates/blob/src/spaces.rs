@@ -245,8 +245,23 @@ impl UnitSpace {
         self.0.completed(token).await
     }
 
+    pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
+}
+
+/// Fork transfers borrow their actual mount. No register or cross-mount operation is exposed.
+pub struct ForkSpace<'a>(&'a MountedSpace);
+
+impl ForkSpace<'_> {
+    pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        self.0.head(key, ctx).await
+    }
+
+    pub async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        self.0.get_tagged(key, ctx).await
+    }
+
     pub async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
-        let full = self.qualify(key)?;
+        let full = self.0.qualify(key)?;
         let token = self.0.store.allocate_fork(&full, id, size).await?;
         self.check_fork_token(key, id, &token)?;
         Ok(token)
@@ -379,8 +394,8 @@ impl UnitSpace {
     }
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
-        token.verify_namespace(self.namespace())?;
-        if token.id() != id || token.key() != &self.qualify(key)? {
+        token.verify_namespace(self.0.namespace())?;
+        if token.id() != id || token.key() != &self.0.qualify(key)? {
             return Err(Error::CorruptUnit {
                 key: key.to_string(),
                 reason: "fork upload handle does not match the admitted upload".into(),
@@ -388,7 +403,9 @@ impl UnitSpace {
         }
         Ok(())
     }
+}
 
+impl UnitSpace {
     pub async fn read(
         &self,
         key: &ObjectKey,

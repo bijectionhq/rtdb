@@ -19,7 +19,7 @@ This check costs one register read per staged claim and is separate from the aut
 An in-flight metadata request can still outlive that read.
 The native leaf binds a `ForkReply` to the namespace, qualified key, operation and opaque allocation token, plus the content request on transfer and completion.
 Decorators forward that reply unchanged.
-`UnitSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.
+The mounted `ForkSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.
 The leaf remains responsible for attributing provider metadata to the creating operation and verifying bytes under the observed tag.
 S3, Azure and GCS rely on single-use operation identifiers, filesystem storage on the stage generation, and memory on its stored creator token.
 A reply for another handle cannot supply a fence, a successful transfer or even a negative observation for this one.
