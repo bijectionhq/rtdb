@@ -2219,6 +2219,7 @@ mod tests {
         let mut replayed_receipts = Vec::with_capacity(replay_decisions.len());
         for decision in replay_decisions {
             let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected append"); };
+            write.materialize_entry().unwrap();
             write.entry.coordinates = replay_stream;
             replayed_receipts.push(replay_state.apply_log(&replay_db.db_log, write.at, write.entry, 256).await.unwrap().unwrap());
         }

@@ -78,7 +78,9 @@ impl Flow {
     pub(super) fn window(&self, budget: u64, used: u64, slots: usize) -> usize {
         let room = self.room(budget, used);
         if room == 0 { return 0; }
-        if self.retained_per_write == 0 { return slots.min(32); }
+        if self.retained_per_write == 0 {
+            return slots.min(usize::try_from((room >> 16).clamp(1, 32)).unwrap_or(1));
+        }
         let count = room / self.retained_per_write;
         slots.min(usize::try_from(count).unwrap_or(usize::MAX))
     }
@@ -92,7 +94,8 @@ mod tests {
     fn flow_control_bounds_forecast_and_reopens_after_reclamation() {
         let mut flow = Flow::default();
         assert_eq!(flow.threshold(500), 500);
-        assert_eq!(flow.window(1000, 0, 1024), 32);
+        assert_eq!(flow.window(1000, 0, 1024), 1);
+        assert_eq!(flow.window(64 << 20, 0, 1024), 32);
         flow.observe_group(200, 4);
         assert_eq!(flow.window(1000, 575, 64), 6);
         assert_eq!(flow.window(1000, 875, 64), 0);

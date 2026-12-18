@@ -511,6 +511,7 @@ rule GroupCommitQueuedWrites {
     -- Each parallel candidate reserves reads and estimated retained bytes before dispatching its CPU work.
     -- The ordered step checks the rebound size and releases decision read charges before handing the staged bytes to append.
     -- A prefetched read retains its own admission until the read set is dropped.
+    -- The opening byte window caps all resident submissions, including refresh waiters without a byte reservation.
     -- The writer samples retained bytes per staged write to size the next decision group within the available unpublished budget.
     -- While a cut can reclaim bytes and the projected group cannot fit, queued work waits without claiming more unpublished bytes.
     -- Withdrawal and cut completion remain selectable under pressure.

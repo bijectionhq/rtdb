@@ -405,7 +405,11 @@ async fn drive(
     let clock = database.monotonic();
     let deciding = clock.now();
     let depth = target_depth(database, pipeline_depth);
-    let mut intake = Intake::new(capacity, depth, &turn);
+    // A request sent to side refresh may own no unpublished reservation yet.
+    // Bind the entire resident population, including those requests, to the
+    // opening byte window. Only successful publication renews a resident slot.
+    let resident = decision_window(database, capacity).max(1);
+    let mut intake = Intake::new(resident, depth, &turn);
     let limit = intake.limit(0);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
