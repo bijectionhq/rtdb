@@ -144,7 +144,7 @@ inductive QueryAnswer where
   deriving DecidableEq
 
 /-- Fresh `Hot` direct successor evidence inspected on unpinned active puncture
-    (`commitment.rs::fenced_active_end_on_puncture`). -/
+    (`commitment.rs::classify_active_puncture`). -/
 structure DirectSuccessor where
   sameDb : Bool
   predId : Nat
@@ -177,7 +177,7 @@ inductive PointOutcome (R : Type) where
   | failClosed
 
 /-- Resolves a stale active nomination (`segmentEnd = none`) on `Refusal::Punctured`
-    for unpinned point readers only (`commitment.rs::fenced_active_end_on_puncture`). -/
+    for unpinned point readers only (`commitment.rs::classify_active_puncture`). -/
 def resolvedEndOnPuncture (segId segBase atPos : Nat)
     (segmentEnd : Option Nat) (freshHead : Option DirectSuccessor) : Option Nat :=
   match segmentEnd with
@@ -192,7 +192,7 @@ def resolvedEndOnPuncture (segId segBase atPos : Nat)
       else none
     | none => none
 
-/-- Pinned reader (`commitment.rs::observed_frame_batch`): has NO fresh head read on active
+/-- Pinned reader (`commitment.rs::observed_frame`): has NO fresh head read on active
     puncture and NO archive pack fallback route. -/
 def classifyPinnedRead (atPos : Nat) (segmentEnd : Option Nat)
     (keeper : KeeperAnswer R) : PointOutcome R :=
@@ -230,8 +230,8 @@ private def fallbackAfterNone (missOutcome : PointOutcome R) (lateKept : Archive
 /-- Unpinned point-evidence router matching `cut_evidence.rs:134-172` and `follower_cut_evidence`:
     1. Archive-first (`belowLogFloor || !seated`) checks `earlyKept`; on a miss (`none`) it
        continues rather than stopping, so a seated live read or later `lateKept` can answer.
-    2. When seated, runs the unpinned live read (`commitment.rs::retained_frame_batch` /
-       `acknowledged_frame_batch`) including `segments.query` on active `NotFound` and direct
+    2. When seated, runs the unpinned live read (`commitment.rs::retained_frame` /
+       `acknowledged_frame`) including `segments.query` on active `NotFound` and direct
        `Hot` successor resolution on active `Punctured`.
     3. Only `Uncommitted` and authentic `Released` (`Trimmed` / two-region `Dropped`) fall
        through to fresh `lateKept`; `Lost` and fail-closed errors never consult `lateKept`. -/
@@ -291,7 +291,7 @@ theorem point_race_controls (r : R) :
     race (.punctured .inaccessible (some succ)) (some (some r)) = .failClosed ∧
     -- Actual active puncture with no successor still fails closed.
     race (.punctured .tombstoned none) (some (some r)) = .failClosed ∧
-    -- Pinned `observed_frame_batch` has no fresh head read and no archive fallback route.
+    -- Pinned `observed_frame` has no fresh head read and no archive fallback route.
     classifyPinnedRead (R := R) 2 none (.punctured .tombstoned (some succ)) = .failClosed ∧
     classifyPinnedRead (R := R) 2 (some 3) (.punctured .tombstoned (some succ)) = .releasedMissingPack ∧
     -- Active `NotFound` consults `segments.query`: above commit is uncommitted (can hit `lateKept`),
@@ -1061,8 +1061,255 @@ theorem concrete_atLsn_points :
     archived_eq NativeHistory.atLsn, live_eq NativeHistory.atLsn, ?_, rfl, rfl⟩
   rw [suffix_eq NativeHistory.atLsn] <;> rfl
 
+
+/-! ## Projection at the evidence boundary
+
+Here NativeHistory is instantiated on the public commitment domain alone.
+X-1 interprets each value as the commitment of the encoded opening, including
+the database bound by the issuer and the signed header coordinates.
+The signature predicate denotes the verifier on supplied tokens.
+The producer uses the schedule to prove those tokens were issued.
+No application decoder, operation, grant or plaintext enters the reader. -/
+
+set_option maxRecDepth 16384
+
+structure PublicOpening where
+  database : Nat
+  version : Nat
+  time : Nat
+  commitment : Nat
+  deriving DecidableEq
+
+structure PublicPoint where
+  segment : Nat
+  writer : Nat
+  base : Nat
+  position : Nat
+  previousLast : Nat
+  last : Nat
+  bound : Nat
+  opening : PublicOpening
+  deriving DecidableEq
+
+abbrev PublicDigest := NativeHistory.Digest PublicOpening
+abbrev PublicVerifier := Nat → Nat → BatchSeal PublicDigest → Prop
+
+def readPoint (auth : PublicVerifier) (S : Nat) (g : Genesis Nat Nat) (p : Nat)
+    (b : BatchSeal PublicDigest) (path : Path.Witness PublicDigest)
+    (selected : Option PublicOpening) : Option PublicPoint :=
+  selected.bind fun o =>
+    if b.last ≤ g.lastAllowed ∧ Path.Verifies NativeHistory.hash auth
+        ⟨g.writer, S, g.base⟩ b p o path then
+      some ⟨S, g.writer, g.base, p, b.previousLast, b.last, b.commit, o⟩
+    else none
+
+/-- Only the evidence owner uses the commitment vector to obtain siblings. -/
+def selectedPath (b : BatchSeal PublicDigest) (p : Nat)
+    (cs : List PublicOpening) : Path.Witness PublicDigest :=
+  let i := p - (b.previousLast + 1)
+  let leaves := (atPositions (b.previousLast + 1) cs).map fun e => NativeHistory.hash (.leaf e.1 e.2)
+  ⟨i, (Path.cache NativeHistory.hash leaves).siblings i⟩
+
+def archivePoint (auth : PublicVerifier) (S : Nat) (g : Genesis Nat Nat)
+    (p : Nat) (pp : PublishedPack PublicOpening) : Option PublicPoint :=
+  let pack := pp.data
+  if pp.readableAt p && pack.segment == S && pack.writer == g.writer &&
+      pack.base == g.base && pp.first == pack.batch.previousLast + 1 && pp.last == pack.batch.last then
+    readPoint auth S g p pack.batch (selectedPath pack.batch p pack.openings)
+      pack.openings[p - (pack.batch.previousLast + 1)]?
+  else none
+
+def keeperPoint (auth : PublicVerifier) (s : Sys Nat Nat PublicOpening Nat)
+    (S : Nat) (g : Genesis Nat Nat) (p : Nat)
+    (b : BatchSeal PublicDigest) (cs : List PublicOpening) : Option PublicPoint :=
+  readPoint auth S g p b (selectedPath b p cs) (liveRead s S p)
+
+section Point
+variable {auth : PublicVerifier} {s : Sys Nat Nat PublicOpening Nat}
+  {S p tip ti : Nat} {g : Genesis Nat Nat} {b : BatchSeal PublicDigest}
+  {packets : List (BatchSeal PublicDigest)} {cs : List PublicOpening}
+  {o : PublicOpening} {path : Path.Witness PublicDigest}
+
+theorem point_from_packet
+    (point : PacketOpening.Position NativeHistory.link NativeHistory.seed NativeHistory.hash
+      auth s s S g packets p b o path)
+    (vector : PacketOpening.SignedVector NativeHistory.hash auth ⟨g.writer,S,g.base⟩ b cs)
+    (bounded : b.last ≤ g.lastAllowed) :
+    readPoint auth S g p b (selectedPath b p cs) (some o) =
+      some ⟨S,g.writer,g.base,p,b.previousLast,b.last,b.commit,o⟩ := by
+  obtain ⟨_, _, siblings, _⟩ := point.batch_agrees NativeHistory.free vector
+  have offset := point.offset
+  have same : path = selectedPath b p cs := by
+    dsimp only [selectedPath]
+    rw [← offset, ← siblings]
+  rw [← same]
+  simp only [readPoint, Option.bind_some]
+  rw [if_pos ⟨bounded, point.verified⟩]
+
+theorem point_refusals
+    (point : PacketOpening.Position NativeHistory.link NativeHistory.seed NativeHistory.hash
+      auth s s S g packets p b o path)
+    (wrong : PublicOpening) (different : wrong ≠ o) (other : BatchSeal PublicDigest)
+    (changed : other.commit ≠ b.commit) :
+    readPoint auth S g p b path none = none ∧
+    readPoint auth S g p b path (some wrong) = none ∧
+    readPoint auth S g p b { path with index := path.index + 1 } (some o) = none ∧
+    readPoint auth S g p other path (some o) ≠
+      some ⟨S,g.writer,g.base,p,b.previousLast,b.last,b.commit,o⟩ := by
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · simp only [readPoint, Option.bind_some]
+    exact if_neg (fun h => different (point.unique _ _ h.2))
+  · simp only [readPoint, Option.bind_some]
+    exact if_neg (fun h => Path.missing_index_control point.verified h.2)
+  · intro equal
+    simp only [readPoint, Option.bind_some] at equal
+    split at equal
+    · exact changed (congrArg PublicPoint.bound (Option.some.inj equal))
+    · cases equal
+
+private theorem fromLive
+    (reach : Reachable NativeHistory.link NativeHistory.seed s)
+    (gen : s.gen S = some g) (installed : s.installed S = some ti)
+    (run : PacketRun NativeHistory.link NativeHistory.seed (s.log S) (g.base - 1) tip packets)
+    (held : PacketRun.Holds packets p b) (committed : Committed s S b.last)
+    (vector : PacketOpening.SignedVector NativeHistory.hash auth ⟨g.writer,S,g.base⟩ b cs)
+    (bounded : b.last ≤ g.lastAllowed) (unlost : s.lost S = none)
+    (key : s.keys S = .live S) (kept : s.dropped S = false)
+    (selected : ∀ i : p - (b.previousLast + 1) < cs.length, cs[p - (b.previousLast + 1)]'i = s.log S p) :
+    keeperPoint auth s S g p b cs =
+      some ⟨S,g.writer,g.base,p,b.previousLast,b.last,b.commit,s.log S p⟩ := by
+  obtain ⟨i,q,pt⟩ := PacketOpening.live_position NativeHistory.injective reach NativeHistory.free
+    gen installed run held committed vector Steps.refl unlost
+  rw [selected i] at pt
+  obtain ⟨m,hm,v,hv,admit⟩ := committed
+  have here : Committed s S p :=
+    ⟨m,hm,v,hv,fun k h y => Nat.le_trans held.2.2 (admit k h y)⟩
+  have lo : g.base ≤ p := Nat.le_trans pt.accepted.1.1 held.2.1
+  unfold keeperPoint liveRead
+  rw [gen, key, kept, unlost]
+  change readPoint auth S g p b (selectedPath b p cs) (if g.base ≤ p ∧ Committed s S p then some (s.log S p) else none) = _
+  rw [if_pos ⟨lo,here⟩]
+  exact point_from_packet pt vector bounded
+
+end Point
+
+open NativeHistory in
+def originalPoints (row : Nat → PublicOpening) : List (Option PublicPoint) :=
+  [archivePoint (signed row) 1 oldGen 2 (publishedPack row),
+   keeperPoint (signed row) (restart row) 2 liveGen 12 (batch13 row) [row 12, row 13],
+   keeperPoint (extendedSigned row) (finalState row) 2 liveGen 14 (batch14 row) [row 14],
+   keeperPoint (extendedSigned row) (finalState row) 2 liveGen 15 (batch15 row) [row 15]]
+
+open NativeHistory in
+theorem originalPoints_eq (row : Nat → PublicOpening) :
+    originalPoints row =
+      [some ⟨1,1,1,2,1,3,1,row 2⟩, some ⟨2,2,4,12,11,13,11,row 12⟩,
+       some ⟨2,2,4,14,13,14,13,row 14⟩, some ⟨2,2,4,15,14,15,14,row 15⟩] := by
+  obtain ⟨_,_,pt,_⟩ := archived_position row
+  have auth : archivePoint (signed row) 1 oldGen 2 (publishedPack row) =
+      some ⟨1,1,1,2,1,3,1,row 2⟩ :=
+    point_from_packet pt (oldVector row) (show 3 ≤ 6 by decide)
+  have terminal := fromLive (reachable row) (live_gen row) (live_installed row) (live_run row)
+    (live_held row) (committed row) (liveVector row) (show 13 ≤ 15 by decide)
+    rfl rfl rfl (fun _ => rfl)
+  have reach := (extension row).reachable (reachable row)
+  have gen : (finalState row).gen 2 = some liveGen := rfl
+  have installed : (finalState row).installed 2 = some installedAt := rfl
+  have claim := fromLive (auth := extendedSigned row) (p := 14) (b := batch14 row)
+    (cs := [row 14]) reach gen installed (extended_run row)
+    ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 13 < 14 by decide, Nat.le_refl 14⟩ (dispatch row).1
+    ⟨claimSigned row, rfl, show 1 ≤ 4096 by decide, rfl⟩ (show 14 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
+  have mark := fromLive (auth := extendedSigned row) (p := 15) (b := batch15 row)
+    (cs := [row 15]) reach gen installed (extended_run row)
+    ⟨List.mem_cons_self, show 14 < 15 by decide, Nat.le_refl 15⟩ (dispatch row).2.1
+    ⟨markSigned row, rfl, show 1 ≤ 4096 by decide, rfl⟩ (show 15 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
+  unfold originalPoints
+  rw [auth, terminal, claim, mark] <;> rfl
+
+
+open NativeHistory.Alt in
+def alternatePack (row : Nat → R) : PublishedPack R :=
+  ⟨true,true,true,0,2,2,⟨1,1,1,101,batch2 row,[(applied row).log 1 2]⟩⟩
+
+open NativeHistory.Alt in
+def alternatePoints (row : Nat → PublicOpening) : List (Option PublicPoint) :=
+  [archivePoint (signed row) 1 NativeHistory.oldGen 2 (alternatePack row),
+   keeperPoint (signed row) (restart row) 3 liveGen 16 (batch16 row) [row 16],
+   keeperPoint (signed row) (finalState row) 3 liveGen 18 (batch18 row) [row 18],
+   keeperPoint (signed row) (finalState row) 3 liveGen 19 (batch19 row) [row 19]]
+
+private theorem earlierCommit {s : Sys Nat Nat R Nat} {S p last : Nat}
+    (hi : p ≤ last) (committed : Committed s S last) : Committed s S p := by
+  obtain ⟨g, gen, q, quorum, admit⟩ := committed
+  exact ⟨g,gen,q,quorum,fun k h y => Nat.le_trans hi (admit k h y)⟩
+
+open NativeHistory.Alt in
+theorem alternatePoints_eq (row : Nat → PublicOpening) :
+    alternatePoints row =
+      [some ⟨1,1,1,2,1,2,1,row 2⟩, some ⟨3,3,12,16,15,16,15,row 16⟩,
+       some ⟨3,3,12,18,17,18,17,row 18⟩, some ⟨3,3,12,19,18,19,18,row 19⟩] := by
+  have old : (restart row).gen 1 = some NativeHistory.oldGen := rfl
+  have fenced : (restart row).sealed 1 = some firstSeal := rfl
+  have held : PacketRun.Holds (oldPackets row) 2 (batch2 row) :=
+    ⟨List.mem_cons_self, show 1 < 2 by decide, Nat.le_refl 2⟩
+  have vec : PacketOpening.SignedVector NativeHistory.hash (signed row)
+      ⟨1,1,1⟩ (batch2 row) [row 2] :=
+    ⟨authSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩
+  obtain ⟨_,_,pt⟩ := PacketOpening.sealed_position NativeHistory.injective (reachable row)
+    NativeHistory.free old fenced (old_run row) held vec Steps.refl
+  have auth : archivePoint (signed row) 1 NativeHistory.oldGen 2 (alternatePack row) =
+      some ⟨1,1,1,2,1,2,1,row 2⟩ := point_from_packet pt vec (show 2 ≤ 6 by decide)
+  have gen : (restart row).gen 3 = some liveGen := rfl
+  have installed : (restart row).installed 3 = some 63 := rfl
+  have terminal := fromLive (auth := signed row) (p := 16) (b := batch16 row)
+    (cs := [row 16]) (reachable row) gen installed (live_run row)
+    ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 15 < 16 by decide, Nat.le_refl 16⟩
+    (earlierCommit (show 16 ≤ 17 by decide) (committed row))
+    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 16 ≤ 23 by decide)
+    rfl rfl rfl (fun _ => rfl)
+  have reach := (extension row).reachable (reachable row)
+  have finalGen : (finalState row).gen 3 = some liveGen := rfl
+  have finalInstalled : (finalState row).installed 3 = some 63 := rfl
+  have claim := fromLive (auth := signed row) (p := 18) (b := batch18 row)
+    (cs := [row 18]) reach finalGen finalInstalled (extended_run row)
+    ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 17 < 18 by decide, Nat.le_refl 18⟩ (dispatch row).1
+    ⟨claimSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 18 ≤ 23 by decide)
+    rfl rfl rfl (fun _ => rfl)
+  have mark := fromLive (auth := signed row) (p := 19) (b := batch19 row)
+    (cs := [row 19]) reach finalGen finalInstalled (extended_run row)
+    ⟨List.mem_cons_self, show 18 < 19 by decide, Nat.le_refl 19⟩ (dispatch row).2.1
+    ⟨markSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 19 ≤ 23 by decide)
+    rfl rfl rfl (fun _ => rfl)
+  unfold alternatePoints
+  rw [auth, terminal, claim, mark] <;> rfl
+
+open NativeHistory.Alt in
+def alternateSuffix (row : Nat → R) : List R :=
+  [12,13,14,15,16,17].filterMap (liveRead (restart row) 3)
+
+open NativeHistory.Alt in
+theorem alternateSuffix_eq (row : Nat → R) :
+    alternateSuffix row = [row 12,row 13,row 14,row 15,row 16,row 17] := by
+  have read (p : Nat) (lo : 12 ≤ p) (hi : p ≤ 17) :
+      liveRead (restart row) 3 p = some ((restart row).log 3 p) := by
+    unfold liveRead
+    change (if (12 : Nat) ≤ p ∧ Committed (restart row) 3 p then some ((restart row).log 3 p) else none) = _
+    rw [if_pos ⟨lo, earlierCommit hi (committed row)⟩]
+  unfold alternateSuffix
+  rw [filterMap_cons_some _ 12 _ _ (read 12 (by decide) (by decide)),
+      filterMap_cons_some _ 13 _ _ (read 13 (by decide) (by decide)),
+      filterMap_cons_some _ 14 _ _ (read 14 (by decide) (by decide)),
+      filterMap_cons_some _ 15 _ _ (read 15 (by decide) (by decide)),
+      filterMap_cons_some _ 16 _ _ (read 16 (by decide) (by decide)),
+      filterMap_cons_some _ 17 _ _ (read 17 (by decide) (by decide))] <;> rfl
+
 end
 
+#print axioms point_from_packet
+#print axioms point_refusals
+#print axioms originalPoints_eq
+#print axioms alternatePoints_eq
+#print axioms alternateSuffix_eq
 #print axioms suffix_eq
 #print axioms archived_position
 #print axioms live_position
