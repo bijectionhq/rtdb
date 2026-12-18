@@ -478,6 +478,10 @@ Fork.foreign_or_stale, sibling_survives and restart_payment separate interruptio
 unit-store/tests/fork_staging.rs interrupts the provider read and the register reply, then returns the paid sibling’s actual receipt to drain.
 Fork.Service.pays and finite_drain require recurrent useful dispatch with exact service and successful conditional mutation on a common turn while debt persists.
 The external staging register blocks physical collection independently of RootRef.owed, which carries inherited erase closures.
+Fork.gone_after_turn and disposal_restart feed the recovered queue through has_writers to Kernel.gone_only_with_complete_evidence.
+The driver in erasure/src/passes/collection/disposal_evidence.rs reads all attempts for that child through fork_uploads_in_flight before reclaim/src/disposal.rs calls disposal_step.
+The custody-destroy, reclaim-wiring and disposal-tombstone shells own that path.
+The comparison assumes a complete scan of the same child after the turn and no further payment before observation.
 The queue abstracts away concurrent exact removals, which may shorten the prefix but cannot insert new ids.
 The staging-disposal shell binds these steps and the five-second outer timeout.
 Provider truth, unique single-use handles, stable reads, X-1 digest binding, X-2 conditional storage and X-3 durable restart remain premises.

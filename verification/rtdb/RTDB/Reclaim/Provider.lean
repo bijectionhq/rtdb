@@ -1,4 +1,5 @@
 import Logkeeper.MutationSettlement
+import RTDB.Reclaim.Kernel
 
 universe u v
 
@@ -520,6 +521,47 @@ theorem indefinite_sibling (h other : Handle) (different : other ≠ h) (n : Nat
   | succ n ih =>
     simpa [List.replicate_succ, runVisits, settleTurn, owned, exact_removal,
       readback_payment, different, Payment.landed] using ih
+
+/-- The disposal driver observes a complete staging scan for this child.
+One closed attempt contributes its actual remaining queue. Other attempts
+can independently hold the barrier. A failed scan produces no Evidence. -/
+def stagingEvidence (e : Kernel.Evidence) (otherWriters : Bool) (remaining : List Handle) :
+    Kernel.Evidence :=
+  { e with hasForkStagingWriters := otherWriters || !remaining.isEmpty }
+
+/-- Between this turn and the scan there are no intervening resolutions.
+Gone needs the last handle's exact payment, even with no roots left. A
+Retire plan or completion of a logical discard need not clear this barrier. -/
+theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Handle → Slot)
+    (h : Handle) (rest : List Handle) (r : Resolution) (db : Kernel.Db)
+    (gone : Kernel.verdict (stagingEvidence e otherWriters (settleTurn slot r (h :: rest))) =
+      .gone db) :
+    otherWriters = false ∧ rest = [] ∧ r.receipt = slot h ∧
+      paidAt h (slot h) r.observation = true ∧ r.current = some (slot h) ∧
+      r.payment.landed = true := by
+  obtain ⟨_, _, _, _, noWriters, _⟩ := Kernel.gone_only_with_complete_evidence gone
+  by_cases paid : removes h (slot h) r = true
+  · refine ⟨?_, ?_, (resolve_turn h (slot h) r).mp paid⟩
+    · cases otherWriters with
+      | false => rfl
+      | true => simp [stagingEvidence] at noWriters
+    · cases rest with
+      | nil => rfl
+      | cons => simp [stagingEvidence, settleTurn, paid] at noWriters
+  · cases rest <;> simp [stagingEvidence, settleTurn, paid] at noWriters
+
+/-- Hold all unrelated disposal observations fixed. A paid head with a
+sibling, or an interrupted final payment, still blocks destruction. -/
+theorem disposal_restart :
+    let e := { Kernel.Controls.heldAbsentDrop none with tombstone := true }
+    let h : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
+    let sibling := { h with operation := 10, token := 11 }
+    let payment := owned h .appliedReplyLost
+    let observe := fun q => Kernel.verdict (stagingEvidence e false q)
+    observe (settleTurn Slot.attached payment [h,sibling]) = .await .forkStagingActive ∧
+      observe (settleTurn Slot.attached (owned h .interrupted) [h]) = .await .forkStagingActive ∧
+      observe (settleTurn Slot.attached payment [h]) = .gone 1 := by
+  decide
 
 inductive Claim
   | attaching
