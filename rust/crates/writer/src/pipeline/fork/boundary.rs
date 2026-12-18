@@ -41,7 +41,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, segment_continuity::SegmentContinuation};
-use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
@@ -112,11 +112,13 @@ impl WriterCore {
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
 
             let registered = (end.0, root.root_publish.root);
-            records.add_root(database, epoch, registered, false).await?;
+            records.add_root(database, epoch, registered, RootAddition::Stage).await?
+                .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
             put_root(store.as_ref(), database, epoch, &root, checkpoint).await?;
             self.cover_boundary().await?;
-            records.add_root(database, epoch, registered, true).await?;
+            records.add_root(database, epoch, registered, RootAddition::Promote).await?
+                .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
             return self.published_boundary(log, hot).await?
                 .ok_or_else(|| ambiguous("The register no longer publishes a boundary checkpoint"));
         }

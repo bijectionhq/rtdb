@@ -780,6 +780,9 @@ rule RecoverWriterlessBoundary {
     -- It publishes under the hot segment's own writer epoch, so a loss refused NotLost leaves a live writer unfenced in the root register. The root is registered pending before its object lands and published after.
     -- A retry after the root is published finds the point covering and derives nothing. One before that derives it again: a pending root is no durable point.
     -- Recoveries that race publish one root at sealed_through: the first registered as published stays, and a later one's stays pending (CollectionRecords::add_root).
+    -- Each conditional promotion requires the exact staged identity at that epoch on the actual register predecessor.
+    -- A later published position refuses both staging and promotion, even when a park or in-place roll retained the epoch.
+    -- A checked wake checkpoint supplies independent evidence for a parked predecessor.
     -- A retry and a publisher both resolve the register winner and check its stored checkpoint against the sealed predecessor, chain and masking floor.
     -- An empty predecessor at the same position has its own signed base chain. Its fence and the earlier published checkpoint are checked independently.
     -- A pending object at the boundary can supply replay state only. The reader still needs the verified predecessor to certify a new root.

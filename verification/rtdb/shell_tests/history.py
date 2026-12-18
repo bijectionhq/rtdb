@@ -937,6 +937,12 @@ class HistoryShellTests(ShellCase):
 
     def test_hot_publication_uses_the_cas_winner_before_fork(self):
         for law, original, mutant in (
+            ("writerless promotion requires the exact still protected identity at that epoch",
+             "current.epoch != epoch || !current.live.contains(&root)", "current.epoch != epoch"),
+            ("writerless promotion requires the exact still protected identity at that epoch",
+             "current.root_published().any(|held| held.0 > root.0)", "false"),
+            ("a boundary stages before storage and reopens the winner after coverage and promotion",
+             "RootAddition::Promote", "RootAddition::Woken"),
             ("each contested writer edit uses its own epoch checked register and tag",
              "let (next, answer) = edit(&current);", "let (next, answer) = edit(&initial);"),
             ("hot retention takes boundary winners and same epoch pending roots from that register",

@@ -1274,7 +1274,8 @@ pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let ColdRoot::Root(root) = image.decode()? else { return Err(malformed("a parked checkpoint names no published root")) };
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .add_root(db, epoch, (root.root_publish.through.0, root.root_publish.root), true).await?;
+        .add_root(db, epoch, (root.root_publish.through.0, root.root_publish.root), rtdb_reclaim_ledger::collection::RootAddition::Woken)
+        .await?.ok_or_else(retained::unregistered)?;
     Ok(())
 }
 
