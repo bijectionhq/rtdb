@@ -779,6 +779,10 @@ invariant DeclaredLossCoversSuffix {
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
 
 -- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when key-home observation is absent (`segment_keys == None` fails closed with `Unreachable`) or when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
+-- On a punctured empty predecessor the installed successor's same-database handover checkpoint can release positions at or below its cut, which cannot exceed the fenced end.
+-- Otherwise positive two-region retirement releases through the end, a live key reports BrokenEmptyPredecessor, and missing, unsettled or inaccessible keys retain their distinct outcomes.
+-- A reader release alone confers no deletion authority.
+-- A destructive walk consumes every authenticated link exactly once through the barrier parent and requires keeper puncture or quorum absence at the tombstoned barrier.
 -- Punctured non-empty extents are classified strictly from domain-scoped `observe_key_state`: `Tombstoned` proves `HistoryRelease::Dropped`, `Live` reports `HistoryLossEvidence::UncoveredTombstone`, `Missing` reports `HistoryLossEvidence::AbsentSegmentKey`, `Unsettled` returns retryable `Refusal::Busy`, and `Inaccessible` propagates the exact refusal.
 -- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) always passes the active log's segment-key service, preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.

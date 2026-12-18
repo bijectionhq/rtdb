@@ -1444,6 +1444,11 @@ mod tests {
             fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
                 self.inner.predecessor(segment)
             }
+            fn segment_key_retired<'a>(
+                &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+            ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<bool>> {
+                self.inner.segment_key_retired(db, segment)
+            }
             fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
                 self.inner.genesis(segment, members)
             }

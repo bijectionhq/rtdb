@@ -1266,6 +1266,43 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
 
+#[tokio::test]
+async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings() {
+    use logkeeper_contract::{Key32, SegmentKeys};
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (log, _) = born(&cell, &world).await;
+    let (keys, _) = world.roles();
+    let id = SegmentId(77);
+    keys.plant(&log.db, id, HeadVersion(1), &Key32::new([7; 32])).unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.register_segment_lease(DATABASE, id, Lsn(3), Lsn(5)).await.unwrap();
+    let now = rtdb_log::KeeperTime::new(&log).witness_scope().await.unwrap();
+    records.recover_segment_leases(&log).await.unwrap();
+    assert!(records.retired_key_leases(DATABASE).await.unwrap().holds_unbounded(now));
+    keys.mark_unsettled_retirement(&log.db, id);
+    records.recover_segment_leases(&log).await.unwrap();
+    assert!(records.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
+    keys.delete(&log.db, id).await.unwrap();
+    assert!(log.segment_key_state(&log.db, id).await.is_tombstoned());
+    assert!(!keys.has_live(id));
+
+    let reopened = world.log(&cell, KEY, DATABASE);
+    let recovered = CollectionRecords::new(cell.store.as_ref());
+    assert!(recovered.retired_key_leases(DATABASE).await.unwrap().holds_erase(1, 1, now));
+    recovered.reconcile_segment_drops(&reopened).await.unwrap();
+    let leases = recovered.retired_key_leases(DATABASE).await.unwrap();
+    assert!(leases.pending_segments.is_empty());
+    assert!(leases.entries.iter().any(|entry| entry.scope == LeaseScope::Unbounded));
+    assert!(leases.holds_unbounded(now));
+    world.set_time(1_000_000_000);
+    let later = rtdb_log::KeeperTime::new(&reopened).witness_scope().await.unwrap();
+    assert!(!leases.holds_unbounded(later));
+    assert!(recovered.segment_retirements(DATABASE).await.unwrap().is_empty());
+}
+
 /// P6-10-ended-log-keys: no keeper describes the last segment of an ended log, so the chain cannot name an older one
 /// whose key is still live. The complete key listing finds that key, and only its destruction closes the log.
 #[tokio::test]
@@ -1305,8 +1342,11 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
     assert!(world.roles().0.has_live(hidden));
 
+    records.register_segment_lease(DATABASE, hidden, Lsn(3), Lsn(5)).await.unwrap();
+    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
     records.retire_terminal_segments(&reading, &ending).await.unwrap();
     assert!(world.roles().0.is_deleted(hidden));
+    assert!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments.is_empty());
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
     assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());
 }
@@ -5099,6 +5139,9 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
         .record_outstanding_segment_drop(DATABASE, uuid::Uuid::from_u128(s1.id.0), s1_extent)
         .await
         .unwrap();
+
+    assert!(records.register_segment_lease(DATABASE, s1.id, s1.genesis.base, s1_end).await.is_err());
+    assert!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments.is_empty());
 
     // External out-of-order purge of S2 while K_{S1} is still live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();

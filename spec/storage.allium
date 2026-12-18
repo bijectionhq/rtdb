@@ -452,6 +452,9 @@ entity PublicationReceipt {
 -- A fork descended from a regional replacement shares its founder and is a family member.
 -- A declared-loss successor of an imported root retains the imported root's lineage and role.
 -- Terminal disposal punctures staged payload custody while the birth record still identifies its lineage.
+-- RetiredKeyLeases keeps at most 64 pending residual segment identities per database alongside the scoped deadlines.
+-- An unresolved identity holds every erase and disposal until a fresh witnessed deadline taken after positive regional retirement replaces it in one compare-and-set.
+-- KeySweepCursor binds live progress to the writer epoch, checkpoint identity, root, cut and drop limit as well as head and barrier.
 -- Segment journals survive until the prepared disposal receipt can establish the final log extent and lease deadline.
 -- Receipt and retirement retries require identical contents at the existing name.
 rule PublishSealedUnit {

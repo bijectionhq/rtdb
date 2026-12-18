@@ -311,6 +311,10 @@ use "./read.allium" as read
 -- The next writer resumes polling on reopen or takeover.
 -- Covered-root predecessor recovery (`walk_through_mode` and `walk_covered_predecessors`) walks both `Predecessor::Segment` chains and same-database `Predecessor::Checkpoint` links without scanning the key home or blocking covered-root service, persisting authentic observed tombstoned extents before keepers purge them.
 -- Parked segment recovery on wake, restore, and flush enforces `predecessor_drop_admitted` (tiled predecessor prefix) and refuses `rtdb/park-tail-retained` rather than dropping a successor or sealing a restore over an untiled purged barrier.
+-- The seated writer retains one cross-pool walk between pages, scoped to the exact segment, writer epoch, head version, root register, checkpoint, barrier and drop limit.
+-- Each page checks at most 64 remaining immutable live-key envelopes and starts discovery only after checking every live member.
+-- Restart reconstructs the walk before using a matching discovery cursor.
+-- The writer reopens the candidate's journal extent and records its key identity before a destructive request, then checks the head again.
 -- When a seated writer's oldest walked segment terminates at a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is not tiled by settled journal rows, its drop pass obtains a sealed `PreBarrierAuthorization`, advances a durable `KeySweepCursor` (`<= 64` discovery page, `<= 16` deletes per pass), records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired, and never drops newer segments or bypasses an unrecoverable untiled barrier via ephemeral RAM state.
 -- Parking refuses `rtdb/park-tail-retained` until every tail segment, outstanding drop, and durable predecessor-prefix tile has settled.
 

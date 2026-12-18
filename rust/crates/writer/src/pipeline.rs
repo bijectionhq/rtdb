@@ -307,6 +307,7 @@ pub struct WriterCore {
     write_state: writer::WriteState,
     catalogs: Catalogs,
     flush_cut: FlushCut,
+    residual_sweep: Option<flush::ResidualSweep>,
     row_expiry: expiry::OwnerExpiry,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
@@ -397,6 +398,7 @@ impl WriterCore {
             write_state: writer::WriteState::new(unpublished),
             catalogs,
             flush_cut,
+            residual_sweep: None,
             row_expiry: expiry::OwnerExpiry::default(),
             #[cfg(test)]
             apply_fault: None,

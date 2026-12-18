@@ -60,6 +60,7 @@ impl ByReachability {
         }
         let records = CollectionRecords::new(store);
         Ok(!records.outstanding_segment_drops(db).await?.is_empty()
+            || !records.retired_key_leases(db).await?.pending_segments.is_empty()
             || records.key_sweep_cursor(db).await?.is_some())
     }
 }

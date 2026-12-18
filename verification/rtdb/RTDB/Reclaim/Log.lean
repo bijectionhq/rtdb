@@ -194,3 +194,69 @@ theorem retained_trie_artefact_is_reached {s : State} {id : RootId} {root : Root
   exact capturedReach _ (CheckpointReplayClosure.a_usable_member_keeps_its_artefact recorded usable attached)
 
 end RTDB.Reclaim
+
+namespace RTDB.Reclaim.Residual
+
+/-- A durable residual intent projects one key from the CAS-merged lease record.
+A missing region, transient failure or live key supplies no tombstone. -/
+inductive Wait where
+  | pending
+  | untilTime (deadline : Nat)
+  deriving DecidableEq
+
+def reopen (primary secondary : Bool) (previous upper duration : Nat) : Wait :=
+  if primary && secondary then .untilTime (max previous (upper + duration)) else .pending
+
+def discharged (lower : Nat) : Wait → Prop
+  | .pending => False
+  | .untilTime deadline => deadline ≤ lower
+
+theorem restart_release {primary secondary : Bool} {previous upper duration lower : Nat}
+    (release : discharged lower (reopen primary secondary previous upper duration)) :
+    primary = true ∧ secondary = true ∧ previous ≤ lower ∧ upper + duration ≤ lower := by
+  cases primary <;> cases secondary <;> simp [reopen, discharged] at * <;> omega
+
+/-- The outstanding lease began before regional confirmation. The witnessed
+upper bound is sampled after confirmation, including on a restarted pass. -/
+theorem cached_key_expired {primary secondary : Bool} {previous upper duration lower start : Nat}
+    (issued : start ≤ upper)
+    (release : discharged lower (reopen primary secondary previous upper duration)) :
+    start + duration ≤ lower :=
+  Nat.le_trans (Nat.add_le_add_right issued duration) (restart_release release).2.2.2
+
+example : ¬ discharged 100 (reopen true false 0 1 4) := by
+  simp [reopen, discharged]
+
+example : ¬ discharged 4 (reopen true true 0 1 4) := by
+  simp [reopen, discharged]
+
+example : discharged 5 (reopen true true 0 1 4) := by
+  simp [reopen, discharged]
+
+/-- Consume the authenticated successor links in order. Segment identities
+remain distinct when several predecessors contribute zero positions. -/
+def reaches (predecessor : Nat → Option Nat) (parent : Nat) : Nat → List Nat → Prop
+  | head, [] => head = parent
+  | head, next :: rest =>
+    head ≠ parent ∧ predecessor head = some next ∧ reaches predecessor parent next rest
+
+theorem same_walk {pred : Nat → Option Nat} {parent head : Nat} {left right : List Nat}
+    (a : reaches pred parent head left) (b : reaches pred parent head right) :
+    left = right := by
+  induction left generalizing head right with
+  | nil =>
+    cases right with
+    | nil => rfl
+    | cons y ys => exact False.elim (b.1 a)
+  | cons x xs ih =>
+    cases right with
+    | nil => exact False.elim (a.1 b)
+    | cons y ys =>
+      have same : x = y := Option.some.inj (a.2.1.symm.trans b.2.1)
+      subst y
+      exact congrArg (List.cons x) (ih a.2.2 b.2.2)
+
+example : reaches (fun n => some (n - 1)) 1 3 [2, 1] := by simp [reaches]
+example : ¬ reaches (fun n => some (n - 1)) 1 3 [1] := by simp [reaches]
+
+end RTDB.Reclaim.Residual

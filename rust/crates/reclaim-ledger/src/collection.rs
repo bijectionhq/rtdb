@@ -924,40 +924,12 @@ pub fn journal_tiles_predecessor_prefix(
     if barrier_row.extent.begins_log {
         return true;
     }
-    let Some(prefix_end) = barrier_base.checked_sub(1) else {
-        return false;
-    };
-    if prefix_end == 0 {
-        return false;
-    }
-    let mut prefix: Vec<_> = retirements
-        .iter()
+    let prefix_end = barrier_base - 1;
+    let prefix = retirements.iter()
         .filter(|(segment, record)| *segment != barrier && record.extent.end <= prefix_end)
         .copied()
         .collect();
-    prefix.sort_unstable_by_key(|(_, record)| (record.extent.base, record.extent.end, !record.extent.begins_log));
-    let Some((_, first)) = prefix.first() else {
-        return false;
-    };
-    if !first.extent.begins_log {
-        return false;
-    }
-    let Some(mut through) = first.extent.base.checked_sub(1) else {
-        return false;
-    };
-    for (_, record) in prefix {
-        let Some(next) = through.checked_add(1) else {
-            return false;
-        };
-        if record.extent.base != next || record.extent.end > prefix_end {
-            return false;
-        }
-        if !matches!(record.state, SegmentRetirementState::Settled(_)) {
-            return false;
-        }
-        through = record.extent.end;
-    }
-    through == prefix_end
+    tiled_log_deadline(prefix_end, prefix).is_some()
 }
 
 /// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.
@@ -966,13 +938,13 @@ fn tiled_log_deadline(
 ) -> Option<rtdb_log::WitnessedDeadline> {
     retirements.sort_unstable_by_key(|(_, record)| (record.extent.base, record.extent.end, !record.extent.begins_log));
     let first = retirements.first()?.1.extent;
-    if !first.begins_log {
+    if !first.begins_log || retirements.iter().skip(1).any(|(_, row)| row.extent.begins_log) {
         return None;
     }
     let mut through = first.base.checked_sub(1)?;
     let mut lease_deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
     for (_, record) in retirements {
-        if record.extent.base != through.checked_add(1)? || record.extent.end > end {
+        if record.extent.base != through.checked_add(1)? || record.extent.end > end || record.extent.end < through {
             return None;
         }
         let SegmentRetirementState::Settled(until) = record.state else { return None };
@@ -1501,6 +1473,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Follows existing tombstones and counts rows whose key retirement is still unproven.
     pub async fn reconcile_segment_drops(&self, log: &DatabaseLog) -> Result<usize> {
+        self.recover_segment_leases(log).await?;
         self.finish_segment_drops(log, None, |_| {}).await
     }
 
@@ -1706,6 +1679,9 @@ impl<'a> CollectionRecords<'a> {
 
     /// Whether the drop journal accounts for the whole log that `head`, a declared loss, ended.
     pub async fn lost_log(&self, log: &DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<LostLog> {
+        if !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+            return Ok(LostLog::Held);
+        }
         let Some(lost) = log.lost_segment(head).await.map_err(rtdb_log::log_error)? else { return Ok(LostLog::Unnamed) };
         let lost = Uuid::from_u128(lost.id.0);
         let whole = self.log_keys_retired(log.database()).await?;
@@ -1719,6 +1695,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
     async fn retire_local_segments(&self, log: &DatabaseLog, end: u64) -> Result<bool> {
+        self.recover_segment_leases(log).await?;
         let (local, ended) = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(false),
             TerminalSegments::Empty => return Ok(true),
@@ -1751,7 +1728,9 @@ impl<'a> CollectionRecords<'a> {
         // cursor-resumable two-region key sweep retires the rest and writes `LogKeysRetired` ONLY
         // after an uninterrupted clean pass from `None` to `None` sees zero unretired keys.
         let whole = self.log_keys_retired(log.database()).await?;
-        if ended_log_deadline(end, self.segment_retirements(log.database()).await?, whole).is_none() {
+        if ended_log_deadline(end, self.segment_retirements(log.database()).await?, whole).is_none()
+            || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty()
+        {
             let scope = KeySweepScope::Terminal { end };
             let saved = self.key_sweep_cursor(log.database()).await?
                 .filter(|cursor| cursor.scope == scope);
@@ -1763,6 +1742,7 @@ impl<'a> CollectionRecords<'a> {
                 rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                 rtdb_log::MAX_TERMINAL_KEY_DELETES_PER_PASS,
             ).await?;
+            self.recover_segment_leases(log).await?;
             if !page.reconciliation_complete {
                 return Ok(false);
             }
@@ -1894,6 +1874,57 @@ impl<'a> CollectionRecords<'a> {
         if leases.is_empty() {
             return Ok(());
         }
+        self.update_key_leases(database, |next| {
+            next.merge(leases, now);
+            Ok(())
+        }).await
+    }
+
+    /// Reopen the authoritative row for this candidate even if it was absent
+    /// from the walk's original journal snapshot.
+    pub async fn register_segment_lease(
+        &self, database: Uuid, segment: SegmentId, barrier_base: Lsn, drop_limit: Lsn,
+    ) -> Result<()> {
+        let key = CollectionKey::SegmentRetirement { database, segment: Uuid::from_u128(segment.0) }.encode()?;
+        if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
+            let extent = SegmentRetirement::decode(&bytes)?.extent;
+            if extent.base >= barrier_base.0 || extent.end >= barrier_base.0 || extent.end > drop_limit.0 {
+                return Err(rtdb_log::log_error(Refusal::Busy));
+            }
+        }
+        self.update_key_leases(database, |next| {
+            next.pending_segments.insert(Uuid::from_u128(segment.0));
+            if next.pending_segments.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE {
+                return Err(rtdb_log::log_error(Refusal::Busy));
+            }
+            Ok(())
+        }).await
+    }
+
+    /// Probe by name even if a completed delete removed the key from both listings.
+    pub async fn recover_segment_leases(&self, log: &DatabaseLog) -> Result<()> {
+        let database = log.database();
+        let pending = self.retired_key_leases(database).await?.pending_segments;
+        let mut confirmed = BTreeSet::new();
+        for id in pending {
+            if log.segment_key_state(&log.db, SegmentId(id.as_u128())).await.is_tombstoned() {
+                confirmed.insert(id);
+            }
+        }
+        if confirmed.is_empty() {
+            return Ok(());
+        }
+        let lease_deadline = log.segment_key_lease_deadline().await?;
+        self.update_key_leases(database, |next| {
+            next.pending_segments.retain(|id| !confirmed.contains(id));
+            next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
+            Ok(())
+        }).await
+    }
+
+    async fn update_key_leases(
+        &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
+    ) -> Result<()> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
         loop {
@@ -1904,7 +1935,7 @@ impl<'a> CollectionRecords<'a> {
                 Some((bytes, _)) => serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?,
             };
             let mut next = current.clone();
-            next.merge(leases, now);
+            update(&mut next)?;
             if next == current {
                 return Ok(());
             }
@@ -2164,6 +2195,9 @@ impl<'a> CollectionRecords<'a> {
         let whole = self.log_keys_retired(database).await?;
         let retirements = self.segment_retirements(database).await?;
         let key_leases = self.retired_key_leases(database).await?;
+        if !key_leases.pending_segments.is_empty() {
+            return Ok(false);
+        }
         let mut lease_deadline = if empty_log && retirements.is_empty() {
             rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
         } else {
@@ -2183,7 +2217,11 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, end: u64, log_deadline: rtdb_log::WitnessedDeadline,
     ) -> Result<()> {
         let mut lease_deadline = log_deadline;
-        if let Some(max_key_lease) = self.retired_key_leases(database).await?.max_deadline() {
+        let leases = self.retired_key_leases(database).await?;
+        if !leases.pending_segments.is_empty() {
+            return Err(rtdb_log::log_error(Refusal::Busy));
+        }
+        if let Some(max_key_lease) = leases.max_deadline() {
             lease_deadline = lease_deadline.max(max_key_lease);
         }
         self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await
@@ -2252,6 +2290,11 @@ pub enum KeySweepScope {
         barrier: Uuid,
         head_segment: Uuid,
         head_version: u64,
+        writer_epoch: u64,
+        checkpoint_root: [u8; 32],
+        checkpoint_segment: Uuid,
+        checkpoint_through: u64,
+        drop_limit: u64,
         barrier_base: u64,
         barrier_end: u64,
     },
@@ -2305,6 +2348,9 @@ impl RetiredKeyLease {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetiredKeyLeases {
+    /// Registered before any residual delete. Only regional confirmation and a
+    /// subsequent witnessed deadline may remove a segment from this set.
+    pub pending_segments: BTreeSet<Uuid>,
     pub entries: Vec<RetiredKeyLease>,
 }
 
@@ -2340,14 +2386,14 @@ impl RetiredKeyLeases {
     }
 
     pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: rtdb_log::Witnessed) -> bool {
-        self.entries.iter().any(|entry| {
+        !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
             entry.holds_erase(reflected_at, bound)
                 && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
         })
     }
 
     pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
-        self.entries.iter().any(|entry| {
+        !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
             entry.scope == LeaseScope::Unbounded
                 && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
         })
@@ -2417,6 +2463,15 @@ mod tests {
                 state,
             })
         };
+        let initial = row(1, 1, 0, true, SegmentRetirementState::Settled(until(11)));
+        let empty = row(2, 1, 0, false, SegmentRetirementState::Settled(until(20)));
+        let barrier = row(3, 1, 5, false, SegmentRetirementState::Settled(until(12)));
+        assert!(journal_tiles_predecessor_prefix(&[barrier, empty, initial], barrier.0, 1, 5));
+        assert!(journal_tiles_predecessor_prefix(&[empty, initial], empty.0, 1, 0));
+        assert_eq!(tiled_log_deadline(5, vec![empty, initial, barrier]), Some(until(20)));
+        assert!(!journal_tiles_predecessor_prefix(&[barrier, empty], barrier.0, 1, 5));
+        let interrupted = row(2, 1, 0, false, SegmentRetirementState::Pending);
+        assert!(!journal_tiles_predecessor_prefix(&[initial, interrupted, barrier], barrier.0, 1, 5));
         // Single settled segment starting the log tiles cleanly.
         assert!(journal_tiles_predecessor_prefix(
             &[row(1, 1, 5, true, SegmentRetirementState::Settled(until(10)))],
@@ -3259,6 +3314,7 @@ mod tests {
 
         // Retry after RetiredKeyLeases prunes the expired entry (so max_deadline drops to 120) keeps 200 without failing.
         let pruned = RetiredKeyLeases {
+            pending_segments: BTreeSet::new(),
             entries: vec![RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 1 }, lease_deadline: until(120) }],
         };
         let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
@@ -3363,6 +3419,11 @@ mod tests {
             barrier: Uuid::from_u128(2),
             head_segment: Uuid::from_u128(3),
             head_version: 7,
+            writer_epoch: 7,
+            checkpoint_root: [1; 32],
+            checkpoint_segment: Uuid::from_u128(3),
+            checkpoint_through: 15,
+            drop_limit: 15,
             barrier_base: 10,
             barrier_end: 15,
         };

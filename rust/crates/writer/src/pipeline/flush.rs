@@ -251,8 +251,89 @@ pub(super) enum CutWork {
     Segments(Box<SegmentScan>),
 }
 
+/// A pass belongs to one opening. Retain only identities and immutable
+/// envelope bounds across pages. A restart reconstructs these from the head.
+pub(super) struct ResidualSweep {
+    auth: rtdb_log::PreBarrierAuthorization,
+    checkpoint: logkeeper_contract::Checkpoint,
+    epoch: WriterEpoch,
+    register: Option<rtdb_reclaim_ledger::collection::RootRegister>,
+}
+
+impl ResidualSweep {
+    async fn advance(&mut self, database: &WriterCore) -> Result<bool> {
+        use logkeeper_contract::SegmentId;
+        use rtdb_reclaim_ledger::collection::{COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, SegmentRetirementState};
+        let records = CollectionRecords::new(database.store.as_ref());
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        let log = &seat.log;
+        let db = log.database();
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if seat.epoch != self.epoch || seat.segment().id != self.auth.head_segment()
+            || !seat.matches_observed(&observed)
+        {
+            seat.stand().mark_fenced();
+            return Err(no_writer());
+        }
+        let drop_limit = self.checkpoint.through.min(database.drop_limit());
+        if observed.head.version != self.auth.head_version()
+            || self.auth.drop_limit() != drop_limit || records.read_root_register(db).await? != self.register
+            || self.checkpoint.verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).is_err()
+        {
+            return Ok(false);
+        }
+        let barrier = self.auth.barrier();
+        let scope = KeySweepScope::LivePreBarrier {
+            barrier: uuid::Uuid::from_u128(barrier.segment.0),
+            head_segment: uuid::Uuid::from_u128(self.auth.head_segment().0),
+            head_version: self.auth.head_version().0,
+            writer_epoch: self.epoch.0,
+            checkpoint_root: self.checkpoint.root,
+            checkpoint_through: self.checkpoint.through.0,
+            checkpoint_segment: uuid::Uuid::from_u128(self.checkpoint.genesis().id().0),
+            drop_limit: drop_limit.0,
+            barrier_base: barrier.base.0,
+            barrier_end: barrier.end.0,
+        };
+        let saved = records.key_sweep_cursor(db).await?.filter(|entry| entry.scope == scope);
+        let after = saved.as_ref().and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
+        let retired = log.retire_pre_barrier_keys(
+            &mut self.auth,
+            |id| records.register_segment_lease(db, id, barrier.base, drop_limit),
+            after, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+        ).await.inspect_err(|error| {
+            if error.code == rtdb_log::errors::NO_WRITER {
+                seat.stand().mark_fenced();
+            }
+        })?;
+        records.recover_segment_leases(log).await?;
+        if retired.more_remaining || !retired.reconciliation_complete || retired.next_after.is_some() {
+            records.save_key_sweep_cursor(db, KeySweepCursor {
+                format: COLLECTION_FORMAT,
+                scope,
+                after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
+                saw_work: saved.is_some_and(|entry| entry.saw_work) || !retired.retired.is_empty(),
+            }).await?;
+            return Ok(true);
+        }
+        // Never reconstruct missing extents from key names. A subsequent
+        // ordinary pass must establish the complete tile before dropping more.
+        for (id, rec) in records.segment_retirements(db).await? {
+            if !matches!(rec.state, SegmentRetirementState::Settled(_))
+                && rec.extent.base < barrier.base.0 && rec.extent.end < barrier.base.0
+                && rec.extent.end <= drop_limit.0
+            {
+                records.settle_pre_barrier_drop(log, SegmentId(id.as_u128()), rec.extent).await?;
+            }
+        }
+        records.clear_key_sweep_cursor(db).await?;
+        Ok(false)
+    }
+}
+
 /// Reconcile already journalled sends without authority to send any new drop.
 pub(super) struct SegmentScan {
+    continuing_sweep: bool,
     log: rtdb_log::DatabaseLog,
     store: Arc<UnitStore>,
     segment: logkeeper_contract::SegmentId,
@@ -278,7 +359,11 @@ impl SegmentScan {
         };
         let records = CollectionRecords::new(&self.store);
         let mut settled = Vec::new();
-        let resumed = records.resume_segment_drops(&self.log, None, |dropped| settled.extend_from_slice(dropped)).await;
+        let resumed = if self.continuing_sweep {
+            Ok(())
+        } else {
+            records.resume_segment_drops(&self.log, None, |dropped| settled.extend_from_slice(dropped)).await
+        };
         Ok(SegmentEvidence { segment: self.segment, published: self.published, coverage, settled, resumed })
     }
 }
@@ -1560,6 +1645,7 @@ impl FlushWriter<'_> {
     fn segment_scan(&self) -> Result<SegmentScan> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         Ok(SegmentScan {
+            continuing_sweep: self.database.residual_sweep.is_some(),
             log: seat.log.clone(), store: Arc::clone(&self.database.store), segment: seat.segment().id,
             published: self.database.state().newest_root().map(|root| (root.at, root.root)),
             covering: self.database.state().newest_root().map(|root| root.root_publish.clone()),
@@ -1575,9 +1661,28 @@ impl FlushWriter<'_> {
         &mut self, writer_epoch: AppendAuthority, evidence: SegmentEvidence,
     ) -> Result<()> {
         self.database.require_authority(writer_epoch)?;
+        let continuing = self.database.residual_sweep.take();
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let SegmentEvidence { segment, published, coverage, settled, resumed } = evidence;
         if seat.segment().id != segment || self.database.state().newest_root().map(|root| (root.at, root.root)) != published {
+            return resumed;
+        }
+        CollectionRecords::new(self.database.store.as_ref()).recover_segment_leases(&seat.log).await?;
+        if let Some(mut sweep) = continuing {
+            let stand = seat.stand();
+            let current = match coverage.as_ref() {
+                Some(current) => Some(current.checkpoint()),
+                None => match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+                    logkeeper_contract::Predecessor::Checkpoint(cp) => Some(cp.as_ref()),
+                    _ => None,
+                },
+            };
+            if sweep.epoch == writer_epoch.epoch && sweep.auth.head_segment() == segment
+                && current == Some(&sweep.checkpoint)
+                && sweep.advance(self.database).await?
+            {
+                self.database.residual_sweep = Some(sweep);
+            }
             return resumed;
         }
         seat.writer.forget(&settled);
@@ -1732,10 +1837,7 @@ impl FlushWriter<'_> {
             if check_purged_barrier {
                 use logkeeper_contract::{Predecessor, SegmentId};
                 use rtdb_log::SegmentRetirementProbe;
-                use rtdb_reclaim_ledger::collection::{
-                    COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, LeaseScope, RetiredKeyLease,
-                    SegmentExtent, SegmentRetirementState,
-                };
+                use rtdb_reclaim_ledger::collection::SegmentExtent;
 
                 let mut walked_live = stand.tail.clone();
                 walked_live.push(stand.segment.clone());
@@ -1869,118 +1971,13 @@ impl FlushWriter<'_> {
                             )
                             .await?
                         {
-                            let scope = KeySweepScope::LivePreBarrier {
-                                barrier: barrier_uuid,
-                                head_segment: uuid::Uuid::from_u128(auth.head_segment().0),
-                                head_version: auth.head_version().0,
-                                barrier_base: barrier_base.0,
-                                barrier_end: barrier_end.0,
+                            let mut sweep = ResidualSweep {
+                                auth, checkpoint: checkpoint.clone(), epoch: writer_epoch.epoch, register: root_register,
                             };
-                            let saved = records
-                                .key_sweep_cursor(database.options.database)
-                                .await?
-                                .filter(|entry| entry.scope == scope);
-                            let after = saved
-                                .as_ref()
-                                .and_then(|entry| entry.after)
-                                .map(|id| SegmentId(id.as_u128()));
-                            let prior_work = saved.as_ref().is_some_and(|entry| entry.saw_work);
-                            let retired = match log
-                                .retire_pre_barrier_keys(
-                                    &auth,
-                                    after,
-                                    rtdb_log::MAX_KEY_DISCOVERY_PAGE,
-                                    rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
-                                )
-                                .await
-                            {
-                                Ok(retired) => retired,
-                                Err(error) if error.code == rtdb_log::errors::NO_WRITER => {
-                                    seat.stand().mark_fenced();
-                                    return Err(error);
-                                }
-                                Err(error) => return Err(error),
-                            };
-                            let mut unjournalled_retired = false;
-                            for retired_id in &retired.retired {
-                                let retired_uuid = uuid::Uuid::from_u128(retired_id.0);
-                                if let Some((_, rec)) = retirements.iter().find(|(seg, rec)| {
-                                    *seg == retired_uuid
-                                        && !matches!(rec.state, SegmentRetirementState::Settled(_))
-                                        && Lsn(rec.extent.end) <= drop_limit
-                                        && Lsn(rec.extent.base) < barrier_base
-                                }) {
-                                    let _ = records.settle_pre_barrier_drop(log, *retired_id, rec.extent).await?;
-                                } else if !retirements.iter().any(|(seg, _)| *seg == retired_uuid) {
-                                    unjournalled_retired = true;
-                                }
+                            if sweep.advance(database).await? {
+                                self.database.residual_sweep = Some(sweep);
                             }
-                            if unjournalled_retired
-                                && let Some(lease_deadline) = retired.lease_deadline
-                            {
-                                records
-                                    .record_retired_key_leases(
-                                        database.options.database,
-                                        &[RetiredKeyLease {
-                                            scope: LeaseScope::Unbounded,
-                                            lease_deadline,
-                                        }],
-                                        None,
-                                    )
-                                    .await?;
-                            }
-                            if retired.more_remaining
-                                || !retired.reconciliation_complete
-                                || retired.next_after.is_some()
-                            {
-                                records
-                                    .save_key_sweep_cursor(
-                                        database.options.database,
-                                        KeySweepCursor {
-                                            format: COLLECTION_FORMAT,
-                                            scope,
-                                            after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
-                                            saw_work: prior_work || !retired.retired.is_empty(),
-                                        },
-                                    )
-                                    .await?;
-                                blocked_tail = true;
-                            } else {
-                                records.clear_key_sweep_cursor(database.options.database).await?;
-                                for (seg_uuid, rec) in &retirements {
-                                    if matches!(rec.state, SegmentRetirementState::Settled(_))
-                                        || Lsn(rec.extent.end) >= barrier_base
-                                        || Lsn(rec.extent.end) > drop_limit
-                                    {
-                                        continue;
-                                    }
-                                    if records
-                                        .settle_pre_barrier_drop(log, SegmentId(seg_uuid.as_u128()), rec.extent)
-                                        .await?
-                                        != DropDisposition::Dropped
-                                    {
-                                        blocked_tail = true;
-                                    }
-                                }
-                                let barrier_extent = SegmentExtent {
-                                    base: barrier_base.0,
-                                    end: barrier_end.0,
-                                    begins_log: false,
-                                };
-                                if records.settle_observed_tombstone(log, barrier_id, barrier_extent).await?
-                                    != DropDisposition::Dropped
-                                {
-                                    blocked_tail = true;
-                                }
-                                let updated = records.segment_retirements(database.options.database).await?;
-                                if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                                    &updated, barrier_uuid, barrier_base.0, barrier_end.0,
-                                ) {
-                                    // Unrecoverable missing extent (for example unjournalled S1 behind an
-                                    // externally purged S2): keep the honest hold rather than severing the barrier.
-                                    blocked_tail = true;
-                                }
-                            }
+                            return resumed;
                         } else {
                             blocked_tail = true;
                         }
