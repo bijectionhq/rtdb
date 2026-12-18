@@ -87,7 +87,6 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
-                cached_base_fingerprint: std::sync::OnceLock::new(),
             })
         }).transpose()?,
         request_digest: None,
@@ -542,7 +541,10 @@ impl GuardedWrite {
     }
 
     pub(crate) fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
-        self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
+        match self.request_digest {
+            Some(intent) => crate::model::bind_client_admission_fingerprint(intent, self.client_admission_digest()),
+            None => Sha256::digest(canonical.as_bytes()).into(),
+        }
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
@@ -584,7 +586,6 @@ impl GuardedWrite {
             if !submission.submit.fence_lineage_matches_writes() {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
             }
-            submission.cached_base_fingerprint = std::sync::OnceLock::new();
         } else if fence_lineage.is_some() {
             return Err(invalid_record());
         }

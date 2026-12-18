@@ -1333,18 +1333,25 @@ theorem occupied_suffix (s : State A) (k : Slot) (es : List (Event A))
   | nil => exact used
   | cons e es ih => exact ih _ (occupied_step s k e used)
 
+theorem not_fresh_again (s : State A) (first : Tx A) (es : List (Event A))
+    (fresh : admissible s first.request.slot) :
+    ¬ admissible (es.foldl step (step s (.tx first))) first.request.slot := by
+  let root := es.foldl step (step s (.tx first))
+  have used : (root.rows first.request.slot).isSome = true := by
+    apply occupied_suffix
+    simp [step, fresh]
+  intro h
+  have empty : (root.rows first.request.slot).isNone = true := h.2
+  cases row : root.rows first.request.slot <;> simp [row] at used empty
+
 theorem no_second_use (s : State A) (first later : Tx A) (es : List (Event A))
     (fresh : admissible s first.request.slot) (same : later.request.slot = first.request.slot) :
     let root := es.foldl step (step s (.tx first))
     step root (.tx later) = root := by
   intro root
-  have used : (root.rows later.request.slot).isSome = true := by
-    apply occupied_suffix
-    simp [step, fresh, same]
   have blocked : ¬ admissible root later.request.slot := by
-    intro h
-    have empty := h.2
-    cases row : root.rows later.request.slot <;> simp [row] at used empty
+    rw [same]
+    exact not_fresh_again s first es fresh
   simp [step, blocked]
 
 theorem restored (s : State A) (tx : Tx A) (cap last : Pos) (duration : Nat)

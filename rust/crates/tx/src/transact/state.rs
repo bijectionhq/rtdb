@@ -2078,23 +2078,6 @@ impl TransactState {
         census_moment_floor: Timestamp,
     ) -> Result<()> {
         self.check_record_fields(position, tx, head_cut, census_moment_floor)?;
-        let receipt = &tx.receipt;
-        if tx.adapter_frame.is_some()
-            && self.head.meta.principal_revocations().is_empty()
-            && !self.head.meta.placed()
-            && receipt.extension.is_none()
-            && receipt.adapter.is_some()
-            && tx.receipt_namespace.is_none()
-            && tx.metadata.is_empty()
-            && tx.staging_settlement().is_none()
-            && matches!(receipt.outcome, Outcome::Then)
-        {
-            let _ = self.receipt_replay.route(&self.head, receipt, tx.anchor())?;
-            if position.checked_sub(1).is_none_or(|pred| pred < head_cut.basis.position()) {
-                return Err(invalid_record());
-            }
-            return Ok(());
-        }
         super::adapter_resolve::check_record(tx, &self.head, head_cut, self.receipt_replay)?;
         Ok(())
     }

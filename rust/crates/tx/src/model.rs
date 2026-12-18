@@ -307,8 +307,6 @@ pub struct AdapterSubmission {
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
-    /// Request-local memo of the submit/publication/fence/custody fingerprint before client-admission binding.
-    pub(crate) cached_base_fingerprint: std::sync::OnceLock<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -560,14 +558,12 @@ impl GuardedWrite {
     pub fn with_custody_edep(mut self, cover: Option<u64>) -> Result<Self> {
         let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
         adapter.custody_edep = cover;
-        adapter.cached_base_fingerprint = std::sync::OnceLock::new();
         Ok(self)
     }
 
     pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
         let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
         adapter.fences = fences;
-        adapter.cached_base_fingerprint = std::sync::OnceLock::new();
         Ok(self)
     }
 

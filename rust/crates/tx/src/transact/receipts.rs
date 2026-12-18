@@ -178,8 +178,18 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
     if let Some(horizon) = key.horizon().filter(|_| key.expired(meta.effective_retry_floor())) {
         return Ok(Some(Retained::Expired { horizon }));
     }
+    if reads.cut() != reads.head().cut() {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_CUT,
+            "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
+    }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts()))?;
+    let retained = row.try_map(|row| {
+        let stored = StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())?;
+        if stored.receipt.key != row.key || stored.receipt_namespace != row.namespace {
+            return Err(invalid_record());
+        }
+        Ok(stored)
+    })?;
     Ok(Some(match retained {
         Retained::Body(stored) if meta.receipt_undone(stored.receipt.basis.position()) => Retained::Redacted {
             position: stored.receipt.basis.position(), system_time: stored.receipt.system_time,
@@ -412,8 +422,9 @@ impl TransactState {
             match wanted {
                 ReceiptMatch::AdapterFingerprint(fingerprint) => {
                     match stored.decide(expired, Some(stored.fingerprint), fingerprint) {
-                        ReceiptStep::Replay(()) if stored.receipt.adapter.is_some() => {}
-                        ReceiptStep::Replay(()) => return Err(unknown_receipt()),
+                        ReceiptStep::Replay(()) if stored.receipt.adapter.is_some()
+                            || retired_sources_evidence(&stored.receipt).is_some() => {}
+                        ReceiptStep::Replay(()) => return Err(conflicting_key()),
                         ReceiptStep::KeyExpired => {
                             let deadline = rtdb_value::lapse::deadline(stored.receipt.system_time, retention);
                             return Err(crate::ledger::expired_key(deadline));

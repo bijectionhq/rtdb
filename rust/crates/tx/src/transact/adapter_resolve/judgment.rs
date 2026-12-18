@@ -47,6 +47,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
     }
+    if let Err(refusal) = super::receipt_admission::check_slot(view.cut, adapter, &request.key) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
     match request.admit_key(now, view.meta()) {
         Ok(()) => {}
         Err(crate::ledger::SubmitRefusal::KeyExpired { .. }) => {

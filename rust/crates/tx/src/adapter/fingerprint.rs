@@ -46,17 +46,6 @@ pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &FencePremises) -> Di
 pub(crate) fn ordered_fingerprint(
     submission: &AdapterSubmission, submit: &Submit, tag: Option<Digest>,
 ) -> Result<Digest, Refusal> {
-    if std::ptr::eq(submit, &submission.submit) {
-        let base = match submission.cached_base_fingerprint.get().copied() {
-            Some(cached) => cached,
-            None => {
-                let computed = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
-                let _ = submission.cached_base_fingerprint.set(computed);
-                computed
-            }
-        };
-        return Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag));
-    }
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
     Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag))
 }

@@ -231,7 +231,6 @@ impl GuardedWrite {
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
-                cached_base_fingerprint: std::sync::OnceLock::new(),
             }),
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),

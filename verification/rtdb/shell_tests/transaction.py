@@ -2315,13 +2315,9 @@ class TransactionShellTests(ShellCase):
             ),
         )
         for original, mutant in (
-            ("if std::ptr::eq(submit, &submission.submit)", "if true"),
-            ("let computed = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
-             "let computed = submission_fingerprint(submit, None, submission.publication_intent)"),
             ("let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
              "let base = submission_fingerprint(submit, None, submission.publication_intent)"),
-            ("return Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag));",
-             "return Ok(base);"),
+            ("Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag))", "Ok(base)"),
             ("bind_fence_fingerprint(base, fences), custody_edep", "base, custody_edep"),
             ("bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep)", "bind_fence_fingerprint(base, fences)"),
         ):
@@ -3193,6 +3189,12 @@ class TransactionShellTests(ShellCase):
 
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
+            ("recovery compares the exact unexpired adapter receipt at the requested anchor",
+             "|| retired_sources_evidence(&stored.receipt).is_some()", ("",)),
+            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
+             "stored.receipt.key != row.key || stored.receipt_namespace != row.namespace", ("false",)),
+            ("a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)",
+             "meta.receipt_undone(stored.receipt.basis.position())", ("false",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "stored.decide(expired, Some(stored.fingerprint), fingerprint)", ("stored.decide(expired, Some(fingerprint), fingerprint)",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",

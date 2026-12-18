@@ -200,7 +200,7 @@ class WriterShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("the retry fingerprint uses the explicit digest or the canonical request",
-             "self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())", "Sha256::digest(canonical.as_bytes()).into()"),
+             "Some(intent) => crate::model::bind_client_admission_fingerprint(intent, self.client_admission_digest()),", "Some(intent) => intent,"),
             ("the selected window enters the canonical transaction bytes",
              "window: Some(window(&request.window)),", "window: None,"),
             ("ordered retries compare the retained body before key admission",

@@ -18,13 +18,9 @@ pub(in crate::transact) fn retry_adapter(
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
         Retained::Body(stored) => retained(stored, log)?,
     };
-    let compared = if submit.database_id != log.bytes() {
-        Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } })
-    } else if crate::adapter::submission_key(&adapter.principal, &submit.retry_key, adapter.publication_manifest) != request.key {
-        Err(Refusal::EvidenceUnavailable)
-    } else {
+    let compared = check_slot(cut, adapter, &request.key).and_then(|()| {
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
-    };
+    });
     match compared {
         Ok(Some(_)) => match stored {
             Retained::Body(stored) => Ok(replay(&stored.receipt)),
@@ -58,4 +54,16 @@ pub fn retired_sources_evidence(receipt: &Receipt) -> Option<Evidence> {
         }
         _ => None,
     }
+}
+
+pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
+    let log = LogId::of(cut.basis.database);
+    let submit = &adapter.submit;
+    if submit.database_id != log.bytes() {
+        return Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } });
+    }
+    if crate::adapter::submission_key(&adapter.principal, &submit.retry_key, adapter.publication_manifest) != *key {
+        return Err(Refusal::EvidenceUnavailable);
+    }
+    Ok(())
 }

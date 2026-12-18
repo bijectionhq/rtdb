@@ -437,7 +437,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, cached_base_fingerprint: std::sync::OnceLock::new(), submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
             fence_lineage: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
@@ -1931,9 +1931,6 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
 #[tokio::test]
 async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence() -> Result<()> {
     use rtdb_fold_persisted::{history::RestoreRecord, persisted::{ReadSet, prefetch, read_admission}};
-    use rtdb_typed::submit::{Branch, Evidence, Head};
-    use rtdb_value::coord::{LogCut, LogId, Version};
-
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
@@ -1946,8 +1943,6 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let undone_key = test_key(&[12; 16]);
     let absent_key = test_key(&[13; 16]);
     let fingerprint = [9; 32];
-    let log = LogId::of(rtdb_value::coord::DatabaseId(database));
-
     for (position, key) in [(1u64, &live_key), (2u64, &undone_key)] {
         let cut = Cut { basis: Basis::new(database, position), system_time: Timestamp(30) };
         let stored = StoredReceipt {
@@ -1955,14 +1950,10 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 key: key.clone(),
                 basis: cut.basis,
                 system_time: cut.system_time,
-                outcome: Outcome::Then,
+                outcome: Outcome::Refused { error: firing_sources_retired() },
                 replayed: false,
                 erasure: None,
-                adapter: Some(Evidence::Validated {
-                    head: Head { cut: LogCut { log, through: Version(position) }, time: Some(cut.system_time) },
-                    branch: Branch::Primary,
-                    fences: None,
-                }),
+                adapter: None,
                 reservation_guard: None,
                 extension: None,
                 admission: None,
@@ -1983,6 +1974,21 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
         let meta = Arc::new(head.meta.advance(cut)?);
         head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
     }
+    let original = TransactState::new(head.clone(), Arc::clone(&budget));
+    let stale = ReadSet::empty(Cut { basis: Basis::new(database, 1), system_time: Timestamp(30) });
+    let stale_error = original.tx_status(&stale, &live_key, None).err().unwrap();
+    assert_eq!(stale_error.code, rtdb_fold_persisted::errors::READ_SET_CUT);
+    assert!(stale_error.prior_use_unknown());
+    let mut admission = read_admission(4 << 20)?;
+    let first = BTreeSet::from([TransactState::receipt_read_key(&live_key, None)]);
+    let reads = prefetch(&head, &buffers, &first, original.cut(), &mut admission).await?;
+    let status = |digest| original.anchored_tx_status(&reads, &live_key, None, Place::Home, ReceiptMatch::AdapterFingerprint(digest));
+    let Lookup::Found(answer) = status(fingerprint)? else { panic!("prefetched receipt") };
+    assert_eq!(answer.basis.position(), 1);
+    assert!(answer.replayed && retired_sources_evidence(&answer).is_some());
+    assert!(!answer.names_committed_entry());
+    assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
+
     // Restore to cap 1 so position 2 reads as redacted/undone, then witness time past adapter retention.
     let restored_meta = head.meta.restored(RestoreRecord {
         position: 1, cap: Timestamp(30), marker_commit: Some(Timestamp(50)), at: 3, through: 2,
@@ -2002,12 +2008,14 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let reads: ReadSet = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await?;
     let wanted = ReceiptMatch::AdapterFingerprint(fingerprint);
 
+    assert!(matches!(state.tx_status(&reads, &live_key, None)?, Lookup::Found(r) if r.basis.position() == 1));
+    assert_eq!(state.tx_status(&reads, &undone_key, None).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
     for expired_key in [&live_key, &undone_key] {
-        let error = state.anchored_tx_status(&reads, expired_key, None, Place::Home, wanted).unwrap_err();
+        let error = state.anchored_tx_status(&reads, expired_key, None, Place::Home, wanted).err().unwrap();
         assert_eq!(error.code, crate::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
         assert!(error.prior_use_unknown(), "expired receipt must preserve prior_use_unknown");
     }
-    let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).unwrap_err();
+    let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).err().unwrap();
     assert_eq!(missing.code, crate::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
     Ok(())
 }
@@ -2017,36 +2025,27 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
 /// inside `[horizon, horizon + max_ahead_us)`.
 #[tokio::test]
 async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Result<()> {
-    let budget = Arc::new(rtdb_budget::memory::MemoryBudget::new(64 << 20));
-    let buffers = rtdb_unit_store::memory::buffers();
-    let base = HeadState::empty([42; 16], Arc::clone(&budget))?;
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    let store = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let base = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([42; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+    );
     let bounds = rtdb_value::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
     let horizon = Timestamp(10_000_000);
-    let key = RetryIdentity::bounded(horizon, b"adapter-f15-p8-4").unwrap();
+    let key = RetryIdentity::bounded(horizon, b"adapter-f15-p8-4-key").unwrap();
     let fingerprint = [0x55; 32];
 
-    let cut = TimedCut { basis: Cut::new([42; 16], 1), system_time: Timestamp(5_000_000) };
+    let cut = Cut { basis: Basis::new([42; 16], 1), system_time: Timestamp(5_000_000) };
     let stored = StoredReceipt {
-        key: key.clone(),
         receipt: Receipt {
-            basis: cut.basis,
-            system_time: cut.system_time,
-            outcome: Outcome::Applied { writes: 1, delta: vec![] },
-            adapter: Some(rtdb_format::transaction::AdapterReceipt {
-                principal: [0x11; 32],
-                manifest: None,
-                work: None,
-                fences: None,
-            }),
-            reservation_guard: None,
-            extension: None,
-            admission: None,
-            cancelled_deadlines: Vec::new(),
+            basis: cut.basis, system_time: cut.system_time,
+            outcome: Outcome::Refused { error: firing_sources_retired() }, erasure: None,
+            ..receipt(key.as_bytes())
         },
-        fingerprint,
-        receipt_namespace: None,
-        publication_intent: None,
-        anchor: Place::Home,
+        fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
     };
     let row = stored.row(None, &BTreeSet::new())?;
     let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
@@ -2076,7 +2075,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
 
     // Case 2: raw keeper reading reaches `horizon + max_ahead_us`, widening ONCE to `horizon`.
     // Both `admit_key` and `anchored_tx_status` now agree on KeyExpired.
-    let safe_at = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(horizon.0 + bounds.max_ahead_us as i64))
+    let safe_at = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(horizon.0 + rtdb_value::lapse::DEFAULT_MAX_AHEAD_US as i64))
         .widen_once(bounds)
         .unwrap();
     let expired_meta = Arc::new(meta.witnessed(safe_at.as_timestamp()));
@@ -2087,7 +2086,45 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
     let mut admission2 = read_admission(4 << 20)?;
     let reads2 = prefetch(expired_state.head(), &buffers, &keys, expired_state.cut(), &mut admission2).await?;
-    let err = expired_state.anchored_tx_status(&reads2, &key, None, Place::Home, wanted).unwrap_err();
+    let err = expired_state.anchored_tx_status(&reads2, &key, None, Place::Home, wanted).err().unwrap();
     assert_eq!(err.code, crate::errors::KEY_EXPIRED);
+    Ok(())
+}
+
+#[test]
+fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
+    let mut write = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
+    let adapter = write.adapter.as_mut().unwrap();
+    let before = crate::adapter::ordered_fingerprint(adapter, &adapter.submit, None).unwrap();
+    adapter.submit.ops = vec![BoundedSeats::put(1, None, 2)];
+    let after = crate::adapter::ordered_fingerprint(adapter, &adapter.submit, None).unwrap();
+    assert_ne!(before, after);
+    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences, None, None).unwrap());
+
+    let mut session = request(&[5; 16]).decode()?;
+    session.request_digest = Some([7; 32]);
+    assert_eq!(session.retry_fingerprint(&session.canonical_request()?), [7; 32]);
+    let tagged = session.with_client_admission_tag(Some(ClientAdmissionTag::from_versioned(1, b"intent").unwrap()));
+    assert_ne!(tagged.retry_fingerprint(&tagged.canonical_request()?), [7; 32]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()> {
+    let seats = BoundedSeats::new().await?;
+    let request = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+    let TransactionRecord::Tx(applied) = append.record();
+    let mut refused = applied.clone();
+    refused.adapter_frame = None;
+    refused.metadata = Metadata::default();
+    refused.effects.clear();
+    refused.receipt.adapter = None;
+    refused.receipt.outcome = Outcome::Refused { error: firing_sources_retired() };
+    let mut forged = refused.clone();
+    forged.fingerprint[0] ^= 1;
+    assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(forged)).unwrap_err().code, invalid_record().code);
+    let recovered = seats.follower.clone().apply(2, TransactionRecord::Tx(refused))?.unwrap();
+    assert!(retired_sources_evidence(&recovered).is_some());
     Ok(())
 }

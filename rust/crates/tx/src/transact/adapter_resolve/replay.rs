@@ -11,6 +11,10 @@ pub(in crate::transact) fn check_record(
     let meta = &view.meta;
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let Some(frame_bytes) = &tx.adapter_frame else {
+        if retired_sources_evidence(&tx.receipt).is_some() {
+            let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode()?;
+            check_typed_identity(tx, &request, head)?;
+        }
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
@@ -18,6 +22,7 @@ pub(in crate::transact) fn check_record(
         { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
+    check_typed_identity(tx, &request, head)?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if matches!(tx.receipt.outcome, Outcome::Then)
@@ -38,13 +43,11 @@ pub(in crate::transact) fn check_record(
     let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
 
     if predecessor < head.basis.position()
-        || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.staging_settlement().is_some_and(|edit| {
             edit.decision_time().is_some() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes()
                 || (manifest.is_none() && !tx.has_erasure_staging_release())
         })
-        || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)
         || frame.principal() != principal || frame.retry_key() != &submit.retry_key
         || frame.fingerprint() != &tx.fingerprint
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
@@ -52,7 +55,6 @@ pub(in crate::transact) fn check_record(
         || frame.predecessor().time.is_some_and(|time| time > receipt.system_time)
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
-        || tx.receipt_namespace.is_some()
     {
         return Err(invalid_record());
     }
@@ -719,4 +721,18 @@ pub(super) fn check_bound_put(
             if valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected => Ok(()),
         _ => Err(invalid_record()),
     }
+}
+
+/// A firing refusal has no SubmitFrame, but the canonical request still binds its slot and digest.
+fn check_typed_identity(tx: &ResolvedTransact, request: &GuardedWrite, head: Cut) -> Result<()> {
+    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let submit = &adapter.submit;
+    if super::receipt_admission::check_slot(head, adapter, &request.key).is_err()
+        || tx.receipt_namespace.is_some()
+        || tx.receipt.key != request.key
+        || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
 }

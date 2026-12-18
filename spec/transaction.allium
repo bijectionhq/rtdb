@@ -508,7 +508,9 @@ entity TypedRecord {
     -- The decision's read scope and write labels are request-local and enter neither the canonical request nor the fingerprint.
     recorded_fingerprint: Bytes
     canonical_fingerprint: Bytes
-    frame_fingerprint: Bytes
+    -- ReactionSourcesRetired is a recorded refusal without an application frame.
+    sources_retired: Boolean
+    frame_fingerprint: Bytes?
     adopted: Boolean
 }
 
@@ -517,7 +519,8 @@ invariant EveryTypedRecordBindsItsCanonicalFingerprint {
     for record in TypedRecord:
         record.adopted implies
             record.recorded_fingerprint == record.canonical_fingerprint
-            and record.frame_fingerprint == record.recorded_fingerprint
+            and (record.sources_retired implies record.frame_fingerprint == null)
+            and (not record.sources_retired implies record.frame_fingerprint == record.recorded_fingerprint)
 }
 
 ---- Receipt replay precedence
@@ -527,6 +530,9 @@ entity KeyedAttempt {
     -- The key carries a horizon the folded witnessed lower bound has reached.
     horizon_reached: Boolean
     refused_expired: Boolean
+    -- Adapter retries with perpetual keys have a separate answer deadline at recorded time plus the configured retention capped by readable history.
+    -- Key-only status and ordinary native retries have no such deadline.
+    adapter_lapsed: Boolean
     retained_receipt: Boolean
     comparable: Boolean
     fingerprint_matches: Boolean
@@ -539,12 +545,33 @@ entity KeyedAttempt {
 rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
-    requires: not attempt.horizon_reached and attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
+    requires: not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
     ensures:
         attempt.replayed = true
         attempt.fresh_checks_run = false
         attempt.turn_spent = false
         attempt.position_assigned = false
+}
+
+-- A principal and the tagged ticket derive separate Submit and Publish keys.
+-- Native scoping uses the original namespace, and all three look up the original anchor.
+-- A session retry binds its explicit logical digest to any client admission commitment.
+-- A retained row must agree with the outer ticket and namespace before it can answer.
+-- Neither unfinished reads nor missing publication intent supply absence.
+-- A fresh decision needs a complete miss at its serialized predecessor and a bounded ticket inside the admission window at the greater of the new sample and effective floor.
+-- A validation or an unrecorded refusal creates no directory entry.
+invariant OccupiedOrLapsedNeverOrdersAgain {
+    for attempt in KeyedAttempt:
+        (attempt.retained_receipt or attempt.adapter_lapsed) implies
+            (not attempt.position_assigned and not attempt.turn_spent and not attempt.fresh_checks_run)
+}
+
+rule RefuseLapsedAdapterBeforeComparison {
+    when: KeyedAttemptOrdered(attempt)
+    requires: not attempt.horizon_reached and attempt.adapter_lapsed
+    ensures:
+        attempt.refused_expired = true
+        attempt.replayed = false
 }
 
 rule RefuseExpiredKeyBeforeReadingItsReceipt {
