@@ -275,6 +275,43 @@ theorem rotation_reaches (turn width index : Nat) (fits : width ≤ 2^64) (insid
     rw [← Nat.add_assoc, Nat.add_sub_of_le (Nat.le_of_lt bound), Nat.add_mod_left,
         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le inside fits), Nat.mod_eq_of_lt inside]
 
+/-- The hosted review leads with the current residue and retries the
+preceding winning turn on the same freshly enumerated inventory. A collision
+at wrap needs only one offer for that residue. This counts only guaranteed
+opportunities, even if a different second slot can also be serviced. -/
+def paired (service : Nat → Bool) (previous width : Nat) : Bool :=
+  service (slot (previous + 1) width) || service (slot previous width)
+
+/-- In an unchanged window a slot reached by the first selection is
+offered again on the next claim. Service can fail at either opportunity. -/
+theorem paired_rotation (previous width index : Nat) (fits : width ≤ 2^64)
+    (inside : index < width) (service : Nat → Nat → Bool)
+    (available : ∀ i, i < 2 * width → service i index = true ∨ service (i+1) index = true) :
+    ∃ i ≤ 2 * width, paired (service i) (previous + i) width = true := by
+  obtain ⟨i, short, chosen⟩ := rotation_reaches (previous + 1) width index fits inside
+  rw [show previous + 1 + i = previous + i + 1 by omega] at chosen
+  rcases available i short with paid | paid
+  · exact ⟨i, by omega, by simp [paired, chosen, paid]⟩
+  · refine ⟨i+1, by omega, ?_⟩
+    rw [show previous + (i+1) = previous + i + 1 by omega]
+    simp [paired, chosen, paid]
+
+/-- At turn six, a newly lost predecessor 77 sorts before the issuer
+and the child. Reusing the old index or the old width would miss the child.
+The successful invitation does not supply the missing evidence. -/
+theorem loss_reorders_offers :
+    let before : Cohort := ⟨8, [90, 91], 28⟩
+    let after : Cohort := ⟨8, [77, 90, 91], 28⟩
+    let work : Review := ⟨before, some 8, 28, [90, 91], [90, 91]⟩
+    let useful := fun (i : Nat) => decide (after.members[i]? = some 91)
+    slot 5 2 = 1 ∧ slot 5 3 = 2 ∧ useful (slot 6 3) = false ∧
+      paired useful 5 3 = true ∧ ¬ Ready after work := by
+  intro before after work useful
+  refine ⟨by decide, by decide, ?_, ?_, ?_⟩
+  · rfl
+  · rfl
+  · exact stale_review_refused after work (Or.inr (Or.inl (by simp [work, before, after])))
+
 /-- A stuck first arm and an unreachable first ring leave independent
 opportunities on the next claim. Neither partial offer passes the barrier. -/
 theorem interrupted_rotation :

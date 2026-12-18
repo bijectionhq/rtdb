@@ -1,5 +1,6 @@
 import RTDB.System.Assumptions.Erasure
 import RTDB.Erase.Live
+import RTDB.Reclaim.Log
 
 set_option autoImplicit false
 
@@ -35,21 +36,22 @@ def archiveWidth : Phase → Nat
   | .clipped (n + 1) => n + 1
   | .armed _ | .rotated _ | .clipped 0 | .complete => 1
 
-/-- On a stable suffix, at least one selectable slot per unfinished phase
-can be serviced throughout a rotation window. This need not be slot zero.
-Service includes any separate member fire and evidence publication.
-The timing premise charges the window even when a claim is abandoned. -/
+/-- On a stable suffix, first is the last turn before this sequence.
+For one outstanding slot per phase, at least one of any two adjacent
+opportunities can be serviced. This tolerates losing every odd claim.
+Count one discharge per projected step, including the separate member fire
+and evidence publication. The last phase requires a whole review window. -/
 theorem archive_completes_with_rotating_claims
     (phase : Nat → Phase) (time : Nat → Nat) (first budget : Nat)
     (service : Nat → Nat → Bool)
     (step : ∀ i, phase (i + 1) =
-      if service i (Archive.slot (first + i) (archiveWidth (phase i)))
+      if Archive.paired (service i) (first + i) (archiveWidth (phase i))
       then Archive.visit (phase i) else phase i)
     (available : ∀ i, phase i ≠ .complete →
       archiveWidth (phase i) ≤ 2^64 ∧
       ∃ slot < archiveWidth (phase i), ∀ j, i ≤ j → j < i + 2 * archiveWidth (phase i) →
-        phase j = phase i → service j slot = true)
-    (paced : ∀ i j, i < j → j ≤ i + 2 * archiveWidth (phase i) → time j ≤ time i + budget)
+        phase j = phase i → service j slot = true ∨ service (j+1) slot = true)
+    (paced : ∀ i j, i < j → j ≤ i + 2 * archiveWidth (phase i) + 1 → time j ≤ time i + budget)
     (start : Nat) :
     ∃ later, start ≤ later ∧ phase later = .complete ∧
       time later ≤ time start + rank (phase start) * budget := by
@@ -64,23 +66,48 @@ theorem archive_completes_with_rotating_claims
   refine erasure_completes_within_scheduled_budget phase time budget steps ?_ start
   intro i pending
   obtain ⟨fits, slot, inside, serves⟩ := available i pending
-  obtain ⟨delay, short, chosen⟩ := Archive.rotation_reaches (first + i) _ slot fits inside
-  by_cases earlier : ∃ j, i ≤ j ∧ j < i + delay ∧ Progress (phase j) (phase (j + 1))
+  let width := archiveWidth (phase i)
+  by_cases earlier : ∃ j, i ≤ j ∧ j < i + 2 * width ∧ Progress (phase j) (phase (j + 1))
   · obtain ⟨j, after, before, progress⟩ := earlier
-    exact ⟨j+1, by omega, paced i _ (by omega) (by omega), by simpa using progress⟩
-  have same (d : Nat) (within : d ≤ delay) : phase (i + d) = phase i := by
+    exact ⟨j+1, by omega, paced i _ (by omega) (by unfold width at before; omega), by simpa using progress⟩
+  have same (d : Nat) (within : d ≤ 2 * width) : phase (i + d) = phase i := by
     induction d with
     | zero => rfl
     | succ d ih =>
       rcases steps (i + d) with idle | progress
       · exact idle.trans (ih (by omega))
       · exact False.elim (earlier ⟨i+d, by omega, by omega, progress⟩)
-  have unchanged := same delay (Nat.le_refl _)
-  have success := serves (i + delay) (by omega) (by omega) unchanged
-  rw [Nat.add_assoc] at chosen
-  refine ⟨i + delay + 1, by omega, paced i _ (by omega) (by omega), ?_⟩
-  rw [Nat.add_sub_cancel, step (i + delay), unchanged, chosen, if_pos success]
+  obtain ⟨delay, short, success⟩ := Archive.paired_rotation (first + i) width slot fits inside
+    (fun d => service (i + d)) (by
+      intro d bound
+      exact serves (i+d) (by omega) (by unfold width at bound; omega) (same d (by omega)))
+  rw [Nat.add_assoc first i delay] at success
+  refine ⟨i + delay + 1, by omega, paced i _ (by omega) (by unfold width at short; omega), ?_⟩
+  rw [Nat.add_sub_cancel, step (i + delay), same delay short, if_pos success]
   exact Archive.useful_decreases _ pending
+
+open Logkeeper.KeyHome RTDB.Reclaim.Residual
+
+/-- The review's confirmed digest denotes the exact current registrations
+under X-1. Confirmed uses the actual scoped KeyHome receipts of this visit.
+A stale resolver must pass both the current fold and the regional walk. -/
+theorem archive_refuses_stale_work {runs : Address → Run} {home barrier observed : Nat}
+    {targets : Nat → List Target} {current : Archive.Cohort} {work : Archive.Review}
+    (unpaid : work.observed.members ≠ current.members ∨ work.observed.digest ≠ current.digest ∨
+      work.observed.deadline ≠ current.deadline ∨ work.lower < current.deadline ∨
+      (∃ db ∈ current.members, db ∉ work.frames ∨ db ∉ work.images) ∨
+      ∃ t ∈ targets current.digest, ¬ Advances ((runs ⟨home, t.ring⟩).h barrier).primary
+        ((runs ⟨home, t.ring⟩).h observed).secondary) :
+    ¬ (Archive.Ready current work ∧ Confirmed runs home (targets work.observed.digest) barrier observed) := by
+  rintro ⟨⟨same, _, past, covered⟩, regional⟩
+  rcases unpaid with members | digest | deadline | early | ⟨db, member, missing⟩ | ⟨t, member, lag⟩
+  · exact members (congrArg Archive.Cohort.members same)
+  · exact digest (congrArg Archive.Cohort.digest same)
+  · exact deadline (congrArg Archive.Cohort.deadline same)
+  · exact Nat.not_lt_of_ge past early
+  · exact missing.elim (fun h => h (covered db member).1) (fun h => h (covered db member).2)
+  · rw [same] at regional
+    exact lag_at_barrier_refuses member lag regional
 
 /-- Bounded completion and evidenced settlement make covered material unrecoverable. -/
 theorem erasure_unrecoverable_by_physical_bound {params : Params} {env : Environment}

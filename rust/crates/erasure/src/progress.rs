@@ -167,6 +167,20 @@ impl RewriteWork {
     }
 }
 
+/// Bring this claim and the previous (possibly abandoned) claim's slots
+/// to the front of a fresh sorted inventory. Across wrap both residues can
+/// coincide. In that case the second item is still distinct.
+pub(crate) fn prioritize_review<T>(items: &mut [T], turn: u64) {
+    if items.len() < 2 { return; }
+    let width = items.len() as u64;
+    let current = (turn % width) as usize;
+    let prior = (turn.wrapping_sub(1) % width) as usize;
+    items.swap(0, current);
+    if prior != current {
+        items.swap(1, if prior == 0 { current } else { prior });
+    }
+}
+
 impl EraseEvidence {
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
     pub fn frames_destroyed(&self, database: Uuid) -> bool {
@@ -223,16 +237,21 @@ impl EraseEvidence {
             return Err(fault("Erase keyrings disagree with registered swap targets"));
         }
         let mut floors: Vec<_> = floors.into_iter().collect();
-        if !floors.is_empty() {
-            let start = (turn % floors.len() as u64) as usize;
-            floors.rotate_left(start);
-        }
+        prioritize_review(&mut floors, turn);
         let mut receipts = Vec::with_capacity(floors.len());
-        for (ring, generation) in floors {
-            let Some(closure) = store.keys().close_swaps(ring, generation).await? else {
-                return Ok(false);
-            };
-            receipts.push((ring, generation, closure));
+        // Join before inspecting either result. Even an immediately missing
+        // first path must not cancel the other path's durable follow.
+        for pair in floors.chunks(2) {
+            let closes = pair.iter().map(|&(ring, generation)| store.keys().close_swaps(ring, generation));
+            let results = futures::future::join_all(closes).await;
+            let mut behind = false;
+            for (&(ring, generation), result) in pair.iter().zip(results) {
+                match result? {
+                    Some(closure) => receipts.push((ring, generation, closure)),
+                    None => behind = true,
+                }
+            }
+            if behind { return Ok(false); }
         }
         for (ring, generation, closure) in receipts {
             if !store.keys().confirm_swaps(ring, generation, &closure).await? {
@@ -754,6 +773,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn current_and_interrupted_slots_lead_even_across_wrap_without_duplicating_work() {
+        for width in 0..=17 {
+            let original: Vec<_> = (0..width).collect();
+            for turn in (0..36).chain([u64::MAX - 1, u64::MAX]) {
+                let mut order = original.clone();
+                prioritize_review(&mut order, turn);
+                if width > 0 {
+                    assert_eq!(order[0], turn % width);
+                    assert!(order.iter().take(2).any(|&item| item == turn.wrapping_sub(1) % width));
+                }
+                order.sort_unstable();
+                assert_eq!(order, original);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_partial_fence_cannot_start_the_reader_wait_and_reopening_recovers_the_first_floor() {
         use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
@@ -773,7 +809,7 @@ mod tests {
         let first = read.evidence(issuer, 1).await.unwrap();
         assert!(first.settle_keyrings(&units, 1).await.is_err());
         let early = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
-        units.erase(seal.ring(), generation, &early).await.unwrap();
+        assert!(units.erase(seal.ring(), generation, &early).await.is_err());
         assert!(read.evidence(issuer, 1).await.unwrap().settle_keyrings(&units, 2).await.is_err());
         let edits = [ObjectErasure::puncture(object, seal, LeafPuncture::Whole)];
         assert!(units.erase(seal.ring(), generation, &edits).await.is_err());

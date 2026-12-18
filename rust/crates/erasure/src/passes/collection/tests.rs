@@ -245,6 +245,8 @@ fn collector(cell: &Fixture) -> crate::Collector {
 struct RecoveryBucket {
     objects: keyhome::MemoryKeyBucket,
     refuse_writes: std::sync::atomic::AtomicBool,
+    paused: Mutex<Option<String>>,
+    blocked: tokio::sync::Notify,
 }
 
 impl Objects for RecoveryBucket {
@@ -258,6 +260,10 @@ impl Objects for RecoveryBucket {
         Box::pin(async move {
             if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(RegisterError::Busy);
+            }
+            if self.paused.lock().unwrap().as_deref() == Some(path) {
+                self.blocked.notify_one();
+                return std::future::pending().await;
             }
             self.objects.put_if(path, bytes, condition).await
         })
@@ -289,6 +295,8 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
     let recovery = Arc::new(RecoveryBucket {
         objects: keyhome::MemoryKeyBucket::new("recovery"),
         refuse_writes: std::sync::atomic::AtomicBool::new(false),
+        paused: Mutex::default(),
+        blocked: tokio::sync::Notify::new(),
     });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone()).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
@@ -1339,8 +1347,103 @@ mod erase_retirement {
         assert_eq!(restart().resume_archive(issuer, position, 2).await.unwrap(), ArchiveVisit::Reviewed);
         let repaired = progress.evidence(issuer, position).await.unwrap();
         assert_eq!(repaired.recovery_in_step, closed.recovery_in_step);
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), issuer, position);
+        let (late_keys, late) = cell.store.as_ref().clone().confined_to(LineageId(issuer.into_bytes())).publication(tag);
+        assert!(closed.settle_keyrings(&cell.store, 3).await.unwrap());
+        let sample = cell.keeper_time(issuer).witness_scope().await.unwrap();
+        let latest = rtdb_log::WitnessedDeadline::after_key_lease(sample).unwrap().as_micros();
+        assert!(latest > until + 1);
+        EraseProgressRecords::new(&late, DOMAIN).write(issuer, position,
+            &EraseProgress::RecoveryInStep { keyrings: repaired.keyrings_digest(), lease_until: latest }).await.unwrap();
+        late_keys.publish().await.unwrap();
+        assert_eq!(restart().resume_archive(issuer, position, 4).await.unwrap(), ArchiveVisit::Pending);
+        let extended = progress.evidence(issuer, position).await.unwrap();
+        assert_eq!(extended.recovery_in_step[&repaired.keyrings_digest()], latest);
+        assert!(!extended.images_retired(issuer));
+        cell.world.lock().unwrap().set_time(latest + 1);
+        assert_eq!(restart().resume_archive(issuer, position, 6).await.unwrap(), ArchiveVisit::Reviewed);
         assert_eq!(archive.read(issuer, position).await.unwrap(), Some(historical));
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_claim_can_still_reach_a_second_member_and_a_second_recovery_copy() {
+        use crate::{ArchiveVisit, Collector, DestroyFrames, EraseFollowUpDues, RewriteCondemned};
+        use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
+
+        #[derive(Default)]
+        struct Arms(Mutex<Vec<Uuid>>);
+
+        #[async_trait::async_trait]
+        impl EraseFollowUpDues for Arms {
+            async fn arm_rewrite(&self, _: RewriteCondemned) -> rtdb_value::error::Result<()> {
+                panic!("unexpected rewrite")
+            }
+
+            async fn arm_frames(&self, work: DestroyFrames) -> rtdb_value::error::Result<()> {
+                self.0.lock().unwrap().push(work.member);
+                if work.member == Uuid::from_u128(77) { return std::future::pending().await; }
+                Ok(())
+            }
+        }
+
+        let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
+        let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings));
+        let arms = Arc::new(Arms::default());
+        let restart = || Collector::over(&cell.erasure, cell.keeper_time(DATABASE)).with_follow_ups(arms.clone());
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let historical = observed_receipt(&cell, 8).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        archive.prepare(DATABASE, 8, historical).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(restart().resume_archive(DATABASE, 8, 1).await.unwrap(), ArchiveVisit::Reviewed);
+
+        let lineage = LineageId(DATABASE.into_bytes());
+        let mut rings = BTreeSet::new();
+        for n in 0..2 {
+            let keys = PublicationKeys::new(Arc::clone(cell.store.keys()), lineage);
+            let name = ObjectKey::new(format!("~objects/{}/late-{n}", DATABASE.simple())).unwrap();
+            rings.insert(keys.assign(&name).await.unwrap().seal.ring());
+            keys.publish().await.unwrap();
+        }
+        let paths: Vec<_> = rings.iter().map(|ring| format!("keys/test/keyrings/{}/{}",
+            DATABASE.simple(), Uuid::from_bytes(ring.keyring).simple())).collect();
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
+        let (keys, marking) = cell.store.as_ref().clone().confined_to(lineage).publication(tag);
+        let records = EraseProgressRecords::new(&marking, DOMAIN);
+        records.write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 9 }).await.unwrap();
+        records.write(DATABASE, 8, &EraseProgress::SwapIntent {
+            pass: [1; 16], attempt: [2; 16], send_until: std::num::NonZeroU64::new(900_000_000).unwrap(), rings,
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        let slow = Uuid::from_u128(77);
+        lineage::record_loss(&cell.store, CHILD, slow, 9, None).await.unwrap();
+        lineage::record_loss(&cell.store, slow, Uuid::from_u128(88), 10, None).await.unwrap();
+        let before = recovery.get(&paths[1]).await.unwrap().unwrap().0;
+        *recovery.paused.lock().unwrap() = Some(paths[0].clone());
+        let visit = restart();
+        let sibling = async {
+            recovery.blocked.notified().await;
+            while recovery.get(&paths[1]).await.unwrap().unwrap().0 == before || arms.0.lock().unwrap().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            result = visit.resume_archive(DATABASE, 8, 6) => panic!("stalled visit returned {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), sibling) => result.unwrap(),
+        }
+        assert_eq!(*arms.0.lock().unwrap(), [slow, CHILD]);
+        let progress = EraseProgressRecords::new(&cell.store, DOMAIN);
+        assert!(!progress.evidence(DATABASE, 8).await.unwrap().recovery_settled());
+        *recovery.paused.lock().unwrap() = None;
+        assert_eq!(restart().resume_archive(DATABASE, 8, 8).await.unwrap(), ArchiveVisit::Pending);
+        let reopened = progress.evidence(DATABASE, 8).await.unwrap();
+        assert!(reopened.recovery_settled());
+        assert!(!reopened.reader_leases_expired(EXPIRED));
+        assert!(!reopened.frames_destroyed(slow));
+        assert!(!reopened.images_retired(CHILD));
     }
 
     #[tokio::test]
@@ -1394,7 +1497,7 @@ mod erase_retirement {
                 result = visit.resume_archive(DATABASE, 8, turn) => panic!("stalled visit returned {result:?}"),
                 () = frames.stalled.notified() => {}
             }
-            assert_eq!(restart().resume_archive(DATABASE, 8, turn + 1).await.unwrap(), ArchiveVisit::Pending);
+            assert_eq!(frames.offers.lock().unwrap().last().unwrap().member, CHILD);
         }
         assert_eq!(frames.offers.lock().unwrap().iter().map(|offer| offer.member).collect::<Vec<_>>(),
             [CHILD, slow, CHILD, slow, CHILD]);

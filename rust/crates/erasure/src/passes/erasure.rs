@@ -1065,17 +1065,20 @@ impl Collector {
         let offer = async {
             let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
             let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
-            let missing: Vec<_> = members.iter().copied().filter(|&member| {
+            let mut missing: Vec<_> = members.iter().copied().filter(|&member| {
                 !evidence.images_retired_for(member, digest)
                     || (self.follow_ups.is_some() && !evidence.frames_destroyed(member))
             }).collect();
-            if !missing.is_empty() {
-                let member = missing[(turn % missing.len() as u64) as usize];
-                if let Some(dues) = &self.follow_ups {
-                    dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) }).await?;
-                } else {
-                    self.review_member_images(member, issuer, position).await?;
+            crate::progress::prioritize_review(&mut missing, turn);
+            if let Some(dues) = &self.follow_ups {
+                let arms = missing.into_iter().take(2).map(|member| {
+                    dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
+                });
+                for result in futures::future::join_all(arms).await {
+                    result?;
                 }
+            } else if let Some(&member) = missing.first() {
+                self.review_member_images(member, issuer, position).await?;
             }
             Ok::<_, Anomaly>((lost, members))
         };

@@ -44,11 +44,21 @@ A successful review leaves one paced occurrence for this live archived cut until
 The next visit rereads late registrations and loss links even when no new progress record names the added predecessor.
 Each winning ReviewArchive claim increments a wrapping 64-bit turn in the existing issuer and position payload.
 The claim CAS publishes the next turn before work begins, including when a later timeout, error or takeover strands that attempt.
-The next claim selects one member by turn modulo the freshly sorted missing frame or image set.
-The hosted collector arms its existing DestroyFrames invitation, whose own act joins both reviews.
+A single selection can starve a sibling if every odd claim crashes and every even claim stalls on the same member.
+The hosted collector selects the current and preceding wrapping claim turns modulo the freshly sorted missing frame or image set.
+It joins up to two distinct DestroyFrames arms, each of which drives both reviews independently.
+A wrap collision still leaves a second distinct offer when one exists.
+A changed inventory can put a different member at either index.
+No member identity, payment or cursor is carried by the turn.
 Collection without a reporter reviews one outstanding image directly.
 The caller joins this work with the regional barrier, so a failed ring cannot repeatedly suppress a member with the same turn.
-The turn also rotates the first ring in the close and confirmation walks.
+The same rule puts two rings first in the regional walk.
+Each pair of closes runs concurrently on the caller's task and both finish before the walk inspects either result.
+A successful sibling follow survives interruption even if the other path never answers.
+A retry obtains fresh scoped receipts for all rings.
+Every live confirmation reads the primary after the last close.
+Monotone revisions cover that common barrier even if a maintenance edit advances a path after its individual confirmation.
+The review makes no simultaneous latest-revision claim at return.
 All maxima must close before confirmation, including on an unchanged digest.
 The prior witnessed wait remains applicable because an ordinary later revision preserves the floor and every earlier puncture.
 A new attempt changes the digest even on the same ring.
@@ -61,9 +71,13 @@ A normal Pending answer keeps the invitation and requests ordinary cleanup.
 ReviewArchive and DestroyFrames each have one escalation ceiling of executor service before yielding pending.
 This is cooperative cancellation, so it assumes responsive polling and claim renewal I/O.
 A stable set of M missing members gets a full rotation within M claims, or at most 2M across wrap.
+Each such slot is selected again on the next winning claim.
+With service for a slot on at least one of every two adjacent opportunities, that slot can therefore make progress within 2M+1 claims.
+The same reasoning applies to the leading closes on a stable ring set.
+Recurrent inventory changes, consecutive lost opportunities or a permanently unavailable service can prevent progress.
 Each member still needs its own successful service, while the complete cut must fit a final visit.
 With C retained cuts, there are C recurring obligations plus separate outstanding member and ordinary cleanup items.
-One hosted review folds the cut progress at most three times, traverses the covered loss graph at most twice and offers at most one member.
+One hosted review folds the cut progress at most three times, traverses the covered loss graph at most twice and offers at most two members.
 With R distinct registered rings it holds up to R scoped closures for at most R closes followed by at most R confirmations.
 The progress size includes every outstanding swap registration and its target list.
 The graph cost includes enumerating each visited loss index and validating its children.

@@ -627,6 +627,46 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns() {
+    use crate::due::{AfterErase, AfterErasePurpose};
+    let (registers, _) = runner(Arc::new(MockExecutor::default()));
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(97));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let archive = AfterErase::review_archive(issuer.0, 8);
+    reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+    let timers = registers.timers();
+    let mut stale = Vec::new();
+    for turn in 1..=6 {
+        let mut work = Vec::new();
+        for shard in DueBucket::roots() {
+            work.extend(timers.repair_page(&pool, &shard, None, QueueScan::Acquire).await.unwrap().work);
+        }
+        assert_eq!(work.len(), 1);
+        let at = 100 * turn as i64;
+        let claim = timers.retime(&work[0], at, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+        reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+        let held = timers.retime(&claim.work, at + 1, Attempt::Renew).await.unwrap().unwrap();
+        stale.push(claim.work);
+        let successor = if turn % 2 == 0 {
+            let next = timers.retime_fire(&held.work, at + 2, at + 3, Attempt::Retry).await.unwrap().unwrap();
+            stale.push(held.work);
+            next.work
+        } else {
+            held.work
+        };
+        for lost in &stale {
+            timers.settle(lost, at + 4).await.unwrap();
+            assert!(timers.retime(lost, at + 5, Attempt::Succeeded).await.unwrap().is_none());
+        }
+        let name = timers.current_marker_name(&successor).await.unwrap().unwrap();
+        let current = AfterErase::decode_invitation(&name).unwrap().unwrap();
+        assert_eq!(current.purpose, AfterErasePurpose::ReviewArchive { turn });
+        stale.push(successor);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn() {
     use crate::due::{AfterErase, AfterErasePurpose};

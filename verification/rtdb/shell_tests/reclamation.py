@@ -628,12 +628,17 @@ class ReclamationShellTests(ShellCase):
             )
 
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
+        law = "the two leading slots are drawn from this and the preceding wrapping turn"
+        self.check_rejected_replacements("page-successors", law, "turn.wrapping_sub(1) % width", ("turn % width",))
+        self.check_rejected_replacements("page-successors", law, "if prior == 0 { current } else { prior }", ("prior",))
         law = "every ring confirms after the entire cohort closes"
         for original, changed in (
             ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
-            ("for (ring, generation) in floors {", "for (ring, generation) in floors.into_iter().take(1) {"),
-            ("floors.rotate_left(start);", ""),
-            ("receipts.push((ring, generation, closure));", ""),
+            ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
+            ("prioritize_review(&mut floors, turn);", ""),
+            ("futures::future::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
+            ("Some(closure) => receipts.push((ring, generation, closure)),", "Some(_) => (),"),
+            ("None => behind = true,", "None => (),"),
             ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
             ("!store.keys().confirm_swaps(ring, generation, &closure).await?", "false"),
         ):
