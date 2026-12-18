@@ -903,6 +903,9 @@ impl SeatLifecycle<'_> {
         let prewarmed_root = self.database.seat.opening_root.take();
         self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
+        // A clean wake can use the parallel ledger refresh as its only refresh.
+        // Changing the birth set afterwards would invalidate the merged masks.
+        self.database.hold_birth_erases(&cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let mut cold_put_done = false;
@@ -1026,7 +1029,6 @@ impl SeatLifecycle<'_> {
         if !clean_cold || through != opened {
             self.database.catch_up(through).await?;
         }
-        self.database.hold_birth_erases(&cold)?;
         if clean_cold && ledgers_preloaded && !has_ancestors && through == opened {
             self.database.publish_exact_mirror();
         } else {

@@ -132,6 +132,10 @@ The projection hides its units, and the recovered root carries the debt as `Root
 A declared-loss successor or a fork born on that root inherits it as `ForkRoot::owed`, holds it from its first read, and resolves it before it serves.
 A restore of a parked database seats no writer, so the root it cuts carries the debt of the root it opened.
 A read that loads a parked root without a seat holds its debt too.
+On a clean wake `SeatLifecycle::open_writer` installs the opening obligations before starting the parallel ledger read.
+Changing them invalidates the merged mask in `ErasureReader::owe_from_birth`, and this preload can be the only refresh before genesis.
+The first mask closes the units even if the writer stops there.
+After a local resolution the mask still closes them, and `resolved_by` leaves the obligation outstanding at earlier cuts.
 A root a seated writer cuts owes nothing, so its bytes are unchanged.
 
 Two kinds of object are stored before a root names them and hold no row file.

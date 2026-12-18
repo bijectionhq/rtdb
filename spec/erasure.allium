@@ -345,6 +345,8 @@ rule FamilyReadAdmitsCommittedErase {
     -- ReadAdmission and FamilyClosure apply the issuer's committed mask at every cut, including parked, pinned, followed and terminal cuts.
     -- Admission needs neither a writer seat nor a local resolution.
     -- Opening a parked root refreshes the committed family mask even when there is no log segment to replay.
+    -- A clean wake installs the selected birth obligations before the ledger preload whose result it serves.
+    -- The first captured mask includes those units even if the writer stops after genesis and before resolution.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
     -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.

@@ -649,8 +649,16 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert!(reader.erasure_reader.current().closes(&unit), "reads admit the owed erase under the family mask from birth");
 
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    let (pending, _) = replacement.erasure_reader.captured_masks().expect("the wake merged the imported mask");
+    assert!(pending.closes(&unit) && pending.closes(&other));
+    let unresolved = pending.unresolved();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!((unresolved[0].issuer, unresolved[0].position), (DATABASE.into_bytes(), position.0));
+    let before_resolution = replacement.head().cut().basis.version();
     replacement.erasure_work().hold_family_closure().await.unwrap();
     let held = replacement.erasure_reader.current();
+    assert!(!held.resolved_by(DATABASE.into_bytes(), position.0, before_resolution));
+    assert!(held.resolved_by(DATABASE.into_bytes(), position.0, replacement.head().cut().basis.version()));
     assert!(held.unresolved().is_empty(), "the writer resolves every erase it was born owing before it serves");
     assert!(held.closes(&unit));
     replacement.erasure_work().require_family_resolved().unwrap();
@@ -710,7 +718,10 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
 
         // The seat opens and appends its genesis; only the served open resolves the owed erase.
-        drop(cell.writer(REPLACEMENT, 1).await);
+        let interrupted = cell.writer(REPLACEMENT, 1).await;
+        let (initial, _) = interrupted.erasure_reader.captured_masks().unwrap();
+        assert_eq!((initial.closes(&unit), initial.unresolved().len()), (owes, usize::from(owes)));
+        drop(interrupted);
         let log = cell.logs.database_log(std::sync::Arc::new(cell.logs.handle(1)), REPLACEMENT);
         let version = log.head().await.unwrap().version;
         let next = Next::Hot { checkpoint: None, last_allowed: None };
