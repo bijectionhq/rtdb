@@ -821,6 +821,7 @@ invariant DeclaredLossCoversSuffix {
 -- An unpublished envelope supplies no End verdict.
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
 
+-- SegmentContinuation validates the full successor genesis. A rootless terminal or split fence can bound history reads but cannot be a wake or handover checkpoint.
 -- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when key-home observation is absent (`segment_keys == None` fails closed with `Unreachable`) or when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
 -- On a punctured empty predecessor the installed successor's same-database handover checkpoint can release positions at or below its cut, which cannot exceed the fenced end.
 -- Otherwise positive two-region retirement releases through the end, a live key reports BrokenEmptyPredecessor, and missing, unsettled or inaccessible keys retain their distinct outcomes.

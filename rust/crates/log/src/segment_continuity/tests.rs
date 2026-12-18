@@ -207,6 +207,24 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
 }
 
 #[test]
+fn a_bare_fence_is_neither_a_wake_nor_a_handover_checkpoint() {
+    let mut roll = Roll::new();
+    let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
+    let bare = Checkpoint::sealed(&SegmentRef::new(roll.prior.clone()), end.last, end.chain,
+        logkeeper_contract::NO_ROOT, Lsn(0), fence(&roll.identities, &roll.prior, end));
+    bare.verify_evidence(&roll.identities).unwrap();
+
+    let Predecessor::Segment { checkpoint, .. } = &mut roll.next.predecessor else { unreachable!() };
+    *checkpoint = Some(Box::new(bare.clone()));
+    roll.next = logkeeper_testkit::bind_writer(roll.next);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::MalformedGenesis));
+
+    roll.next.predecessor = Predecessor::Checkpoint(Box::new(bare));
+    roll.next = logkeeper_testkit::bind_writer(roll.next);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::MalformedGenesis));
+}
+
+#[test]
 fn cold_install_matches_every_planned_coordinate() {
     let roll = Roll::new();
     let genesis = roll.prior;

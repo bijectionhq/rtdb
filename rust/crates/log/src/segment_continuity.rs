@@ -79,7 +79,9 @@ impl SegmentContinuation for SegmentGenesis {
             return Err(Gap);
         }
         let replication = verifier.map_or(logkeeper_contract::Replication::Standard, IdentityVerifier::replication);
-        if !prior.well_formed_with_replication(replication) || !self.header().well_formed_with_replication(replication) {
+        // The header alone omits the checkpoint carried by a wake or handover.
+        // A bare terminal or split fence cannot supply either reference.
+        if !prior.well_formed_with_replication(replication) || !self.well_formed_with_replication(replication) {
             return Err(MalformedGenesis);
         }
 
@@ -102,8 +104,7 @@ impl SegmentContinuation for SegmentGenesis {
                     return Err(Unfenced);
                 }
                 if let Some(checkpoint) = checkpoint
-                    && (!checkpoint.db.same_database(&self.db) || checkpoint.through > end.last
-                        || checkpoint.verify_evidence(verifier).is_err())
+                    && checkpoint.verify_evidence(verifier).is_err()
                 {
                     return Err(BadCheckpoint);
                 }
@@ -113,9 +114,6 @@ impl SegmentContinuation for SegmentGenesis {
                     || checkpoint.verify_evidence(verifier).is_err()
                 {
                     return Err(Unfenced);
-                }
-                if checkpoint.last_masking != self.masking_base {
-                    return Err(BadCheckpoint);
                 }
             }
             _ => return Err(OtherPredecessor),
