@@ -2165,13 +2165,13 @@ mod tests {
 
         let at = Lsn(12);
         let b_1_5s = ClockBounds::DEFAULT;
-        let b_3s = ClockBounds::new(500_000, 3_000_000, 500);
-        let b_4s = ClockBounds::new(500_000, 4_000_000, 1_000);
-        let b_6s = ClockBounds::new(500_000, 6_000_000, 1_500);
+        let b_3s = ClockBounds::new(500_000, 3_000_000, 500).unwrap();
+        let b_4s = ClockBounds::new(500_000, 4_000_000, 1_000).unwrap();
+        let b_6s = ClockBounds::new(500_000, 6_000_000, 1_500).unwrap();
 
         // 1. Inverse bounds: keepers sign 3s while header floor is 500ms (< 3s):
         //    derive_idle_witness MUST NOT shrink below signed 3s; round-trip encode/decode preserves floor.
-        let b_500ms = ClockBounds::new(500_000, 500_000, 500);
+        let b_500ms = ClockBounds::new(500_000, 500_000, 500).unwrap();
         let raw = 50_000_000_i64;
         let fresh_3s = make_round(&genesis, at, Lsn(11), Some([9; 32]), &[(0, raw, b_3s), (1, raw + 100, b_3s)]);
         let derived_3s =
@@ -2318,7 +2318,7 @@ mod tests {
                 &[fresh_lower],
                 at,
                 &identities,
-                ClockBounds::new(0, 0, 1_000_000),
+                ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 1_000_000 },
             ),
             None,
         );
@@ -2407,9 +2407,9 @@ mod tests {
         }
 
         // 1. Configured 3s vs signed 1.5s (F14-1 core pair):
-        //    live sample stays conservative (raw - 3s); sealed Beacon, reopen, and offline
-        //    certificate check all derive exact signed (raw - 1.5s).
-        let configured_3s = ClockBounds::new(500_000, 3_000_000, 500);
+        //    live sample, sealed Beacon, reopen, and offline certificate check all agree on
+        //    conservative (raw - 3s) via the authenticated durable widening floor.
+        let configured_3s = ClockBounds::new(500_000, 3_000_000, 500).unwrap();
         let inner = MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
@@ -2459,7 +2459,7 @@ mod tests {
         // 2. Changed observed maxima (observed rises to 5s, then keepers return to 1.5s):
         //    reopening Lsn(1) still verifies at its recorded 3s floor, while Lsn(2) stays
         //    conservative at the observed 5s floor and agrees with offline verification.
-        let signed_5s = ClockBounds::new(500_000, 5_000_000, 500);
+        let signed_5s = ClockBounds::new(500_000, 5_000_000, 500).unwrap();
         let t2 = 120_000_000_i64;
         {
             let mut w = world.lock().unwrap();
@@ -2503,7 +2503,7 @@ mod tests {
         let inner_reopen = MemoryLog::handle(
             &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
-        let configured_500ms = ClockBounds::new(500_000, 500_000, 500);
+        let configured_500ms = ClockBounds::new(500_000, 500_000, 500).unwrap();
         let db_log_reopen = crate::PoolLog::over(
             Arc::new(FaultLog::new(inner_reopen)),
             world.lock().unwrap().segment_keys(),
@@ -2529,7 +2529,7 @@ mod tests {
         assert_eq!(unframe(&reopened_tail.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
         assert_eq!(unframe(&reopened_tail.records[1].1).unwrap().witnessed[0].safe_lower().as_micros(), t3 - 5_000_000);
 
-        let signed_4s = ClockBounds::new(500_000, 4_000_000, 500);
+        let signed_4s = ClockBounds::new(500_000, 4_000_000, 500).unwrap();
         let t4 = 160_000_000_i64;
         {
             let mut w = world.lock().unwrap();
@@ -2556,7 +2556,7 @@ mod tests {
         let inner_wide = MemoryLog::handle(
             &world, [3; 32], NodeId(3), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
-        let configured_10s = ClockBounds::new(10_000_000, 10_000_000, 500);
+        let configured_10s = ClockBounds::new(10_000_000, 10_000_000, 500).unwrap();
         let db_log_wide = crate::PoolLog::over(
             Arc::new(FaultLog::new(inner_wide)),
             world.lock().unwrap().segment_keys(),
