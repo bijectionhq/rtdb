@@ -1145,6 +1145,8 @@ Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or
 The caller must admit the required scope before opening the feed or reading a page.
 Repeated roles must agree on places, families and valid time.
 Their filters combine by disjunction, and a text leg requires the whole admitted corpus before hit filtering.
+Both snapshot and maintained matching require a stored string, even when a negation matches the empty string.
+A missing or null text column contributes a zero-length document to corpus statistics.
 Spatial and vector interests retain their row predicates.
 A partner interest includes matching keys beyond those probed by the seed.
 Seed and refill use the same ranked fetch columns, including every scoring and filter input of repeated legs on that table.

@@ -232,6 +232,19 @@ impl Term {
     }
 }
 
+pub(crate) fn document<'a>(row: &'a Row, column: &str) -> Option<&'a str> {
+    match row.columns.get(column) {
+        Some(Value::Utf8(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+/// A missing document contributes zero tokens to the corpus, but never a hit.
+/// An actual empty string can match a query with only negated operands.
+pub(crate) fn matches_document(query: &Query, text: Option<&str>) -> bool {
+    text.is_some_and(|text| query.matches_text(text))
+}
+
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
 pub struct TextRead<'a> {
     terms: Vec<Term>,
@@ -339,7 +352,7 @@ impl<'a> TextRead<'a> {
     }
 
     pub fn matches_row(&self, row: &Row, column: &str) -> bool {
-        matches!(row.columns.get(column), Some(Value::Utf8(text)) if self.query.matches_text(text))
+        matches_document(&self.query, document(row, column))
     }
 
     /// True iff the text query includes any wildcard or fuzzy pattern term.
@@ -459,7 +472,7 @@ impl<'a> TextRead<'a> {
         let mut statistics = TextStatistics { documents: 0, length: 0, frequencies: vec![0; self.terms.len()] };
         for part in parts { statistics.accumulate(part); }
         let added = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
-            let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
+            let document = document(row, column).unwrap_or("");
             let (length, document_terms) = analyze_document(self.query.analyzer(), document);
             statistics.documents += 1;
             statistics.length += i128::from(length);

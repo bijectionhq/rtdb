@@ -30,7 +30,7 @@ pub use rtdb_text::{
 };
 use rtdb_text::{query::Query, score::Scorer};
 
-use crate::model::{F64, Row, Value};
+use crate::model::{F64, Row};
 
 use super::top_k::{
     MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, TopKChange,
@@ -102,11 +102,7 @@ pub fn analyze_text_row(
     row: &Row,
     row_matches: impl Fn(&Row) -> bool,
 ) -> TextRowAnalysis {
-    let text = match row.columns.get(column) {
-        Some(Value::Utf8(text)) => Some(text.as_str()),
-        _ => None,
-    };
-    analyze_text_str(query, terms, text, row_matches(row))
+    analyze_text_str(query, terms, crate::text::document(row, column), row_matches(row))
 }
 
 /// Analyze a raw text column value directly using RTDB's exact analyzer and query matcher.
@@ -117,8 +113,7 @@ pub fn analyze_text_str(
     text: Option<&str>,
     row_matches: bool,
 ) -> TextRowAnalysis {
-    let text = text.unwrap_or("");
-    let (length, document_terms) = analyze_document(query.analyzer(), text);
+    let (length, document_terms) = analyze_document(query.analyzer(), text.unwrap_or(""));
     let term_frequencies = terms
         .iter()
         .enumerate()
@@ -127,7 +122,7 @@ pub fn analyze_text_str(
             (tf > 0).then_some((index, tf))
         })
         .collect();
-    let matched = row_matches && query.matches_text(text);
+    let matched = row_matches && crate::text::matches_document(query, text);
     TextRowAnalysis { length, term_frequencies, matched }
 }
 
@@ -608,7 +603,7 @@ mod tests {
     use rtdb_text::Analyzer;
 
     use super::*;
-    use crate::model::ValidTime;
+    use crate::model::{ValidTime, Value};
 
     fn version() -> RankedIndexVersion {
         RankedIndexVersion {
@@ -681,6 +676,25 @@ mod tests {
         let truncated = scored.len() > limit;
         scored.truncate(limit);
         (scored, truncated, stats)
+    }
+
+    #[test]
+    fn negation_distinguishes_empty_text_from_null_and_sparse_documents() {
+        let analyzer = crate::model::TextAnalyzer(Analyzer::Simple);
+        let read = crate::text::TextRead::new(analyzer, "NOT spam", &crate::filter::ValidSelect::All, 0).unwrap();
+        let query = Query::analyzed(analyzer.0, "NOT spam").unwrap();
+        let terms = TextTermSpec::from_query(&query).unwrap();
+        let mut row = doc_row("a", "p", "", "pub");
+        for (body, hit) in [(Some(Value::Utf8(String::new())), true), (Some(Value::Null), false), (None, false)] {
+            row.columns.remove("body");
+            if let Some(value) = body {
+                row.columns.insert("body".into(), value);
+            }
+            let analysis = analyze_text_row(&query, &terms, "body", &row, |_| true);
+            assert_eq!(analysis.length, 0);
+            assert_eq!(analysis.matched, hit);
+            assert_eq!(read.matches_row(&row, "body"), hit);
+        }
     }
 
     #[test]
