@@ -31,7 +31,10 @@ mod vector;
 pub mod window;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
-pub use ranked::{Nearness, Rank, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
+pub use ranked::{
+    Nearness, Rank, RankedCursor, RankedPage, RankedPageMeta, RankedPosition, RankedWindow,
+    ReadFootprint, TextServed, VectorServed,
+};
 pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fusion_score};

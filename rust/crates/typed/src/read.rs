@@ -48,7 +48,16 @@ use crate::planning::{
     ScanPlanInputs, SelectionBasis, plan_rank, plan_scan, scan_receipt_from_choice,
 };
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Projection, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}, workspace::{self, Workspace}};
+use crate::{
+    filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect},
+    index_projection::{ordered_slices, section_key},
+    maintained::{RankedIndexVersion, TextCorpusMode},
+    model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
+    query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
+    seek::{self as index, Index, ReadSeek},
+    text::{Document, TextRead},
+    workspace::{self, Workspace},
+};
 
 mod analytics;
 mod empty_range;
@@ -993,7 +1002,7 @@ async fn join_answer<S: SectionSource>(
                     _ => return Err(invalid_predicate("A spatial join's right side answers a ranked page")),
                 }
             }
-            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into() },
+            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
         remaining = remaining.checked_sub(right_page.rows.len())
             .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))?;
@@ -1108,7 +1117,7 @@ async fn nearest_answer<S: SectionSource>(
                     _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
                 }
             }
-            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into() },
+            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
         pages.push(right_page);
     }
@@ -2348,6 +2357,22 @@ async fn spatial_answer<S: SectionSource>(
     }
     sought.sort_unstable();
     let mut page = window.finish_cut(cut);
+    if access == RankedAccess::Unrestricted
+        && captured.visibility_column(&table).is_none()
+        && !defined.def.valid_time
+        && !defined.def.expires
+        && query.staged.is_empty()
+        && !query.predicate.has_membership()
+    {
+        page.meta = Some(RankedPageMeta {
+            index_version: RankedIndexVersion {
+                table_generation: key.generation,
+                projection_identity: key.identity,
+                router_generation: None,
+            },
+            text_served: None,
+        });
+    }
     page.footprint = range_footprint(&query.predicate, key, sought);
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok(Answer::Ranked(page))
@@ -2699,6 +2724,23 @@ async fn vector_page<S: RankedPageSource>(
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
     let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
+    if mode.requires_exact()
+        && access == RankedAccess::Unrestricted
+        && captured.visibility_column(&table).is_none()
+        && !defined.def.valid_time
+        && !defined.def.expires
+        && query.staged.is_empty()
+        && !query.predicate.has_membership()
+    {
+        page.meta = Some(RankedPageMeta {
+            index_version: RankedIndexVersion {
+                table_generation: key.generation,
+                projection_identity: key.identity,
+                router_generation: None,
+            },
+            text_served: None,
+        });
+    }
     // Explicitly exact requests and label-scoped reads never consult a learned router,
     // so router lifecycle transitions and calibrations cannot change their answer.
     // An approximate request that fell back only because no router is active yet still
@@ -2929,6 +2971,7 @@ async fn text_page<S: RankedPageSource>(
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
     let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
+    let unrestricted = ranked == RankedAccess::Unrestricted;
     let (places, access) = (&places, ranked.rows());
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
@@ -2975,6 +3018,7 @@ async fn text_page<S: RankedPageSource>(
         Ok(None)
     };
     let text_statistics_partition_limit = published.is_err();
+    let used_published_epochs = matches!(published, Ok(Some(_)));
     let (epochs, corpus) = match published {
         Ok(Some(published)) => {
             let mut epochs = BTreeMap::new();
@@ -3071,6 +3115,31 @@ async fn text_page<S: RankedPageSource>(
         }
     }
     let mut page = window.finish();
+    if unrestricted
+        && access == RowAccess::All
+        && captured.visibility_column(&table).is_none()
+        && !defined.def.valid_time
+        && !defined.def.expires
+        && query.staged.is_empty()
+        && !query.predicate.has_membership()
+        && !text.has_patterns()
+    {
+        page.meta = Some(RankedPageMeta {
+            index_version: RankedIndexVersion {
+                table_generation: key.generation,
+                projection_identity: key.identity,
+                router_generation: None,
+            },
+            text_served: Some(TextServed {
+                statistics: ranked.statistics().clone(),
+                mode: if used_published_epochs {
+                    TextCorpusMode::PublishedEpoch
+                } else {
+                    TextCorpusMode::Exact
+                },
+            }),
+        });
+    }
     page.footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     page.footprint.derived = Some(ranked.footprint(
         std::iter::once((&key, ranges)), certified_prefix, epochs,

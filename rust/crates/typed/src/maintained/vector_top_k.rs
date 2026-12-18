@@ -240,6 +240,15 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
 
     pub fn cutoff(&self) -> Option<(&F64, &RankedRowKey)> { self.operator.cutoff() }
 
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+        let active = !self.operator.is_poisoned();
+        self.operator.resident_entries().filter(move |_| active)
+    }
+
+    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+        self.operator.top_entries()
+    }
+
     pub fn snapshot(&self) -> Vec<(RankedRowKey, F64, R)> { self.operator.snapshot() }
 
     pub fn snapshot_bytes<F>(&self, measure_bytes: F) -> u64
@@ -247,6 +256,13 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         F: Fn(&RankedRowKey, &F64, &R) -> u64,
     {
         self.operator.snapshot_bytes(measure_bytes)
+    }
+
+    pub fn snapshot_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&RankedRowKey, &F64, &R) -> u64,
+    {
+        self.operator.snapshot_bytes_checked(measure_bytes)
     }
 
     /// Verify that table generation, index projection identity, and absence of router binding

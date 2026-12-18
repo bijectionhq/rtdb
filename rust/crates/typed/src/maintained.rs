@@ -3,6 +3,7 @@
 //! circuit on error, including any output already produced in this step.
 
 pub mod fused_top_k;
+pub mod ranked_state;
 pub mod relational;
 pub mod text_top_k;
 pub mod top_k;
@@ -15,6 +16,13 @@ use rtdb_value::exact_sum::{LinearSum, Total};
 pub use fused_top_k::{
     FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
     JoinedPartnerChange, MaintainedExactFusedTopK, MaintainedRankedJoinGuard, PartnerGuardStep,
+};
+pub use ranked_state::{
+    FusedLegSpec, FusedLegSpecKind, JoinKeyColumn, JoinedPartnerSpec, MAX_SEED_PAGES,
+    MaintainedRankedState, RankedAnswerFingerprint, RankedChangeEvent, RankedChangePage,
+    RankedCommitGroup, RankedEntry, RankedProjection, RankedSeedReadKind, RankedSeedSession,
+    RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep, SpatialLegSpec, TextLegSpec,
+    VectorLegSpec, partner_table_identity,
 };
 pub use relational::{
     IntermediateSpec, JoinKeyMode, JoinKeyPair, JoinStepSpec, MAX_MAINTAINED_INTERMEDIATE_DEPTH,

@@ -220,11 +220,11 @@ impl Query {
                 .reduce(|left, right| left.zip(right).map(|(left, right)| left.combine(right))).flatten();
         }
         page.footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
-        let RankedPage { rows, resume, footprint } = page;
+        let RankedPage { rows, resume, footprint, .. } = page;
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
             (FusedHit { table, row: (row, extra), ranks }, score)
         }).collect();
-        Ok(Answer::Fused { page: RankedPage { rows, resume, footprint }, served, truncated, footprints })
+        Ok(Answer::Fused { page: RankedPage { rows, resume, footprint, meta: None }, served, truncated, footprints })
     }
 }
 
@@ -270,10 +270,10 @@ mod tests {
         let missing = row(b"missing", None);
         let text_window = Answer::Ranked(RankedPage {
             rows: [&far, &missing, &edge, &near].into_iter().map(|row| ((row.clone(), ()), F64(1.0))).collect(),
-            resume: None, footprint: (&predicate).into(),
+            resume: None, footprint: (&predicate).into(), meta: None,
         });
         let vector_window = Answer::Nearest {
-            page: RankedPage { rows: vec![((near.clone(), ()), F64(0.0))], resume: None, footprint: (&predicate).into() },
+            page: RankedPage { rows: vec![((near.clone(), ()), F64(0.0))], resume: None, footprint: (&predicate).into(), meta: None },
             served: crate::query::VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 4, beyond: 1 },
         };
         let column = |table: &TableName, index: &str| (table.name == "docs" && index == "near").then(|| "v".to_owned());
@@ -283,8 +283,8 @@ mod tests {
         let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.id.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()]);
         let error = query.fuse_rank(cut, None, unranked, [
-            Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into() }),
-            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into() }),
+            Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into(), meta: None }),
+            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into(), meta: None }),
         ]).unwrap_err();
         assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
     }
@@ -316,7 +316,7 @@ mod tests {
             columns: [("value".into(), crate::model::Value::Int64(value))].into(),
         };
         let answer = |row, origin| Answer::Ranked(RankedPage {
-            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(),
+            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(), meta: None,
         });
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let error = Kind::Conflict(ConflictKind::FusionImageConflict);
@@ -367,7 +367,7 @@ mod tests {
 
     fn window(predicate: &Predicate, ids: &[&str]) -> Answer<(Row, ())> {
         Answer::Ranked(RankedPage {
-            rows: ids.iter().map(|id| ((row(id), ()), F64(1.0))).collect(), resume: None, footprint: predicate.into(),
+            rows: ids.iter().map(|id| ((row(id), ()), F64(1.0))).collect(), resume: None, footprint: predicate.into(), meta: None,
         })
     }
 
@@ -497,7 +497,7 @@ mod tests {
             let inputs = query.predicates().zip(&sections).map(|(predicate, section)| {
                 let mut footprint = ReadFootprint::from(predicate);
                 footprint.derived = Some(DerivedFootprint::ranges(section.clone(), Vec::new()));
-                Answer::<(Row, ())>::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint })
+                Answer::<(Row, ())>::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint, meta: None })
             });
             query.fuse_rank(cut, Some([1; 32]), unranked, inputs).unwrap()
         };

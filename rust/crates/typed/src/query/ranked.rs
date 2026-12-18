@@ -8,7 +8,12 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::{filter::Predicate, model::{F64, MAX_ANSWER_ROWS, Row, TableName}, read::Admission};
+use crate::{
+    filter::Predicate,
+    maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
+    model::{F64, MAX_ANSWER_ROWS, Row, TableName},
+    read::Admission,
+};
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub(super) const MAX_RANKED_HITS: usize = 128;
@@ -108,11 +113,34 @@ pub struct VectorServed {
     pub beyond: u64,
 }
 
+/// Disclosure-safe baseline corpus metadata for an exact pattern-free text read on an
+/// unrestricted, non-visibility-labeled, atemporal, non-expiring, committed table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextServed {
+    pub statistics: TextStatistics,
+    pub mode: TextCorpusMode,
+}
+
+/// Disclosure-safe baseline metadata emitted by native RTDB exact ranked reads
+/// (`Shape::Spatial`, exact `Shape::Vector`, exact pattern-free `Shape::Text`) when
+/// unrestricted, non-visibility-labeled, atemporal, non-expiring, committed, and
+/// non-membership-selected.
+///
+/// Always `None` on approximate reads, label-scoped / visibility-column tables,
+/// bitemporal/expiring tables, staged overlays, indexed place-set reads, and
+/// pattern text queries so protected or hidden corpus metadata is never disclosed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedPageMeta {
+    pub index_version: RankedIndexVersion,
+    pub text_served: Option<TextServed>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RankedPage<R, D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub rows: Vec<(R, F64)>,
     pub resume: Option<RankedCursor>,
     pub footprint: ReadFootprint<D>,
+    pub meta: Option<RankedPageMeta>,
 }
 
 #[derive(Clone, Copy)]
@@ -372,6 +400,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(),
             resume: Some(RankedCursor { cut: self.cut, generation: self.generation, ranking: self.ranking, position }),
             footprint: self.footprint,
+            meta: None,
         }
     }
 
@@ -388,7 +417,12 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         } else {
             None
         };
-        RankedPage { rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(), resume, footprint: self.footprint }
+        RankedPage {
+            rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(),
+            resume,
+            footprint: self.footprint,
+            meta: None,
+        }
     }
 }
 

@@ -634,6 +634,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         rows: vec![(row.clone(), F64(0.5))],
         resume: Some(ranked()),
         footprint: footprint.clone(),
+        meta: None,
     };
     let served = VectorServed {
         mode: Nearness::Approximate { recall: F64(0.95) },
@@ -653,6 +654,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         )],
         resume: Some(fused_cursor(&footprint.table)),
         footprint: footprint.clone(),
+        meta: None,
     };
     let component_footprints = vec![footprint.clone(), ReadFootprint {
         table: TableName::new("app", "embeddings").unwrap(), ..footprint.clone()
@@ -917,6 +919,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
                 ],
                 resume: Some(fused_cursor(&def.table)),
                 footprint: footprint_a.clone(),
+                meta: None,
             },
             served: vec![None, None],
             truncated: vec![false, true],

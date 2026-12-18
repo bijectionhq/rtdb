@@ -55,6 +55,13 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         }
     }
 
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Self::Vector(v) => v.is_complete(),
+            Self::Text(t) => t.is_complete(),
+        }
+    }
+
     pub fn is_poisoned(&self) -> bool {
         match self {
             Self::Vector(v) => v.is_poisoned(),
@@ -203,10 +210,14 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     pub fn leg_count(&self) -> usize { self.legs.len() }
 
+    pub fn all_legs_complete(&self) -> bool {
+        self.poisoned.is_none() && self.legs.iter().all(|leg| leg.kind.is_complete())
+    }
+
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
 
     pub fn retained_bytes(&self) -> u64 {
-        self.legs.iter().map(|leg| leg.kind.retained_bytes()).sum()
+        self.legs.iter().fold(0u64, |acc, leg| acc.saturating_add(leg.kind.retained_bytes()))
     }
 
     pub fn snapshot(&self) -> &[FusedTopEntry<R>] {
@@ -217,13 +228,68 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         }
     }
 
-    pub fn truncated(&self) -> bool {
+    /// Checked byte estimate for the current fused top-`limit` snapshot without cloning rows.
+    pub fn snapshot_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&RankedRowKey, &F64, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut total = 0u64;
+        for entry in &self.current_top {
+            let key = (entry.id.clone(), entry.place.clone());
+            let row_bytes = measure_bytes(&key, &entry.score, &entry.row);
+            let meta_bytes = u64::try_from(
+                std::mem::size_of::<FusedTopEntry<R>>()
+                    .checked_add(entry.table.schema.len())
+                    .and_then(|n| n.checked_add(entry.table.name.len()))
+                    .and_then(|n| n.checked_add(entry.ranks.len().checked_mul(std::mem::size_of::<Option<u32>>())?))
+                    .ok_or(RefillReason::MemoryBound)?,
+            )
+            .map_err(|_| RefillReason::MemoryBound)?;
+            total = total
+                .checked_add(meta_bytes)
+                .and_then(|n| n.checked_add(row_bytes))
+                .ok_or(RefillReason::MemoryBound)?;
+        }
+        Ok(total)
+    }
+
+    /// True iff pre-`require_all` fused candidates exceeded `limit` (matching RTDB `fuse_rank`
+    /// `resume.is_some()` and Bijection `engine.rs` `!done`).
+    pub fn pre_require_all_truncated(&self) -> bool {
         self.poisoned.is_none() && self.current_truncated
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.pre_require_all_truncated()
     }
 
     pub fn leg_truncated(&self) -> &[bool] { &self.current_leg_truncated }
 
     pub fn leg_served(&self) -> &[Option<ExactVectorCounter>] { &self.current_leg_served }
+
+    /// Visit every resident row across all legs without cloning.
+    pub fn visit_resident_rows(&self, mut visit: impl FnMut(&TableName, &R)) {
+        if self.poisoned.is_some() {
+            return;
+        }
+        for leg in &self.legs {
+            match &leg.kind {
+                FusedLegKind::Vector(v) => {
+                    for (_, _, row) in v.resident_entries() {
+                        visit(&leg.table, row);
+                    }
+                }
+                FusedLegKind::Text(t) => {
+                    for (_, _, row) in t.resident_entries() {
+                        visit(&leg.table, row);
+                    }
+                }
+            }
+        }
+    }
 
     pub fn check_leg_versions(&mut self, versions: &[RankedIndexVersion]) -> Result<(), RefillReason> {
         if self.poisoned.is_some() {
@@ -391,14 +457,6 @@ fn recompute_fused<R: Clone + PartialEq>(
 
     let mut ranked = Vec::with_capacity(candidates.len());
     for ((table, place, id), (row, ranks)) in candidates {
-        if require_all
-            && legs
-                .iter()
-                .zip(&ranks)
-                .any(|(leg, rank)| leg.weight.0 > 0.0 && rank.is_none())
-        {
-            continue;
-        }
         if !within_ceilings(&table, &row)? {
             continue;
         }
@@ -419,9 +477,14 @@ fn recompute_fused<R: Clone + PartialEq>(
             .cmp(&left.score)
             .then_with(|| (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id)))
     });
-    let truncated = ranked.len() > limit;
+    // Truncate to `limit` BEFORE applying `require_all`, matching RTDB `fuse_rank` +
+    // Bijection `engine.rs` (`if require_all && ranks.iter().any(Option::is_none)`).
+    let pre_require_all_truncated = ranked.len() > limit;
     ranked.truncate(limit);
-    Ok((ranked, truncated, leg_truncated, leg_served))
+    if require_all {
+        ranked.retain(|entry| !entry.ranks.iter().any(Option::is_none));
+    }
+    Ok((ranked, pre_require_all_truncated, leg_truncated, leg_served))
 }
 
 /// One partner-table row change delivered to [`MaintainedRankedJoinGuard`].
@@ -486,6 +549,13 @@ impl MaintainedRankedJoinGuard {
     pub fn is_left_complete(&self) -> bool { self.left_complete }
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
+
+    pub fn update_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
+        if self.poisoned.is_none() {
+            self.left_complete = left_complete;
+            self.left_keys = left_keys;
+        }
+    }
 
     pub fn check_right_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {
         if self.poisoned.is_some() {
@@ -781,5 +851,82 @@ mod tests {
             PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation),
         );
         assert!(complete.is_poisoned());
+    }
+
+    #[test]
+    fn fused_require_all_truncates_before_filtering_and_respects_zero_weight_none_ranks() {
+        let query_vec = vec![1.0f32, 0.0];
+        let query_text = Query::analyzed(Analyzer::Simple, "fox").unwrap();
+        let terms = TextTermSpec::from_query(&query_text).unwrap();
+
+        // "a" is only in leg 0 (higher weight -> top pre-require_all score),
+        // "b" is in BOTH legs (lower score than "a" due to leg 0 rank 2 vs rank 1 with weight 10 vs 0.1).
+        let a = mk_doc("a", "p1", "unrelated", Some(&[1.0, 0.0]));
+        let b = mk_doc("b", "p1", "fox", Some(&[0.0, 1.0]));
+
+        let mk_legs = |weight1: f64| {
+            let vec_leg = MaintainedExactVectorTopK::seed(
+                version(1, 1),
+                query_vec.clone(),
+                None,
+                true,
+                ExactVectorCounter::new(2, 0, None),
+                MAX_FUSE_WINDOW as usize,
+                4,
+                1 << 20,
+                vec![
+                    ((a.id.clone(), a.place.clone()), F64(0.0), a.clone()),
+                    ((b.id.clone(), b.place.clone()), F64(1.0), b.clone()),
+                ],
+                true,
+                None,
+                row_bytes,
+            )
+            .unwrap();
+            let b_text = analyze_text_row(&query_text, &terms, "body", &b, |_| true);
+            let stats = TextStatistics { documents: 2, length: 2, frequencies: vec![1] };
+            let text_leg = MaintainedExactTextTopK::seed(
+                version(1, 2),
+                TextCorpusMode::Exact,
+                terms.clone(),
+                stats,
+                MAX_FUSE_WINDOW as usize,
+                4,
+                1 << 20,
+                vec![((b.id.clone(), b.place.clone()), b_text.into_candidate(&terms), b.clone())],
+                true,
+                None,
+                row_bytes,
+            )
+            .unwrap();
+            vec![
+                FusedLeg {
+                    table: docs_table(),
+                    weight: F64(10.0),
+                    has_vector_ceiling: false,
+                    kind: FusedLegKind::Vector(vec_leg),
+                },
+                FusedLeg {
+                    table: docs_table(),
+                    weight: F64(weight1),
+                    has_vector_ceiling: false,
+                    kind: FusedLegKind::Text(text_leg),
+                },
+            ]
+        };
+
+        // limit=1, require_all=true: "a" beats "b" pre-truncation (10/61 > 10/62 + 0.1/61),
+        // so truncating to limit=1 keeps only ["a"], then require_all drops "a" -> empty snapshot,
+        // while pre_require_all_truncated == true (matching RTDB fuse_rank + Bijection engine.rs)!
+        let fused = MaintainedExactFusedTopK::new(1, true, mk_legs(0.1), |_, _| Ok(true)).unwrap();
+        assert!(fused.snapshot().is_empty());
+        assert!(fused.pre_require_all_truncated());
+        assert!(fused.all_legs_complete());
+
+        // Zero-weight leg produces `ranks[1] == None`; under `require_all == true` all rows drop
+        // (`ranks.iter().any(Option::is_none)`), matching `engine.rs:523`.
+        let zero_w = MaintainedExactFusedTopK::new(2, true, mk_legs(0.0), |_, _| Ok(true)).unwrap();
+        assert!(zero_w.snapshot().is_empty());
+        assert!(!zero_w.pre_require_all_truncated());
     }
 }

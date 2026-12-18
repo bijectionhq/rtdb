@@ -259,6 +259,20 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
 
     pub fn cutoff(&self) -> Option<(&F64, &RankedRowKey)> { self.operator.cutoff() }
 
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+        let active = !self.operator.is_poisoned();
+        self.operator
+            .resident_entries()
+            .filter(move |_| active)
+            .map(|(key, score, entry)| (key, score, &entry.row))
+    }
+
+    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+        self.operator
+            .top_entries()
+            .map(|(key, score, entry)| (key, score, &entry.row))
+    }
+
     pub fn snapshot(&self) -> Vec<(RankedRowKey, F64, R)> {
         self.operator
             .snapshot()
@@ -273,6 +287,15 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
     {
         self.operator
             .snapshot_bytes(|key, score, entry| stored_entry_bytes(&measure_bytes, key, score, entry))
+    }
+
+    pub fn snapshot_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&RankedRowKey, &F64, &R) -> u64,
+    {
+        self.operator.snapshot_bytes_checked(|key, score, entry| {
+            stored_entry_bytes(&measure_bytes, key, score, entry)
+        })
     }
 
     /// Verify table generation and index projection identity; poisons immediately on drift.
@@ -344,53 +367,112 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
             return ExactTextStep::Quiet;
         }
 
-        let mut next_stats = self.statistics.clone();
-        for (before, after) in consolidated.values() {
-            match before {
-                PriorRowState::Unknown => {
-                    self.invalidate_with(RefillReason::MissingPriorImage);
-                    return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
+        // Resident rows updated without a before-image must fail closed rather than
+        // double-counting corpus documents (`N += 1`).
+        for (key, (before, _)) in &consolidated {
+            if self.operator.contains_key(key) && matches!(before, PriorRowState::Absent) {
+                self.invalidate_with(RefillReason::MissingPriorImage);
+                return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
+            }
+        }
+
+        // In `PublishedEpoch` mode, `TextRead::complete_statistics` records `0` for
+        // non-scoring terms, so checking per-row corpus touches BEFORE subtracting `df`
+        // ensures deletes/edits affecting non-scoring terms cleanly return
+        // `CorpusStatsDrifted` (never spurious `Poisoned`), while pure filter-column
+        // updates leaving document text unchanged (`length` and `term_frequencies` equal)
+        // still step incrementally.
+        let (next_stats, stats_changed) = if self.mode == TextCorpusMode::PublishedEpoch {
+            for (before, after) in consolidated.values() {
+                match (before, after) {
+                    (PriorRowState::Unknown, _) => {
+                        self.invalidate_with(RefillReason::MissingPriorImage);
+                        return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
+                    }
+                    (PriorRowState::Known(old), Some((new_analysis, _)))
+                        if old.length == new_analysis.length
+                            && old.term_frequencies == new_analysis.term_frequencies => {}
+                    _ => {
+                        self.invalidate_with(RefillReason::CorpusStatsDrifted);
+                        return ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
+                    }
                 }
-                PriorRowState::Absent => {}
-                PriorRowState::Known(old) => {
-                    next_stats.documents -= 1;
-                    next_stats.length -= i128::from(old.length);
-                    for &(term_index, tf) in &old.term_frequencies {
+            }
+            (self.statistics.clone(), false)
+        } else {
+            let mut next_stats = self.statistics.clone();
+            for (before, after) in consolidated.values() {
+                match before {
+                    PriorRowState::Unknown => {
+                        self.invalidate_with(RefillReason::MissingPriorImage);
+                        return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
+                    }
+                    PriorRowState::Absent => {}
+                    PriorRowState::Known(old) => {
+                        let Some(docs) = next_stats.documents.checked_sub(1) else {
+                            self.invalidate_with(RefillReason::Poisoned);
+                            return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                        };
+                        let Some(len) = next_stats.length.checked_sub(i128::from(old.length)) else {
+                            self.invalidate_with(RefillReason::Poisoned);
+                            return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                        };
+                        next_stats.documents = docs;
+                        next_stats.length = len;
+                        for &(term_index, tf) in &old.term_frequencies {
+                            if tf > 0 {
+                                let Some(slot) = next_stats.frequencies.get_mut(term_index) else {
+                                    self.invalidate_with(RefillReason::InvalidSeed);
+                                    return ExactTextStep::NeedsRefill(RefillReason::InvalidSeed);
+                                };
+                                let Some(next_df) = slot.checked_sub(1) else {
+                                    self.invalidate_with(RefillReason::Poisoned);
+                                    return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                                };
+                                *slot = next_df;
+                            }
+                        }
+                    }
+                }
+                if let Some((new_analysis, _)) = after {
+                    let Some(docs) = next_stats.documents.checked_add(1) else {
+                        self.invalidate_with(RefillReason::Poisoned);
+                        return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                    };
+                    let Some(len) = next_stats.length.checked_add(i128::from(new_analysis.length)) else {
+                        self.invalidate_with(RefillReason::Poisoned);
+                        return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                    };
+                    next_stats.documents = docs;
+                    next_stats.length = len;
+                    for &(term_index, tf) in &new_analysis.term_frequencies {
                         if tf > 0 {
                             let Some(slot) = next_stats.frequencies.get_mut(term_index) else {
                                 self.invalidate_with(RefillReason::InvalidSeed);
                                 return ExactTextStep::NeedsRefill(RefillReason::InvalidSeed);
                             };
-                            *slot -= 1;
+                            let Some(next_df) = slot.checked_add(1) else {
+                                self.invalidate_with(RefillReason::Poisoned);
+                                return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
+                            };
+                            *slot = next_df;
                         }
                     }
                 }
             }
-            if let Some((new_analysis, _)) = after {
-                next_stats.documents += 1;
-                next_stats.length += i128::from(new_analysis.length);
-                for &(term_index, tf) in &new_analysis.term_frequencies {
-                    if tf > 0 {
-                        let Some(slot) = next_stats.frequencies.get_mut(term_index) else {
-                            self.invalidate_with(RefillReason::InvalidSeed);
-                            return ExactTextStep::NeedsRefill(RefillReason::InvalidSeed);
-                        };
-                        *slot += 1;
-                    }
-                }
+
+            if !stats_valid(&next_stats, self.terms.len()) {
+                self.invalidate_with(RefillReason::Poisoned);
+                return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
             }
-        }
 
-        if !stats_valid(&next_stats, self.terms.len()) {
-            self.invalidate_with(RefillReason::Poisoned);
-            return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-        }
-
-        let stats_changed = next_stats != self.statistics;
-        if stats_changed && (!self.operator.is_complete() || self.mode == TextCorpusMode::PublishedEpoch) {
-            self.invalidate_with(RefillReason::CorpusStatsDrifted);
-            return ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
-        }
+            let stats_changed = next_stats != self.statistics;
+            if stats_changed && !self.operator.is_complete() {
+                self.invalidate_with(RefillReason::CorpusStatsDrifted);
+                return ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
+            }
+            (next_stats, stats_changed)
+        };
 
         let scorer = Scorer::for_postings(&next_stats, self.terms.iter().map(|spec| spec.scoring));
         let has_documents = next_stats.documents > 0;
@@ -487,13 +569,35 @@ fn score_candidate(
     F64(score)
 }
 
+pub(crate) fn score_text_candidate(
+    statistics: &TextStatistics,
+    terms: &[TextTermSpec],
+    candidate: &TextCandidate,
+) -> F64 {
+    let scorer = Scorer::for_postings(statistics, terms.iter().map(|spec| spec.scoring));
+    score_candidate(&scorer, terms, statistics.documents > 0, candidate)
+}
+
+pub(crate) fn text_candidate_overhead_bytes(candidate: &TextCandidate) -> Option<u64> {
+    let freq_bytes = candidate
+        .frequencies
+        .len()
+        .checked_mul(std::mem::size_of::<(usize, u32)>())?
+        .checked_add(24)?;
+    u64::try_from(freq_bytes).ok()
+}
+
+pub(crate) fn stored_text_entry_extra_size<R>() -> usize {
+    std::mem::size_of::<StoredTextEntry<R>>().saturating_sub(std::mem::size_of::<R>())
+}
+
 fn stored_entry_bytes<R>(
     measure_bytes: &impl Fn(&RankedRowKey, &F64, &R) -> u64,
     key: &RankedRowKey,
     score: &F64,
     entry: &StoredTextEntry<R>,
 ) -> u64 {
-    let candidate_bytes = (entry.candidate.frequencies.len() * std::mem::size_of::<(usize, u32)>() + 24) as u64;
+    let candidate_bytes = text_candidate_overhead_bytes(&entry.candidate).unwrap_or(u64::MAX);
     candidate_bytes.saturating_add(measure_bytes(key, score, &entry.row))
 }
 
@@ -806,6 +910,99 @@ mod tests {
                 flat_bytes,
             ),
             ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted),
+        );
+    }
+
+    #[test]
+    fn published_epoch_delete_with_non_scoring_term_reports_corpus_drift_and_filter_only_steps() {
+        // Negated term "spam" is non-scoring; `TextRead::complete_statistics` records df=0 for it.
+        let query = Query::analyzed(Analyzer::Simple, "report -spam").unwrap();
+        let terms = TextTermSpec::from_query(&query).unwrap();
+        let filter = |row: &Row| matches!(row.columns.get("tag"), Some(Value::Utf8(t)) if t == "pub");
+
+        let d1 = doc_row("a", "p1", "report", "pub");
+        let d2 = doc_row("b", "p1", "report spam", "pub");
+        let a1 = analyze_text_row(&query, &terms, "body", &d1, filter);
+        let a2 = analyze_text_row(&query, &terms, "body", &d2, filter);
+        // Simulate `TextRead::complete_statistics`: non-scoring term frequency is 0.
+        let stats = TextStatistics {
+            documents: 2,
+            length: 3,
+            frequencies: terms.iter().map(|t| if t.scoring { 2 } else { 0 }).collect(),
+        };
+
+        let mut watch = MaintainedExactTextTopK::seed(
+            version(),
+            TextCorpusMode::PublishedEpoch,
+            terms.clone(),
+            stats.clone(),
+            2,
+            2,
+            1 << 20,
+            vec![(key("a", "p1"), a1.clone().into_candidate(&terms), "a".to_owned())],
+            true,
+            None,
+            flat_bytes,
+        )
+        .unwrap();
+
+        // Filter-only edit leaving text unchanged steps incrementally even in PublishedEpoch mode.
+        let d1_hidden = doc_row("a", "p1", "report", "draft");
+        let a1_hidden = analyze_text_row(&query, &terms, "body", &d1_hidden, filter);
+        match watch.apply_batch(
+            [ExactTextChange::Upsert {
+                id: b"a".to_vec(),
+                place: b"p1".to_vec(),
+                before: PriorRowState::Known(a1.clone()),
+                after: a1_hidden,
+                row: "a".to_owned(),
+            }],
+            flat_bytes,
+        ) {
+            ExactTextStep::Changed { top, .. } => assert!(top.is_empty()),
+            other => panic!("expected incremental filter-only step, got {other:?}"),
+        }
+
+        // Deleting a document with a non-scoring term must return CorpusStatsDrifted, not Poisoned.
+        assert_eq!(
+            watch.apply_batch(
+                [ExactTextChange::Delete {
+                    id: b"b".to_vec(),
+                    place: b"p1".to_vec(),
+                    before: PriorRowState::Known(a2),
+                }],
+                flat_bytes,
+            ),
+            ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted),
+        );
+
+        // Updating a resident key with `PriorRowState::Absent` must refuse with MissingPriorImage.
+        let mut exact_watch = MaintainedExactTextTopK::seed(
+            version(),
+            TextCorpusMode::Exact,
+            terms.clone(),
+            stats,
+            2,
+            2,
+            1 << 20,
+            vec![(key("a", "p1"), a1.clone().into_candidate(&terms), "a".to_owned())],
+            true,
+            None,
+            flat_bytes,
+        )
+        .unwrap();
+        assert_eq!(
+            exact_watch.apply_batch(
+                [ExactTextChange::Upsert {
+                    id: b"a".to_vec(),
+                    place: b"p1".to_vec(),
+                    before: PriorRowState::Absent,
+                    after: a1,
+                    row: "a".to_owned(),
+                }],
+                flat_bytes,
+            ),
+            ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage),
         );
     }
 }

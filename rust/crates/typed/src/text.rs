@@ -58,6 +58,9 @@ impl<'r> ScoredText<'r> {
     /// The candidates in enumeration order, which carries no rank order.
     pub fn candidates(&self) -> &[Hit<'r>] { &self.hits }
 
+    /// The corpus statistics that scored these candidates.
+    pub fn statistics(&self) -> &TextStatistics { &self.statistics }
+
     /// Every candidate in rank order.
     pub fn into_ordered(self) -> Vec<Hit<'r>> {
         let mut hits = self.hits;
@@ -139,6 +142,9 @@ pub struct RankedText<'r> {
 impl<'r> RankedText<'r> {
     /// The number of hits ranked before the continuation, where a page starts.
     pub fn resumed(&self) -> usize { self.resumed }
+
+    /// The corpus statistics that scored these candidates.
+    pub fn statistics(&self) -> &TextStatistics { &self.statistics }
 
     /// The hits at rank positions `from..from + count`, clamped to the candidates.
     /// Every position before the returned end is in rank order afterwards.
@@ -334,6 +340,11 @@ impl<'a> TextRead<'a> {
 
     pub fn matches_row(&self, row: &Row, column: &str) -> bool {
         matches!(row.columns.get(column), Some(Value::Utf8(text)) if self.query.matches_text(text))
+    }
+
+    /// True iff the text query includes any wildcard or fuzzy pattern term.
+    pub fn has_patterns(&self) -> bool {
+        self.query.has_patterns()
     }
 
     pub fn with_filter(mut self, fields: &'a [String], filter: Option<&'a Filter>) -> Self {

@@ -83,6 +83,11 @@ impl RefillReason {
             Self::Poisoned => "poisoned",
         }
     }
+
+    /// Whether a caller may attempt native refill/rebaseline after this reason.
+    pub const fn is_refillable(self) -> bool {
+        !matches!(self, Self::InvalidSeed | Self::Poisoned)
+    }
 }
 
 /// Canonical `(id, place)` tie-breaker key matching RTDB `RankOrder::{Ascending, Descending, Spatial}`.
@@ -349,6 +354,9 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     where
         F: Fn(&K, &S, &R) -> u64,
     {
+        if limit == 0 {
+            return Err(RefillReason::InvalidSeed);
+        }
         let capacity = limit.checked_add(lookahead).ok_or(RefillReason::MemoryBound)?;
         if capacity > MAX_MAINTAINED_TOP_K {
             return Err(RefillReason::MemoryBound);
@@ -466,6 +474,12 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     /// Iterate every resident entry in deterministic rank order (`entries[..]` including lookahead).
     pub fn resident_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
         self.entries.iter().map(|(rk, row)| (&rk.key, &rk.score, row))
+    }
+
+    /// Borrow the current certified top-`limit` entries in rank order without cloning. Empty if poisoned.
+    pub fn top_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
+        let take = if self.poisoned.is_some() { 0 } else { self.limit };
+        self.entries.iter().take(take).map(|(rk, row)| (&rk.key, &rk.score, row))
     }
 
     pub fn cutoff(&self) -> Option<(&S, &K)> {
@@ -797,7 +811,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     }
 }
 
-fn checked_entry_bytes<S, K, R>(
+pub(crate) fn checked_entry_bytes<S, K, R>(
     measure: &impl Fn(&K, &S, &R) -> u64,
     key: &K,
     score: &S,
@@ -1201,5 +1215,38 @@ mod tests {
             |_: &String, _: &F64, _: &String| u64::MAX,
         );
         assert!(matches!(overflow_err, Err(RefillReason::MemoryBound)));
+    }
+
+    #[test]
+    fn seed_rejects_zero_limit_and_snapshot_bytes_checked_detects_overflow() {
+        assert!(matches!(
+            MaintainedTopK::<F64, String, String>::seed(
+                TopKOrder::Ascending,
+                0,
+                1,
+                1 << 20,
+                Vec::new(),
+                true,
+                None,
+                flat_bytes,
+            ),
+            Err(RefillReason::InvalidSeed),
+        ));
+
+        let top = MaintainedTopK::seed(
+            TopKOrder::Ascending,
+            2,
+            1,
+            1 << 20,
+            vec![item("a", 1.0, "x"), item("b", 2.0, "y")],
+            true,
+            None,
+            flat_bytes,
+        )
+        .unwrap();
+        assert_eq!(
+            top.snapshot_bytes_checked(|_, _, _| u64::MAX),
+            Err(RefillReason::MemoryBound),
+        );
     }
 }

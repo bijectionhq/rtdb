@@ -475,7 +475,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 return Err(invalid("a fused continuation names a component table"));
             }
             Answer::Fused {
-                page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())? },
+                page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())?, meta: None },
                 served, truncated: fused.components.iter().map(|component| component.truncated).collect(), footprints,
             }
         }
@@ -632,6 +632,7 @@ fn ranked_page(
             .collect::<Result<_, Status>>()?,
         resume: resume.map(typed_wire::ranked_cursor).transpose()?,
         footprint: ranked_footprint(footprint)?,
+        meta: None,
     })
 }
 
@@ -817,6 +818,7 @@ mod tests {
                         count_contributor_digest: None,
                         aggregate_contributor_digest: None,
                     },
+                    meta: None,
                 },
                 served: VectorServed {
                     mode: Nearness::Exact,
