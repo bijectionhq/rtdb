@@ -322,6 +322,8 @@ rule LedgerEntryCreateOnly {
 rule MemberResolvesFamilyEraseInOrder {
     -- A member uses apply_resolution at its ordered head (R56 K12).
     -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
+    -- Replay derives the resolution ticket from the original issuer and position and compares the fingerprint of their canonical ordered unit set in the resolution namespace.
+    -- The custody dependency travels in the record and does not change that retry identity.
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
     -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
     -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.

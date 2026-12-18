@@ -2,10 +2,9 @@
 //! (`spec/erasure.allium` `MemberResolvesFamilyEraseInOrder`): its writer's own decision, which erases exactly the
 //! versions of the member's own history carrying one of the erase's units and owes the member's own ledger entry.
 
-use prost::Message as _;
 use rtdb_value::coord::Version;
 
-use crate::{family::proto, request::{FamilyResolution, resolution_namespace}};
+use crate::request::{FamilyResolution, resolution_namespace};
 
 use super::*;
 
@@ -18,15 +17,18 @@ const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
 /// write carries.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
-    let payload = request.payload()?.strip_prefix(ADMISSION_DOMAIN).ok_or_else(invalid_record)?;
-    let admitted = proto::ResolutionAdmission::decode(payload).map_err(|_| invalid_record())?;
-    let resolved: Vec<_> = tx.effects.iter().filter_map(|effect| match effect {
-        Effect::FamilyErase { issuer, position, units } => Some((issuer.to_vec(), *position, units.iter().map(|unit| unit.to_vec()).collect::<Vec<_>>())),
-        _ => None,
-    }).collect();
-    let named = (admitted.issuer.unwrap_or_default(), admitted.position.unwrap_or_default(), admitted.units);
-    if resolved != [named]
-        || tx.receipt_namespace != Some(resolution_namespace())
+    let mut resolved = tx.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. }));
+    let Some(Effect::FamilyErase { issuer, position, units }) = resolved.next() else { return Err(invalid_record()); };
+    if resolved.next().is_some() || !units.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(invalid_record());
+    }
+    let resolution = FamilyResolution { erase: rtdb_fold_core::erasure::FamilyErase {
+        issuer: *issuer, position: *position, units: units.iter().copied().collect(),
+    } };
+    let (key, fingerprint) = resolution.retry();
+    if request != &canonical_resolution(&resolution, request.custody_edep()?)
+        || tx.receipt_namespace != key.namespace || tx.receipt.key != key.key || tx.fingerprint != fingerprint
+        || !matches!(tx.receipt.outcome, Outcome::Then)
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
         || tx.metadata.has_non_staging_edits() || tx.metadata.generation_floors().is_some()
@@ -35,6 +37,11 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         return Err(invalid_record());
     }
     Ok(())
+}
+
+fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) -> CanonicalRequest {
+    let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
+    CanonicalRequest(bind_custody_edep(payload, dependency))
 }
 
 pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration,
@@ -66,8 +73,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         reservation_guard: None, extension: None, admission: None,
         cancelled_deadlines: Vec::new(),
     };
-    let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
-    let request = CanonicalRequest(bind_custody_edep(payload, dependency));
+    let request = canonical_resolution(resolution, dependency);
     let tx = ResolvedTransact {
         receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint,
@@ -108,6 +114,36 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyRes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::family::proto;
+    use prost::Message as _;
+
+    #[test]
+    fn replay_binds_the_resolution_ticket_and_unit_digest() -> Result<()> {
+        let resolution = FamilyResolution { erase: rtdb_fold_core::erasure::FamilyErase {
+            issuer: [1; 16], position: 5, units: [[3; 32]].into(),
+        } };
+        let (key, fingerprint) = resolution.retry();
+        let mut tx = ResolvedTransact {
+            receipt: Receipt {
+                key: key.key, basis: Basis::new([2; 16], 7), system_time: Timestamp(30),
+                outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
+                reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+            },
+            fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
+            effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]] }],
+            metadata: Metadata::default(), receipt_units: Default::default(), dated_units: Vec::new(),
+            admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
+            receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(),
+            kept_owner: None, appended: None,
+        };
+        validate_admission(&tx)?;
+        tx.fingerprint[0] ^= 1;
+        assert!(validate_admission(&tx).is_err());
+        tx.fingerprint = fingerprint;
+        tx.receipt.key = RetryIdentity::perpetual([9; 16])?;
+        assert!(validate_admission(&tx).is_err());
+        Ok(())
+    }
 
     #[test]
     fn internal_resolution_requests_keep_their_payload_with_or_without_a_dependency() -> Result<()> {
