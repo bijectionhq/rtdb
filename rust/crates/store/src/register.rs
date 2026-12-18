@@ -858,7 +858,7 @@ fn read_error(error: Error) -> Anomaly {
 
 fn write_error(error: Error) -> Anomaly {
     match error {
-        Error::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => error.into(),
+        Error::Io { ref source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => error.into(),
         Error::Remote { .. } | Error::Io { .. } => {
             Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, error.to_string())
         }
