@@ -1175,7 +1175,23 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                         let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
                         assert_eq!(&keys, expected);
                     }
-                    Expected::ChangeImages(images) => assert_eq!(&rows, images),
+                    Expected::ChangeImages(images) => {
+                        // A full-image consumer may discard transition evidence, even
+                        // when the same clear point edit supplies it on a native feed.
+                        assert_eq!(rows.len(), images.len(), "{}", vector.name);
+                        for (row, image) in rows.iter().zip(images) {
+                            assert_eq!((&row.place, &row.id, &row.before, &row.action),
+                                (&image.place, &image.id, &image.before, &image.action), "{}", vector.name);
+                            if let Some(matched) = row.matched {
+                                assert!(matched <= 1 && matched as usize == row.before.len());
+                                assert!(matches!(row.action, ChangeAction::Put(_))
+                                    || (row.action == ChangeAction::Delete && matched == 1));
+                            }
+                            if vector.features.contains(&"typed.change-transition") {
+                                assert_eq!(row.matched, image.matched, "{}", vector.name);
+                            }
+                        }
+                    }
                     _ => panic!("expected change keys or images"),
                 }
             }
