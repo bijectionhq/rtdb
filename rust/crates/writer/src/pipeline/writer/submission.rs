@@ -1343,11 +1343,19 @@ impl JoinedRetries {
                 use rtdb_tx::transact::RetryVerdict;
                 let view = database.write_view();
                 let scope = retry.origin.transaction().authority();
-                let answer = match receipt.replay_for(&work.request, &retry.request) {
-                    Ok(RetryVerdict::Replay(replayed)) => view.project_receipt(replayed, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt),
-                    Ok(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, scope, &retry.request).await),
-                    Err(error) => Err(error),
-                };
+                // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
+                // decides even when a later member of the acknowledged group redacted the body.
+                let answer = async {
+                    let replayed = match view.retry_receipt(&retry.request, scope, None).await? {
+                        Some(RetryVerdict::Replay(found)) => found,
+                        Some(RetryVerdict::KeyConflict(found)) =>
+                            return Err(view.retry_conflict(found, scope, &retry.request).await),
+                        None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
+                            "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
+                    };
+                    let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
+                    view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+                }.await;
                 retry.origin.reply(database, answer).await;
             }
         }

@@ -460,7 +460,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "a staging release uses the same expiry comparison as a Publish receipt": "(?s)pub fn require_retained_staging_release\\(.*?require_retained_publication_time\\(release\\.decided_at, retention, witnessed\\).*?if super::adapter_resolve::receipt_expired\\(time, retention, witnessed\\) \\{\\s*let kind = rtdb_value::error::Kind::NotFound\\(rtdb_value::error::NotFoundKind::KeyExpired\\);"
+        "a staging release uses the same expiry comparison as a Publish receipt": "(?s)pub fn require_retained_staging_release\\(.*?if super::adapter_resolve::receipt_expired\\(release\\.decided_at, retention, witnessed\\) \\{ return Err\\(expired_publication\\(\\)\\); \\}.*?fn expired_publication\\(\\) -> Anomaly \\{\\s*let kind = rtdb_value::error::Kind::NotFound\\(rtdb_value::error::NotFoundKind::KeyExpired\\);"
       }
     },
     {

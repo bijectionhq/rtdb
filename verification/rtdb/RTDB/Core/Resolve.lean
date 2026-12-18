@@ -1425,4 +1425,29 @@ theorem key_only_after_lapse (s : State A) (tx : Tx A) (d : Nat)
     observe (step s (.tx tx)) (.status tx.request.slot) d true true = .original tx.pos tx.decision := by
   simp [observe, Query.slot, step, fresh, fresh.1, late, compareBody]
 
+theorem wrong_anchor_or_namespace (s : State A) (tx : Tx A) (retry : Request) (d : Nat)
+    (other : retry.slot.anchor ≠ tx.request.slot.anchor ∨
+      retry.slot.namespace ≠ tx.request.slot.namespace)
+    (vacant : admissible s retry.slot) :
+    observe (step s (.tx tx)) (.retry retry) d true true = .miss := by
+  have ne : retry.slot ≠ tx.request.slot := by
+    intro same
+    simp [same] at other
+  have empty : s.rows retry.slot = none := by
+    have h := vacant.2
+    cases row : s.rows retry.slot <;> simp [row] at h ⊢
+  by_cases h : admissible s tx.request.slot <;>
+    simp [observe, Query.slot, step, h, ne, vacant.1, empty]
+
+theorem miss_outside_window (s : State A) (r : Request) (d window : Nat) (sample h : Time)
+    (vacant : admissible s r.slot) (bounded : r.slot.horizon = some h) (late : h ≤ sample) :
+    observe s (.retry r) d true true = .miss ∧ ¬ freshAt s r.slot sample window := by
+  constructor
+  · have empty := vacant.2
+    cases row : s.rows r.slot <;> simp [row, observe, Query.slot, vacant.1] at empty ⊢
+  · intro fresh
+    have span := fresh.2
+    rw [bounded] at span
+    exact (not_lt_of_ge (le_trans late (le_max_left _ _))) span.1
+
 end RTDB.Core.Resolve.Retained

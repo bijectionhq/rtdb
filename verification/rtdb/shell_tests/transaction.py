@@ -2412,6 +2412,8 @@ class TransactionShellTests(ShellCase):
             ("Abandon records its retry evidence in the same root edit that releases the parts",
              "edit.next = edit.next.with_releases(ledger);",
              "edit.next = edit.next.with_releases(None);"),
+            ("a staging release uses the same expiry comparison as a Publish receipt",
+             "super::adapter_resolve::receipt_expired(release.decided_at, retention, witnessed)", "false"),
             ("release replay skips positions undone by restore and applies the shared receipt expiry",
              "if head.undone_restore(position).is_some() {", "if false {"),
             ("release replay skips positions undone by restore and applies the shared receipt expiry",

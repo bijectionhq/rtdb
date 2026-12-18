@@ -31,7 +31,15 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "retained and joined retries compare their own canonical fingerprints": "if !stored\\.compare\\(request\\.retry_fingerprint\\(\\&request\\.canonical_request\\(\\)\\?\\)\\)\\? \\{\\s+return Ok\\(Some\\(RetryVerdict::KeyConflict\\(stored\\.receipt\\)\\)\\);[\\s\\S]*?pub fn replay_for\\(\\&self, original: \\&GuardedWrite, retry: \\&GuardedWrite\\) \\-> Result<RetryVerdict> \\{\\s+let requested = retry\\.retry_fingerprint\\(\\&retry\\.canonical_request\\(\\)\\?\\);\\s+let decided = original\\.retry_fingerprint\\(\\&original\\.canonical_request\\(\\)\\?\\);\\s+if requested != decided \\{ return Ok\\(RetryVerdict::KeyConflict\\(self\\.clone\\(\\)\\)\\); \\}"
+        "retained and joined retries compare their own canonical fingerprints": "if !stored\\.compare\\(request\\.retry_fingerprint\\(\\&request\\.canonical_request\\(\\)\\?\\)\\)\\? \\{\\s+return Ok\\(Some\\(RetryVerdict::KeyConflict\\(stored\\.receipt\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
+      ],
+      "require": {
+        "joined retries consult the durable receipt at their own anchor": "match view\\.retry_receipt\\(&retry\\.request, scope, None\\)\\.await\\? \\{\\s*Some\\(RetryVerdict::Replay\\(found\\)\\) => found,[\\s\\S]*?None => return Err\\(Anomaly::from_code\\(rtdb_tx::errors::UNKNOWN_TRANSACTION,"
       }
     },
     {

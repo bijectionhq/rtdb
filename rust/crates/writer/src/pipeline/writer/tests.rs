@@ -1405,11 +1405,14 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
+    let mut elsewhere = put(1, 1, "original");
+    elsewhere.anchor = rtdb_value::id::Place::At([7; 4]);
+    let (other, other_answer) = work(elsewhere);
     let (changed, mut changed_answer) = work(put(1, 2, "changed"));
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
 
-    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed], &mut submission::SideRefresh::default()).await;
+    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed, other], &mut submission::SideRefresh::default()).await;
     assert_eq!(staged.len(), 1);
     assert!(matches!(original_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     assert!(matches!(retry_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
@@ -1425,6 +1428,9 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let original = original_answer.await.unwrap().unwrap();
     let retry = retry_answer.await.unwrap().unwrap();
     assert_eq!(retry, Receipt { replayed: true, ..original });
+    let missing = other_answer.await.unwrap().unwrap_err();
+    assert_eq!(missing.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert!(missing.prior_use_unknown());
     assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
 }
 

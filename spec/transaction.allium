@@ -556,6 +556,8 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
 -- A principal and the tagged ticket derive separate Submit and Publish keys.
 -- Native scoping uses the original namespace, and all three look up the original anchor.
 -- A session retry binds its explicit logical digest to any client admission commitment.
+-- Joining an in-flight write grants no replay by itself.
+-- After publication the waiter reads its own anchored slot at the durable head, including any subsequent redaction in the same group.
 -- A retained row must agree with the outer ticket and namespace before it can answer.
 -- Neither unfinished reads nor missing publication intent supply absence.
 -- A fresh decision needs a complete miss at its serialized predecessor and a bounded ticket inside the admission window at the greater of the new sample and effective floor.

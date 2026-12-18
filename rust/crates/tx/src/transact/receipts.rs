@@ -556,12 +556,4 @@ impl Receipt {
         !matches!(self.outcome, Outcome::Refused { .. })
             && matches!(self.adapter, None | Some(rtdb_typed::submit::Evidence::Applied { .. }))
     }
-
-    /// Answers a retry joined to a write whose receipt has reached the durable head.
-    pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<RetryVerdict> {
-        let requested = retry.retry_fingerprint(&retry.canonical_request()?);
-        let decided = original.retry_fingerprint(&original.canonical_request()?);
-        if requested != decided { return Ok(RetryVerdict::KeyConflict(self.clone())); }
-        Ok(RetryVerdict::Replay(replay(self)))
-    }
 }

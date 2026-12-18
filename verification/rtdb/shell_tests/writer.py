@@ -208,8 +208,8 @@ class WriterShellTests(ShellCase):
             ("retained and joined retries compare their own canonical fingerprints",
              "if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {",
              "if false {"),
-            ("retained and joined retries compare their own canonical fingerprints",
-             "let requested = retry.retry_fingerprint(&retry.canonical_request()?);", "let requested = original.retry_fingerprint(&original.canonical_request()?);"),
+            ("joined retries consult the durable receipt at their own anchor",
+             "match view.retry_receipt(&retry.request, scope, None).await?", "match view.retry_receipt(&work.request, scope, None).await?"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
