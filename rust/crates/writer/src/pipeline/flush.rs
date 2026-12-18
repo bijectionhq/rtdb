@@ -256,7 +256,7 @@ pub(super) enum CutWork {
 pub(super) struct ResidualSweep {
     auth: rtdb_log::PreBarrierAuthorization,
     checkpoint: logkeeper_contract::Checkpoint,
-    epoch: WriterEpoch,
+    epoch: rtdb_value::coord::WriterEpoch,
     register: Option<rtdb_reclaim_ledger::collection::RootRegister>,
 }
 
