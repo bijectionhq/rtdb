@@ -15,6 +15,11 @@ struct InFlight {
     sent: Sent,
     sent_at: Tick,
     through: Lsn,
+    bytes: u64,
+}
+
+fn flight_bytes(flight: &VecDeque<InFlight>) -> u64 {
+    flight.iter().map(|batch| batch.bytes).fold(0u64, u64::saturating_add)
 }
 
 /// One group encoding and validating off the writer actor while earlier batches are in flight.
@@ -472,7 +477,7 @@ async fn drive(
     loop {
         while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds))
             && database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-                .is_none_or(|capacity| flight.len() < capacity.effective_depth())
+                .is_none_or(|capacity| capacity.can_dispatch(flight.len(), flight_bytes(&flight)))
         {
             if stage.is_idle() {
                 let Some(front) = staged.front() else { break };
@@ -488,17 +493,6 @@ async fn drive(
                 Some(unclaimed) => unclaimed,
                 None => {
                     if staged.is_empty() { break; }
-                    // Without an adaptive append capacity, an in-flight batch holds partial groups in
-                    // `staged` until they reach the group budget or the in-flight batch lands, so the
-                    // sync's arrivals coalesce into one fsync. With an adaptive capacity, the depth
-                    // gate above already holds while in-flight groups fill the effective depth; a
-                    // free slot within it takes the next group at once (double buffering).
-                    let adaptive = database.db_log.seat().and_then(|seat| seat.log.append_capacity()).is_some();
-                    if !adaptive && !flight.is_empty() && staged.len() < capacity
-                        && !GroupBudget::open(database, &staged).full()
-                    {
-                        break;
-                    }
                     let Some(resolved) = ResolvedGroup::drain_bounded(
                         &mut staged, capacity, MAX_GROUP_BYTES, Staged::estimated_bytes,
                     ) else { break };
@@ -533,11 +527,13 @@ async fn drive(
                 break;
             }
             let through = Lsn(batch.cut.through);
+            let encoded_group_bytes: u64 = batch.records.iter()
+                .map(|(_, record)| record.bytes.len() as u64)
+                .fold(0u64, u64::saturating_add);
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
-                let encoded_group_bytes: usize = batch.records.iter().map(|(_, record)| record.bytes.len()).sum();
                 let effective_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
                     .map_or(0, |capacity| capacity.effective_depth());
-                tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes = encoded_group_bytes as u64,
+                tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes,
                     effective_depth = effective_depth as u64, pending_groups = flight.len() as u64);
             }
             let submitting = clock.now();
@@ -556,7 +552,7 @@ async fn drive(
                             through = through.0, group_size, submit_us = (sent_at - submitting).as_micros() as u64,
                             decided_to_submit_us = oldest.map(|at| submitting.saturating_duration_since(at).as_micros() as u64));
                     }
-                    flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through });
+                    flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through, bytes: encoded_group_bytes.max(1) });
                     FrontierEvent::Submitted.report(database, submitted(&flight));
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
@@ -2838,6 +2834,217 @@ mod tests {
             prev = pos;
         }
         assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+    }
+
+    #[tokio::test]
+    async fn burst_coalesces_arrivals_while_in_flight_bytes_fill_byte_budget() {
+        use std::num::NonZeroUsize;
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::time::Duration;
+        use futures::future::BoxFuture;
+        use logkeeper_contract::{
+            BatchSeal, Checkpoint, Lsn, Next, Pending, ReadResult, Record, ResealFailed, SealEnvelope,
+            Sealed, SegmentRef, Stamps, TenureSigner, WriteResult, Writer,
+        };
+        use rtdb_fold_persisted::durable_roots::ColdImage;
+        use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
+
+        struct StepClock {
+            origin: Tick,
+            offset_ms: AtomicU64,
+        }
+        impl StepClock {
+            fn advance_ms(&self, ms: u64) { self.offset_ms.fetch_add(ms, Ordering::AcqRel); }
+        }
+        impl rtdb_effects::Monotonic for StepClock {
+            fn now(&self) -> Tick {
+                self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
+            }
+            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> {
+                Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+            }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+        }
+
+        struct Gate {
+            armed: AtomicBool,
+            group_sizes: Mutex<Vec<usize>>,
+            releases: Mutex<VecDeque<oneshot::Sender<()>>>,
+            sent: watch::Sender<usize>,
+        }
+        impl Gate {
+            fn release_oldest(&self) {
+                self.releases.lock().unwrap().pop_front().expect("a pending group to release").send(()).unwrap();
+            }
+        }
+
+        struct GatedWriter {
+            inner: Box<dyn Writer>,
+            gate: Arc<Gate>,
+        }
+        impl Writer for GatedWriter {
+            fn segment(&self) -> &SegmentRef { self.inner.segment() }
+            fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
+            fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
+            fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+                let len = records.len();
+                let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
+                if !self.gate.armed.load(Ordering::Acquire) {
+                    return Ok(pending);
+                }
+                let (release_tx, release_rx) = oneshot::channel();
+                let count = {
+                    let mut sizes = self.gate.group_sizes.lock().unwrap();
+                    sizes.push(len);
+                    self.gate.releases.lock().unwrap().push_back(release_tx);
+                    sizes.len()
+                };
+                self.gate.sent.send_replace(count);
+                Ok(pending.map_outcome(|outcome| Box::pin(async move {
+                    let _ = release_rx.await;
+                    outcome.await
+                })))
+            }
+            fn checkpoint(&self, through: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+                self.inner.checkpoint(through, root, last_masking)
+            }
+            fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
+            fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
+            fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
+            fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+            fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
+            fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
+                self.inner.reseal(checkpoint)
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let step_clock = Arc::new(StepClock {
+            origin: cell.storage.settings().monotonic.now(),
+            offset_ms: AtomicU64::new(0),
+        });
+        let capacity = Arc::new(AppendCapacity::new(
+            NonZeroUsize::new(16).unwrap(),
+            Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>,
+        ));
+        let log = PoolLog::over(
+            Arc::new(cell.logs.handle(1)),
+            cell.logs.segment_keys(),
+            cell.logs.verifier(),
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+        ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
+        let current = log.head().await.unwrap();
+        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let Sealed::Hot { head, writer } = log.heads.seal(
+            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot seal") };
+        let (sent_tx, mut sent_rx) = watch::channel(0usize);
+        let gate = Arc::new(Gate {
+            armed: AtomicBool::new(false),
+            group_sizes: Mutex::new(Vec::new()),
+            releases: Mutex::new(VecDeque::new()),
+            sent: sent_tx,
+        });
+        let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
+        let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>;
+        database.flush_cut = crate::pipeline::flush::FlushCut::new(
+            &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
+        );
+        database.seat_lifecycle().open_writer(crate::recovery::Won {
+            log, writer: gated, version: head.version, root, tail: Vec::new(),
+        }).await.unwrap();
+        gate.armed.store(true, Ordering::Release);
+
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
+        let (input, mut receive) = mpsc::channel(32);
+        let (_control, mut controls) = mpsc::channel(1);
+        let status = Observations {
+            status: watch::channel(WriterStatus::of(&database)).0,
+            fresh: Arc::new(Mutex::new(None)),
+            snapshot: watch::channel(None).0,
+        };
+        let mut revocations = RevocationPoll::new(database.monotonic().now());
+        let mut barrier = None;
+
+        // High-entropy payload (~400 KiB) stays above MIN_INFLIGHT_BYTES (256 KiB) after WAL compression.
+        let mut rng: u64 = 0x9e37_79b9_7f4a_7c15;
+        let heavy_text: String = (0..400_000).map(|_| {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            char::from(b'!' + ((rng >> 32) % 90) as u8)
+        }).collect();
+
+        let (first, r1) = work(put(1, 1, "warm"), epoch, basis);
+        let (heavy, r2) = work(put(2, 2, &heavy_text), epoch, basis);
+        let (w3, r3) = work(put(3, 3, "coalesced"), epoch, basis);
+        let (w4, r4) = work(put(4, 4, "coalesced"), epoch, basis);
+        let (w5, r5) = work(put(5, 5, "coalesced"), epoch, basis);
+        let replies = vec![r1, r2, r3, r4, r5];
+        let mut tail = VecDeque::from([w3, w4, w5]);
+
+        let driver_gate = Arc::clone(&gate);
+        let driver_clock = Arc::clone(&step_clock);
+        let driver = async move {
+            let wait_drained = |input: &mpsc::Sender<Submission>| {
+                let input = input.clone();
+                async move {
+                    while input.capacity() < input.max_capacity() {
+                        tokio::task::yield_now().await;
+                    }
+                }
+            };
+            sent_rx.wait_for(|count| *count >= 1).await.unwrap();
+            driver_clock.advance_ms(10);
+            driver_gate.release_oldest();
+
+            // Send heavy write on empty seat once effective_depth = 2 and byte_budget = 256 KiB.
+            input.send(Submission::Write(heavy)).await.unwrap();
+            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
+            assert_eq!(capacity.effective_depth(), 2);
+            assert_eq!(capacity.in_flight_byte_budget(), Some(rtdb_log::append_capacity::MIN_INFLIGHT_BYTES));
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
+
+            // While the >256 KiB group fills the byte budget, W3..W5 must coalesce despite a free slot.
+            while let Some(item) = tail.pop_front() {
+                input.send(Submission::Write(item)).await.unwrap();
+                wait_drained(&input).await;
+            }
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
+
+            // Releasing the heavy group dispatches W3..W5 as one coalesced group.
+            driver_clock.advance_ms(10);
+            driver_gate.release_oldest();
+            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
+
+            driver_gate.release_oldest();
+            drop(input);
+        };
+
+        let mut pending = None;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            async {
+                tokio::join!(
+                    burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
+                        first, Turn::Foreground(None)),
+                    driver,
+                );
+            },
+        ).await.expect("byte-budget burst must complete without deadlock");
+
+        let mut prev = 0;
+        for reply in replies {
+            let pos = reply.await.unwrap().unwrap().0.basis.position();
+            assert!(pos > prev);
+            prev = pos;
+        }
+        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
     }
 
     #[test]

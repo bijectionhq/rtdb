@@ -137,12 +137,14 @@ The application folds the maximum of the per-group minimum signed times into Hea
 An unknown outcome goes to the caller for recovery and keyed retry.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
-Every Home seat the node holds in its own pool feeds that estimator and obeys the same effective in-flight depth.
-The pool node's effective depth applies independently to each seat's in-flight count and starts at one, with configured `pipelineDepth` (Logkeeper's default when unset) as its hard ceiling.
+Every Home seat the node holds in its own pool feeds that estimator and obeys the same effective in-flight slot depth and in-flight byte budget.
+The pool node's limits apply independently to each seat's in-flight occupancy and start at depth one, with configured `pipelineDepth` (Logkeeper's default when unset) as the hard slot ceiling.
+An empty seat always admits one group regardless of encoded byte size so a large group never starves.
 The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes a stale baseline after ten seconds without a new minimum by draining once to depth one before restoring depth.
-An acknowledged round that filled the seat's effective depth adds one slot only while its round time stays at most three halves of that baseline, so an idle seat cannot probe beyond one spare slot and serial queueing holds steady instead of expanding.
-A round at least twice the baseline or an Unknown outcome halves the depth, to a minimum of one, without raising the baseline to the queued sample.
-One change invalidates feedback from earlier sends for the controller, so a failed suffix cannot repeatedly reduce the depth.
+It also tracks the peak delivered byte rate over the same ten-second window and sizes the per-seat in-flight byte budget from the resulting bandwidth-delay product, floored at 256 KiB so small groups still double-buffer.
+An acknowledged round that filled the seat's slot or byte budget expands the saturated limit only while its round time stays at most three halves of that baseline, so an idle seat cannot probe beyond one spare slot and serial queueing holds steady instead of expanding.
+A round at least twice the baseline or an Unknown outcome halves both the depth (to a minimum of one) and the byte budget (to a minimum of 256 KiB), without raising the baseline to the queued sample.
+One change invalidates feedback from earlier sends for the controller, so a failed suffix cannot repeatedly reduce the limits.
 Already claimed rounds drain normally after a decrease.
 A batch that encounters the adaptive limit defers the remaining appends until a slot opens.
 The effective depth divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.

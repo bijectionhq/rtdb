@@ -732,8 +732,9 @@ impl Seat {
             AppendKind::Submits => NonZeroUsize::new(records.len()),
             AppendKind::Other => None,
         };
+        let bytes = records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add).max(1);
         let round = self.append_capacity.as_ref().map(|capacity| {
-            capacity.claim(&self.pipeline_occupancy)
+            capacity.claim(&self.pipeline_occupancy, bytes)
                 .map(|round| (Arc::clone(capacity), round))
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;

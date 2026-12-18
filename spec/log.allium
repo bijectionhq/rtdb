@@ -360,13 +360,16 @@ rule SeatWriterAppendsFrame {
 }
 
 rule AdaptiveAppendDepth {
-    -- A pool node starts at depth one and uses the same current depth for admission on each of its seats.
-    -- A send that would exceed the depth waits for previously claimed rounds to return, including after the depth falls.
-    -- A writer can sample the effective depth to size groups, but only a successful claim occupies a slot.
+    -- A pool node starts at depth one and uses the same current slot and in-flight byte budgets for admission on each of its seats.
+    -- An empty seat always admits one group regardless of byte size so large groups never starve.
+    -- An overlapping send is admitted only when the seat's claimed groups stay below effective_depth and its claimed encoded bytes stay below the current byte budget.
+    -- A send that would exceed either budget waits for previously claimed rounds to return, including after the budget falls.
+    -- A writer can sample the effective depth and byte budget to size and gate groups, but only a successful claim occupies a slot and its bytes.
     -- The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes it after ten seconds without a new minimum by probing once at depth one.
-    -- A successful positive-time round that filled the current depth opens one additional slot, up to pipeline_depth, while its round time stays at most three halves of that baseline.
-    -- At twice the baseline round time or on Unknown, halve the depth, rounding down to at least one, without raising the baseline to the queued sample.
-    -- Outcomes sent at a superseded depth cannot adjust the new depth.
+    -- It tracks the peak delivered byte rate over the same ten-second window and computes the bandwidth-delay product against that baseline, floored at 256 KiB.
+    -- A successful positive-time round that filled the slot or byte budget expands the saturating limit, up to pipeline_depth for slots and a five-quarters BDP target for bytes, while its round time stays at most three halves of that baseline.
+    -- At twice the baseline round time or on Unknown, halve both the depth (to at least one) and the byte budget (to at least 256 KiB) without raising the baseline to the queued sample.
+    -- Outcomes sent at a superseded budget cannot adjust the new budget.
     when: LogAppendDepthAdjusted(tier, effective_depth)
     requires: tier.open
     ensures:

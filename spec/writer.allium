@@ -563,7 +563,7 @@ rule GroupCommitQueuedWrites {
     -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
-    -- While in-flight groups already occupy the seat's current effective depth, the burst holds preparing and sending the next group while continuing to admit arrivals into the staged queue so they coalesce into one batch when a slot opens.
+    -- While in-flight groups already occupy the seat's current effective depth or its in-flight byte budget, the burst holds preparing and sending the next group while continuing to admit arrivals into the staged queue so they coalesce into one batch when capacity opens.
     -- Each claimed submit batch progresses independently of the ordering task under its existing seat and resident limits.
     -- The writer retains its prepared writes and admissions and observes completed batches oldest first.
     -- Dropping a pending batch cancels its child task without withdrawing the claim.
