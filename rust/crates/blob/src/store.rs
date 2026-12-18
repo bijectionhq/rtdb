@@ -86,18 +86,26 @@ pub trait BlobStore: Send + Sync {
 
     /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`. Sent once so
     /// a lost reply stays an unknown error (`Error::Remote`) rather than turning into a retried
-    /// `Occupied` or `NoSuchUpload`. [`crate::publish_staged`] settles `Occupied` and unknown
-    /// errors by comparing stored content, while propagating definite refusals (`PermissionDenied`,
-    /// `Closed`, `IoLaneFull`, etc.).
+    /// `Occupied` or `NoSuchUpload`. When a provider reports an ended session (`404`/`410`,
+    /// `NoSuchUpload`, `InvalidBlockList`), adapters settle by exact operation- and content-bound
+    /// read-back (`completed(token)`): returning `Created(tag)` iff THIS exact upload created the
+    /// object, `ConflictingObject` if rival bytes occupy the key, `Closed` if another upload
+    /// created the occupying object, or `Error::Remote` (unknown) if the key is absent.
+    /// [`crate::publish_staged`] settles `Occupied` by content and unknown errors strictly via
+    /// `completed(token)`, while propagating definite refusals (`PermissionDenied`, `Closed`,
+    /// `IoLaneFull`, etc.).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome>;
 
     /// Revokes a staged upload so no future [`Self::complete`] can publish it. Returns
     /// [`AbortOutcome::Revoked`] when this call cancelled an active upload, or
-    /// [`AbortOutcome::AlreadyEnded`] when the upload was already cancelled, expired, or consumed
-    /// by completion. Interrupted cancellations (`5xx` / timeout) return `Error::Remote`.
+    /// [`AbortOutcome::AlreadyEnded { completed }`] when the upload was already cancelled,
+    /// expired, or consumed by completion, with `completed` populated via exact operation- and
+    /// content-bound verification (`Self::completed`). Interrupted cancellations (`5xx` / timeout)
+    /// return `Error::Remote`.
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome>;
 
-    /// Checks whether the staged attempt identified by `token` completed, returning the stored metadata if so.
+    /// Checks whether the exact staged attempt identified by `token` (bound to its operation
+    /// identity, size, and content digest) published the current object, returning its metadata if so.
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>>;
 
     /// Allocates a handle for an admitted fork upload without sending payload.

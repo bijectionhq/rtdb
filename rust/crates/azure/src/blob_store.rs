@@ -25,7 +25,8 @@ use rtdb_blob::{
     ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
     Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
     RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
-    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    UploadOperationId, UploadToken, VersionEntry, VersionInventory,
+    VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256, strong_entity_tag,
@@ -57,12 +58,19 @@ const AZURE_BLOCK_BYTES: usize = 4 * 1024 * 1024;
 const AZURE_MAX_BLOCKS: usize = 50_000;
 /// Azure automatically garbage-collects uncommitted blocks after 7 days.
 const AZURE_UNCOMMITTED_BLOCK_EXPIRY: Duration = Duration::from_secs(7 * 86_400);
+const AZURE_UPLOAD_OP_HEADER: &str = "x-ms-meta-rtdb_upload_op";
 
 #[derive(Serialize, Deserialize)]
 struct AzureUploadTokenPayload {
+    operation_id: UploadOperationId,
     block_ids: Vec<String>,
     digest: [u8; 32],
     size: u64,
+}
+
+enum BlockListCompletion {
+    Outcome(CreateOutcome),
+    Ended(String),
 }
 
 /// Passive native Azure Blob byte store implementing [`BlobStore`], [`BlobRetirement`],
@@ -976,29 +984,7 @@ impl BlobStore for AzureBlobStore {
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let key = key.clone();
-        let store = self.clone();
-        self.io.run_async(ctx, async move {
-            let key = &key;
-            let physical = store.physical_key(key)?;
-            let url = store.blob_url(&physical)?;
-            let response = store.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
-            let status = response.status().as_u16();
-            if !response.status().is_success() {
-                let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
-                return Err(map_read_status(key, status, &headers, &text));
-            }
-            let size = response
-                .headers()
-                .get("content-length")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .ok_or_else(|| Error::invalid_object_size(key))?;
-            let tag = require_etag(key, response.headers())?;
-            let version = store.response_version(&physical, response.headers());
-            Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
-        }).await
+        self.head_with_operation(key, ctx).await.map(|(meta, _)| meta)
     }
 
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
@@ -1108,56 +1094,66 @@ impl BlobStore for AzureBlobStore {
                 }
             };
 
-            let opaque = serde_json::to_vec(&AzureUploadTokenPayload { block_ids, digest, size })
-                .map_err(|error| Error::Task(error.to_string()))?;
+            let opaque = serde_json::to_vec(&AzureUploadTokenPayload {
+                operation_id: UploadOperationId::from_uuid(run_id),
+                block_ids,
+                digest,
+                size,
+            })
+            .map_err(|error| Error::Task(error.to_string()))?;
             Ok(UploadToken::mint(store.namespace.clone(), key.clone(), opaque))
         }).await
     }
 
     /// Commits staged blocks create-only via `Put Block List` (`comp=blocklist`, `if-none-match: *`).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let token = token.clone();
+        let AzureUploadTokenPayload { operation_id, block_ids, digest, size } =
+            self.decode_token(token)?;
+        let key = token.key().clone();
         let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let payload = store.decode_token(token)?;
-            store.commit_blocks(token.key(), &payload.block_ids).await
-        }).await
+        let completion = self.io.run_async(&ReadContext::foreground(), async move {
+            store.commit_blocks(&key, &block_ids, operation_id).await
+        }).await?;
+        match completion {
+            BlockListCompletion::Outcome(outcome) => Ok(outcome),
+            BlockListCompletion::Ended(text) => {
+                self.settle_ended_upload(token.key(), operation_id, digest, size, &text).await
+            }
+        }
     }
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
-        let token = token.clone();
-        let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let payload = store.decode_token(token)?;
-            if payload.block_ids.is_empty() {
-                // Azure accepts `<BlockList/>` with no uncommitted blocks, so abort cannot revoke a
-                // zero-byte staged token while the blob is absent.
-                return Err(Error::Remote {
-                    key: token.key().to_string(),
-                    message: "Azure cannot revoke a zero-byte staged upload without uncommitted blocks".into(),
-                });
+        let payload = self.decode_token(token)?;
+        if payload.block_ids.is_empty() {
+            if let Some(meta) = self.completed(token).await? {
+                return Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) });
             }
-            let ids: HashSet<_> = payload.block_ids.iter().map(String::as_str).collect();
-            store.discard_uncommitted(token.key(), |id| ids.contains(id)).await
-        }).await
+            // Azure accepts `<BlockList/>` with no uncommitted blocks, so abort cannot revoke a
+            // zero-byte staged token while the blob is absent.
+            return Err(Error::Remote {
+                key: token.key().to_string(),
+                message: "Azure cannot revoke a zero-byte staged upload without uncommitted blocks".into(),
+            });
+        }
+        let key = token.key().clone();
+        let store = self.clone();
+        let block_ids = payload.block_ids;
+        let revoked = self.io.run_async(&ReadContext::foreground(), async move {
+            let ids: HashSet<_> = block_ids.iter().map(String::as_str).collect();
+            store.discard_uncommitted(&key, |id| ids.contains(id)).await
+        }).await?;
+        if revoked {
+            return Ok(AbortOutcome::Revoked);
+        }
+        let completed = self.completed(token).await?;
+        Ok(AbortOutcome::AlreadyEnded { completed })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         let payload = self.decode_token(token)?;
-        let ctx = ReadContext::foreground();
-        let meta = match self.head(token.key(), &ctx).await {
-            Ok(meta) => meta,
-            Err(Error::MissingObject(_)) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        if meta.size != payload.size {
-            return Ok(None);
-        }
-        let tagged = self.get_tagged(token.key(), &ctx).await?;
-        Ok(tagged.filter(|(bytes, tag)| *tag == meta.tag && sha256(bytes) == payload.digest).map(|_| meta))
+        self.verify_owned_upload(token.key(), payload.operation_id, payload.digest, payload.size).await
     }
+
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
         self.physical_key(key)?;
         let key = key.clone();
@@ -1171,20 +1167,26 @@ impl BlobStore for AzureBlobStore {
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<CreateOutcome> {
-        let token = token.clone();
+        let run_id = self.fork_block_run(token)?;
+        let key = token.key().clone();
+        let operation_id = UploadOperationId::from_uuid(token.id().0);
         let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let run_id = store.fork_block_run(token)?;
-            let key = token.key();
-            let physical = store.physical_key(key)?;
+        let (completion, digest, size) = self.io.run_async(&ReadContext::foreground(), async move {
+            let physical = store.physical_key(&key)?;
             let (block_ids, digest, size) = store
-                .put_blocks(key, &physical, run_id, payload)
+                .put_blocks(&key, &physical, run_id, payload)
                 .await
                 .map_err(|(error, _)| error)?;
-            expected.check(key, digest, size)?;
-            store.commit_blocks(key, &block_ids).await
-        }).await
+            expected.check(&key, digest, size)?;
+            let completion = store.commit_blocks(&key, &block_ids, operation_id).await?;
+            Ok((completion, digest, size))
+        }).await?;
+        match completion {
+            BlockListCompletion::Outcome(outcome) => Ok(outcome),
+            BlockListCompletion::Ended(text) => {
+                self.settle_ended_upload(token.key(), operation_id, digest, size, &text).await
+            }
+        }
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
@@ -1204,6 +1206,111 @@ impl BlobStore for AzureBlobStore {
 }
 
 impl AzureBlobStore {
+    async fn head_with_operation(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<(BlobMeta, Option<UploadOperationId>)> {
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let response = store.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let headers = response.headers().clone();
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_read_status(key, status, &headers, &text));
+            }
+            let size = response
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .ok_or_else(|| Error::invalid_object_size(key))?;
+            let tag = require_etag(key, response.headers())?;
+            let version = store.response_version(&physical, response.headers());
+            let operation_id = response
+                .headers()
+                .get(AZURE_UPLOAD_OP_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(UploadOperationId::parse_hex);
+            Ok((BlobMeta { key: key.clone(), size, tag, sha256: None, version }, operation_id))
+        }).await
+    }
+
+    async fn verify_owned_upload(
+        &self,
+        key: &ObjectKey,
+        operation_id: UploadOperationId,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+    ) -> Result<Option<BlobMeta>> {
+        let ctx = ReadContext::foreground();
+        let (meta, observed_op) = match self.head_with_operation(key, &ctx).await {
+            Ok(found) => found,
+            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if meta.size != expected_size || observed_op != Some(operation_id) {
+            return Ok(None);
+        }
+        let tagged = self.get_tagged(key, &ctx).await?;
+        Ok(tagged
+            .filter(|(bytes, tag)| {
+                *tag == meta.tag
+                    && bytes.len() as u64 == expected_size
+                    && sha256(bytes) == expected_digest
+            })
+            .map(|_| meta))
+    }
+
+    async fn settle_ended_upload(
+        &self,
+        key: &ObjectKey,
+        operation_id: UploadOperationId,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+        text: &str,
+    ) -> Result<CreateOutcome> {
+        let ctx = ReadContext::foreground();
+        let (meta, observed_op) = match self.head_with_operation(key, &ctx).await {
+            Ok(found) => found,
+            Err(Error::MissingObject(_)) => {
+                return Err(Error::Remote {
+                    key: key.to_string(),
+                    message: format!("Azure staged block list ended and blob is absent: {text}"),
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        if meta.size != expected_size {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: format!("Azure staged block list ended and blob disappeared during read-back: {text}"),
+            });
+        };
+        if tag != meta.tag {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: "Azure blob ETag changed during ended-upload verification".into(),
+            });
+        }
+        if bytes.len() as u64 != expected_size || sha256(&bytes) != expected_digest {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        if observed_op == Some(operation_id) {
+            return Ok(CreateOutcome::Created(meta.tag));
+        }
+        Err(Error::Closed(format!(
+            "Azure staged block list ended for {key} without creating the occupying blob"
+        )))
+    }
     fn fork_block_run(&self, token: &ForkUploadToken) -> Result<Uuid> {
         token.verify_namespace(&self.namespace)?;
         Uuid::from_slice(token.opaque()).map_err(|_| Error::Task("invalid Azure fork handle".into()))
@@ -1274,7 +1381,12 @@ impl AzureBlobStore {
         Ok(block_id)
     }
 
-    async fn commit_blocks(&self, key: &ObjectKey, block_ids: &[String]) -> Result<CreateOutcome> {
+    async fn commit_blocks(
+        &self,
+        key: &ObjectKey,
+        block_ids: &[String],
+        operation_id: UploadOperationId,
+    ) -> Result<BlockListCompletion> {
         let physical = self.physical_key(key)?;
         let mut blocks = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>");
         for id in block_ids {
@@ -1285,24 +1397,29 @@ impl AzureBlobStore {
         blocks.push_str("</BlockList>");
         let mut url = self.blob_url(&physical)?;
         url.query_pairs_mut().append_pair("comp", "blocklist");
+        let op_hex = operation_id.as_hex();
         let response = self
             .send_authed(
                 key,
                 Method::PUT,
                 &url,
                 Bytes::from(blocks),
-                &[("if-none-match", "*"), ("content-type", "application/xml")],
+                &[
+                    ("if-none-match", "*"),
+                    ("content-type", "application/xml"),
+                    (AZURE_UPLOAD_OP_HEADER, &op_hex),
+                ],
             )
             .await?;
         let status = response.status().as_u16();
         if status == 412 {
-            return Ok(CreateOutcome::Occupied);
+            return Ok(BlockListCompletion::Outcome(CreateOutcome::Occupied));
         }
         if !response.status().is_success() {
             let headers = response.headers().clone();
             let text = response.text().await.unwrap_or_default();
             if status == 409 && is_blob_already_exists(&headers, &text) {
-                return Ok(CreateOutcome::Occupied);
+                return Ok(BlockListCompletion::Outcome(CreateOutcome::Occupied));
             }
             if status == 400
                 && matches!(
@@ -1310,19 +1427,23 @@ impl AzureBlobStore {
                     None | Some("InvalidBlockList" | "InvalidBlockId")
                 )
             {
-                return Err(Error::Closed(format!("Azure rejected staged block list for {key}: {text}")));
+                return Ok(BlockListCompletion::Ended(text));
             }
             return Err(map_write_status(key, status, &headers, &text));
         }
-        Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
+        Ok(BlockListCompletion::Outcome(CreateOutcome::Created(
+            require_etag(key, response.headers())?,
+        )))
     }
 
-    async fn discard_uncommitted(&self, key: &ObjectKey, belongs_to_upload: impl Fn(&str) -> bool) -> Result<AbortOutcome> {
+    /// Returns `Ok(true)` when this call actively deleted the upload's uncommitted blocks and
+    /// re-listing confirmed their absence, or `Ok(false)` when the upload had already ended.
+    async fn discard_uncommitted(&self, key: &ObjectKey, belongs_to_upload: impl Fn(&str) -> bool) -> Result<bool> {
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let blocks = self.uncommitted_blocks(key, &url).await?;
         if !blocks.iter().any(|block| belongs_to_upload(&block.name)) {
-            return Ok(AbortOutcome::AlreadyEnded);
+            return Ok(false);
         }
         if blocks.iter().any(|block| !belongs_to_upload(&block.name)) {
             return Err(Error::Remote {
@@ -1360,7 +1481,7 @@ impl AzureBlobStore {
                 message: format!("Azure still reports uncommitted blocks for {key}"),
             });
         }
-        Ok(if deleted_uncommitted { AbortOutcome::Revoked } else { AbortOutcome::AlreadyEnded })
+        Ok(deleted_uncommitted)
     }
 
     async fn uncommitted_blocks(&self, key: &ObjectKey, url: &Url) -> Result<Vec<UncommittedBlock>> {
@@ -1768,12 +1889,20 @@ mod tests {
             // 3. Stage Put Block
             let req_block = respond(&listener, "201 Created", "", "").await;
             assert!(req_block.contains("comp=block&blockid="));
-            // 4. Complete Put Block List with If-None-Match: *
-            let req_list = respond(&listener, "201 Created", "ETag: \"az-1\"\r\n", "").await;
-            assert!(req_list.contains("comp=blocklist"));
-            assert!(req_list.contains("if-none-match: *"));
+            // 4. Complete Put Block List with If-None-Match: * and x-ms-meta-rtdb_upload_op
+            let commit_req = fixture_request(&listener).await;
+            assert!(commit_req.request.contains("comp=blocklist"));
+            assert_eq!(commit_req.header("if-none-match"), Some("*"));
+            let op_hex = commit_req.header(AZURE_UPLOAD_OP_HEADER).expect("upload op header").to_owned();
+            assert_eq!(AZURE_UPLOAD_OP_HEADER, format!("x-ms-meta-{}", rtdb_blob::UPLOAD_OPERATION_METADATA_KEY));
+            commit_req.reply("201 Created", "ETag: \"az-1\"\r\n", "").await;
             let blocks = respond(&listener, "404 Not Found", "", "").await;
             assert!(blocks.starts_with("get /cont/immutable/staged/blob?comp=blocklist&blocklisttype=uncommitted "));
+            let meta_headers = format!("ETag: \"az-1\"\r\n{AZURE_UPLOAD_OP_HEADER}: {op_hex}\r\n");
+            let head = respond(&listener, "200 OK", &meta_headers, "data").await;
+            assert!(head.starts_with("head /cont/immutable/staged/blob "));
+            let get = respond(&listener, "200 OK", &meta_headers, "data").await;
+            assert!(get.starts_with("get /cont/immutable/staged/blob "));
         });
 
         let mut cfg = AzureConfig::new("acct", "cont");
@@ -1802,8 +1931,9 @@ mod tests {
 
         let key = ObjectKey::new("staged/blob").unwrap();
         let token = opened.immutable.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
-        opened.immutable.complete_staged(&token, sha256(b"data"), 4).await.unwrap();
-        opened.immutable.abort(&token).await.unwrap();
+        let published = opened.immutable.complete_staged(&token, sha256(b"data"), 4).await.unwrap();
+        let ended = opened.immutable.abort(&token).await.unwrap();
+        assert_eq!(ended.completed().map(|meta| (&meta.key, &meta.tag)), Some((&key, &published.tag)));
         server.await.unwrap();
     }
 

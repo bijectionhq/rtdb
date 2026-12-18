@@ -1,4 +1,28 @@
+use rtdb_blob::{crc32c_base64, publish_staged};
+
 use super::*;
+
+fn initiation_op(request: &FixtureRequest) -> String {
+    serde_json::from_slice::<serde_json::Value>(&request.body)
+        .unwrap()["metadata"][UPLOAD_OPERATION_METADATA_KEY]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn object_meta_json(bucket: &str, name: &str, generation: &str, content: &[u8], op: &str) -> String {
+    serde_json::json!({
+        "bucket": bucket,
+        "name": name,
+        "generation": generation,
+        "size": content.len().to_string(),
+        "crc32c": crc32c_base64(content),
+        "metadata": {
+            UPLOAD_OPERATION_METADATA_KEY: op,
+        }
+    })
+    .to_string()
+}
 
 #[tokio::test]
 async fn gcs_http_adapter_exercises_the_blob_contract() {
@@ -43,30 +67,57 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
             request.reply(status, "", meta).await;
         }
 
-        for (session, contents, status, meta) in [
-            ("aborted", "aborted", "410 Gone", ""),
-            ("staged", "staged-ok", "200 OK", r#"{"generation":"3","size":"9"}"#),
-        ] {
+        let mut staged_op = String::new();
+        for (session, contents) in [("aborted", b"aborted".as_slice()), ("staged", b"staged-ok".as_slice())] {
             let location = format!("Location: {endpoint}/upload/session/{session}\r\n");
-            let begin = respond(&listener, "200 OK", &location, "").await;
-            assert!(begin.contains("uploadtype=resumable&name=contract%2fbeta&ifgenerationmatch=0 "));
+            let begin = fixture_request(&listener).await;
+            assert!(begin.head.contains("uploadtype=resumable&name=contract%2fbeta&ifgenerationmatch=0 "));
+            let op = initiation_op(&begin);
+            begin.reply("200 OK", &location, "").await;
             if session == "aborted" {
                 let invisible = respond(&listener, "404 Not Found", "", "").await;
                 assert!(invisible.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
-                let cancel = respond(&listener, "499 Client Closed Request", "", "").await;
-                assert!(cancel.starts_with("delete /upload/session/aborted "));
+                let cancel1 = respond(&listener, "499 Client Closed Request", "", "").await;
+                assert!(cancel1.starts_with("delete /upload/session/aborted "));
+                // Second abort -> 410 + head 404 => AlreadyEnded { completed: None }
+                let cancel2 = respond(&listener, "410 Gone", "", "").await;
+                assert!(cancel2.starts_with("delete /upload/session/aborted "));
+                let miss_after_abort = respond(&listener, "404 Not Found", "", "").await;
+                assert!(miss_after_abort.starts_with(&format!("get {base}/contract%2fbeta ")));
+            } else {
+                staged_op = op.clone();
             }
             let complete = fixture_request(&listener).await;
             assert!(complete.head.starts_with(&format!("put /upload/session/{session} ")));
             let range = format!("bytes 0-{}/{}", contents.len() - 1, contents.len());
             assert_eq!(complete.header("content-range"), Some(range.as_str()));
-            assert_eq!(complete.body, contents.as_bytes());
-            complete.reply(status, "", meta).await;
+            assert_eq!(complete.body, contents);
+            if session == "aborted" {
+                complete.reply("410 Gone", "", "").await;
+                // Ended session settles via head -> 404 => Remote error.
+                let miss_after_complete = respond(&listener, "404 Not Found", "", "").await;
+                assert!(miss_after_complete.starts_with(&format!("get {base}/contract%2fbeta ")));
+            } else {
+                let meta = object_meta_json("test-bucket", "contract/beta", "3", contents, &op);
+                complete.reply("200 OK", "", &meta).await;
+            }
         }
-        let head = respond(&listener, "200 OK", "", r#"{"size":"9","generation":"3"}"#).await;
+        let staged_meta = object_meta_json("test-bucket", "contract/beta", "3", b"staged-ok", &staged_op);
+        // completed(&staged)
+        let head = respond(&listener, "200 OK", "", &staged_meta).await;
         assert!(head.starts_with(&format!("get {base}/contract%2fbeta ")));
         let read = respond(&listener, "200 OK", "x-goog-generation: 3\r\n", "staged-ok").await;
         assert!(read.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
+        // completed(&aborted) -> fast-rejects on mismatched operation metadata (head only)
+        let head_aborted = respond(&listener, "200 OK", "", &staged_meta).await;
+        assert!(head_aborted.starts_with(&format!("get {base}/contract%2fbeta ")));
+        // abort(&staged) -> 200 OK on ended session + verified completed(&staged)
+        let cancel_staged = respond(&listener, "200 OK", "", "").await;
+        assert!(cancel_staged.starts_with("delete /upload/session/staged "));
+        let head_after_cancel = respond(&listener, "200 OK", "", &staged_meta).await;
+        assert!(head_after_cancel.starts_with(&format!("get {base}/contract%2fbeta ")));
+        let read_after_cancel = respond(&listener, "200 OK", "x-goog-generation: 3\r\n", "staged-ok").await;
+        assert!(read_after_cancel.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
 
         let first = respond(&listener, "200 OK", "", r#"{"kind":"storage#objects","items":[{"name":"contract/alpha","size":"7","generation":"2"}],"nextPageToken":"next"}"#).await;
         assert!(first.contains("maxresults=1&prefix=contract%2f "));
@@ -347,45 +398,124 @@ async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
 }
 
 #[tokio::test]
-async fn gcs_complete_resumable_settles_lost_reply_via_status_probe_and_keeps_open_session_unknown() {
+async fn gcs_complete_resumable_binds_probe_and_settles_expired_sessions() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let serve = async {
         respond(&listener, "200 OK", "", r#"{"location":"US"}"#).await;
-        // 1. Finalize -> 503, probe bytes */* -> 200 OK (settled as Created).
+        let base = "/storage/v1/b/test-bucket/o/resumable";
+
+        // 1. Finalize -> 503, probe bytes */* -> 200 OK with exact size + crc32c + rtdb_upload_op (Created).
         let loc1 = format!("Location: {endpoint}/upload/session/s1\r\n");
-        respond(&listener, "200 OK", &loc1, "").await;
+        let begin1 = fixture_request(&listener).await;
+        let op1 = initiation_op(&begin1);
+        begin1.reply("200 OK", &loc1, "").await;
         let final1 = fixture_request(&listener).await;
         assert_eq!(final1.header("content-range"), Some("bytes 0-4/5"));
         final1.reply("503 Service Unavailable", "", "").await;
         let probe1 = fixture_request(&listener).await;
         assert_eq!(probe1.header("content-range"), Some("bytes */*"));
-        probe1.reply("200 OK", "", r#"{"generation":"9","size":"5"}"#).await;
+        probe1
+            .reply("200 OK", "", &object_meta_json("test-bucket", "resumable", "9", b"hello", &op1))
+            .await;
 
-        // 2. Finalize -> 503, probe bytes */* -> 308 (still open -> stays Remote).
+        // 2. Finalize -> 503, probe bytes */* -> 200 OK matching size ONLY (missing crc32c) -> refused (stays Remote).
         let loc2 = format!("Location: {endpoint}/upload/session/s2\r\n");
-        respond(&listener, "200 OK", &loc2, "").await;
+        let begin2 = fixture_request(&listener).await;
+        let op2 = initiation_op(&begin2);
+        begin2.reply("200 OK", &loc2, "").await;
         respond(&listener, "503 Service Unavailable", "", "").await;
         let probe2 = fixture_request(&listener).await;
         assert_eq!(probe2.header("content-range"), Some("bytes */*"));
-        probe2.reply("308 Resume Incomplete", "", "").await;
+        probe2
+            .reply(
+                "200 OK",
+                "",
+                &serde_json::json!({
+                    "generation": "10",
+                    "size": "5",
+                    "metadata": { UPLOAD_OPERATION_METADATA_KEY: op2 }
+                })
+                .to_string(),
+            )
+            .await;
 
-        // 3. Finalize -> 503, probe bytes */* -> 412 (settled as Occupied).
+        // 3. Finalize -> 503, probe bytes */* -> 200 OK with wrong rtdb_upload_op -> refused (stays Remote).
         let loc3 = format!("Location: {endpoint}/upload/session/s3\r\n");
-        respond(&listener, "200 OK", &loc3, "").await;
+        let begin3 = fixture_request(&listener).await;
+        let _op3 = initiation_op(&begin3);
+        begin3.reply("200 OK", &loc3, "").await;
         respond(&listener, "503 Service Unavailable", "", "").await;
         let probe3 = fixture_request(&listener).await;
         assert_eq!(probe3.header("content-range"), Some("bytes */*"));
-        probe3.reply("412 Precondition Failed", "", "").await;
+        probe3
+            .reply(
+                "200 OK",
+                "",
+                &object_meta_json("test-bucket", "resumable", "11", b"hello", &UploadOperationId::mint().as_hex()),
+            )
+            .await;
 
-        // 4. Finalize on an already-ended session -> 410 Gone (definite Closed, no probe).
+        // 4. Finalize -> 503, probe bytes */* -> 308 (still open -> stays Remote).
         let loc4 = format!("Location: {endpoint}/upload/session/s4\r\n");
         respond(&listener, "200 OK", &loc4, "").await;
+        respond(&listener, "503 Service Unavailable", "", "").await;
+        let probe4 = fixture_request(&listener).await;
+        assert_eq!(probe4.header("content-range"), Some("bytes */*"));
+        probe4.reply("308 Resume Incomplete", "", "").await;
+
+        // 5. Finalize -> 503, probe bytes */* -> 412 (settled as Occupied).
+        let loc5 = format!("Location: {endpoint}/upload/session/s5\r\n");
+        respond(&listener, "200 OK", &loc5, "").await;
+        respond(&listener, "503 Service Unavailable", "", "").await;
+        let probe5 = fixture_request(&listener).await;
+        assert_eq!(probe5.header("content-range"), Some("bytes */*"));
+        probe5.reply("412 Precondition Failed", "", "").await;
+
+        // 6. F13-P7-10 History A: expired session (410 Gone) after lost success where THIS upload
+        //    created the object -> settles Created(tag) / Ok(Published), never false definitive loss.
+        let loc6 = format!("Location: {endpoint}/upload/session/s6\r\n");
+        let begin6 = fixture_request(&listener).await;
+        let op6 = initiation_op(&begin6);
+        begin6.reply("200 OK", &loc6, "").await;
         respond(&listener, "410 Gone", "", "").await;
+        let head6 = respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "resumable", "12", b"hello", &op6)).await;
+        assert!(head6.starts_with(&format!("get {base} ")));
+        let read6 = respond(&listener, "200 OK", "x-goog-generation: 12\r\n", "hello").await;
+        assert!(read6.starts_with(&format!("get {base}?alt=media ")));
+
+        // 7. F13-P7-10 History B (absent key): expired/cancelled session (410 Gone) + key absent ->
+        //    stays unknown Error::Remote (never false success, never false Closed from provider code alone).
+        let loc7 = format!("Location: {endpoint}/upload/session/s7\r\n");
+        respond(&listener, "200 OK", &loc7, "").await;
+        respond(&listener, "410 Gone", "", "").await;
+        respond(&listener, "404 Not Found", "", "").await;
+        // publish_staged checks completed() + verify_occupied() on unknown write -> both see 404.
+        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", "").await;
+
+        // 8. F13-P7-10 History B (aborted token while sibling wrote identical bytes):
+        //    410 Gone + object carries op_other != op8 -> refuses Error::Closed (no false success).
+        let loc8 = format!("Location: {endpoint}/upload/session/s8\r\n");
+        let begin8 = fixture_request(&listener).await;
+        let _op8 = initiation_op(&begin8);
+        begin8.reply("200 OK", &loc8, "").await;
+        respond(&listener, "410 Gone", "", "").await;
+        let other_op = UploadOperationId::mint().as_hex();
+        respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "resumable", "13", b"hello", &other_op)).await;
+        respond(&listener, "200 OK", "x-goog-generation: 13\r\n", "hello").await;
+
+        // 9. Ended session (404) while rival wrote different bytes -> Err(Error::ConflictingObject).
+        let loc9 = format!("Location: {endpoint}/upload/session/s9\r\n");
+        respond(&listener, "200 OK", &loc9, "").await;
+        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "resumable", "14", b"rival", &other_op)).await;
     };
     let exercise = async {
         let (store, _) = fixture_store(&endpoint).await;
         let key = ObjectKey::new("resumable").unwrap();
+        let digest = sha256(b"hello");
+
         let t1 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
         assert_eq!(store.complete(&t1).await.unwrap(), CreateOutcome::Created(Tag("9".into())));
 
@@ -393,11 +523,28 @@ async fn gcs_complete_resumable_settles_lost_reply_via_status_probe_and_keeps_op
         assert!(matches!(store.complete(&t2).await, Err(Error::Remote { .. })));
 
         let t3 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
-        assert_eq!(store.complete(&t3).await.unwrap(), CreateOutcome::Occupied);
+        assert!(matches!(store.complete(&t3).await, Err(Error::Remote { .. })));
 
         let t4 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
-        let err = store.complete(&t4).await.unwrap_err();
-        assert!(matches!(err, Error::Closed(_)) && !err.is_unknown_write(), "{err:?}");
+        assert!(matches!(store.complete(&t4).await, Err(Error::Remote { .. })));
+
+        let t5 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert_eq!(store.complete(&t5).await.unwrap(), CreateOutcome::Occupied);
+
+        let t6 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let published = publish_staged(store.as_ref(), &t6, digest, 5).await.unwrap();
+        assert_eq!(published.tag, Tag("12".into()));
+
+        let t7 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let err7 = publish_staged(store.as_ref(), &t7, digest, 5).await.unwrap_err();
+        assert!(matches!(err7, Error::Remote { .. }) && err7.is_unknown_write(), "{err7:?}");
+
+        let t8 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let err8 = publish_staged(store.as_ref(), &t8, digest, 5).await.unwrap_err();
+        assert!(matches!(err8, Error::Closed(_)) && !err8.is_unknown_write(), "{err8:?}");
+
+        let t9 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert!(matches!(store.complete(&t9).await, Err(Error::ConflictingObject(_))));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
@@ -414,9 +561,19 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         respond(&listener, "404 Not Found", "", "").await;
         respond(&listener, "404 Not Found", "", missing_bucket).await;
         let loc = format!("Location: {endpoint}/upload/session/cancel\r\n");
-        respond(&listener, "200 OK", &loc, "").await;
+        let begin = fixture_request(&listener).await;
+        let op = initiation_op(&begin);
+        begin.reply("200 OK", &loc, "").await;
+        // 1. 499 -> Revoked
         respond(&listener, "499 Client Closed Request", "", "").await;
+        // 2. 410 + key absent -> AlreadyEnded { completed: None }
         respond(&listener, "410 Gone", "", "").await;
+        respond(&listener, "404 Not Found", "", "").await;
+        // 3. 200 OK (already finalized) + key matches exact op & content -> AlreadyEnded { completed: Some(meta) }
+        respond(&listener, "200 OK", "", "").await;
+        respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "cond", "21", b"abc", &op)).await;
+        respond(&listener, "200 OK", "x-goog-generation: 21\r\n", "abc").await;
+        // 4. 503 -> Remote error
         respond(&listener, "503 Service Unavailable", "", "").await;
     };
     let exercise = async {
@@ -432,7 +589,9 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         ));
         let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
         assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Revoked);
-        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
+        let ended = store.abort(&token).await.unwrap();
+        assert_eq!(ended.completed().map(|meta| &meta.tag), Some(&Tag("21".into())));
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();

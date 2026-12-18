@@ -24,8 +24,8 @@ use crate::{
     object::{
         AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
         DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId,
-        ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken,
-        sha256,
+        ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
+        UploadOperationId, UploadToken, sha256,
     },
     profile::{
         Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
@@ -40,6 +40,7 @@ struct StoredEntry {
     tag: Tag,
     version_id: String,
     hold_until: Option<Timestamp>,
+    creator: Option<UploadOperationId>,
 }
 
 struct StagedEntry {
@@ -232,7 +233,7 @@ impl BlobStore for MemoryBlobStore {
         let (tag, version_id) = self.mint_tag(&bytes);
         state.objects.insert(
             key.clone(),
-            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
+            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None, creator: None },
         );
         Ok(CreateOutcome::Created(tag))
     }
@@ -249,6 +250,7 @@ impl BlobStore for MemoryBlobStore {
         existing.bytes = bytes;
         existing.tag = next_tag.clone();
         existing.version_id = version_id;
+        existing.creator = None;
         Ok(ReplaceOutcome::Replaced(next_tag))
     }
 
@@ -427,6 +429,20 @@ impl BlobStore for MemoryBlobStore {
         }
         let key = staged.key.clone();
         let bytes = staged.bytes.clone();
+        let op = UploadOperationId::from_uuid(id);
+        if staged.completed {
+            return match objects.get(&key) {
+                Some(entry) if entry.creator == Some(op) && entry.bytes == bytes => {
+                    Ok(CreateOutcome::Created(entry.tag.clone()))
+                }
+                Some(entry) if entry.bytes != bytes => Err(Error::ConflictingObject(key.to_string())),
+                Some(_) => Err(Error::Closed("staged upload ended without creating the occupying object".into())),
+                None => Err(Error::Remote {
+                    key: key.to_string(),
+                    message: "staged upload already completed and key is absent".into(),
+                }),
+            };
+        }
         if objects.contains_key(&key) {
             return Ok(CreateOutcome::Occupied);
         }
@@ -434,7 +450,7 @@ impl BlobStore for MemoryBlobStore {
         let (tag, version_id) = self.mint_tag(&bytes);
         objects.insert(
             key,
-            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
+            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None, creator: Some(op) },
         );
         Ok(CreateOutcome::Created(tag))
     }
@@ -442,12 +458,21 @@ impl BlobStore for MemoryBlobStore {
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let id = self.parse_token(token)?;
         let mut state = self.state.lock();
-        match state.staged.get_mut(&id) {
-            Some(staged) if !staged.aborted && !staged.completed => {
-                staged.aborted = true;
+        let State { objects, staged, .. } = &mut *state;
+        match staged.get_mut(&id) {
+            Some(entry) if !entry.aborted && !entry.completed => {
+                entry.aborted = true;
                 Ok(AbortOutcome::Revoked)
             }
-            _ => Ok(AbortOutcome::AlreadyEnded),
+            Some(entry) if entry.completed => {
+                let op = UploadOperationId::from_uuid(id);
+                let completed = objects
+                    .get(&entry.key)
+                    .filter(|stored| stored.creator == Some(op) && stored.bytes == entry.bytes)
+                    .map(|stored| self.meta_of(&entry.key, stored));
+                Ok(AbortOutcome::AlreadyEnded { completed })
+            }
+            _ => Ok(AbortOutcome::AlreadyEnded { completed: None }),
         }
     }
 
@@ -460,7 +485,12 @@ impl BlobStore for MemoryBlobStore {
         if !staged.completed {
             return Ok(None);
         }
-        Ok(state.objects.get(&staged.key).map(|entry| self.meta_of(&staged.key, entry)))
+        let op = UploadOperationId::from_uuid(id);
+        Ok(state
+            .objects
+            .get(&staged.key)
+            .filter(|entry| entry.creator == Some(op) && entry.bytes == staged.bytes)
+            .map(|entry| self.meta_of(&staged.key, entry)))
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
@@ -486,7 +516,16 @@ impl BlobStore for MemoryBlobStore {
             return Ok(CreateOutcome::Occupied);
         }
         let (tag, version_id) = self.mint_tag(&bytes);
-        state.objects.insert(key.clone(), StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None });
+        state.objects.insert(
+            key.clone(),
+            StoredEntry {
+                bytes,
+                tag: tag.clone(),
+                version_id,
+                hold_until: None,
+                creator: Some(UploadOperationId::from_uuid(token.id().0)),
+            },
+        );
         Ok(CreateOutcome::Created(tag))
     }
 

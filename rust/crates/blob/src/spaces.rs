@@ -102,7 +102,12 @@ impl MountedSpace {
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         self.check_upload_token(token)?;
-        self.store.abort(token).await
+        Ok(match self.store.abort(token).await? {
+            AbortOutcome::Revoked => AbortOutcome::Revoked,
+            AbortOutcome::AlreadyEnded { completed } => AbortOutcome::AlreadyEnded {
+                completed: completed.and_then(|meta| unqualify_meta(&self.prefix, meta)),
+            },
+        })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {

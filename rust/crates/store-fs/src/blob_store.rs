@@ -219,15 +219,16 @@ fn link_create_only(root: &Path, staged: &Path, dest: &Path, apple_sync: AppleSy
     }
 }
 
-fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<AbortOutcome> {
+/// Returns `Ok(true)` when the active stage file was unlinked, or `Ok(false)` when already absent.
+fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<bool> {
     let stage_dir = root.join(STAGE_DIR);
     let stage_path = stage_dir.join(stage_id.simple().to_string());
     match fs::remove_file(&stage_path) {
         Ok(()) => {
             sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error))?;
-            Ok(AbortOutcome::Revoked)
+            Ok(true)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AbortOutcome::AlreadyEnded),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(Error::io(&stage_path, error)),
     }
 }
@@ -720,11 +721,21 @@ impl BlobStore for FsBlobStore {
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let generation = decode_token(token, &self.namespace)?;
         let root = self.root.clone();
+        let key = token.key().clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
             let _guard = lock.lock();
-            abort_stage(&root, generation, apple_sync)
+            if abort_stage(&root, generation, apple_sync)? {
+                return Ok(AbortOutcome::Revoked);
+            }
+            let caller = Arc::new(());
+            let completed = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+                Ok(meta) if meta.tag == object_metadata::tag(generation) => Some(meta),
+                Ok(_) | Err(Error::MissingObject(_)) => None,
+                Err(error) => return Err(error),
+            };
+            Ok(AbortOutcome::AlreadyEnded { completed })
         }).await
     }
 
@@ -1078,13 +1089,22 @@ mod tests {
         let bytes = Bytes::from_static(b"same");
         let aborted = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
-        assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         let active = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         let _retirement = config.open_retirement(IoRegion::new(), &storage_root).await.unwrap();
         let other_writer = config.open(IoRegion::new(), &storage_root).await.unwrap();
         let published = other_writer.immutable.complete_staged(&active, sha256(&bytes), 4).await.unwrap();
-        assert_eq!(opened.immutable.completed(&active).await.unwrap().unwrap().tag, published.tag);
+        let completed = opened.immutable.completed(&active).await.unwrap().unwrap();
+        assert_eq!(completed.tag, published.tag);
         assert_eq!(opened.immutable.completed(&aborted).await.unwrap(), None);
+        assert_eq!(
+            opened.immutable.abort(&active).await.unwrap(),
+            AbortOutcome::AlreadyEnded { completed: Some(completed) }
+        );
+        assert_eq!(
+            opened.immutable.abort(&aborted).await.unwrap(),
+            AbortOutcome::AlreadyEnded { completed: None }
+        );
         assert!(opened.immutable.complete_staged(&aborted, sha256(&bytes), 4).await.is_err());
     }
 

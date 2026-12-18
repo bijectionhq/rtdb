@@ -6,6 +6,7 @@
 //! [`NamespaceId`] from the probed facts.
 
 use std::{
+    collections::BTreeMap,
     num::NonZeroUsize,
     ops::Range,
     sync::Arc,
@@ -17,11 +18,12 @@ use bytes::Bytes;
 use http::{Method, Request};
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
-    ChildTail, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
+    ChildTail, Crc32c, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
     ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
     Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
     RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
-    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    UPLOAD_OPERATION_METADATA_KEY, UploadOperationId, UploadToken, VersionEntry, VersionInventory,
+    VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256,
@@ -50,13 +52,27 @@ const GCS_RESUMABLE_EXPIRY: Duration = Duration::from_secs(7 * 86_400);
 
 #[derive(Serialize, Deserialize)]
 struct GcsUploadTokenPayload {
+    operation_id: UploadOperationId,
     session_url: String,
     digest: [u8; 32],
+    crc32c: String,
     size: u64,
     offset: u64,
     // The JSON API accepts an unaligned chunk only on the request that commits the object.
     // Keep at most one partial quantum so the token also works after a process restart.
     tail: Vec<u8>,
+}
+
+struct ExpectedStagedGcs<'a> {
+    operation_id: UploadOperationId,
+    digest: [u8; 32],
+    crc32c: &'a str,
+    size: u64,
+}
+
+enum ResumableCompletion {
+    Outcome(CreateOutcome),
+    Ended { status: u16, body: String },
 }
 
 /// Passive native GCS byte store implementing [`BlobStore`], [`BlobRetirement`],
@@ -85,7 +101,8 @@ impl GcsBlobStore {
         token.verify_namespace(&self.namespace)?;
         let payload: GcsUploadTokenPayload = serde_json::from_slice(token.opaque())
             .map_err(|error| Error::Task(format!("malformed GCS upload token: {error}")))?;
-        if payload.tail.len() >= RESUMABLE_ALIGNMENT
+        if payload.crc32c.is_empty()
+            || payload.tail.len() >= RESUMABLE_ALIGNMENT
             || payload.offset % RESUMABLE_ALIGNMENT as u64 != 0
             || payload.size.checked_sub(payload.offset) != Some(payload.tail.len() as u64)
         {
@@ -492,8 +509,30 @@ struct GcsObjectRetention {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GcsObjectMeta {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    bucket: Option<String>,
     size: Option<String>,
     generation: Option<String>,
+    #[serde(default)]
+    crc32c: Option<String>,
+    #[serde(default)]
+    metadata: Option<BTreeMap<String, String>>,
+}
+
+impl GcsObjectMeta {
+    fn upload_op(&self) -> Option<UploadOperationId> {
+        self.metadata
+            .as_ref()
+            .and_then(|map| map.get(UPLOAD_OPERATION_METADATA_KEY))
+            .and_then(|raw| UploadOperationId::parse_hex(raw))
+    }
+
+    fn matches_scope(&self, bucket: &str, physical: &ObjectKey) -> bool {
+        self.bucket.as_deref().is_none_or(|found| found == bucket)
+            && self.name.as_deref().is_none_or(|found| found == physical.as_str())
+    }
 }
 
 #[derive(Deserialize)]
@@ -845,31 +884,7 @@ impl BlobStore for GcsBlobStore {
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let key = key.clone();
-        let store = self.clone();
-        self.io.run_async(ctx, async move {
-            let key = &key;
-            let physical = store.physical_key(key)?;
-            let url = store.object_url(&physical)?;
-            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-            let status = response.status().as_u16();
-            if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
-                return Err(map_read_status(key, status, &text));
-            }
-            let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-                key: key.to_string(),
-                message: error.to_string(),
-            })?;
-            let size = gcs_size(meta.size.as_deref(), key)?;
-            let tag = gcs_tag(&meta, key)?;
-            let version = meta.generation.map(|generation| PhysicalObjectVersion {
-                namespace: store.gcs_namespace.clone(),
-                key: physical.as_str().to_owned(),
-                version: generation,
-            });
-            Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
-        }).await
+        self.head_raw(key, ctx).await.map(|(meta, _)| meta)
     }
 
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
@@ -953,15 +968,17 @@ impl BlobStore for GcsBlobStore {
         }).await
     }
 
-    /// Initiates a create-only GCS resumable upload session (`ifGenerationMatch=0`), returning an
-    /// opaque namespace-bound [`UploadToken`] while keeping bytes invisible until [`Self::complete`].
+    /// Initiates a create-only GCS resumable upload session (`ifGenerationMatch=0`), binding it
+    /// to a fresh [`UploadOperationId`] in custom object metadata while keeping bytes invisible
+    /// until [`Self::complete`].
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
         let key = key.clone();
         let store = self.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             let key = &key;
-            let session_url = store.begin_resumable(key).await?;
-            let (digest, offset, tail) = match store.upload_chunks(key, &session_url, payload).await {
+            let operation_id = UploadOperationId::mint();
+            let session_url = store.begin_resumable(key, operation_id).await?;
+            let (digest, crc32c, offset, tail) = match store.upload_chunks(key, &session_url, payload).await {
                 Ok(uploaded) => uploaded,
                 Err(upload) => return match store.cancel_resumable(key, &session_url).await {
                     Ok(_) => Err(upload),
@@ -969,8 +986,10 @@ impl BlobStore for GcsBlobStore {
                 },
             };
             let opaque = serde_json::to_vec(&GcsUploadTokenPayload {
+                operation_id,
                 session_url: session_url.into(),
                 digest,
+                crc32c,
                 size: offset + tail.len() as u64,
                 offset,
                 tail: tail.to_vec(),
@@ -980,48 +999,72 @@ impl BlobStore for GcsBlobStore {
     }
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let token = token.clone();
+        let GcsUploadTokenPayload { operation_id, session_url, digest, crc32c, size, offset, tail } =
+            self.decode_token(token)?;
+        let url = self.session_url(token.key(), &session_url)?;
+        let key = token.key().clone();
         let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let payload = store.decode_token(token)?;
-            let url = store.session_url(token.key(), &payload.session_url)?;
-            store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await
-        }).await
+        let tail = Bytes::from(tail);
+        let crc32c_for_send = crc32c.clone();
+        let completion = self.io.run_async(&ReadContext::foreground(), async move {
+            let expected = ExpectedStagedGcs {
+                operation_id,
+                digest,
+                crc32c: &crc32c_for_send,
+                size,
+            };
+            store.complete_resumable_once(&key, &url, offset, tail, &expected).await
+        }).await?;
+        match completion {
+            ResumableCompletion::Outcome(outcome) => Ok(outcome),
+            ResumableCompletion::Ended { status, body } => {
+                let expected = ExpectedStagedGcs {
+                    operation_id,
+                    digest,
+                    crc32c: &crc32c,
+                    size,
+                };
+                self.settle_ended_upload(token.key(), &expected, status, &body).await
+            }
+        }
     }
 
     /// Cancels or confirms the end of the exact GCS resumable session via DELETE.
+    /// Maps `499` to `Revoked`; for `404`/`410`/`412`/`2xx` inspects the key with exact
+    /// operation + content binding so `AlreadyEnded { completed }` never conflates a completed
+    /// object with a cancelled upload.
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
-        let token = token.clone();
+        let payload = self.decode_token(token)?;
+        let url = self.session_url(token.key(), &payload.session_url)?;
+        let key = token.key().clone();
         let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let payload = store.decode_token(token)?;
-            let url = store.session_url(token.key(), &payload.session_url)?;
-            store.cancel_resumable(token.key(), &url).await
-        }).await
+        let revoked = self.io.run_async(&ReadContext::foreground(), async move {
+            store.cancel_resumable(&key, &url).await
+        }).await?;
+        if revoked {
+            return Ok(AbortOutcome::Revoked);
+        }
+        let completed = self.completed(token).await?;
+        Ok(AbortOutcome::AlreadyEnded { completed })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         let payload = self.decode_token(token)?;
-        let ctx = ReadContext::foreground();
-        let meta = match self.head(token.key(), &ctx).await {
-            Ok(meta) => meta,
-            Err(Error::MissingObject(_)) => return Ok(None),
-            Err(error) => return Err(error),
+        let expected = ExpectedStagedGcs {
+            operation_id: payload.operation_id,
+            digest: payload.digest,
+            crc32c: &payload.crc32c,
+            size: payload.size,
         };
-        if meta.size != payload.size {
-            return Ok(None);
-        }
-        let tagged = self.get_tagged(token.key(), &ctx).await?;
-        Ok(tagged.filter(|(bytes, tag)| *tag == meta.tag && sha256(bytes) == payload.digest).map(|_| meta))
+        self.verify_owned_upload(token.key(), &expected).await
     }
+
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
         let key = key.clone();
         let store = self.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             let key = &key;
-            let session_url = store.begin_resumable(key).await?;
+            let session_url = store.begin_resumable(key, UploadOperationId::from_uuid(id.0)).await?;
             Ok(ForkUploadToken::mint(id, store.namespace.clone(), key.clone(), session_url.as_str().as_bytes().to_vec()))
         }).await
     }
@@ -1029,16 +1072,25 @@ impl BlobStore for GcsBlobStore {
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<CreateOutcome> {
-        let token = token.clone();
+        let session_url = self.fork_session(token)?;
+        let key = token.key().clone();
+        let operation_id = UploadOperationId::from_uuid(token.id().0);
         let store = self.clone();
-        self.io.run_async(&ReadContext::foreground(), async move {
-            let token = &token;
-            let session_url = store.fork_session(token)?;
-            let key = token.key();
-            let (digest, offset, tail) = store.upload_chunks(key, &session_url, payload).await?;
-            expected.check(key, digest, offset + tail.len() as u64)?;
-            store.complete_resumable(key, &session_url, offset, tail).await
-        }).await
+        let (completion, digest, crc32c, size) = self.io.run_async(&ReadContext::foreground(), async move {
+            let (digest, crc32c, offset, tail) = store.upload_chunks(&key, &session_url, payload).await?;
+            let size = offset + tail.len() as u64;
+            expected.check(&key, digest, size)?;
+            let staged = ExpectedStagedGcs { operation_id, digest, crc32c: &crc32c, size };
+            let completion = store.complete_resumable_once(&key, &session_url, offset, tail, &staged).await?;
+            Ok((completion, digest, crc32c, size))
+        }).await?;
+        match completion {
+            ResumableCompletion::Outcome(outcome) => Ok(outcome),
+            ResumableCompletion::Ended { status, body } => {
+                let staged = ExpectedStagedGcs { operation_id, digest, crc32c: &crc32c, size };
+                self.settle_ended_upload(token.key(), &staged, status, &body).await
+            }
+        }
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
@@ -1047,13 +1099,151 @@ impl BlobStore for GcsBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let token = &token;
             let session_url = store.fork_session(token)?;
-            store.cancel_resumable(token.key(), &session_url).await?;
+            let _ = store.cancel_resumable(token.key(), &session_url).await?;
             Ok(ForkCancellation::Fenced)
         }).await
     }
 }
 
 impl GcsBlobStore {
+    async fn head_raw(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<(BlobMeta, GcsObjectMeta)> {
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.object_url(&physical)?;
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_read_status(key, status, &text));
+            }
+            let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            if !meta.matches_scope(&store.bucket, &physical) {
+                return Err(session_error(key, "GCS object metadata does not match bucket or key"));
+            }
+            let size = gcs_size(meta.size.as_deref(), key)?;
+            let tag = gcs_tag(&meta, key)?;
+            let version = meta.generation.clone().map(|generation| PhysicalObjectVersion {
+                namespace: store.gcs_namespace.clone(),
+                key: physical.as_str().to_owned(),
+                version: generation,
+            });
+            Ok((BlobMeta { key: key.clone(), size, tag, sha256: None, version }, meta))
+        }).await
+    }
+
+    /// Returns `Ok(Some(meta))` iff the current object at `key` was created by THIS exact
+    /// upload operation (`rtdb_upload_op`, `size`, `crc32c`, and full `get_tagged` SHA-256).
+    async fn verify_owned_upload(
+        &self,
+        key: &ObjectKey,
+        expected: &ExpectedStagedGcs<'_>,
+    ) -> Result<Option<BlobMeta>> {
+        let ctx = ReadContext::foreground();
+        let (meta, raw) = match self.head_raw(key, &ctx).await {
+            Ok(found) => found,
+            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if meta.size != expected.size
+            || raw.upload_op() != Some(expected.operation_id)
+            || raw.crc32c.as_deref() != Some(expected.crc32c)
+        {
+            return Ok(None);
+        }
+        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else {
+            return Ok(None);
+        };
+        if tag != meta.tag || bytes.len() as u64 != expected.size || sha256(&bytes) != expected.digest {
+            return Ok(None);
+        }
+        Ok(Some(meta))
+    }
+
+    /// Settles an ended GCS resumable session (`404`/`410`) via operation- and content-bound
+    /// read-back so an expired session after a lost success settles `Created(tag)` (no false
+    /// definitive loss), rival bytes surface `ConflictingObject`, another operation's matching
+    /// object refuses `Closed` (no false success on an aborted token), and an absent key stays
+    /// `Error::Remote` (unknown).
+    async fn settle_ended_upload(
+        &self,
+        key: &ObjectKey,
+        expected: &ExpectedStagedGcs<'_>,
+        status: u16,
+        body: &str,
+    ) -> Result<CreateOutcome> {
+        let ctx = ReadContext::foreground();
+        let (meta, raw) = match self.head_raw(key, &ctx).await {
+            Ok(found) => found,
+            Err(Error::MissingObject(_)) => {
+                return Err(Error::Remote {
+                    key: key.to_string(),
+                    message: format!(
+                        "GCS resumable upload session ended (HTTP {status}) and object is absent: {body}"
+                    ),
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        if meta.size != expected.size
+            || raw.crc32c.as_deref().is_some_and(|crc| crc != expected.crc32c)
+        {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: format!(
+                    "GCS resumable upload session ended (HTTP {status}) and object disappeared during read-back"
+                ),
+            });
+        };
+        if tag != meta.tag {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: "GCS object generation changed during ended-session verification".into(),
+            });
+        }
+        if bytes.len() as u64 != expected.size || sha256(&bytes) != expected.digest {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        if raw.upload_op() == Some(expected.operation_id)
+            && raw.crc32c.as_deref() == Some(expected.crc32c)
+        {
+            return Ok(CreateOutcome::Created(meta.tag));
+        }
+        Err(Error::Closed(format!(
+            "GCS resumable upload session ended for {key} (HTTP {status}) without creating the occupying object"
+        )))
+    }
+
+    fn verify_finalized_meta(
+        &self,
+        meta: &GcsObjectMeta,
+        physical: &ObjectKey,
+        key: &ObjectKey,
+        expected: &ExpectedStagedGcs<'_>,
+    ) -> Result<Tag> {
+        if !meta.matches_scope(&self.bucket, physical) {
+            return Err(session_error(key, "GCS finalized object does not match bucket or key"));
+        }
+        if gcs_size(meta.size.as_deref(), key)? != expected.size {
+            return Err(session_error(key, "GCS finalized a different size from the staged object"));
+        }
+        if meta.crc32c.as_deref() != Some(expected.crc32c) {
+            return Err(session_error(key, "GCS finalized object crc32c does not match staged payload"));
+        }
+        if meta.upload_op() != Some(expected.operation_id) {
+            return Err(session_error(key, "GCS finalized object operation metadata does not match upload token"));
+        }
+        gcs_tag(meta, key)
+    }
+
     fn fork_session(&self, token: &ForkUploadToken) -> Result<Url> {
         token.verify_namespace(&self.namespace)?;
         let raw = std::str::from_utf8(token.opaque())
@@ -1061,15 +1251,30 @@ impl GcsBlobStore {
         self.session_url(token.key(), raw)
     }
 
-    async fn begin_resumable(&self, key: &ObjectKey) -> Result<Url> {
+    async fn begin_resumable(&self, key: &ObjectKey, operation_id: UploadOperationId) -> Result<Url> {
         let physical = self.physical_key(key)?;
         let mut url = self.upload_url()?;
         url.query_pairs_mut()
             .append_pair("uploadType", "resumable")
             .append_pair("name", physical.as_str())
             .append_pair("ifGenerationMatch", "0");
+        let body = serde_json::to_vec(&serde_json::json!({
+            "metadata": {
+                UPLOAD_OPERATION_METADATA_KEY: operation_id.as_hex(),
+            }
+        }))
+        .map_err(|error| Error::Task(error.to_string()))?;
         let response = self
-            .send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-type", "application/octet-stream")])
+            .send_authed(
+                key,
+                Method::POST,
+                &url,
+                Bytes::from(body),
+                &[
+                    ("content-type", "application/json; charset=UTF-8"),
+                    ("x-upload-content-type", "application/octet-stream"),
+                ],
+            )
             .await?;
         let status = response.status().as_u16();
         if !response.status().is_success() {
@@ -1081,14 +1286,21 @@ impl GcsBlobStore {
         self.session_url(key, location)
     }
 
-    async fn upload_chunks(&self, key: &ObjectKey, url: &Url, payload: StagePayload) -> Result<([u8; 32], u64, Bytes)> {
+    async fn upload_chunks(
+        &self,
+        key: &ObjectKey,
+        url: &Url,
+        payload: StagePayload,
+    ) -> Result<([u8; 32], String, u64, Bytes)> {
         let mut digest = Sha256::new();
+        let mut crc = Crc32c::new();
         let mut offset = 0;
         let mut tail = Bytes::new();
         match payload {
             StagePayload::Bytes(bytes) => {
                 for chunk in bytes.chunks(RESUMABLE_CHUNK_BYTES) {
                     digest.update(chunk);
+                    crc.update(chunk);
                     let split = chunk.len() / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
                     if split != 0 {
                         offset = self.put_chunk(key, url, offset, bytes.slice_ref(&chunk[..split])).await?;
@@ -1111,6 +1323,7 @@ impl GcsBlobStore {
                     if filled == 0 { break; }
                     let chunk = &buffer[..filled];
                     digest.update(chunk);
+                    crc.update(chunk);
                     let split = filled / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
                     if split != 0 {
                         offset = self.put_chunk(key, url, offset, Bytes::copy_from_slice(&chunk[..split])).await?;
@@ -1122,7 +1335,7 @@ impl GcsBlobStore {
                 }
             }
         }
-        Ok((digest.finalize().into(), offset, tail))
+        Ok((digest.finalize().into(), crc.finalize_base64(), offset, tail))
     }
 
     async fn put_chunk(&self, key: &ObjectKey, url: &Url, mut offset: u64, mut bytes: Bytes) -> Result<u64> {
@@ -1148,7 +1361,15 @@ impl GcsBlobStore {
         Ok(offset)
     }
 
-    async fn complete_resumable(&self, key: &ObjectKey, url: &Url, offset: u64, tail: Bytes) -> Result<CreateOutcome> {
+    async fn complete_resumable_once(
+        &self,
+        key: &ObjectKey,
+        url: &Url,
+        offset: u64,
+        tail: Bytes,
+        expected: &ExpectedStagedGcs<'_>,
+    ) -> Result<ResumableCompletion> {
+        let physical = self.physical_key(key)?;
         let size = offset + tail.len() as u64;
         let range = if tail.is_empty() {
             format!("bytes */{size}")
@@ -1163,8 +1384,8 @@ impl GcsBlobStore {
             Ok(response) => response,
             Err(error) => {
                 if error.is_unknown_write() {
-                    if let Some(outcome) = self.probe_resumable(key, url, size).await {
-                        return Ok(outcome);
+                    if let Some(outcome) = self.probe_resumable(key, &physical, url, expected).await {
+                        return Ok(ResumableCompletion::Outcome(outcome));
                     }
                 }
                 return Err(error);
@@ -1172,20 +1393,21 @@ impl GcsBlobStore {
         };
         let status = response.status().as_u16();
         if status == 412 {
-            return Ok(CreateOutcome::Occupied);
+            return Ok(ResumableCompletion::Outcome(CreateOutcome::Occupied));
         }
         if matches!(status, 404 | 410) {
             let text = response.text().await.unwrap_or_default();
-            return Err(Error::Closed(format!(
-                "GCS resumable upload session ended for {key}: HTTP {status}: {text}"
-            )));
+            if status == 404 && is_missing_bucket(&text) {
+                return Err(map_write_status(key, status, &text));
+            }
+            return Ok(ResumableCompletion::Ended { status, body: text });
         }
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
             let error = map_write_status(key, status, &text);
             if error.is_unknown_write() {
-                if let Some(outcome) = self.probe_resumable(key, url, size).await {
-                    return Ok(outcome);
+                if let Some(outcome) = self.probe_resumable(key, &physical, url, expected).await {
+                    return Ok(ResumableCompletion::Outcome(outcome));
                 }
             }
             return Err(error);
@@ -1193,8 +1415,8 @@ impl GcsBlobStore {
         let meta: GcsObjectMeta = match response.json().await {
             Ok(meta) => meta,
             Err(error) => {
-                if let Some(outcome) = self.probe_resumable(key, url, size).await {
-                    return Ok(outcome);
+                if let Some(outcome) = self.probe_resumable(key, &physical, url, expected).await {
+                    return Ok(ResumableCompletion::Outcome(outcome));
                 }
                 return Err(Error::Remote {
                     key: key.to_string(),
@@ -1202,17 +1424,23 @@ impl GcsBlobStore {
                 });
             }
         };
-        if gcs_size(meta.size.as_deref(), key)? != size {
-            return Err(session_error(key, "GCS finalized a different size from the staged object"));
-        }
-        Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
+        let tag = self.verify_finalized_meta(&meta, &physical, key, expected)?;
+        Ok(ResumableCompletion::Outcome(CreateOutcome::Created(tag)))
     }
 
     /// Queries the status of a GCS resumable session via `Content-Range: bytes */*` after an
-    /// ambiguous finalization reply. Settles only on an unambiguous `200`/`201` (with matching
-    /// size and live generation) or `412 Precondition Failed`; `308`, `404`/`410`, or transport
-    /// errors return `None` so the caller preserves the unknown-write outcome.
-    async fn probe_resumable(&self, key: &ObjectKey, url: &Url, expected_size: u64) -> Option<CreateOutcome> {
+    /// ambiguous finalization reply. Settles `Created` only on `200`/`201` with verified bucket,
+    /// key, size, `crc32c`, `rtdb_upload_op`, and live generation `> 0`; settles `Occupied` on
+    /// `412 Precondition Failed`; leaves `308`, `404`/`410`, missing/mismatched digests or
+    /// operation metadata, or transport errors as `None` so the caller preserves the unknown
+    /// write outcome for full SHA-256 read-back.
+    async fn probe_resumable(
+        &self,
+        key: &ObjectKey,
+        physical: &ObjectKey,
+        url: &Url,
+        expected: &ExpectedStagedGcs<'_>,
+    ) -> Option<CreateOutcome> {
         let response = self
             .send_authed(
                 key,
@@ -1231,18 +1459,18 @@ impl GcsBlobStore {
             return None;
         }
         let meta: GcsObjectMeta = response.json().await.ok()?;
-        if gcs_size(meta.size.as_deref(), key).ok()? != expected_size {
-            return None;
-        }
-        Some(CreateOutcome::Created(gcs_tag(&meta, key).ok()?))
+        let tag = self.verify_finalized_meta(&meta, physical, key, expected).ok()?;
+        Some(CreateOutcome::Created(tag))
     }
 
-    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<AbortOutcome> {
+    /// Returns `Ok(true)` when GCS actively revoked an open resumable session (`499`), or
+    /// `Ok(false)` when the session had already ended (`404`, `410`, `412`, or `2xx`).
+    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<bool> {
         let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
-            499 => Ok(AbortOutcome::Revoked),
-            404 | 410 | 412 => Ok(AbortOutcome::AlreadyEnded),
-            _ if response.status().is_success() => Ok(AbortOutcome::AlreadyEnded),
+            499 => Ok(true),
+            404 | 410 | 412 => Ok(false),
+            _ if response.status().is_success() => Ok(false),
             status => {
                 let text = response.text().await.unwrap_or_default();
                 Err(map_write_status(key, status, &text))

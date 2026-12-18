@@ -38,6 +38,7 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             request.reply(status, "etag: \"e2\"\r\n", "").await;
         }
 
+        let mut staged_op = String::new();
         for (data, status) in [("aborted", "400 Bad Request"), ("staged-ok", "201 Created")] {
             let block = fixture_request(&listener).await;
             let id = block.block_id();
@@ -53,19 +54,44 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
                 assert!(delete.contains("if-none-match: *"));
                 let verify = respond(&listener, "404 Not Found", "", "").await;
                 assert!(verify.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
+                // Second abort -> uncommitted absent + head 404 => AlreadyEnded { completed: None }
+                let list2 = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+                assert!(list2.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
+                let miss_after_abort = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+                assert!(miss_after_abort.starts_with("head /cont/contract/beta "));
             }
             let complete = fixture_request(&listener).await;
             assert!(complete.request.starts_with("put /cont/contract/beta?comp=blocklist "));
             assert_eq!(complete.header("if-none-match"), Some("*"));
             assert!(std::str::from_utf8(&complete.body).unwrap().contains(&format!("<Uncommitted>{id}</Uncommitted>")));
+            let op_hex = complete.header(AZURE_UPLOAD_OP_HEADER).expect("azure upload op header").to_owned();
             complete.reply(status, "etag: \"e3\"\r\n", "").await;
+            if data == "aborted" {
+                // InvalidBlockList settles via head 404 => Remote error.
+                let miss_after_complete = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+                assert!(miss_after_complete.starts_with("head /cont/contract/beta "));
+            } else {
+                staged_op = op_hex;
+            }
         }
 
-        let version = "etag: \"e3\"\r\nx-ms-version-id: v3\r\n";
+        let version = format!("etag: \"e3\"\r\nx-ms-version-id: v3\r\n{AZURE_UPLOAD_OP_HEADER}: {staged_op}\r\n");
+        let version = version.as_str();
+        // completed(&staged)
         let head = respond(&listener, "200 OK", version, "staged-ok").await;
         assert!(head.starts_with("head /cont/contract/beta "));
         let read = respond(&listener, "200 OK", version, "staged-ok").await;
         assert!(read.starts_with("get /cont/contract/beta "));
+        // completed(&aborted) -> fast-rejects on mismatched x-ms-meta-rtdb_upload_op (HEAD only)
+        let head_aborted = respond(&listener, "200 OK", version, "staged-ok").await;
+        assert!(head_aborted.starts_with("head /cont/contract/beta "));
+        // abort(&staged) -> uncommitted absent + verified completed(&staged)
+        let list_after = respond(&listener, "200 OK", "", "<BlockList><UncommittedBlocks/></BlockList>").await;
+        assert!(list_after.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
+        let head_after_cancel = respond(&listener, "200 OK", version, "staged-ok").await;
+        assert!(head_after_cancel.starts_with("head /cont/contract/beta "));
+        let read_after_cancel = respond(&listener, "200 OK", version, "staged-ok").await;
+        assert!(read_after_cancel.starts_with("get /cont/contract/beta "));
 
         for (name, etag, size, next) in [("alpha", "e2", 7, "next"), ("beta", "e3", 9, "")] {
             let xml = format!("<EnumerationResults><Blobs><Blob><Name>contract/{name}</Name><Properties><Etag>\"{etag}\"</Etag><Content-Length>{size}</Content-Length></Properties></Blob></Blobs><NextMarker>{next}</NextMarker></EnumerationResults>");
@@ -477,13 +503,17 @@ async fn azure_abort_outcomes_and_stage_partial_failure_cleanup() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let serve = async {
         respond(&listener, "200 OK", "", "").await;
-        // 1. Stage a single block, then abort when already gone (AlreadyEnded) and on 503 (Remote).
+        // 1. Stage a single block, then abort when already gone (AlreadyEnded { completed: None }),
+        //    abort when already completed by this upload (AlreadyEnded { completed: Some }), and on 503 (Remote).
         let block = fixture_request(&listener).await;
         let id = block.block_id();
         block.reply("201 Created", "", "").await;
         respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        // Zero-byte token abort checks completed() first -> 404 BlobNotFound -> refuses Remote.
         respond(&listener, "200 OK", "", &uncommitted_xml(&id)).await;
         respond(&listener, "503 Server Busy", "", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
         // 2. Stage 1 block that fails with 503 -> cleanup runs and fails with 503 -> MultipartAbort.
         let failed_block = fixture_request(&listener).await;
         failed_block.reply("503 Server Busy", "", "").await;
@@ -493,12 +523,55 @@ async fn azure_abort_outcomes_and_stage_partial_failure_cleanup() {
         let (store, _) = fixture_store(&endpoint).await;
         let key = ObjectKey::new("staged").unwrap();
         let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
-        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
         let empty = store.stage(&key, StagePayload::Bytes(Bytes::new())).await.unwrap();
         assert!(matches!(store.abort(&empty).await, Err(Error::Remote { .. })));
         let err = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"fail"))).await.unwrap_err();
         assert!(matches!(err, Error::MultipartAbort { .. }), "{err:?}");
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn azure_complete_invalid_block_list_settles_by_operation_and_content() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", "").await;
+        let block = fixture_request(&listener).await;
+        block.reply("201 Created", "", "").await;
+        // 1. InvalidBlockList + owning op & digest -> Created("e1")
+        let req1 = fixture_request(&listener).await;
+        let op = req1.header(AZURE_UPLOAD_OP_HEADER).expect("op header").to_owned();
+        req1.reply("400 Bad Request", "x-ms-error-code: InvalidBlockList\r\n", "").await;
+        let own_headers = format!("etag: \"e1\"\r\n{AZURE_UPLOAD_OP_HEADER}: {op}\r\n");
+        respond(&listener, "200 OK", &own_headers, "data").await;
+        respond(&listener, "200 OK", &own_headers, "data").await;
+        // 2. InvalidBlockList + different op with matching bytes -> Closed
+        let req2 = fixture_request(&listener).await;
+        req2.reply("400 Bad Request", "x-ms-error-code: InvalidBlockList\r\n", "").await;
+        let other_op = UploadOperationId::mint().as_hex();
+        let other_headers = format!("etag: \"e2\"\r\n{AZURE_UPLOAD_OP_HEADER}: {other_op}\r\n");
+        respond(&listener, "200 OK", &other_headers, "data").await;
+        respond(&listener, "200 OK", &other_headers, "data").await;
+        // 3. InvalidBlockList + rival bytes -> ConflictingObject
+        let req3 = fixture_request(&listener).await;
+        req3.reply("400 Bad Request", "x-ms-error-code: InvalidBlockList\r\n", "").await;
+        respond(&listener, "200 OK", &other_headers, "rival-bytes").await;
+        // 4. InvalidBlockList + absent blob -> Remote (unknown)
+        let req4 = fixture_request(&listener).await;
+        req4.reply("400 Bad Request", "x-ms-error-code: InvalidBlockList\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("staged").unwrap();
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
+        assert_eq!(store.complete(&token).await.unwrap(), CreateOutcome::Created(Tag("\"e1\"".into())));
+        assert!(matches!(store.complete(&token).await, Err(Error::Closed(_))));
+        assert!(matches!(store.complete(&token).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.complete(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

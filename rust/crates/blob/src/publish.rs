@@ -93,13 +93,15 @@ pub async fn publish_file(
     create_content(store, key, Bytes::from(bytes), digest).await
 }
 
-/// Completes a staged upload and verifies stored content identity on `Occupied` or an unknown
-/// completion outcome (`Error::Remote`, `Error::Io`, or `OutcomeUnknown`). Definite refusals
-/// (`PermissionDenied`, `Closed`, `ForeignUploadToken`, `IoLaneFull`, `MissingObject`, etc.) are
-/// returned immediately without reading back, so an aborted or unauthorized token never succeeds
-/// merely because matching bytes exist. When an unknown completion finds different bytes at the
-/// key, `Error::ConflictingObject` is surfaced directly; if the object is absent or unreadable,
-/// the completion's own unknown error stands because the upload may still finish in flight.
+/// Completes a staged upload and verifies stored content identity on `Occupied` or settles an
+/// unknown completion outcome (`Error::Remote`, `Error::Io`, or `OutcomeUnknown`) strictly via
+/// operation- and content-bound [`BlobStore::completed`]. Definite refusals (`PermissionDenied`,
+/// `Closed`, `ForeignUploadToken`, `IoLaneFull`, `MissingObject`, etc.) are returned immediately
+/// without reading back, so an aborted or unauthorized token never succeeds merely because
+/// matching bytes exist. On an unknown completion, `Ok(Published)` is returned only when
+/// `store.completed(token)` proves THIS exact upload token published the object with matching
+/// size and SHA-256; rival bytes at the key surface `Error::ConflictingObject`, while absence,
+/// unreadable keys, or matching bytes published by another upload preserve the unknown error.
 pub async fn publish_staged(
     store: &dyn BlobStore,
     token: &UploadToken,
@@ -112,13 +114,30 @@ pub async fn publish_staged(
             Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
         }
         Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
-        Err(error) if error.is_unknown_write() => {
-            match verify_occupied(store, token.key(), expected_digest, expected_size).await {
-                Ok(published) => Ok(published),
-                Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
-                Err(_) => Err(error),
+        Err(error) if error.is_unknown_write() => match store.completed(token).await {
+            Ok(Some(meta)) => {
+                if meta.size != expected_size
+                    || meta.sha256.is_some_and(|stored| stored != expected_digest)
+                {
+                    return Err(Error::ConflictingObject(token.key().to_string()));
+                }
+                if meta.sha256.is_some() {
+                    Ok(Published {
+                        digest: expected_digest,
+                        size: expected_size,
+                        tag: meta.tag,
+                        version: meta.version,
+                    })
+                } else {
+                    verify_occupied(store, token.key(), expected_digest, expected_size).await
+                }
             }
-        }
+            Ok(None) => match verify_occupied(store, token.key(), expected_digest, expected_size).await {
+                Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
+                _ => Err(error),
+            },
+            Err(_) => Err(error),
+        },
         Err(error) => Err(error),
     }
 }

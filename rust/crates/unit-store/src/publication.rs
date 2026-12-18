@@ -16,7 +16,8 @@ use std::{collections::{BTreeMap, BTreeSet}, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
-    ForkUploadId, ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken, UnitSpace,
+    AbortOutcome, ForkUploadId, ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload,
+    UnitSpace, UploadToken,
     error::{Error, Result},
     file_sha256, sha256,
 };
@@ -29,6 +30,9 @@ use uuid::Uuid;
 
 /// Format version of persisted [`UploadIntent`] JSON envelopes.
 pub const UPLOAD_INTENT_FORMAT: u32 = 1;
+
+/// Format version of persisted [`UploadCancellation`] JSON envelopes.
+pub const UPLOAD_CANCELLATION_FORMAT: u32 = 1;
 
 /// Payload-free unit publication policy selected once by pass O's profile match (Pass L §3.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,6 +228,27 @@ struct IntentEnvelope {
     intent: UploadIntent,
 }
 
+/// Durable create-only cancellation record written in [`ImmutableSpace`] BEFORE calling provider
+/// `abort` (`DELETE`), so a later retry seeing an ended provider session (`404`/`410`,
+/// `NoSuchUpload`, `InvalidBlockList`) separates explicit cancellation from a lost completion
+/// reply via durable local state rather than provider status codes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UploadCancellation {
+    pub database: Uuid,
+    pub key: ObjectKey,
+    pub intent_digest: [u8; 32],
+    pub digest: [u8; 32],
+    pub size: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CancellationEnvelope {
+    format: u32,
+    cancellation: UploadCancellation,
+}
+
 /// Outcome of passively settling an [`UploadIntent`] against the backing [`BlobStore`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settlement {
@@ -234,6 +259,11 @@ pub enum Settlement {
 /// Prefix under [`ImmutableSpace`] holding all [`UploadIntent`] objects for `database`.
 pub fn intents_prefix(database: Uuid) -> Result<ObjectKey> {
     ObjectKey::new(format!("intents/{}", database.simple()))
+}
+
+/// Prefix under [`ImmutableSpace`] holding all [`UploadCancellation`] records for `database`.
+pub fn cancellations_prefix(database: Uuid) -> Result<ObjectKey> {
+    ObjectKey::new(format!("cancellations/{}", database.simple()))
 }
 
 /// Encodes `intent` into its versioned envelope bytes.
@@ -273,6 +303,57 @@ pub async fn write_intent(immutable: &ImmutableSpace, intent: &UploadIntent) -> 
     let (key, bytes) = intent_key(intent)?;
     immutable.publish(&key, bytes).await?;
     Ok(key)
+}
+
+/// Deterministic content-addressed key for `intent`'s durable cancellation record under
+/// `cancellations/<database>/<sha256-of-encoded-intent>`.
+pub fn cancel_intent_key(intent: &UploadIntent) -> Result<(ObjectKey, Bytes)> {
+    let encoded_intent = encode_intent(intent)?;
+    let intent_digest = sha256(&encoded_intent);
+    let cancellation = UploadCancellation {
+        database: intent.database,
+        key: intent.key.clone(),
+        intent_digest,
+        digest: intent.digest,
+        size: intent.size,
+    };
+    let bytes = serde_json::to_vec(&CancellationEnvelope {
+        format: UPLOAD_CANCELLATION_FORMAT,
+        cancellation,
+    })
+    .map_err(|error| Error::CorruptUnit {
+        key: intent.key.to_string(),
+        reason: format!("Upload cancellation encoding failed: {error}"),
+    })?;
+    let digest_hex = rtdb_value::ordered_hex::hex_bytes(&intent_digest);
+    let key = ObjectKey::new(format!("cancellations/{}/{digest_hex}", intent.database.simple()))?;
+    Ok((key, Bytes::from(bytes)))
+}
+
+/// Writes one create-only [`UploadCancellation`] into `immutable` BEFORE issuing a provider
+/// `abort` (`DELETE`). Identical retries are idempotent through [`ImmutableSpace::publish`].
+pub async fn record_cancellation(
+    immutable: &ImmutableSpace,
+    intent: &UploadIntent,
+) -> Result<ObjectKey> {
+    let (key, bytes) = cancel_intent_key(intent)?;
+    immutable.publish(&key, bytes).await?;
+    Ok(key)
+}
+
+/// Returns whether a durable [`UploadCancellation`] has been recorded for `intent`.
+/// Fails closed on any storage read error other than `MissingObject`.
+pub async fn is_cancelled(
+    immutable: &ImmutableSpace,
+    intent: &UploadIntent,
+    ctx: &ReadContext,
+) -> Result<bool> {
+    let (key, _) = cancel_intent_key(intent)?;
+    match immutable.head(&key, ctx).await {
+        Ok(_) => Ok(true),
+        Err(Error::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Reads and decodes one [`UploadIntent`] from `immutable`.
@@ -403,6 +484,16 @@ async fn publish_staged_with_token(
     let intent_object = match write_intent(immutable, &intent).await {
         Ok(recorded) => recorded,
         Err(error) => {
+            if error.is_unknown_write() {
+                if let Err(cancel_err) = record_cancellation(immutable, &intent).await {
+                    tracing::warn!(
+                        %key,
+                        %cancel_err,
+                        "Could not record durable cancellation after unknown upload-intent write; leaving abort to settlement"
+                    );
+                    return Err(error);
+                }
+            }
             if let Err(abort) = units.abort(&token).await {
                 tracing::warn!(%key, %abort, "Could not abort the staged upload after recording its intent failed");
             }
@@ -413,20 +504,85 @@ async fn publish_staged_with_token(
     Ok((published, intent_object))
 }
 
+/// Resumes completion of a durable staged [`UploadIntent`] after a crash, lost reply, or expired
+/// provider session. Consults durable [`UploadCancellation`] in `immutable` before sending
+/// `complete` so explicit cancellation is separated from a lost completion reply by durable state:
+/// - If durably cancelled: returns `Ok(Published)` only when `units.completed(token)` proves THIS
+///   exact token already published the object; otherwise returns definite `Err(Error::Closed)`.
+/// - If not cancelled: completes via `units.complete_staged(token, intent.digest, intent.size)`.
+pub async fn resume_staged_intent(
+    intent: &UploadIntent,
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    ctx: &ReadContext,
+) -> Result<Published> {
+    let Submission::Staged(token) = &intent.submission else {
+        return Err(Error::Task("resume_staged_intent requires a staged upload intent".into()));
+    };
+    if is_cancelled(immutable, intent, ctx).await? {
+        if let Some(meta) = units.completed(token).await? {
+            if meta.size != intent.size
+                || meta.sha256.is_some_and(|stored| stored != intent.digest)
+            {
+                return Err(Error::ConflictingObject(intent.key.to_string()));
+            }
+            if meta.sha256.is_none() {
+                let bytes = units.read(&intent.key, None, ctx).await?;
+                if bytes.len() as u64 != intent.size || sha256(&bytes) != intent.digest {
+                    return Err(Error::ConflictingObject(intent.key.to_string()));
+                }
+            }
+            return Ok(Published {
+                digest: intent.digest,
+                size: intent.size,
+                tag: meta.tag,
+                version: meta.version,
+            });
+        }
+        return Err(Error::Closed(format!(
+            "staged upload intent for {} was durably cancelled",
+            intent.key
+        )));
+    }
+    units.complete_staged(token, intent.digest, intent.size).await
+}
+
 /// Passively settles `intent` against `units` (Pass L §3.2):
-/// 1. For [`Submission::Staged`], ALWAYS fences the upload token via `units.abort(token)` BEFORE
-///    absence can be observed or acted on.
-/// 2. Reads back / inspects the target unit object and compares both length and SHA-256 against
-///    `intent.size` and `intent.digest`.
-/// Stores nothing; pass D decides when to call this and removes the intent
-/// through its retirement handle.
+/// 1. For [`Submission::Staged`], ALWAYS records a durable [`UploadCancellation`] in `immutable`
+///    BEFORE calling `units.abort(token)` (`DELETE`), so a later retry encountering an ended
+///    session tells cancellation apart from lost completion via durable local state.
+/// 2. Uses `AbortOutcome::AlreadyEnded { completed }` and reads back / inspects the target unit
+///    object comparing both length and SHA-256 against `intent.size` and `intent.digest`.
+/// Stores no retirement state; pass D decides when to call this and removes the intent and
+/// cancellation record through its retirement handle.
 pub async fn settle_intent(
     intent: &UploadIntent,
     units: &UnitSpace,
+    immutable: &ImmutableSpace,
     ctx: &ReadContext,
 ) -> Result<Settlement> {
     if let Submission::Staged(token) = &intent.submission {
-        units.abort(token).await?;
+        record_cancellation(immutable, intent).await?;
+        if let AbortOutcome::AlreadyEnded { completed: Some(meta) } = units.abort(token).await? {
+            if meta.size != intent.size {
+                return Ok(Settlement::Abandoned);
+            }
+            let actual = match meta.sha256 {
+                Some(digest) => digest,
+                None => {
+                    let bytes = units.read(&intent.key, None, ctx).await?;
+                    if bytes.len() as u64 != intent.size {
+                        return Ok(Settlement::Abandoned);
+                    }
+                    sha256(&bytes)
+                }
+            };
+            return Ok(if actual == intent.digest {
+                Settlement::Written
+            } else {
+                Settlement::Abandoned
+            });
+        }
     }
     let meta = match units.head(&intent.key, ctx).await {
         Ok(meta) => meta,
@@ -487,16 +643,21 @@ mod tests {
         assert!(matches!(decoded.submission, Submission::Staged(_)));
 
         assert_eq!(
-            settle_intent(&decoded, &units, &ctx).await.unwrap(),
+            settle_intent(&decoded, &units, &spaces.immutable, &ctx).await.unwrap(),
             Settlement::Written
         );
+        assert!(is_cancelled(&spaces.immutable, &decoded, &ctx).await.unwrap());
+        // Even after settle_intent recorded cancellation, resume_staged_intent confirms Written
+        // because this exact token had already published the object.
+        let resumed = resume_staged_intent(&decoded, &units, &spaces.immutable, &ctx).await.unwrap();
+        assert_eq!(resumed.tag, published.tag);
     }
 
     #[tokio::test]
-    async fn settle_intent_fences_uncompleted_staged_upload_and_reports_abandoned() {
+    async fn settle_intent_records_cancellation_before_abort_and_separates_cancelled_from_completed() {
         let store = MemoryBlobStore::new("ns-abort");
         let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
-        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("tables/t/data/orphan.unit").unwrap();
         let payload = Bytes::from_static(b"uncommitted");
         let token = units.stage(&key, StagePayload::Bytes(payload.clone())).await.unwrap();
@@ -509,20 +670,31 @@ mod tests {
             size: payload.len() as u64,
             submission: Submission::Staged(token.clone()),
         };
+        let ctx = ReadContext::foreground();
+        write_intent(&spaces.immutable, &intent).await.unwrap();
+        assert!(!is_cancelled(&spaces.immutable, &intent, &ctx).await.unwrap());
 
         assert_eq!(
-            settle_intent(&intent, &units, &ReadContext::foreground()).await.unwrap(),
+            settle_intent(&intent, &units, &spaces.immutable, &ctx).await.unwrap(),
             Settlement::Abandoned
         );
-        // Because settle_intent aborted the token first, completing it afterwards MUST fail.
+        assert!(is_cancelled(&spaces.immutable, &intent, &ctx).await.unwrap());
+        // Because settle_intent durably recorded cancellation and aborted the token, completing
+        // or resuming it afterwards MUST fail with Closed even if another upload later writes
+        // identical bytes at the same key.
         assert!(units.complete_staged(&token, sha256(&payload), payload.len() as u64).await.is_err());
+        units.publish(&key, payload.clone()).await.unwrap();
+        assert!(matches!(
+            resume_staged_intent(&intent, &units, &spaces.immutable, &ctx).await,
+            Err(Error::Closed(_))
+        ));
     }
 
     #[tokio::test]
     async fn settle_intent_reports_abandoned_when_existing_object_has_different_digest() {
         let store = MemoryBlobStore::without_native_sha256("ns-conflict");
         let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
-        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("tables/t/data/other.unit").unwrap();
         let full_key = ObjectKey::new(format!("units/{key}")).unwrap();
         store.create(&full_key, Bytes::from_static(b"different-bytes")).await.unwrap();
@@ -536,7 +708,7 @@ mod tests {
             submission: Submission::Direct,
         };
         assert_eq!(
-            settle_intent(&intent, &units, &ReadContext::foreground()).await.unwrap(),
+            settle_intent(&intent, &units, &spaces.immutable, &ReadContext::foreground()).await.unwrap(),
             Settlement::Abandoned
         );
     }

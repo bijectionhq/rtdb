@@ -28,10 +28,11 @@ pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{Tag, TaggedObject};
 pub use object::{
-    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
+    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken,
-    ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken, digest_mismatch,
-    file_sha256, reader_sha256, sha256, strong_entity_tag, wrong_size,
+    ListContinuation, ListPage, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY,
+    UploadOperationId, UploadToken, crc32c_base64, digest_mismatch, file_sha256, reader_sha256,
+    sha256, strong_entity_tag, wrong_size,
 };
 pub use profile::{
     Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,
@@ -158,15 +159,18 @@ mod tests {
         assert!(matches!(s2.complete(&token).await, Err(Error::ForeignUploadToken { .. })));
 
         assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::Revoked);
-        assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         assert!(s1.complete(&token).await.is_err());
         assert_eq!(s1.completed(&token).await.unwrap(), None);
 
         let token2 = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
         let published = publish_staged(s1.as_ref(), &token2, sha256(b"abc"), 3).await.unwrap();
         assert_eq!(published.size, 3);
-        assert!(s1.completed(&token2).await.unwrap().is_some());
-        assert_eq!(s1.abort(&token2).await.unwrap(), AbortOutcome::AlreadyEnded);
+        let meta2 = s1.completed(&token2).await.unwrap().expect("token2 completed");
+        assert_eq!(meta2.tag, published.tag);
+        assert_eq!(s1.completed(&token).await.unwrap(), None);
+        assert_eq!(s1.abort(&token2).await.unwrap(), AbortOutcome::AlreadyEnded { completed: Some(meta2) });
+        assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
     }
 
     /// The memory store with one scripted [`Fate`] for each create or completion. Past the script it answers honestly.
@@ -312,6 +316,13 @@ mod tests {
         assert_eq!(mem.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
         mem.create(&key, Bytes::from_static(b"hello")).await.unwrap();
         assert!(matches!(publish_staged(mem.as_ref(), &aborted, digest, 5).await, Err(Error::Closed(_))));
+
+        // Even when an unknown write error occurs while another upload wrote identical bytes,
+        // publish_staged must not falsely credit the non-owning token via content-only read-back.
+        let store = LostReplies::new(&[Fate::Vanishes]);
+        let sibling_token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
+        assert!(matches!(publish_staged(&store, &sibling_token, digest, 5).await, Err(Error::Remote { .. })));
     }
 
     /// Fork transfers keep unknown replies unresolved (so fork-staging drain settles them only after

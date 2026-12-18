@@ -63,14 +63,31 @@ impl DeleteOutcome {
 }
 
 /// Evidence returned by revoking a staged upload (`BlobStore::abort`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AbortOutcome {
     /// This call revoked the active staged upload; no future `complete` of this token can publish.
     Revoked,
     /// The staged upload had already ended (aborted, expired, or consumed by completion).
-    /// Callers settling an upload intent must still inspect the target key to determine whether
-    /// completion won before cancellation.
-    AlreadyEnded,
+    /// `completed` carries the verified `BlobMeta` iff THIS exact upload token published the
+    /// object (matching operation identity, size, and content digest); `None` means this token
+    /// did not publish the current object (or the key is absent). Callers settling an intent must
+    /// not assume key absence from `AlreadyEnded { completed: None }` alone.
+    AlreadyEnded { completed: Option<BlobMeta> },
+}
+
+impl AbortOutcome {
+    /// Whether this call revoked an active upload.
+    pub fn is_revoked(&self) -> bool {
+        matches!(self, Self::Revoked)
+    }
+
+    /// Returns the verified object metadata if this exact upload had already completed.
+    pub fn completed(&self) -> Option<&BlobMeta> {
+        match self {
+            Self::Revoked => None,
+            Self::AlreadyEnded { completed } => completed.as_ref(),
+        }
+    }
 }
 
 /// Opaque continuation token for unordered paged listing.
@@ -357,6 +374,93 @@ impl ExpectedObject {
     }
 }
 
+/// Custom object-metadata key binding a cloud object to the exact staged or fork upload operation
+/// that created it (valid in S3 `x-amz-meta-*`, Azure `x-ms-meta-*`, and GCS `metadata`).
+pub const UPLOAD_OPERATION_METADATA_KEY: &str = "rtdb_upload_op";
+
+/// Unique per-attempt operation identity minted on `stage` (or derived from [`ForkUploadId`])
+/// and attached to provider object metadata so completion recovery, `completed`, and `abort` bind
+/// to the exact upload operation rather than object size or bytes alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UploadOperationId(pub uuid::Uuid);
+
+impl UploadOperationId {
+    pub fn mint() -> Self {
+        Self(uuid::Uuid::new_v4())
+    }
+
+    pub fn from_uuid(id: uuid::Uuid) -> Self {
+        Self(id)
+    }
+
+    pub fn as_hex(self) -> String {
+        self.0.simple().to_string()
+    }
+
+    pub fn parse_hex(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        (trimmed.len() == 32 && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| uuid::Uuid::parse_str(trimmed).ok())
+            .flatten()
+            .map(Self)
+    }
+}
+
+/// Streaming Castagnoli CRC32C hasher matching GCS's base64-encoded big-endian `crc32c` field.
+#[derive(Clone, Copy, Debug)]
+pub struct Crc32c {
+    crc: u32,
+}
+
+impl Default for Crc32c {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Crc32c {
+    pub fn new() -> Self {
+        Self { crc: 0xFFFF_FFFF }
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.crc ^= u32::from(byte);
+            for _ in 0..8 {
+                let mask = (self.crc & 1).wrapping_neg();
+                self.crc = (self.crc >> 1) ^ (0x82F6_3B78 & mask);
+            }
+        }
+    }
+
+    pub fn finalize(self) -> u32 {
+        !self.crc
+    }
+
+    pub fn finalize_base64(self) -> String {
+        const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let [b0, b1, b2, b3] = self.finalize().to_be_bytes();
+        let encoded = [
+            ALPHABET[(b0 >> 2) as usize],
+            ALPHABET[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize],
+            ALPHABET[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize],
+            ALPHABET[(b2 & 0x3F) as usize],
+            ALPHABET[(b3 >> 2) as usize],
+            ALPHABET[((b3 & 0x03) << 4) as usize],
+            b'=',
+            b'=',
+        ];
+        String::from_utf8(encoded.to_vec()).expect("ASCII base64")
+    }
+}
+
+pub fn crc32c_base64(bytes: &[u8]) -> String {
+    let mut hasher = Crc32c::new();
+    hasher.update(bytes);
+    hasher.finalize_base64()
+}
+
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -429,7 +533,28 @@ pub fn matches_read_response<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::matches_read_response;
+    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response};
+
+    #[test]
+    fn crc32c_matches_rfc3720_and_gcs_base64_encoding() {
+        assert_eq!(crc32c_base64(b""), "AAAAAA==");
+        let mut streamed = Crc32c::new();
+        streamed.update(b"1234");
+        streamed.update(b"56789");
+        assert_eq!(streamed.finalize(), 0xE306_9283);
+        assert_eq!(streamed.finalize_base64(), "4waSgw==");
+        assert_eq!(crc32c_base64(b"123456789"), "4waSgw==");
+    }
+
+    #[test]
+    fn upload_operation_id_round_trips_strict_hex() {
+        let id = UploadOperationId::from_uuid(uuid::Uuid::from_u128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210));
+        let hex = id.as_hex();
+        assert_eq!(hex, "0123456789abcdeffedcba9876543210");
+        assert_eq!(UploadOperationId::parse_hex(&hex), Some(id));
+        assert_eq!(UploadOperationId::parse_hex("not-hex"), None);
+        assert_eq!(UploadOperationId::parse_hex("01234567-89ab-cdef-fedc-ba9876543210"), None);
+    }
 
     #[test]
     fn read_response_binds_one_range_to_the_requested_interval() {

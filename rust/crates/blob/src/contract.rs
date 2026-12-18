@@ -50,11 +50,20 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
     assert!(matches!(store.read(&k2, None, &ctx).await, Err(Error::MissingObject(_))));
     assert_eq!(store.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
+    assert_eq!(store.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
     assert!(store.complete(&aborted).await.is_err());
 
     let staged = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
-    assert!(matches!(store.complete(&staged).await.unwrap(), CreateOutcome::Created(_)));
-    assert!(store.completed(&staged).await.unwrap().is_some());
+    let CreateOutcome::Created(staged_tag) = store.complete(&staged).await.unwrap() else {
+        panic!("expected Created");
+    };
+    let completed = store.completed(&staged).await.unwrap().expect("staged completed");
+    assert_eq!(completed.tag, staged_tag);
+    assert_eq!(store.completed(&aborted).await.unwrap(), None);
+    assert_eq!(
+        store.abort(&staged).await.unwrap(),
+        AbortOutcome::AlreadyEnded { completed: Some(completed) }
+    );
 
     let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1, &ctx).await.unwrap();
     assert_eq!(listed.len(), 2);
