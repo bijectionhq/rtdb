@@ -25,7 +25,7 @@ use rtdb_store::{
     register::{Db, RegisterStore},
 };
 use rtdb_unit_store::{
-    publication::{UploadTag, WriterEpoch, intents_prefix},
+    publication::{UploadTag, WriterEpoch},
     unit_name::UnitName,
     unit_store::{PlaintextTier, UnitStore},
 };
@@ -173,7 +173,8 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
         }
     }
     assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
-    let intents = spaces.immutable.list_all(Some(&intents_prefix(child).unwrap()), &ctx).await.unwrap();
+    let intents_dir = ObjectKey::new(format!("intents/{}", child.simple())).unwrap();
+    let intents = spaces.immutable.list_all(Some(&intents_dir), &ctx).await.unwrap();
     assert!(intents.is_empty());
 }
 
@@ -414,4 +415,106 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     //    so our unfenced upload cannot be dismissed and resurrect the key after erasure.
     blob.create(&full_racing, bytes).await.unwrap();
     assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+}
+
+#[tokio::test]
+async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_provider() {
+    struct CountingUnconfirmedProvider {
+        inner: Arc<dyn BlobStore>,
+        allocations: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for CountingUnconfirmedProvider {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+            self.allocations.fetch_add(1, Ordering::SeqCst);
+            self.inner.allocate_fork(key, id, size).await
+        }
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+            self.inner.transfer_fork(token, payload, expected).await
+        }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            let _ = self.inner.cancel_fork(token).await?;
+            Ok(ForkCancellation::Unconfirmed)
+        }
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
+            self.inner.completed_fork(token, expected).await
+        }
+    }
+
+    let blob = MemoryBlobStore::new("ns-fork-dedup");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let mut counter = None;
+    let (opened, _) = blob
+        .open_decorated(&root, |inner| {
+            let p = Arc::new(CountingUnconfirmedProvider { inner, allocations: AtomicUsize::new(0) });
+            counter = Some(p.clone());
+            p
+        })
+        .unwrap();
+    let counter = counter.unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let registers = RegisterStore::new(spaces.registers.clone());
+    let child = Uuid::from_u128(0x7777);
+    let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+
+    // Attempt 1 writes the sealed catalog page and finishes.
+    let key = ObjectKey::new("catalog/00000000000000000000000000007777/page-dedup").unwrap();
+    let name = UnitName::new(key.clone()).unwrap();
+    let plaintext = Bytes::from_static(b"dedup-catalog-page-bytes");
+    let attempt1 = Uuid::from_u128(0x7771);
+    let writer1 = staging.start(staging.prepare(attempt1, 50).await.unwrap()).await.unwrap();
+    let fork_units1 = units.clone().confined_to(LINEAGE).with_fork_staging(writer1.clone());
+    let tag1 = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
+    let (pub_keys1, pub1) = fork_units1.publication(tag1);
+    let first = pub1.put_unit(&name, &FIXED, plaintext.clone()).await.unwrap();
+    pub_keys1.publish().await.unwrap();
+    assert_eq!(counter.allocations.load(Ordering::SeqCst), 1);
+    // Same publication keyring + identical plaintext hits pre-allocate ImmutableSettlement::Won directly.
+    let same_ring = pub1.put_unit(&name, &FIXED, plaintext.clone()).await.unwrap();
+    assert_eq!(same_ring, first);
+    assert_eq!(counter.allocations.load(Ordering::SeqCst), 1);
+    writer1.finish().await.unwrap();
+
+    // Attempt 2 retries the identical plaintext at the same key on the unfenced provider:
+    // pre-allocate dedup succeeds (via identical ciphertext or plaintext existing_stream) with
+    // ZERO new provider handle allocation and finishes cleanly.
+    let attempt2 = Uuid::from_u128(0x7772);
+    let writer2 = staging.start(staging.prepare(attempt2, 50).await.unwrap()).await.unwrap();
+    let fork_units2 = units.clone().confined_to(LINEAGE).with_fork_staging(writer2.clone());
+    let tag2 = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
+    let (_pub_keys2, pub2) = fork_units2.publication(tag2);
+    let second = pub2.put_unit(&name, &FIXED, plaintext).await.unwrap();
+    assert_eq!(second.sha256, first.sha256);
+    assert_eq!(second.length, first.length);
+    assert_eq!(counter.allocations.load(Ordering::SeqCst), 1);
+    writer2.finish().await.unwrap();
+
+    // Rival plaintext at the same key refuses ConflictingObject with ZERO new handle allocation.
+    let attempt3 = Uuid::from_u128(0x7773);
+    let writer3 = staging.start(staging.prepare(attempt3, 50).await.unwrap()).await.unwrap();
+    let fork_units3 = units.clone().confined_to(LINEAGE).with_fork_staging(writer3.clone());
+    let tag3 = UploadTag::writer(Arc::new(units), child, WriterEpoch::GENESIS);
+    let (_pub_keys3, pub3) = fork_units3.publication(tag3);
+    assert!(matches!(
+        pub3.put_unit(&name, &FIXED, Bytes::from_static(b"rival-catalog-page-bytes")).await,
+        Err(Error::ConflictingObject(_))
+    ));
+    assert_eq!(counter.allocations.load(Ordering::SeqCst), 1);
+    writer3.finish().await.unwrap();
 }

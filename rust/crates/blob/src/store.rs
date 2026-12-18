@@ -242,7 +242,7 @@ pub trait BlobRetirement: Send + Sync {
     /// Returns `EraseOutcome::Settled` once no version remains, or `EraseOutcome::Held { until }` under retention lock.
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome>;
 
-    /// Tagged removal of a single record (e.g. an `UploadIntent` or conclusion record).
+    /// Tagged removal of a single immutable record (e.g. a conclusion record).
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome>;
 }
 

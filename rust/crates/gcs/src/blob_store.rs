@@ -1513,14 +1513,23 @@ impl GcsBlobStore {
 
     /// Classifies GCS `DELETE <session_uri>`:
     /// - `499`: GCS actively cancelled an open resumable session (`Revoked`).
-    /// - `404 | 410 | 412`: GCS confirmed the session had already ended (`Ended`).
+    /// - `404` (non-missing-bucket) | `410` | `412`: GCS confirmed the session had already ended
+    ///   (`Ended`). A `404` naming a missing bucket stays `Error::Remote` and never establishes
+    ///   session termination.
     /// - `2xx`: GCS returned success without `499`/`404`/`410`/`412`; callers must verify owned
     ///   completion and otherwise treat the session as `Unconfirmed` (`Ambiguous2xx`).
     async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<GcsCancelResult> {
         let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
             499 => Ok(GcsCancelResult::Revoked),
-            404 | 410 | 412 => Ok(GcsCancelResult::Ended),
+            404 => {
+                let text = response.text().await.unwrap_or_default();
+                if is_missing_bucket(&text) {
+                    return Err(map_write_status(key, 404, &text));
+                }
+                Ok(GcsCancelResult::Ended)
+            }
+            410 | 412 => Ok(GcsCancelResult::Ended),
             _ if response.status().is_success() => Ok(GcsCancelResult::Ambiguous2xx),
             status => {
                 let text = response.text().await.unwrap_or_default();

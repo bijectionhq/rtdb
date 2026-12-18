@@ -1446,18 +1446,28 @@ impl ProviderBackend {
             } else {
                 let ctx = ReadContext::foreground();
                 match self.units.head(&upload.key, &ctx).await {
-                    Ok(meta) => match meta.sha256 {
-                        Some(digest) => (true, expected.check(&upload.key, digest, meta.size).is_ok(), false),
-                        None => match self.units.read(&upload.key, None, &ctx).await {
-                            Ok(bytes) => (
-                                true,
-                                expected.check(&upload.key, sha256(&bytes), bytes.len() as u64).is_ok(),
-                                false,
-                            ),
-                            Err(Error::MissingObject(_)) => (false, false, false),
-                            Err(error) => return Err(error),
-                        },
-                    },
+                    Ok(meta) => {
+                        if meta.size != upload.length {
+                            (true, false, false)
+                        } else if let Some(digest) = meta.sha256 {
+                            (true, expected.check(&upload.key, digest, meta.size).is_ok(), false)
+                        } else {
+                            match self.units.get_tagged(&upload.key, &ctx).await? {
+                                Some((bytes, tag)) if tag == meta.tag => (
+                                    true,
+                                    expected.check(&upload.key, sha256(&bytes), bytes.len() as u64).is_ok(),
+                                    false,
+                                ),
+                                Some(_) => {
+                                    return Err(Error::Remote {
+                                        key: upload.key.to_string(),
+                                        message: "Object tag changed during fork settlement read-back".into(),
+                                    });
+                                }
+                                None => (false, false, false),
+                            }
+                        }
+                    }
                     Err(Error::MissingObject(_)) => (false, false, false),
                     Err(error) => return Err(error),
                 }

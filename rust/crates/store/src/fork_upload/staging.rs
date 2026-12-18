@@ -66,6 +66,15 @@ pub struct WritingForkStaging {
 }
 
 impl WritingForkStaging {
+    /// Checks that this attempt is still open in [`ForkStagingPhase::Writing`] without modifying
+    /// the register. Used before immutable dedup fast paths so closed attempts never succeed.
+    pub async fn ensure_open(&self) -> Result<()> {
+        match self.staging.observe(self.attempt).await? {
+            Some(Tagged { value: ForkStagingPhase::Writing { .. }, .. }) => Ok(()),
+            _ => Err(staging_pending()),
+        }
+    }
+
     /// Commits the payload-free intent before any provider allocation.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
         if upload.fence != ForkUploadFence::Unarmed { return Err(staging_pending()); }

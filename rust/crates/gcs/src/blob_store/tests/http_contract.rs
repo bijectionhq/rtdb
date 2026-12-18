@@ -581,7 +581,12 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         let fork_begin = fixture_request(&listener).await;
         fork_begin.reply("200 OK", &fork_loc, "").await;
         respond(&listener, "200 OK", "", "").await;
-        // 6. 503 -> Remote error
+        // 6. Fork cancel & abort receiving 404 missing-bucket -> Remote error (never Fenced / AlreadyEnded)
+        respond(&listener, "404 Not Found", "", missing_bucket).await;
+        respond(&listener, "404 Not Found", "", missing_bucket).await;
+        // 7. Fork cancel receiving genuine 404 ended-session (non-missing-bucket) -> ForkCancellation::Fenced
+        respond(&listener, "404 Not Found", "", "No such upload").await;
+        // 8. 503 -> Remote error
         respond(&listener, "503 Service Unavailable", "", "").await;
     };
     let exercise = async {
@@ -605,6 +610,9 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
             serde_json::from_str("\"00000000-0000-0000-0000-00000000002a\"").unwrap();
         let fork_token = store.allocate_fork(&key, fork_id, 3).await.unwrap();
         assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
+        assert!(matches!(store.cancel_fork(&fork_token).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Fenced);
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();

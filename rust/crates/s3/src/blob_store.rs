@@ -1195,7 +1195,12 @@ impl S3BlobStore {
                     .map_err(|error| map_sdk_error(&key_owned, error))?;
                 let size = s3_size(out.content_length(), &key_owned)?;
                 let tag = require_strong_etag(&key_owned, out.e_tag())?;
-                let sha256 = decode_checksum_sha256(out.checksum_sha256());
+                // S3 multipart uploads only store composite SHA-256 checksums, never a full-object
+                // SHA-256. Any multipart ETag (`"hex-partcount"`) therefore falls back to
+                // tag-stable full-body SHA-256 verification instead of trusting the header.
+                let sha256 = (!tag.0.contains('-'))
+                    .then(|| decode_checksum_sha256(out.checksum_sha256()))
+                    .flatten();
                 let operation_id = out
                     .metadata()
                     .and_then(|map| map.get(UPLOAD_OPERATION_METADATA_KEY))
@@ -2592,6 +2597,80 @@ mod tests {
             assert_eq!(ended.completed().map(|meta| &meta.tag), Some(&Tag("\"e9\"".into())));
             assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
             assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    /// A multipart S3 object (`ETag: "mp-1"`) carries a composite SHA-256 header rather than a
+    /// full-object SHA-256. `head_with_operation` must ignore composite headers and fall back to
+    /// tag-stable full-body SHA-256 verification in `completed_fork`, distinguishing an owned
+    /// multipart commit from rival bytes and other-operation identical bytes.
+    #[tokio::test]
+    async fn s3_completed_fork_ignores_multipart_composite_checksum_and_verifies_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let my_op = UploadOperationId::mint();
+        let fork_id = ForkUploadId(my_op.0);
+        let other_op = UploadOperationId::mint();
+        let composite_like = sha256_b64(b"composite-digest-not-full-body");
+        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap()
+                .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let xml_reply = |status: &str, body: String| {
+                format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let head_mp = |etag: &str, op_hex: &str| {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nETag: \"{etag}\"\r\nx-amz-checksum-sha256: {composite_like}\r\nx-amz-meta-{UPLOAD_OPERATION_METADATA_KEY}: {op_hex}\r\n\r\n"
+                )
+            };
+            let get_mp = |etag: &str, body: &str| {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"{etag}\"\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let my_hex = my_op.as_hex();
+            let replies: Vec<String> = PROBES
+                .into_iter()
+                .map(|(_, _, b)| xml_reply("200 OK", b.to_owned()))
+                .chain([
+                    // 1. Owned multipart object: multipart ETag forces GET body SHA-256 -> Some(meta)
+                    head_mp("mp-1", &my_hex),
+                    get_mp("mp-1", "data"),
+                    // 2. Rival body under matching op: GET sees rival bytes -> None
+                    head_mp("mp-2", &my_hex),
+                    get_mp("mp-2", "diff"),
+                    // 3. Other-operation identical bytes: HEAD fast-rejects on op mismatch -> None
+                    head_mp("mp-3", &other_op.as_hex()),
+                ])
+                .collect();
+            for response in replies {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                let size = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+                connection.read_exact(&mut vec![0; size]).await.unwrap();
+                connection.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let exercise = async {
+            let mut config = S3Config::new("test-bucket");
+            config.region = Some("us-east-1".into());
+            config.endpoint = Some(origin);
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let key = ObjectKey::new("staged/mp-item").unwrap();
+            let token = ForkUploadToken::mint(fork_id, store.namespace().clone(), key, b"u-mp".to_vec());
+            let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
+            let owned = store.completed_fork(&token, expected).await.unwrap().expect("owned multipart commit");
+            assert_eq!(owned.tag, Tag("\"mp-1\"".into()));
+            assert_eq!(owned.sha256, None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
+            assert_eq!(store.completed_fork(&token, expected).await.unwrap(), None);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }

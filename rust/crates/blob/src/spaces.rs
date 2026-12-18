@@ -295,6 +295,14 @@ impl UnitSpace {
         self.0.head(key, ctx).await
     }
 
+    pub async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
+        self.0.get_tagged(key, ctx).await
+    }
+
     pub async fn list_page(
         &self,
         subprefix: Option<&ObjectKey>,
@@ -315,7 +323,7 @@ impl UnitSpace {
 }
 
 /// Passive handle covering ONLY the `immutable/` prefix under [`StorageRoot`].
-/// Create-only immutable objects (append-only evidence, `UploadIntent` records, plain objects);
+/// Create-only immutable objects (append-only evidence, birth roots, plain objects);
 /// exposes no `replace` and no `erase`.
 #[derive(Clone)]
 pub struct ImmutableSpace(MountedSpace);
@@ -552,7 +560,7 @@ impl RetirementHandle {
         self.retirement.erase(&full).await
     }
 
-    /// Tagged removal of an immutable record (such as a settled `UploadIntent` or conclusion entry).
+    /// Tagged removal of an immutable record (such as a settled conclusion entry).
     pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let full = self.immutable_prefix.join(key)?;
         self.retirement.delete_tagged(&full, tag).await
