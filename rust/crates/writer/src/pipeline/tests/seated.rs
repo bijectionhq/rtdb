@@ -602,6 +602,21 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
 
     assert!(handle.observed_frame(&stale_observed, at).await.is_err());
 
+    let middle = segment(&handle).await;
+    let (_third, _) = fail_over(&cell, &log, [3; 32]).await;
+    assert!(log.holds_key(middle.id));
+    let after_two = first.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
+    assert_eq!(after_two, retained);
+    assert!(handle.observed_frame(&stale_observed, at).await.is_err());
+
+    let failing = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let (keys, verifier) = log.roles();
+    let reader = DatabaseLog::over(Arc::clone(&failing), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+    assert!(matches!(reader.retained_frame(&predecessor, at, None).await.unwrap(), rtdb_log::HistoryRead::Lost(_)));
+    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+    assert!(reader.retained_frame(&predecessor, at, None).await.is_err());
+
     let mut tampered = retained;
     tampered.frame.opening.record_leaf[0] ^= 1;
     assert!(tampered.verify().is_err());
@@ -1399,6 +1414,9 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     let mut writer = wake(&cell, &log, cold).await;
     writer.apply_transaction(&put(1, 1, "still needed")).await.unwrap();
     let segment = writer.db_log.seat().unwrap().segment();
+    let at = segment.genesis.base;
+    let pinned = log.observe_head().await.unwrap();
+    let live = log.observed_frame(&pinned, at).await.unwrap().into_option_or_loss().unwrap().unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
@@ -1417,6 +1435,11 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
 
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
+    assert!(matches!(log.retained_frame(&segment, at, None).await.unwrap(), rtdb_log::HistoryRead::Released(_)));
+    assert!(log.observed_frame(&pinned, at).await.is_err());
+    let archived = read_kept_cut(&cell, at).await.unwrap().unwrap();
+    assert_same_batch_seal(&archived.witness, &live.witness);
+    assert_eq!(archived.frame, live.frame);
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }

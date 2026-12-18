@@ -368,47 +368,71 @@ impl crate::DatabaseLog {
     async fn classify_unpinned_frame_batch_refusal<T>(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_contract::Refusal,
     ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
-        let segment_end = if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured) {
-            self.fenced_active_end_on_puncture(segment, at).await?
-        } else {
-            segment_end
-        };
+        if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured) {
+            return self.classify_active_puncture(segment, at).await;
+        }
         self.classify_segment_read_refusal(segment, at, segment_end, refusal).await
     }
 
-    /// Resolves the certified fenced end of a stale active nomination (`segment_end == None`) when an
-    /// unpinned point read observes `Refusal::Punctured`. Returns `Ok(Some(end))` only when a freshly
-    /// read `Hot` direct successor of this exact database verifies continuation of `segment` through
-    /// `end` covering `at` with `successor.base == end + 1`.
-    async fn fenced_active_end_on_puncture(
+    /// The stale stand still has the nominated genesis even if keepers no longer do.
+    /// Walk from a single fresh authority, checking every intervening fence.
+    async fn classify_active_puncture<T>(
         &self, segment: &SegmentRef, at: Lsn,
-    ) -> logkeeper_contract::ReadResult<Option<Lsn>> {
+    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
         use crate::segment_continuity::SegmentContinuation;
-        use logkeeper_contract::{Head, Predecessor};
+        use logkeeper_contract::{CheckpointEvidence, Head, Predecessor, Refusal, RootBasis};
 
-        if !segment.consistent() || !segment.genesis.db.same_database(&self.db) || at < segment.genesis.base {
-            return Ok(None);
+        if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.replication()) {
+            return Err(Refusal::Corrupted);
         }
         let head = self.head().await?;
-        let Head::Hot { genesis, .. } = &head.value else {
-            return Ok(None);
+        self.check_head(&head.value)?;
+        let end = match head.value {
+            Head::Cold(image) => {
+                let RootBasis::Checkpoint(cp) = image.basis else { return Err(Refusal::Punctured); };
+                if !matches!(&cp.evidence, CheckpointEvidence::Sealed { .. })
+                    || cp.genesis() != &segment.genesis.header() || cp.through != image.cut.through
+                {
+                    return Err(Refusal::Punctured);
+                }
+                cp.through
+            }
+            Head::Hot { segment: id, writer, genesis } => {
+                if id != genesis.id() || writer != genesis.writer || !genesis.db.same_database(&self.db) {
+                    return Err(Refusal::Corrupted);
+                }
+                let mut current = SegmentRef::new(genesis);
+                let mut visited = std::collections::HashSet::new();
+                loop {
+                    if current.genesis.base <= at || current.id == segment.id {
+                        return Err(Refusal::Punctured);
+                    }
+                    if !visited.insert(current.id) { return Err(Refusal::Corrupted); }
+                    match &current.genesis.predecessor {
+                        Predecessor::Segment { id, .. } if *id != segment.id => {
+                            let prior = match self.predecessor_evidence(&current).await? {
+                                crate::HistoryHolding::Segment { segment, .. } => segment,
+                                crate::HistoryHolding::Lost(loss) => return Ok(crate::HistoryRead::Lost(loss)),
+                                crate::HistoryHolding::Released(_) => return Err(Refusal::Punctured),
+                            };
+                            if !prior.consistent() { return Err(Refusal::Corrupted); }
+                            current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))
+                                .map_err(|_| Refusal::Corrupted)?;
+                            current = prior;
+                        }
+                        Predecessor::Segment { .. } | Predecessor::Checkpoint(_) => {
+                            let fenced = current.genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref()))
+                                .map_err(|_| Refusal::Punctured)?;
+                            break fenced.last;
+                        }
+                        Predecessor::Empty | Predecessor::Root { .. } => return Err(Refusal::Punctured),
+                    }
+                }
+            }
+            Head::End { .. } => return Err(Refusal::Punctured),
         };
-        if !genesis.db.same_database(&self.db) {
-            return Ok(None);
-        }
-        let Predecessor::Segment { id, base, end, .. } = &genesis.predecessor else {
-            return Ok(None);
-        };
-        if *id != segment.id || *base != segment.genesis.base {
-            return Ok(None);
-        }
-        let Ok(fenced) = genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref())) else {
-            return Ok(None);
-        };
-        if fenced.last != *end || at > fenced.last || fenced.last.0.checked_add(1) != Some(genesis.base.0) {
-            return Ok(None);
-        }
-        Ok(Some(fenced.last))
+        if end < at || end > segment.genesis.last_allowed { return Err(Refusal::Punctured); }
+        self.classify_segment_read_refusal(segment, at, Some(end), Refusal::Punctured).await
     }
 
     /// Keep Logkeeper's committed-prefix verification. Decode only the selected RTDB envelope.

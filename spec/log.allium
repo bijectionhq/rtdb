@@ -116,7 +116,12 @@
 -- Whole-packet history checks every record and opening against one validated tree before returning all paths.
 -- Archived points reconstruct the tree from the packet's keyless openings and expose just the selected proof.
 -- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing`, `UncoveredTombstone`, or `BrokenEmptyPredecessor`), or fail-closed `Err` on outages and corrupted/non-advancing trims.
--- On `Refusal::Punctured` against a stale unpinned active nomination (`segment_end = None`), `retained_frame_batch` and `acknowledged_frame` read the fresh head and classify with `Some(end)` only when a verified `Hot` direct successor of the same database continues that exact segment through `end` covering `at` with `successor.base == end + 1`, still requiring positive two-region key retirement; pinned `observed_frame`, actual active punctures, and `Refusal::NotFound` stay fail-closed or typed loss.
+-- Only an unpinned punctured active nomination may consult a fresh head.
+-- A Hot walk authenticates every intervening segment continuation down to the nominated genesis, including a direct sealed checkpoint wake.
+-- A Cold head must itself verify a local sealed checkpoint for the exact nominated header.
+-- Both require an end covering the request within the segment cutoff and positive two-region key retirement.
+-- A lost intermediate propagates typed loss, and a released intermediate, outage, End or unrelated basis supplies no bridge.
+-- A pinned observed_frame never consults a later head, even for birth.
 -- When point evidence falls back to the seal archive after a nominated segment is released, the archived frame's genesis must match the nominated segment's exact genesis.
 -- For live retirement the current register must still publish the selected catalog digest at the physical cut.
 -- The writer carries the corresponding full checkpoint reference from that same stored image into the log guard.
