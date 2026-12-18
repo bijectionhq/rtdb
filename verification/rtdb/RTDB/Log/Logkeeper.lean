@@ -237,6 +237,121 @@ theorem acknowledged_range_before_cutoff
     obtain ⟨u, synced, earlier⟩ := ack.sync_monotone injective lower upper lastSync
     simp [synced, Int.le_trans earlier byTime]
 
+/-! A recovered writer can inspect an acknowledgement from an earlier cut.
+Use the same installed history at both cuts. An installation time in the past
+cannot have been invented by a later step. -/
+
+private theorem prior_installation {before later : Sys Nat W R X} {seg t : Nat}
+    (step : Step H d0 before later) (prior : t < before.now)
+    (installed : later.installed seg = some t) : before.installed seg = some t := by
+  have preserve (fresh : Nat)
+      (h : upd before.installed fresh (some before.now) seg = some t) :
+      before.installed seg = some t := by
+    by_cases same : seg = fresh
+    · subst fresh
+      rw [upd_same] at h
+      exact False.elim ((Nat.ne_of_lt prior) (Option.some.inj h).symm)
+    · simpa only [upd_apply, if_neg same] using h
+  cases step with
+  | sealTo _ _ _ next _ _ _ _ _ _ =>
+    cases next with
+    | hot fresh => exact preserve fresh installed
+    | cold => exact installed
+    | done => exact installed
+  | wake fresh _ _ _ _ _ _ _ _ _ => exact preserve fresh installed
+  | _ => exact installed
+
+private theorem prefix_installation {before later : Sys Nat W R X}
+    (run : Steps H d0 before later) :
+    before.now ≤ later.now ∧
+    ∀ seg t, t < before.now → later.installed seg = some t → before.installed seg = some t := by
+  induction run with
+  | refl => exact ⟨Nat.le_refl _, fun _ _ _ h => h⟩
+  | @tail mid last _ step ih =>
+    have tick : last.now = mid.now + 1 := by cases step <;> rfl
+    refine ⟨by rw [tick]; exact Nat.le_succ_of_le ih.1, ?_⟩
+    intro seg t prior installed
+    exact ih.2 seg t prior (prior_installation step (Nat.lt_of_lt_of_le prior ih.1) installed)
+
+private def installedOpener (state : Sys Nat W R X) (opener : Nat → Option Nat)
+    (epoch : Nat) : Option Nat :=
+  match opener epoch with
+  | none => none
+  | some seg => if (state.installed seg).isSome then some seg else none
+
+/-- Restrict one authenticated tenure assignment to an earlier cut. The
+opener of an already installed segment must have been present at that cut,
+even when the acknowledged segment was a later roll in the same tenure. -/
+def tenureAtPrefix (injective : ChainInjective H) {before later : Sys Nat W R X}
+    (reached : Reachable H d0 before) (run : Steps H d0 before later)
+    (current : WriterFaithfulTenure later) : WriterFaithfulTenure before where
+  ownerOf := current.ownerOf
+  epochOf := current.epochOf
+  opener := installedOpener before current.opener
+  opener_installed := by
+    intro epoch seg opened
+    cases named : current.opener epoch with
+    | none => simp [installedOpener, named] at opened
+    | some first =>
+      cases seen : before.installed first with
+      | none => simp [installedOpener, named, seen] at opened
+      | some atTime =>
+        have same : first = seg := by simpa [installedOpener, named, seen] using opened
+        subst seg
+        exact ⟨⟨atTime, seen⟩, (current.opener_installed epoch first named).2⟩
+  segment_in_tenure := by
+    intro seg t installed
+    obtain ⟨first, start, named, opened, order, owner⟩ :=
+      current.segment_in_tenure seg t (run.keeps_installed installed)
+    have prior := Nat.lt_of_le_of_lt order ((reachable_inv injective reached).inst_time seg t installed)
+    have old := (prefix_installation run).2 first start prior opened
+    exact ⟨first, start, by simp [installedOpener, named, old], old, order, owner⟩
+  epoch_order := fun first second t u seen won =>
+    current.epoch_order first second t u (run.keeps_installed seen) (run.keeps_installed won)
+  writerKey := current.writerKey
+  writerKeyInjective := current.writerKeyInjective
+  ownerMatchesGenesis := fun seg t gen seen declared =>
+    current.ownerMatchesGenesis seg t gen (run.keeps_installed seen) (run.keeps_genesis declared)
+
+/-- A new opening after the acknowledged cut fences the original epoch,
+even when the same writer returns. A roll in place has the old opener
+and therefore does not meet the new-opening premise. -/
+theorem acknowledged_epoch_before_reopening
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    (reached : Reachable H d0 before) (run : Steps H d0 before later)
+    (current : WriterFaithfulTenure later) {op : AppendOp D}
+    {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 before (tenureAtPrefix injective reached run current)
+      op syncTime stepTime fact)
+    {next : Nat} (fresh : before.installed next = none)
+    (opens : current.opener (current.epochOf next) = some next) :
+    current.ownerOf op.seg = current.writerKey ack.gen.writer ∧
+      ack.tenure < current.epochOf next := by
+  obtain ⟨t, installed⟩ := ack.installed injective
+  have kept := run.keeps_installed installed
+  refine ⟨current.ownerMatchesGenesis op.seg t ack.gen kept (run.keeps_genesis ack.hasGen), ?_⟩
+  obtain ⟨⟨u, won⟩, _⟩ := current.opener_installed _ _ opens
+  have after : before.now ≤ u := by
+    apply Nat.le_of_not_gt
+    intro earlier
+    have old := (prefix_installation run).2 next u earlier won
+    rw [fresh] at old
+    contradiction
+  have order := Nat.lt_of_lt_of_le ((reachable_inv injective reached).inst_time op.seg t installed) after
+  have original : ack.tenure = current.epochOf op.seg := ack.tenureMatches
+  rw [original]
+  rcases Nat.lt_trichotomy (current.epochOf op.seg) (current.epochOf next) with lt | eq | gt
+  · exact lt
+  · obtain ⟨first, start, named, seen, prior, _⟩ := current.segment_in_tenure op.seg t kept
+    rw [eq, opens] at named
+    have same := Option.some.inj named
+    subst first
+    rw [won] at seen
+    have sameTime := Option.some.inj seen
+    omega
+  · exact False.elim (Nat.not_lt_of_ge (Nat.le_of_lt order)
+      (current.epoch_order next op.seg u t won kept gt))
+
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
     {next : Sys K W R X} (step : Step H d0 s next) {segment : Nat}

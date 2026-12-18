@@ -1121,3 +1121,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   For the authorized proof pass run `cd verification/rtdb && lake build RTDB.Log.Logkeeper RTDB.Log.LogkeeperControls RTDB.System.Multi.Logkeeper`.
   The abstract result needs the end binding, the submitted chain digest, a fresh post-sync round for time and a non-lost continuation for reads.
   Constructing the binding from the actual checked Rust group and obtaining a page remain separate obligations.
+- fix(proof): fence the original writer epoch after reopening (P8-10, P8-11).
+  For the authorized proof pass run `cd verification/rtdb && lake build RTDB.Log.Logkeeper RTDB.System.Multi.Logkeeper`.
+  The argument restricts a single final tenure assignment to the actual earlier installation prefix.
+  Relating that assignment to persisted opening versions and authenticated roll edges still needs the implementation binding.
