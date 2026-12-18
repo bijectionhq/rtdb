@@ -3641,8 +3641,12 @@ class ControlPlaneShellTests(ShellCase):
             ("scoped rewind reads the fork birth from the observation",
              "        if log.scoped_heads.is_some() {\n            return Err(birth_evidence_missing());\n        }", ""),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
-             "let segment = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?\n            .ok_or_else(birth_evidence_missing)?;",
-             "let Some(segment) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)? else { return Ok(None); };"),
+             "let (segment, segment_end) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?\n"
+             "            .into_segment_or_loss()?\n            .ok_or_else(birth_evidence_missing)?;",
+             "let Some((segment, segment_end)) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?"
+             ".into_segment() else { return Ok(None); };"),
+            ("a forked head with no birth evidence refuses rather than reporting no birth",
+             "log.retained_frame_batch(&segment, at, segment_end).await?", "log.retained_frame_batch(&segment, at, None).await?"),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
              "if at > self.database.state().head {\n            return Err(birth_evidence_missing());\n        }",
              "if at > self.database.state().head {\n            return Ok(None);\n        }"),
