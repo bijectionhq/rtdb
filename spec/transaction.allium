@@ -1389,6 +1389,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 --
 -- === Disaggregated Flight SQL parallel partition tickets ===
 --
+-- An explicit exact-cut read requires the requested cut and a principal-, scope- and erasure-bound partition ticket even with one endpoint.
+-- Plans that cannot confine by IID, including a global SQL sort, use one full partition so endpoint concatenation preserves the query result.
+-- The service checks standing and delivery again after the final fetch before reporting success.
 -- A parallel read-only Flight SQL `GetFlightInfo` queries `AnalyticalEndpointRouter` dynamically on every call (reflecting live `AnalyticalReaderDirectory` registrations, drains, and withdrawals without restart) and emits N `FlightEndpoint` entries carrying distinct sealed `PartitionRun` tickets pinned to the same exact cut, caller reader-scope digest, erasure-mask digest, and optional `valid_at` timestamp.
 -- `GetFlightInfo` and `GetSchema` accept an exact `LogCut` via `x-rtdb-cut` (`<32-lower-hex-database-id>:<u64-position>`), an optional default valid-time timestamp via `x-rtdb-valid-at` or mutually exclusive half-open valid-time range via `x-rtdb-valid-from` / `x-rtdb-valid-to` (signed decimal `i64` epoch microseconds with `from <= to`), and an optional bounded comma-separated `x-rtdb-member-scope` narrowing header.
 -- Malformed values, duplicate headers, conflicting `x-rtdb-valid-at` and `x-rtdb-valid-from`/`x-rtdb-valid-to` combinations, inverted ranges, transaction/DML/control combinations, or database-id mismatches fail closed with typed `Invalid` errors, while any `x-rtdb-member-scope` requesting a place outside the principal's admitted `ReaderScope` fails closed with `PermissionDenied`.

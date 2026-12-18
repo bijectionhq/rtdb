@@ -39,6 +39,12 @@ struct Redemption {
     analytical_memory: Option<Arc<MemoryBudget>>,
 }
 
+// Independently executing a sort and taking every Nth output row on
+// different readers cannot preserve SQL order (or even the multiset on ties).
+fn exact_slices(confined: bool, parallelism: u32) -> u32 {
+    if confined { parallelism } else { 1 }
+}
+
 impl Redemption {
     /// Re-admits the retained statement for the caller, into the release of one page of its answer.
     async fn admit(&self, service: &Service, call: &Call) -> Result<AnswerRelease, Status> {
@@ -335,14 +341,23 @@ impl Service {
         valid_range: Option<Interval>,
         member_scope: Option<BTreeSet<Vec<u8>>>,
         resume_token: Option<String>,
+        requested: Option<LogCut>,
+        prepared: &PreparedSql,
         exact_cut: LogCut,
         erase_mask_digest: [u8; 32],
         reader_scope_digest: [u8; 32],
         params: Option<Bytes>,
         schema: wire::OwnedSchema,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
-        let slice_count = self.parallel_slice_count();
-        if slice_count > 1 && resume_token.is_none() {
+        let parallelism = self.parallel_slice_count();
+        let slice_count = match requested {
+            Some(cut) if cut != exact_cut || resume_token.is_some() => return Err(invalid_ticket()),
+            Some(_) => exact_slices(prepared.supports_iid_scan_confinement(), parallelism),
+            None => parallelism,
+        };
+        // An explicit cut must retain the erasure and principal bindings
+        // even on a single reader, including schema-only results.
+        if (requested.is_some() || slice_count > 1) && resume_token.is_none() {
             let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest)?;
             let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
             let mut endpoints = Vec::with_capacity(slices.len());
@@ -476,6 +491,8 @@ impl Service {
             hints.valid_range,
             hints.member_scope.clone(),
             None,
+            hints.exact_cut,
+            &prepared,
             exact_cut,
             erase_mask_digest,
             reader_scope_digest,
@@ -593,6 +610,8 @@ impl Service {
             hints.valid_range,
             hints.member_scope.clone(),
             basis.resume_token,
+            hints.exact_cut,
+            &prepared,
             exact_cut,
             erase_mask_digest,
             reader_scope_digest,
@@ -923,6 +942,9 @@ impl Service {
                     yield data;
                 }
             }
+            // An empty final fetch can also race revocation.
+            drop(read.admit(&service, &_call).await?);
+            drop(read.context.delivery_grant().await.map_err(status)?);
         });
         let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
     }
@@ -972,6 +994,17 @@ mod tests {
     use rtdb_session::connection::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
+
+    #[test]
+    fn exact_sort_keeps_one_erasure_bound_partition_even_in_a_pool() {
+        let digest = [7; 32];
+        let partitions = PartitionSlice::disjoint_slices(exact_slices(false, 8), digest).unwrap();
+        assert_eq!(partitions.len(), 1);
+        assert_eq!(partitions[0].erase_mask_digest, digest);
+        assert_eq!(partitions[0].count, 1);
+        assert_eq!(exact_slices(true, 8), 8);
+        assert_eq!(exact_slices(true, 1), 1);
+    }
 
     #[test]
     fn parallel_flight_endpoints_partition_rows_disjointly_and_enforce_erasure_digest() {
