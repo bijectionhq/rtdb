@@ -101,13 +101,36 @@ impl ReceiptBirthOwner {
 
 /// Durable owner tenure for bounded `PrincipalReceiptBirth` reclamation sweeps.
 ///
-/// `epoch` increases monotonically on every claim or takeover so a stalled or retired owner (even if an
-/// instance identifier were ever reused) cannot satisfy a successor's tenure.
+/// `epoch` increases monotonically on every claim or takeover and `authority` binds the cell's active
+/// `AuthorityCut` incarnation, so a stalled or retired owner (even if an instance identifier were ever
+/// reused) or an old cursor crossing an authority change cannot satisfy a successor's tenure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiptBirthSweepTenure {
     pub epoch: u64,
     pub owner: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<Uuid>,
+}
+
+/// Atomic mid-pass state for a bounded `PrincipalReceiptBirth` sweep.
+///
+/// Keeping `cursor`, `pass_floor_micros`, and `incomplete` as one value makes torn mid-pass state
+/// unrepresentable:
+/// - `pass_floor_micros` is frozen when a pass starts from `None`; on clean wrap-around,
+///   `swept_through` advances only to `pass_floor_micros` (never to a higher floor that arrived
+///   mid-pass after earlier keys were already skipped).
+/// - `incomplete` records whether any candidate in this pass was deferred (concurrent conflict,
+///   ambiguous delete settlement, or unreadable/malformed row) and stepped past to avoid head-of-line
+///   starvation; while true, wrap-around resets `pass = None` without advancing `swept_through` so
+///   the next pass re-inspects the deferred key.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiptBirthSweepPass {
+    pub cursor: String,
+    pub pass_floor_micros: i64,
+    #[serde(default)]
+    pub incomplete: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -117,7 +140,7 @@ struct ReceiptBirthFloorRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sweep: Option<ReceiptBirthSweepTenure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
+    pass: Option<ReceiptBirthSweepPass>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     swept_through_micros: Option<i64>,
 }
@@ -129,7 +152,7 @@ pub struct ReceiptBirthSweepLease {
     tenure: ReceiptBirthSweepTenure,
     floor_tag: Tag,
     floor_write: WriteId,
-    cursor: Option<String>,
+    pass: Option<ReceiptBirthSweepPass>,
     swept_through: Option<WitnessedLower>,
 }
 
@@ -137,13 +160,27 @@ impl ReceiptBirthSweepLease {
     pub const fn floor(&self) -> WitnessedLower { self.floor }
     pub const fn tenure(&self) -> ReceiptBirthSweepTenure { self.tenure }
     pub const fn floor_write(&self) -> WriteId { self.floor_write }
-    pub fn cursor(&self) -> Option<&str> { self.cursor.as_deref() }
+    pub fn cursor(&self) -> Option<&str> { self.pass.as_ref().map(|pass| pass.cursor.as_str()) }
+    pub fn pass(&self) -> Option<&ReceiptBirthSweepPass> { self.pass.as_ref() }
     pub const fn swept_through(&self) -> Option<WitnessedLower> { self.swept_through }
 
-    /// Whether a full pass at `floor` has not yet completed (either a durable cursor is mid-pass or
-    /// `floor` has advanced past the last completed pass).
+    /// Whether a clean full pass at `floor` has not yet completed (either a durable pass cursor is
+    /// mid-pass or `floor` has advanced past the last completed clean pass).
     pub fn has_work(&self) -> bool {
-        self.cursor.is_some() || self.swept_through.is_none_or(|done| done < self.floor)
+        self.pass.is_some() || self.swept_through.is_none_or(|done| done < self.floor)
+    }
+
+    fn as_identified(&self) -> Identified<ReceiptBirthFloorRow> {
+        Identified {
+            value: ReceiptBirthFloorRow {
+                witnessed_lo_micros: self.floor.as_micros(),
+                sweep: Some(self.tenure),
+                pass: self.pass.clone(),
+                swept_through_micros: self.swept_through.map(WitnessedLower::as_micros),
+            },
+            tag: self.floor_tag.clone(),
+            write: self.floor_write,
+        }
     }
 
     fn from_identified(identified: Identified<ReceiptBirthFloorRow>) -> Result<Self> {
@@ -157,7 +194,7 @@ impl ReceiptBirthSweepLease {
             tenure,
             floor_tag: identified.tag,
             floor_write: identified.write,
-            cursor: identified.value.cursor,
+            pass: identified.value.pass,
             swept_through: identified
                 .value
                 .swept_through_micros
@@ -171,9 +208,12 @@ impl ReceiptBirthSweepLease {
 pub struct ReceiptBirthSweepOutcome {
     pub deleted: usize,
     pub scanned: usize,
-    /// More pages remain in the current pass or the sweep was fenced mid-pass and should retry.
+    /// Candidates deferred due to contention, ambiguous delete settlement, or unreadable row data.
+    pub deferred: usize,
+    /// More pages remain in the current pass, a newer floor arrived mid-pass, a deferred key needs
+    /// retry, or the sweep was fenced mid-pass.
     pub more: bool,
-    /// True if the sweeper lost tenure or observed a concurrent floor-row CAS before finishing.
+    /// True if the sweeper lost tenure, authority changed, or observed a concurrent floor-row CAS.
     pub fenced: bool,
 }
 
@@ -216,7 +256,7 @@ impl ControlRecords {
                 Ok(UpdateAction::Write(ReceiptBirthFloorRow {
                     witnessed_lo_micros: witnessed_lo.as_micros(),
                     sweep: current.and_then(|row| row.sweep),
-                    cursor: current.and_then(|row| row.cursor.clone()),
+                    pass: current.and_then(|row| row.pass.clone()),
                     swept_through_micros: current.and_then(|row| row.swept_through_micros),
                 }))
             }
@@ -226,22 +266,44 @@ impl ControlRecords {
         }))
     }
 
+    async fn authority_matches(&self, cell: &Cell, authority: Option<Uuid>) -> bool {
+        let Some(expected) = authority else {
+            return true;
+        };
+        self.active_authority_incarnation(cell).await.is_ok_and(|active| active == expected)
+    }
+
     /// Atomically advances the monotone floor (when `witnessed_lo` is `Some`) and claims a fresh monotone
-    /// sweep tenure `(epoch, owner)` on `PrincipalReceiptBirthFloor`.
+    /// sweep tenure `(epoch, owner, authority)` on `PrincipalReceiptBirthFloor`.
     ///
-    /// Returns `Ok(None)` when no durable floor exists yet and `witnessed_lo` is `None`. When `owner`
-    /// already holds tenure on an idle, already-swept floor with no new `witnessed_lo` advance and
-    /// `force_fresh_tenure == false`, returns the existing lease without issuing a write.
+    /// Returns `Ok(None)` when no durable floor exists yet and `witnessed_lo` is `None`. When `authority`
+    /// changes relative to the prior tenure, any mid-pass cursor and `swept_through` marker from the old
+    /// authority are discarded so old cursors never cross authority changes. When `owner` already holds
+    /// tenure under matching `authority` on an idle, already-swept floor with no new `witnessed_lo`
+    /// advance and `force_fresh_tenure == false`, returns the existing lease without issuing a write.
     pub async fn claim_receipt_birth_sweep(
         &self,
         cell: &Cell,
         owner: Uuid,
+        authority: Option<Uuid>,
         witnessed_lo: Option<WitnessedLower>,
         force_fresh_tenure: bool,
     ) -> Result<Option<ReceiptBirthSweepLease>> {
+        if !self.authority_matches(cell, authority).await {
+            return Err(Anomaly::from_code(
+                rtdb_store::errors::STORE,
+                "The requested authority epoch is unavailable for receipt birth sweep",
+            ));
+        }
         let key = Self::receipt_birth_floor_key(cell)?;
         let floors = self.receipt_birth_floors();
         for attempt in 0..DEFAULT_CAS_BUDGET {
+            if !self.authority_matches(cell, authority).await {
+                return Err(Anomaly::from_code(
+                    rtdb_store::errors::STORE,
+                    "The requested authority epoch changed during receipt birth sweep claim",
+                ));
+            }
             let current = floors.read_identified(&key).await?;
             let current_floor = current.as_ref().map(|row| {
                 WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(
@@ -254,12 +316,16 @@ impl ControlRecords {
                 (None, Some(lo)) => lo,
                 (None, None) => return Ok(None),
             };
+            let authority_changed = current.as_ref().is_some_and(|row| {
+                row.value.sweep.is_some_and(|sweep| sweep.authority != authority)
+            });
             if !force_fresh_tenure
+                && !authority_changed
                 && let Some(existing) = &current
                 && existing.value.witnessed_lo_micros >= next_floor.as_micros()
-                && existing.value.cursor.is_none()
+                && existing.value.pass.is_none()
                 && existing.value.swept_through_micros.is_some_and(|done| done >= existing.value.witnessed_lo_micros)
-                && existing.value.sweep.is_some_and(|sweep| sweep.owner == owner)
+                && existing.value.sweep.is_some_and(|sweep| sweep.owner == owner && sweep.authority == authority)
             {
                 return Ok(Some(ReceiptBirthSweepLease::from_identified(existing.clone())?));
             }
@@ -271,12 +337,20 @@ impl ControlRecords {
                 .ok_or_else(|| {
                     Anomaly::from_code(rtdb_store::errors::STORE, "Receipt birth sweep tenure epoch overflowed")
                 })?;
-            let tenure = ReceiptBirthSweepTenure { epoch: next_epoch, owner };
+            let tenure = ReceiptBirthSweepTenure { epoch: next_epoch, owner, authority };
+            let (next_pass, next_swept_through) = if authority_changed {
+                (None, None)
+            } else {
+                (
+                    current.as_ref().and_then(|row| row.value.pass.clone()),
+                    current.as_ref().and_then(|row| row.value.swept_through_micros),
+                )
+            };
             let next_row = ReceiptBirthFloorRow {
                 witnessed_lo_micros: next_floor.as_micros(),
                 sweep: Some(tenure),
-                cursor: current.as_ref().and_then(|row| row.value.cursor.clone()),
-                swept_through_micros: current.as_ref().and_then(|row| row.value.swept_through_micros),
+                pass: next_pass,
+                swept_through_micros: next_swept_through,
             };
             let mut prepared = floors.prepare_cas(&key, current.as_ref(), &next_row)?;
             match floors.send(&mut prepared).await? {
@@ -286,7 +360,7 @@ impl ControlRecords {
                         tenure,
                         floor_tag: tag,
                         floor_write: prepared.write_id(),
-                        cursor: next_row.cursor,
+                        pass: next_row.pass,
                         swept_through: next_row.swept_through_micros.map(|micros| {
                             WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(micros))
                         }),
@@ -311,12 +385,15 @@ impl ControlRecords {
             }
         }
         Err(Anomaly::from_code(
-            rtdb_store::errors::CAS_CONTENDED,
+            rtdb_store::errors::CONTENDED,
             format!("Receipt birth sweep tenure claim contended on {key}"),
         ))
     }
 
     async fn floor_matches_lease(&self, cell: &Cell, lease: &ReceiptBirthSweepLease, deadline: IrreversibleDeadline) -> Result<bool> {
+        if !self.authority_matches(cell, lease.tenure.authority).await {
+            return Ok(false);
+        }
         let key = Self::receipt_birth_floor_key(cell)?;
         let Some(current) = self.receipt_birth_floors().read_identified(&key).await? else {
             return Ok(false);
@@ -333,10 +410,13 @@ impl ControlRecords {
     /// Executes one bounded, cursor-paginated, tenure-fenced sweep page under `lease`.
     ///
     /// Every delete re-reads the candidate row (`read_identified`), verifies its decoded bounded horizon
-    /// against `lease.floor` (preserving all perpetual and unexpired bounded rows), re-checks the durable
-    /// `PrincipalReceiptBirthFloor` row's exact `(tag, write_id, tenure)` and floor value, and deletes
-    /// conditionally via `delete_tagged`. The durable cursor and completion floor are committed via CAS
-    /// against `lease.floor_tag`.
+    /// against `lease.floor` (preserving all perpetual and unexpired bounded rows), re-checks the active
+    /// `AuthorityCut` incarnation (when bound) and the durable `PrincipalReceiptBirthFloor` row's exact
+    /// `(tag, write_id, tenure)` and floor value, and deletes conditionally via `prepare_delete`/`send_delete`.
+    /// Concurrent conflicts, ambiguous delete settlements, and per-row decode anomalies mark the pass
+    /// `incomplete` and advance the cursor past the deferred key so remaining expired rows do not starve,
+    /// while withholding `swept_through` advancement until a clean pass finishes. The durable pass state
+    /// and completion floor commit via `prepare_replace`/`send`/`settle` against `lease`'s exact `(tag, write)`.
     pub async fn sweep_expired_receipt_births_page(
         &self,
         cell: &Cell,
@@ -350,7 +430,7 @@ impl ControlRecords {
             return Ok(ReceiptBirthSweepOutcome::default());
         }
         if !self.floor_matches_lease(cell, lease, IrreversibleDeadline::at(lease.floor.as_micros())).await? {
-            return Ok(ReceiptBirthSweepOutcome { deleted: 0, scanned: 0, more: true, fenced: true });
+            return Ok(ReceiptBirthSweepOutcome { deleted: 0, scanned: 0, deferred: 0, more: true, fenced: true });
         }
 
         let family = ControlFamily::PrincipalReceiptBirth;
@@ -358,8 +438,14 @@ impl ControlRecords {
         let register = self.receipt_births();
         let page = register.list_page(&prefix, lease.cursor(), page_limit).await?;
 
+        let pass_floor_micros = lease.pass.as_ref().map_or(
+            lease.floor.as_micros(),
+            |pass| pass.pass_floor_micros.min(lease.floor.as_micros()),
+        );
+        let mut pass_incomplete = lease.pass.as_ref().is_some_and(|pass| pass.incomplete);
         let mut deleted = 0usize;
         let mut scanned = 0usize;
+        let mut deferred = 0usize;
         let mut last_processed: Option<String> = None;
         let mut stopped_early = false;
 
@@ -382,25 +468,41 @@ impl ControlRecords {
             }
 
             let Some(rest) = full.strip_prefix(prefix.as_str()) else {
+                pass_incomplete = true;
+                deferred += 1;
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
             };
             let mut parts = rest.split('/');
             let (Some(owner_hex), Some(key_hex), None) = (parts.next(), parts.next(), parts.next()) else {
+                pass_incomplete = true;
+                deferred += 1;
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
             };
             let Some(issued_key) = decode_hex_bytes(key_hex) else {
+                pass_incomplete = true;
+                deferred += 1;
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
             };
-            let Some(key_horizon) = RetryIdentity::horizon_of_ledger_bytes(&issued_key)? else {
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
+            let key_horizon = match RetryIdentity::horizon_of_ledger_bytes(&issued_key) {
+                Ok(Some(horizon)) => horizon,
+                Ok(None) => {
+                    last_processed = Some(full.clone());
+                    scanned += 1;
+                    continue;
+                }
+                Err(_) => {
+                    pass_incomplete = true;
+                    deferred += 1;
+                    last_processed = Some(full.clone());
+                    scanned += 1;
+                    continue;
+                }
             };
             if !lapsed_deadline(IrreversibleDeadline::at(key_horizon.0), Some(lease.floor)) {
                 last_processed = Some(full.clone());
@@ -412,14 +514,27 @@ impl ControlRecords {
                 break;
             }
             let Ok(reg_key) = family.key(cell.as_str(), &[owner_hex, key_hex]) else {
+                pass_incomplete = true;
+                deferred += 1;
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
             };
-            let Some(observed) = register.read_identified(&reg_key).await? else {
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
+            let observed = match register.read_identified(&reg_key).await {
+                Ok(Some(observed)) => observed,
+                Ok(None) => {
+                    last_processed = Some(full.clone());
+                    scanned += 1;
+                    continue;
+                }
+                Err(error) if is_per_row_decode_error(&error) => {
+                    pass_incomplete = true;
+                    deferred += 1;
+                    last_processed = Some(full.clone());
+                    scanned += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             // Verify decoded row integrity and preserve perpetual or unexpired bounded bindings.
             let Some(horizon) = observed.value.owner.issued_key.horizon() else {
@@ -428,30 +543,41 @@ impl ControlRecords {
                 continue;
             };
             let row_deadline = IrreversibleDeadline::at(horizon.0);
-            if observed.value.owner.key(cell)? != reg_key || !lapsed_deadline(row_deadline, Some(lease.floor)) {
+            match observed.value.owner.key(cell) {
+                Ok(expected_key) if expected_key == reg_key => {}
+                Ok(_) | Err(_) => {
+                    pass_incomplete = true;
+                    deferred += 1;
+                    last_processed = Some(full.clone());
+                    scanned += 1;
+                    continue;
+                }
+            }
+            if !lapsed_deadline(row_deadline, Some(lease.floor)) {
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
             }
-            // Re-verify durable floor & owner tenure (tag + WriteId + epoch/owner) immediately before delete.
+            // Re-verify active authority, durable floor, and owner tenure (tag + WriteId + epoch/owner/authority).
             if !self.floor_matches_lease(cell, lease, row_deadline).await? {
-                return Ok(ReceiptBirthSweepOutcome { deleted, scanned, more: true, fenced: true });
+                return Ok(ReceiptBirthSweepOutcome { deleted, scanned, deferred, more: true, fenced: true });
             }
             let mut delete = register.prepare_delete(&reg_key, &observed)?;
             match register.send_delete(&mut delete).await? {
                 DeleteSendOutcome::Deleted => deleted += 1,
                 DeleteSendOutcome::Absent => {}
                 DeleteSendOutcome::Conflict => {
-                    // Concurrent replacement changed the row (tag, write); leave cursor before this
-                    // key so the next pass re-inspects the successor row rather than deleting or skipping it.
-                    stopped_early = true;
-                    break;
+                    // Concurrent replacement changed (tag, write): preserve the successor row, mark
+                    // this pass incomplete so swept_through does not advance, and step past so later
+                    // expired keys do not starve behind one contested entry.
+                    pass_incomplete = true;
+                    deferred += 1;
                 }
                 DeleteSendOutcome::Unknown => match register.settle_delete(&delete).await? {
                     DeleteSettlement::Absent => deleted += 1,
                     DeleteSettlement::Pending(_) | DeleteSettlement::Superseded(_) => {
-                        stopped_early = true;
-                        break;
+                        pass_incomplete = true;
+                        deferred += 1;
                     }
                 },
             }
@@ -459,53 +585,109 @@ impl ControlRecords {
             scanned += 1;
         }
 
+        if !self.authority_matches(cell, lease.tenure.authority).await {
+            return Ok(ReceiptBirthSweepOutcome { deleted, scanned, deferred, more: true, fenced: true });
+        }
+
         let reached_end = !stopped_early && page.len() < page_limit;
-        let next_cursor = if reached_end {
-            None
+        let (next_pass, next_swept_through, more) = if reached_end {
+            let swept = if pass_incomplete {
+                lease.swept_through
+            } else {
+                let completed = WitnessedLower::from_persisted_widened(
+                    rtdb_value::timestamp::Timestamp(pass_floor_micros),
+                );
+                Some(lease.swept_through.map_or(completed, |prev| prev.max_floor(completed)))
+            };
+            let needs_another_pass = pass_incomplete || swept.is_none_or(|done| done < lease.floor);
+            (None, swept, needs_another_pass)
         } else {
-            last_processed.or_else(|| lease.cursor.clone())
-        };
-        let next_swept_through = if reached_end {
-            Some(lease.swept_through.map_or(lease.floor, |prev| prev.max_floor(lease.floor)))
-        } else {
-            lease.swept_through
+            let cursor = last_processed.or_else(|| lease.cursor().map(str::to_owned));
+            let pass = cursor.map(|cursor| ReceiptBirthSweepPass {
+                cursor,
+                pass_floor_micros,
+                incomplete: pass_incomplete,
+            });
+            (pass, lease.swept_through, true)
         };
         let floor_key = Self::receipt_birth_floor_key(cell)?;
         let next_row = ReceiptBirthFloorRow {
             witnessed_lo_micros: lease.floor.as_micros(),
             sweep: Some(lease.tenure),
-            cursor: next_cursor,
+            pass: next_pass,
             swept_through_micros: next_swept_through.map(WitnessedLower::as_micros),
         };
-        match self.receipt_birth_floors().cas(&floor_key, Some(&lease.floor_tag), &next_row).await? {
-            CasOutcome::Applied(_) => Ok(ReceiptBirthSweepOutcome {
+        let floors = self.receipt_birth_floors();
+        let observed_lease = lease.as_identified();
+        let mut prepared = floors.prepare_replace(&floor_key, &observed_lease, &next_row)?;
+        match floors.send(&mut prepared).await? {
+            SendOutcome::Applied(_) => Ok(ReceiptBirthSweepOutcome {
                 deleted,
                 scanned,
-                more: !reached_end,
+                deferred,
+                more,
                 fenced: false,
             }),
-            CasOutcome::Conflict => Ok(ReceiptBirthSweepOutcome {
+            SendOutcome::NotApplied => Ok(ReceiptBirthSweepOutcome {
                 deleted,
                 scanned,
+                deferred,
                 more: true,
                 fenced: true,
             }),
+            SendOutcome::Unknown => match floors.settle(&prepared).await? {
+                WriteSettlement::Applied(_) => Ok(ReceiptBirthSweepOutcome {
+                    deleted,
+                    scanned,
+                    deferred,
+                    more,
+                    fenced: false,
+                }),
+                WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
+                    Err(Anomaly::from_code(
+                        rtdb_store::errors::OUTCOME_UNKNOWN,
+                        "Receipt birth sweep cursor commit outcome is unknown",
+                    ))
+                }
+            },
         }
     }
 
     /// Claims tenure (advancing the monotone floor when `witnessed_lo` is supplied) and runs one bounded
-    /// sweep page. When `skip_if_idle` is true and no cursor or floor advance is pending, performs zero
-    /// listing or deletion work.
+    /// sweep page. When `skip_if_idle` is true and no pass cursor, authority change, or floor advance is
+    /// pending, performs zero register writes and zero listing or deletion work.
+    #[allow(clippy::too_many_arguments)]
     pub async fn reclaim_expired_receipt_births_owned(
         &self,
         cell: &Cell,
         owner: Uuid,
+        authority: Option<Uuid>,
         witnessed_lo: Option<WitnessedLower>,
         page_limit: usize,
         delete_limit: usize,
         skip_if_idle: bool,
     ) -> Result<ReceiptBirthSweepOutcome> {
-        let Some(lease) = self.claim_receipt_birth_sweep(cell, owner, witnessed_lo, !skip_if_idle).await? else {
+        if !self.authority_matches(cell, authority).await {
+            return Err(Anomaly::from_code(
+                rtdb_store::errors::STORE,
+                "The requested authority epoch is unavailable for receipt birth reclamation",
+            ));
+        }
+        if skip_if_idle {
+            let floor_key = Self::receipt_birth_floor_key(cell)?;
+            if let Some(existing) = self.receipt_birth_floors().read_identified(&floor_key).await?
+                && witnessed_lo.is_none_or(|lo| lo.as_micros() <= existing.value.witnessed_lo_micros)
+                && existing.value.pass.is_none()
+                && existing.value.swept_through_micros.is_some_and(|done| done >= existing.value.witnessed_lo_micros)
+                && existing.value.sweep.is_some_and(|sweep| sweep.authority == authority)
+            {
+                return Ok(ReceiptBirthSweepOutcome::default());
+            }
+        }
+        let Some(lease) = self
+            .claim_receipt_birth_sweep(cell, owner, authority, witnessed_lo, !skip_if_idle)
+            .await?
+        else {
             return Ok(ReceiptBirthSweepOutcome::default());
         };
         if skip_if_idle && !lease.has_work() {
@@ -522,7 +704,7 @@ impl ControlRecords {
             return Ok(0);
         }
         let outcome = self
-            .reclaim_expired_receipt_births_owned(cell, Uuid::new_v4(), None, limit, limit, false)
+            .reclaim_expired_receipt_births_owned(cell, Uuid::new_v4(), None, None, limit, limit, false)
             .await?;
         Ok(outcome.deleted)
     }
@@ -585,6 +767,12 @@ fn not_admitted() -> Anomaly {
 
 fn unknown_birth() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The original receipt birth cannot be established").with_prior_use_unknown()
+}
+
+fn is_per_row_decode_error(error: &Anomaly) -> bool {
+    error.code == rtdb_store::errors::FORMAT_UNSUPPORTED
+        || error.code == rtdb_store::errors::CODEC
+        || error.code == rtdb_store::errors::KEY
 }
 
 fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
@@ -870,7 +1058,7 @@ mod tests {
 
         let owner_a = Uuid::from_u128(10);
         let first = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_a, Some(lo(100)), 3, 3, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_a, None, Some(lo(100)), 3, 3, true)
             .await
             .unwrap();
         assert!(first.more, "bounded page of 3 must leave cursor for remaining keys");
@@ -881,7 +1069,7 @@ mod tests {
         let restarted = ControlRecords::on(store);
         let owner_b = Uuid::from_u128(20);
         let lease_after_restart = restarted
-            .claim_receipt_birth_sweep(&cell, owner_b, None, false)
+            .claim_receipt_birth_sweep(&cell, owner_b, None, None, false)
             .await
             .unwrap()
             .expect("durable floor and cursor survive restart");
@@ -894,7 +1082,7 @@ mod tests {
             steps += 1;
             assert!(steps <= 16, "bounded cursor sweep must terminate without rescanning from start");
             let step = restarted
-                .reclaim_expired_receipt_births_owned(&cell, owner_b, None, 3, 3, true)
+                .reclaim_expired_receipt_births_owned(&cell, owner_b, None, None, 3, 3, true)
                 .await
                 .unwrap();
             assert!(!step.fenced);
@@ -907,7 +1095,7 @@ mod tests {
 
         // Once the pass wraps to None, an idle tick with no floor advance has zero work.
         let idle = restarted
-            .claim_receipt_birth_sweep(&cell, owner_b, None, false)
+            .claim_receipt_birth_sweep(&cell, owner_b, None, None, false)
             .await
             .unwrap()
             .unwrap();
@@ -949,19 +1137,19 @@ mod tests {
         let o1 = Uuid::from_u128(1);
         let o2 = Uuid::from_u128(2);
         let stale_o1_lease = records
-            .claim_receipt_birth_sweep(&cell, o1, Some(lo(100)), true)
+            .claim_receipt_birth_sweep(&cell, o1, None, Some(lo(100)), true)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(stale_o1_lease.tenure(), ReceiptBirthSweepTenure { epoch: 1, owner: o1 });
+        assert_eq!(stale_o1_lease.tenure(), ReceiptBirthSweepTenure { epoch: 1, owner: o1, authority: None });
 
         // Replacement owner o2 takes over (epoch 2).
         let o2_lease = records
-            .claim_receipt_birth_sweep(&cell, o2, None, true)
+            .claim_receipt_birth_sweep(&cell, o2, None, None, true)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(o2_lease.tenure(), ReceiptBirthSweepTenure { epoch: 2, owner: o2 });
+        assert_eq!(o2_lease.tenure(), ReceiptBirthSweepTenure { epoch: 2, owner: o2, authority: None });
         assert_ne!(o2_lease.floor_write(), stale_o1_lease.floor_write());
 
         // Stalled o1 wakes up: fenced immediately, zero rows deleted.
@@ -976,11 +1164,11 @@ mod tests {
 
         // Even if o1's exact UUID is later reused (epoch 3), stale_o1_lease (epoch 1, old WriteId) is still fenced!
         let reused_o1_lease = records
-            .claim_receipt_birth_sweep(&cell, o1, None, true)
+            .claim_receipt_birth_sweep(&cell, o1, None, None, true)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(reused_o1_lease.tenure(), ReceiptBirthSweepTenure { epoch: 3, owner: o1 });
+        assert_eq!(reused_o1_lease.tenure(), ReceiptBirthSweepTenure { epoch: 3, owner: o1, authority: None });
         assert_ne!(reused_o1_lease.floor_write(), stale_o1_lease.floor_write());
 
         let fenced_after_id_reuse = records
@@ -1013,7 +1201,7 @@ mod tests {
         // Without any durable floor and without a keeper witness, idle sweep does nothing.
         let owner_id = Uuid::from_u128(42);
         let empty = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, 64, 64, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 64, 64, true)
             .await
             .unwrap();
         assert_eq!(empty, ReceiptBirthSweepOutcome::default());
@@ -1029,14 +1217,14 @@ mod tests {
 
         // Now even with witnessed_lo == None (e.g. zero live data-pool nodes), bounded steps drain all 3 rows.
         let step1 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step1.deleted, 2);
         assert!(step1.more);
 
         let step2 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step2.deleted, 1);
@@ -1044,9 +1232,419 @@ mod tests {
 
         // Next idle call with no new witness sees has_work == false and skips scanning.
         let step3 = records
-            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, 2, 2, true)
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 2, 2, true)
             .await
             .unwrap();
         assert_eq!(step3, ReceiptBirthSweepOutcome::default());
+    }
+
+    #[tokio::test]
+    async fn mid_pass_floor_advance_does_not_strand_earlier_keys_between_pass_floor_and_new_floor() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+
+        // Six keys at horizon 150: at floor=100, page 1 (limit 3) skips keys 0..3 and records
+        // cursor = key[2] with pass_floor_micros = 100. Raising floor to 250 mid-pass must still
+        // revisit keys 0..3 after the pass wraps rather than marking swept_through = 250 early.
+        let mut h150_holders = Vec::new();
+        for i in 1u8..=6 {
+            let holder = ReceiptBirthOwner {
+                issued_key: RetryIdentity::bounded(Timestamp(150), [i; 16]).unwrap(),
+                ..owner("ada", i)
+            };
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            h150_holders.push(holder);
+        }
+        h150_holders.sort_by_key(|holder| holder.key(&cell).unwrap().into_string());
+
+        let owner_id = Uuid::from_u128(101);
+        // Page 1 starts at floor 100, skipping the first 3 horizon=150 keys and freezing pass_floor = 100.
+        let step1 = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, Some(lo(100)), 3, 3, true)
+            .await
+            .unwrap();
+        assert_eq!(step1.deleted, 0);
+        assert_eq!(step1.scanned, 3);
+        assert!(step1.more);
+        let mid_lease = records.claim_receipt_birth_sweep(&cell, owner_id, None, None, false).await.unwrap().unwrap();
+        assert_eq!(mid_lease.pass().expect("mid-pass").pass_floor_micros, 100);
+        assert_eq!(mid_lease.cursor(), Some(h150_holders[2].key(&cell).unwrap().as_str()));
+
+        // Floor rises mid-pass to 250; drain remaining pages without supplying any further witness.
+        let mut step = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, Some(lo(250)), 4, 4, true)
+            .await
+            .unwrap();
+        // Page 2 finishes keys 3..6 (< page_limit 4 => wraps), advancing swept_through ONLY to pass_floor=100,
+        // so more MUST stay true because 100 < 250!
+        assert_eq!(step.deleted, 3);
+        assert!(step.more, "wrap-around after mid-pass floor rise must keep more=true to revisit skipped prefix");
+        let after_wrap = records.claim_receipt_birth_sweep(&cell, owner_id, None, None, false).await.unwrap().unwrap();
+        assert_eq!(after_wrap.cursor(), None);
+        assert_eq!(after_wrap.swept_through(), Some(lo(100)));
+        assert!(after_wrap.has_work());
+
+        let mut guard = 0usize;
+        while step.more {
+            guard += 1;
+            assert!(guard <= 16, "pass must wrap and re-sweep keys skipped under pass_floor=100");
+            step = records
+                .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 4, 4, true)
+                .await
+                .unwrap();
+            assert!(!step.fenced);
+        }
+
+        // Every horizon=150 key — including keys 0..3 skipped on page 1 — must now be reclaimed.
+        for holder in &h150_holders {
+            assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
+        }
+        let done = records.claim_receipt_birth_sweep(&cell, owner_id, None, None, false).await.unwrap().unwrap();
+        assert_eq!(done.cursor(), None);
+        assert_eq!(done.swept_through(), Some(lo(250)));
+        assert!(!done.has_work());
+    }
+
+    #[tokio::test]
+    async fn old_cursor_and_lease_cannot_cross_authority_cut_change() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store);
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let super::super::AuthorityEpoch::Active(auth_1) = records.open_authority_epoch(&cell).await.unwrap() else {
+            panic!("fresh cell activates authority epoch");
+        };
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+
+        let mut expired = Vec::new();
+        for i in 1u8..=4 {
+            let holder = ReceiptBirthOwner {
+                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                ..owner("ada", i)
+            };
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            expired.push(holder);
+        }
+
+        let owner_1 = Uuid::from_u128(1);
+        let step1 = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_1, Some(auth_1), Some(lo(100)), 2, 2, true)
+            .await
+            .unwrap();
+        assert_eq!(step1.deleted, 2);
+        assert!(step1.more);
+
+        // Capture a live lease under auth_1 with an active mid-pass cursor.
+        let stale_auth_lease = records
+            .claim_receipt_birth_sweep(&cell, owner_1, Some(auth_1), None, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stale_auth_lease.cursor().is_some());
+        assert_eq!(stale_auth_lease.tenure().authority, Some(auth_1));
+
+        // Rotate active AuthorityCut incarnation from auth_1 -> auth_2 before any sweep row changes.
+        let auth_2 = Uuid::from_u128(2222);
+        assert_ne!(auth_1, auth_2);
+        records.rotate_authority_incarnation_for_test(&cell, auth_2).await.unwrap();
+
+        // Stale auth_1 lease must immediately fence with zero deletes and cannot commit a cursor.
+        let fenced = records
+            .sweep_expired_receipt_births_page(&cell, &stale_auth_lease, 64, 64)
+            .await
+            .unwrap();
+        assert!(fenced.fenced);
+        assert_eq!(fenced.deleted, 0);
+
+        // Claiming under auth_2 must discard auth_1's old cursor and swept_through, while keeping floor monotone.
+        let owner_2 = Uuid::from_u128(2);
+        let fresh_lease = records
+            .claim_receipt_birth_sweep(&cell, owner_2, Some(auth_2), None, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fresh_lease.floor(), lo(100));
+        assert_eq!(fresh_lease.tenure().authority, Some(auth_2));
+        assert_eq!(fresh_lease.cursor(), None, "old cursor must reset across authority change");
+        assert_eq!(fresh_lease.swept_through(), None);
+
+        let finished = records
+            .sweep_expired_receipt_births_page(&cell, &fresh_lease, 64, 64)
+            .await
+            .unwrap();
+        assert!(!finished.fenced);
+        assert!(!finished.more);
+        assert_eq!(finished.deleted, 2);
+        for holder in &expired {
+            assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn duplicate_observations_and_restarted_idle_owner_perform_zero_writes_and_zero_listings() {
+        use std::{ops::Range, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
+        use async_trait::async_trait;
+        use bytes::Bytes;
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
+            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+            error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+        };
+
+        struct CountingStore {
+            inner: Arc<dyn BlobStore>,
+            writes: Arc<AtomicUsize>,
+            lists: Arc<AtomicUsize>,
+        }
+
+        #[async_trait]
+        impl BlobStore for CountingStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> {
+                self.writes.fetch_add(1, Ordering::SeqCst);
+                self.inner.create(key, bytes).await
+            }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
+                self.writes.fetch_add(1, Ordering::SeqCst);
+                self.inner.replace(key, tag, bytes).await
+            }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> {
+                self.writes.fetch_add(1, Ordering::SeqCst);
+                self.inner.delete_tagged(key, tag).await
+            }
+            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> {
+                self.inner.read(key, range, ctx).await
+            }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> {
+                self.inner.head(key, ctx).await
+            }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
+                self.inner.get_tagged(key, ctx).await
+            }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.lists.fetch_add(1, Ordering::SeqCst);
+                self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        let blob = Arc::new(MemoryBlobStore::new());
+        let writes = Arc::new(AtomicUsize::new(0));
+        let lists = Arc::new(AtomicUsize::new(0));
+        let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+            Arc::new(CountingStore { inner, writes: Arc::clone(&writes), lists: Arc::clone(&lists) })
+        }).unwrap();
+        let records = ControlRecords::new(decorated.registers);
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+
+        let holder = ReceiptBirthOwner {
+            issued_key: RetryIdentity::bounded(Timestamp(100), [1; 16]).unwrap(),
+            ..owner("ada", 1)
+        };
+        records.bind_receipt_birth(&cell, holder, original, &pool).await.unwrap();
+
+        let owner_1 = Uuid::from_u128(1);
+        let first = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_1, None, Some(lo(100)), 64, 64, true)
+            .await
+            .unwrap();
+        assert_eq!(first.deleted, 1);
+        assert!(!first.more);
+
+        writes.store(0, Ordering::SeqCst);
+        lists.store(0, Ordering::SeqCst);
+
+        // Duplicate (equal), older, and None observations — even from a restarted owner UUID — perform 0 writes & 0 list_page calls.
+        let owner_2 = Uuid::from_u128(2);
+        for obs in [Some(lo(100)), Some(lo(50)), None] {
+            let idle = records
+                .reclaim_expired_receipt_births_owned(&cell, owner_2, None, obs, 64, 64, true)
+                .await
+                .unwrap();
+            assert_eq!(idle, ReceiptBirthSweepOutcome::default());
+        }
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
+        assert_eq!(lists.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn front_of_page_conflict_and_ambiguous_delete_advance_cursor_without_starving_later_keys() {
+        use std::{ops::Range, sync::{Arc, Mutex}};
+        use async_trait::async_trait;
+        use bytes::Bytes;
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
+            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+            error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+        };
+
+        #[derive(Clone, Copy)]
+        enum Fault { Conflict, UnknownPending }
+
+        struct DeleteFaultStore {
+            inner: Arc<dyn BlobStore>,
+            fault: Arc<Mutex<Option<(ObjectKey, Fault)>>>,
+        }
+
+        #[async_trait]
+        impl BlobStore for DeleteFaultStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.inner.create(key, bytes).await }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> {
+                if let Some((target, kind)) = self.fault.lock().unwrap().as_ref()
+                    && target == key
+                {
+                    return match kind {
+                        Fault::Conflict => Ok(DeleteOutcome::Conflict),
+                        Fault::UnknownPending => Err(rtdb_blob::error::Error::Remote {
+                            key: key.to_string(),
+                            message: "injected unknown delete".into(),
+                        }),
+                    };
+                }
+                self.inner.delete_tagged(key, tag).await
+            }
+            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        let blob = Arc::new(MemoryBlobStore::new());
+        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let fault: Arc<Mutex<Option<(ObjectKey, Fault)>>> = Arc::new(Mutex::new(None));
+        let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+            Arc::new(DeleteFaultStore { inner, fault: Arc::clone(&fault) })
+        }).unwrap();
+        let records = ControlRecords::new(decorated.registers);
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+
+        let mut holders = Vec::new();
+        for i in 1u8..=4 {
+            let holder = ReceiptBirthOwner {
+                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                ..owner("ada", i)
+            };
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            holders.push(holder);
+        }
+        // Sort by exact register key order so we target key 0 (the front of page 1).
+        holders.sort_by_key(|holder| holder.key(&cell).unwrap().into_string());
+        let front_reg = holders[0].key(&cell).unwrap();
+        let front_qualified = plain.registers.qualify(&ObjectKey::new(front_reg.as_str()).unwrap()).unwrap();
+
+        // Inject Conflict on key 0: keys 1..3 must still delete without starvation, and swept_through must NOT advance.
+        *fault.lock().unwrap() = Some((front_qualified.clone(), Fault::Conflict));
+        let owner_id = Uuid::from_u128(77);
+        let pass1 = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, Some(lo(100)), 64, 64, true)
+            .await
+            .unwrap();
+        assert_eq!(pass1.deleted, 3);
+        assert_eq!(pass1.deferred, 1);
+        assert!(pass1.more, "incomplete pass must keep more=true so key 0 is revisited");
+        assert!(read_birth(&records.receipt_births(), &front_reg, &holders[0]).await.unwrap().is_some());
+        for holder in &holders[1..] {
+            assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
+        }
+
+        // Next pass injects Unknown -> DeleteSettlement::Pending on key 0: still refuses to claim certainty or mark swept.
+        *fault.lock().unwrap() = Some((front_qualified, Fault::UnknownPending));
+        let pass2 = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 64, 64, true)
+            .await
+            .unwrap();
+        assert_eq!(pass2.deleted, 0);
+        assert_eq!(pass2.deferred, 1);
+        assert!(pass2.more);
+        assert!(read_birth(&records.receipt_births(), &front_reg, &holders[0]).await.unwrap().is_some());
+
+        // Clear fault: next pass deletes key 0 and cleanly settles swept_through = 100.
+        *fault.lock().unwrap() = None;
+        let pass3 = records
+            .reclaim_expired_receipt_births_owned(&cell, owner_id, None, None, 64, 64, true)
+            .await
+            .unwrap();
+        assert_eq!(pass3.deleted, 1);
+        assert_eq!(pass3.deferred, 0);
+        assert!(!pass3.more);
+        assert_eq!(read_birth(&records.receipt_births(), &front_reg, &holders[0]).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn interruption_after_each_irreversible_step_and_malformed_row_preserve_safety_and_progress() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+
+        let perpetual = ReceiptBirthOwner {
+            issued_key: RetryIdentity::perpetual([0xaa; 16]).unwrap(),
+            ..owner("ada", 1)
+        };
+        records.bind_receipt_birth(&cell, perpetual.clone(), original.clone(), &pool).await.unwrap();
+
+        // Seed one legacy/unsupported format row under PrincipalReceiptBirth so it precedes or interleaves bounded rows.
+        let malformed_owner = ReceiptBirthOwner {
+            issued_key: RetryIdentity::bounded(Timestamp(50), [0xbb; 16]).unwrap(),
+            ..owner("ada", 2)
+        };
+        let legacy_bytes = encode_envelope(1, &serde_json::json!({ "legacy": true })).unwrap();
+        records.store().create(malformed_owner.key(&cell).unwrap().as_str(), legacy_bytes).await.unwrap().applied().unwrap();
+
+        let mut expired = Vec::new();
+        for i in 1u8..=4 {
+            let holder = ReceiptBirthOwner {
+                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                ..owner("ada", 10 + i)
+            };
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            expired.push(holder);
+        }
+
+        // Step 1: floor advances durably, then process crashes before claiming tenure.
+        records.advance_receipt_birth_floor(&cell, lo(100)).await.unwrap();
+        // Step 2: fresh process claims tenure, then crashes before running any page.
+        let r2 = ControlRecords::on(store.clone());
+        let _abandoned_lease = r2.claim_receipt_birth_sweep(&cell, Uuid::from_u128(2), None, None, false).await.unwrap().unwrap();
+        // Step 3: fresh process deletes 1 bounded row per step, restarting with a brand-new owner UUID after every step.
+        let mut total_deleted = 0usize;
+        let mut saw_deferred = false;
+        for step_idx in 0u128..12 {
+            let restarted = ControlRecords::on(store.clone());
+            let out = restarted
+                .reclaim_expired_receipt_births_owned(&cell, Uuid::from_u128(100 + step_idx), None, None, 2, 1, true)
+                .await
+                .unwrap();
+            assert!(!out.fenced);
+            total_deleted += out.deleted;
+            saw_deferred |= out.deferred > 0;
+            if total_deleted == expired.len() && saw_deferred {
+                break;
+            }
+        }
+        assert_eq!(total_deleted, expired.len(), "every valid expired bounded row must drain despite restarts and malformed row");
+        assert!(saw_deferred, "malformed row must be deferred without stalling subsequent expired rows");
+        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original));
+        for holder in &expired {
+            assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
+        }
     }
 }

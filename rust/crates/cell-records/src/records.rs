@@ -46,10 +46,13 @@ mod names;
 mod principal_receipt_births;
 pub use principal_receipt_births::{
     MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth, ReceiptBirthOwner, ReceiptBirthSweepLease,
-    ReceiptBirthSweepOutcome, ReceiptBirthSweepTenure,
+    ReceiptBirthSweepOutcome, ReceiptBirthSweepPass, ReceiptBirthSweepTenure,
 };
 mod receipt_reclamation;
-pub use receipt_reclamation::{MAX_RECEIPT_RECLAIM_PAGE, ReceiptReclaimOutcome};
+pub use receipt_reclamation::{
+    MAX_RECEIPT_RECLAIM_PAGE, MAX_RECEIPT_RECLAIM_POOLS_PAGE, PoolBacklogCursor, PoolBacklogPhase,
+    PoolReceiptSweepLease, PoolReceiptSweepPass, ReceiptReclaimOutcome, ReceiptSweepTenure,
+};
 mod quarantine;
 mod restore;
 mod reservation_limits;
@@ -158,6 +161,8 @@ pub enum ControlFamily {
     Receipt,
     /// Pool-scoped single `expired_through` receipt watermark (T37).
     ReceiptWatermark,
+    /// Control-owned durable tenure, cursor, and backlog state for bounded pool receipt reclamation.
+    ReceiptSweep,
     /// Pool-scoped fork attachment / discard disposition (T9).
     ForkDisposition,
     /// Cell-scoped monotone keeper-witnessed census read fence.
@@ -200,7 +205,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 49] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -229,6 +234,7 @@ impl ControlFamily {
         Self::FiredRowDues,
         Self::Receipt,
         Self::ReceiptWatermark,
+        Self::ReceiptSweep,
         Self::ForkDisposition,
         Self::CensusFence,
         Self::ParkedSeal,
@@ -303,6 +309,9 @@ impl ControlFamily {
             Self::FiredRowDues => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
             Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
+            Self::ReceiptSweep => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 1,
+            ),
             Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 5),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
@@ -317,7 +326,7 @@ impl ControlFamily {
                 GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 5,
             ),
             Self::PrincipalReceiptBirthFloor => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 2,
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 3,
             ),
             Self::AuthorityCut => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,

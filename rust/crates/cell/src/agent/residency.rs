@@ -575,7 +575,13 @@ impl NodeServing {
         self.wake_admitted(database, WakeKind::Demand, budget).await
     }
 
-    pub(super) async fn maintain_held(&self, hold: InUse, work: &rtdb_cell_due::due_runner::MaintenanceWork, mover: &super::mover::Mover) -> Result<bool> {
+    pub(super) async fn maintain_held(
+        &self,
+        hold: InUse,
+        work: &rtdb_cell_due::due_runner::MaintenanceWork,
+        _mover: &super::mover::Mover,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
         use rtdb_cell_due::due_runner::MaintenanceWork;
         use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
         let db = Db(hold.db_id.uuid());
@@ -588,9 +594,14 @@ impl NodeServing {
                     seat.writer().flush().await?;
                     let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation).await?;
                     if cancellation.is_cancelled() { return Err(not_held()); }
-                    Ok(owed)
+                    if owed {
+                        Ok(MaintenanceProgress::RetrySoon)
+                    } else {
+                        self.require_in_tenure(db, &hold).await?;
+                        Ok(MaintenanceProgress::Done)
+                    }
                 }
-                Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(true),
+                Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(MaintenanceProgress::RetrySoon),
                 other => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
             };
         }
@@ -607,6 +618,14 @@ impl NodeServing {
         }
         let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
+        self.require_in_tenure(db, &hold).await?;
+        let next_receipt = if owed || retry_witness {
+            None
+        } else if let Some(after_root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await? {
+            self.jobs.domain_jobs().pending_receipt_witness(db.0, after_root).await?
+        } else {
+            None
+        };
         if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))
             .witness_scope()
             .await
@@ -614,8 +633,15 @@ impl NodeServing {
         {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }
+        if cancellation.is_cancelled() { return Err(not_held()); }
         let _hold = hold;
-        Ok(owed || retry_witness)
+        if owed || retry_witness {
+            Ok(MaintenanceProgress::RetrySoon)
+        } else if let Some(next) = next_receipt {
+            Ok(MaintenanceProgress::RetryAt { at_micros: next.0 })
+        } else {
+            Ok(MaintenanceProgress::Done)
+        }
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {

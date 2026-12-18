@@ -272,6 +272,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::FiredRowDues
             | rtdb_cell_records::records::ControlFamily::Receipt
             | rtdb_cell_records::records::ControlFamily::ReceiptWatermark
+            | rtdb_cell_records::records::ControlFamily::ReceiptSweep
             | rtdb_cell_records::records::ControlFamily::CensusFence
             | rtdb_cell_records::records::ControlFamily::GrantRoots
             | rtdb_cell_records::records::ControlFamily::FounderAuthority

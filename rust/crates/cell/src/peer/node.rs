@@ -124,7 +124,7 @@ impl Handler for NodeHandler {
             Request::Maintain { db, work } if live_member => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
-                    Ok(owed) => Answer::Maintenance { owed },
+                    Ok(progress) => Answer::Maintenance { progress },
                     Err(error) => Answer::refused(&error),
                 }
             }

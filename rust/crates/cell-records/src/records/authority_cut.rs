@@ -91,7 +91,8 @@ impl Family {
             Self::Publications => &[C::ForkDisposition],
             Self::Revocations => &[C::TerminalPrincipalRevocation],
             Self::Receipts => &[
-                C::Receipt, C::ReceiptWatermark, C::PrincipalReceiptBirth, C::PrincipalReceiptBirthFloor, C::LifecycleRetry,
+                C::Receipt, C::ReceiptWatermark, C::ReceiptSweep, C::PrincipalReceiptBirth,
+                C::PrincipalReceiptBirthFloor, C::LifecycleRetry,
             ],
             Self::RevocationFolds | Self::Staging | Self::Pins | Self::Tickets | Self::HeldAnswers | Self::Logs
             | Self::Checkpoints | Self::Backups => BORN,
@@ -334,6 +335,23 @@ impl ControlRecords {
 
     pub async fn active_authority_incarnation(&self, cell: &Cell) -> Result<Uuid> {
         self.active_authority_cut(cell).await.map(|(plan, _)| plan.successor)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn rotate_authority_incarnation_for_test(&self, cell: &Cell, next: Uuid) -> Result<()> {
+        let (register, key) = self.authority_cut(cell)?;
+        let Some(current) = register.read_identified(&key).await? else {
+            return Err(unavailable());
+        };
+        let CutState::Active { mut plan, closure } = current.value else {
+            return Err(unavailable());
+        };
+        plan.successor = next;
+        let mut prepared = register.prepare_replace(&key, &current, &CutState::Active { plan, closure })?;
+        match register.send(&mut prepared).await? {
+            super::SendOutcome::Applied(_) => Ok(()),
+            _ => Err(unavailable()),
+        }
     }
 
     async fn active_authority_cut(&self, cell: &Cell) -> Result<(CutPlan, CutClosure)> {

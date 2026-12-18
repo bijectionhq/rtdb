@@ -195,6 +195,18 @@ impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
     }
 }
 
+/// Progress outcome of one maintenance pass on a seated database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MaintenanceProgress {
+    /// No further maintenance work or pending bounded receipt horizon remains.
+    Done,
+    /// More maintenance work is owed now, or keeper time straddles an expiring receipt horizon.
+    RetrySoon,
+    /// No maintenance work is owed right now, but a surviving bounded receipt file remains whose
+    /// earliest horizon (`at_micros`) has not yet been covered by a folded keeper witness.
+    RetryAt { at_micros: i64 },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answer {
     Verdict(Verdict),
@@ -207,7 +219,7 @@ pub enum Answer {
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer),
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
     RecoveryImageShipped(rtdb_keys::family_head::recovery::cell::DatabaseCut),
-    Maintenance { owed: bool },
+    Maintenance { progress: MaintenanceProgress },
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
     ReceiptBirthsReclaimed(u64),

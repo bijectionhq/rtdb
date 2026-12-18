@@ -211,12 +211,12 @@ impl Mover {
     }
 
     pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
-        use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
+        use rtdb_cell_due::due_runner::FireOutcome;
 
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
         let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
-        let owed = match (verdict, hold) {
+        let progress = match (verdict, hold) {
             (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
             (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
                 let Some(candidate) = self.remote_peer(db, budget).await?
@@ -224,18 +224,16 @@ impl Mover {
                 else { return Ok(FireOutcome::Rerouted) };
                 let request = Request::Maintain { db, work: work.clone() };
                 match self.dialer.request_writer_peer(&candidate, &request, budget).await? {
-                    Answer::Maintenance { owed } => owed,
+                    Answer::Maintenance { progress } => progress,
                     Answer::Refused(error) => return Err(error),
                     _ => return Err(not_held()),
                 }
             }
             _ => return Ok(FireOutcome::Rerouted),
         };
-        if !owed { return Ok(FireOutcome::Done); }
-        if matches!(work, MaintenanceWork::ExpireIndex(_)) { return Ok(FireOutcome::NotYet); }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let delay = i64::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(i64::MAX);
-        Ok(FireOutcome::Later { at: now.saturating_add(delay) })
+        Ok(maintenance_fire_outcome(work, progress, now, delay))
     }
 
     pub(crate) async fn scope_job_at_home(
@@ -279,7 +277,7 @@ impl Mover {
     /// The current local writer serves the pool's already-claimed obligation.
     pub(crate) async fn maintain_here(
         &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
-    ) -> Result<bool> {
+    ) -> Result<crate::peer::MaintenanceProgress> {
         let seats = self.residency.seats();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
@@ -348,6 +346,37 @@ impl Mover {
     }
 }
 
+/// Maps a seated maintenance pass outcome to a durable `DueRunner` [`FireOutcome`].
+///
+/// Quiet databases with surviving bounded receipt horizons return `RetryAt { at_micros }` instead
+/// of `Done`, so early coalesced fires, fast host wall clocks, and multi-horizon files re-arm the
+/// maintenance timer rather than deleting it permanently.
+fn maintenance_fire_outcome(
+    work: &rtdb_cell_due::due_runner::MaintenanceWork,
+    progress: crate::peer::MaintenanceProgress,
+    now_millis: i64,
+    retry_delay_millis: i64,
+) -> rtdb_cell_due::due_runner::FireOutcome {
+    use crate::peer::MaintenanceProgress;
+    use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
+
+    match progress {
+        MaintenanceProgress::Done => FireOutcome::Done,
+        MaintenanceProgress::RetrySoon => {
+            if matches!(work, MaintenanceWork::ExpireIndex(_)) {
+                FireOutcome::NotYet
+            } else {
+                FireOutcome::Later { at: now_millis.saturating_add(retry_delay_millis) }
+            }
+        }
+        MaintenanceProgress::RetryAt { at_micros } => {
+            let target = rtdb_cell_due::due_queue::pacing_millis(at_micros);
+            let floor = now_millis.saturating_add(retry_delay_millis);
+            FireOutcome::Later { at: target.max(floor) }
+        }
+    }
+}
+
 /// The cursor advances by database ID even when the last ID moves first in the page.
 fn prioritize_move_page(page: &mut [(DatabaseId, u64)]) -> Option<DatabaseId> {
     let &(last, _) = page.last()?;
@@ -388,4 +417,62 @@ fn prioritizing_a_drain_page_advances_past_its_last_id() {
     assert_eq!(prioritize_move_page(&mut page), Some(third));
     assert_eq!(page, [(third, 5), (first, 1), (second, 1)]);
     assert_eq!(prioritize_move_page(&mut []), None);
+}
+
+#[cfg(test)]
+#[test]
+fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_receipts() {
+    use crate::peer::MaintenanceProgress;
+    use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
+    use rtdb_typed::model::{IndexStageExpiry, TableName};
+
+    let pass = MaintenanceWork::Pass;
+    let expiry = MaintenanceWork::ExpireIndex(IndexStageExpiry {
+        table: TableName { schema: "public".into(), name: "items".into() },
+        name: "idx".into(),
+        expires_at_micros: 10_000_000,
+        stamp: [7; 32],
+    });
+
+    // Early coalesced fire at t = 5s with a surviving bounded receipt horizon at H = 60.000_001s
+    // re-arms at ceiling millis (60_001 ms) instead of settling as Done.
+    assert_eq!(
+        maintenance_fire_outcome(&pass, MaintenanceProgress::RetryAt { at_micros: 60_000_001 }, 5_000, 1_000),
+        FireOutcome::Later { at: 60_001 }
+    );
+
+    // Fast host wall clock (now = 60.005s >= H = 60.0s while keeper witness is still behind)
+    // re-arms at now + retry_delay (61_005 ms) instead of spinning at 60_000 ms or settling Done.
+    assert_eq!(
+        maintenance_fire_outcome(&pass, MaintenanceProgress::RetryAt { at_micros: 60_000_000 }, 60_005, 1_000),
+        FireOutcome::Later { at: 61_005 }
+    );
+
+    // Multi-horizon database after H1 = 10s reclaimed still carries H2 = 120s and re-arms at H2.
+    assert_eq!(
+        maintenance_fire_outcome(&pass, MaintenanceProgress::RetryAt { at_micros: 120_000_000 }, 11_000, 1_000),
+        FireOutcome::Later { at: 120_000 }
+    );
+
+    // Keeper uncertainty straddling a horizon or remaining jobs retries after retry_delay.
+    assert_eq!(
+        maintenance_fire_outcome(&pass, MaintenanceProgress::RetrySoon, 11_000, 1_000),
+        FireOutcome::Later { at: 12_000 }
+    );
+
+    // Only when no maintenance work and no bounded receipt horizons remain does the timer settle.
+    assert_eq!(
+        maintenance_fire_outcome(&pass, MaintenanceProgress::Done, 121_000, 1_000),
+        FireOutcome::Done
+    );
+
+    // Index stage expiry preserves NotYet for early retries and Done once settled.
+    assert_eq!(
+        maintenance_fire_outcome(&expiry, MaintenanceProgress::RetrySoon, 5_000, 1_000),
+        FireOutcome::NotYet
+    );
+    assert_eq!(
+        maintenance_fire_outcome(&expiry, MaintenanceProgress::Done, 10_000, 1_000),
+        FireOutcome::Done
+    );
 }

@@ -9,7 +9,6 @@ pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
 mod reclamation;
-use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -254,6 +253,11 @@ pub struct ControlPlane {
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
     instance: Uuid,
+    /// Serializes Control's background reclamation loop and incoming `ReclaimReceiptBirths` RPCs
+    /// so one Control replica never self-fences its own durable sweep tenure.
+    reclamation_turn: tokio::sync::Mutex<()>,
+    /// Rotating offset into live pools for bounded `ForkTime` probing across degraded pools.
+    reclamation_probe_offset: std::sync::atomic::AtomicUsize,
 }
 
 impl ControlPlane {
@@ -437,6 +441,8 @@ impl ControlPlane {
             desk,
             route_appender,
             instance,
+            reclamation_turn: tokio::sync::Mutex::new(()),
+            reclamation_probe_offset: std::sync::atomic::AtomicUsize::new(0),
         }), appender_driver)
     }
 
@@ -1192,22 +1198,34 @@ impl ControlHandler {
         self.plane.require_live_node(&peer, &pool).await?;
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
-        records.require_active_authority_cut(cell).await?;
+        let authority = records.active_authority_incarnation(cell).await?;
         let bound = (limit as usize).min(rtdb_cell_records::records::MAX_RECEIPT_BIRTH_SWEEP_PAGE);
         let witnessed_lo = rtdb_value::lapse::WitnessedLower::from_persisted_widened(
             rtdb_value::timestamp::Timestamp(witnessed_lo_micros),
         );
-        let outcome = records
-            .reclaim_expired_receipt_births_owned(
-                cell,
-                self.plane.instance,
-                Some(witnessed_lo),
-                bound,
-                bound,
-                false,
-            )
-            .await?;
-        Ok(outcome.deleted as u64)
+        let _turn = self.plane.reclamation_turn.lock().await;
+        if bound > 0 && self.plane.reclamation_leader_authority().await? == Some(authority) {
+            let outcome = records
+                .reclaim_expired_receipt_births_owned(
+                    cell,
+                    self.plane.instance,
+                    Some(authority),
+                    Some(witnessed_lo),
+                    bound,
+                    bound,
+                    true,
+                )
+                .await?;
+            return Ok(outcome.deleted as u64);
+        }
+        if records
+            .receipt_birth_floor(cell)
+            .await?
+            .is_none_or(|current| witnessed_lo.as_micros() > current.as_micros())
+        {
+            records.advance_receipt_birth_floor(cell, witnessed_lo).await?;
+        }
+        Ok(0)
     }
 
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {

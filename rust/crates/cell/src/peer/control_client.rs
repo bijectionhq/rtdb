@@ -77,8 +77,14 @@ impl ControlLifecycleClient {
         if witnessed_lo.as_micros() <= self.reported_floor.load(Ordering::Relaxed) {
             return Ok(0);
         }
-        let key = format!("receipt-birth-floor:{}", self.dialer.identity().scope().cell.as_str());
-        match self.ask(&key, peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.as_micros(), limit }).await? {
+        let cell = self.dialer.identity().scope().cell;
+        match self
+            .ask_ranked(
+                ControlRank::Reclamation(cell.as_str()),
+                peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.as_micros(), limit },
+            )
+            .await?
+        {
             Answer::ReceiptBirthsReclaimed(deleted) => {
                 if limit == 0 || deleted < u64::from(limit) {
                     self.reported_floor.fetch_max(witnessed_lo.as_micros(), Ordering::Relaxed);
@@ -99,9 +105,13 @@ impl ControlLifecycleClient {
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
+        self.ask_ranked(ControlRank::Lifecycle(key), request).await
+    }
+
+    async fn ask_ranked(&self, rank: ControlRank<'_>, request: peer::Request) -> Result<Answer> {
         let budget = DispatchBudget::standard();
         let ordered = budget.run(Membership::resolve_control(
-            &self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::Lifecycle(key)),
+            &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
         )).await.ok_or_else(dispatch_unavailable)??;
         for member in ordered.iter().take(CANDIDATES) {
             if budget.expired() { return Err(dispatch_unavailable()); }
