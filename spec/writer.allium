@@ -563,6 +563,9 @@ rule GroupCommitQueuedWrites {
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.
     -- After replay the next decision sees the settled prefix's receipts and controls, including control frames beyond the last transaction.
     -- The next grant follows both the settled head's version and every durable decision.
+    -- Initial seating and resumption both map the physical head on the selected Home line before taking this maximum.
+    -- The next reservation follows its inverse position and must itself map to a representable version.
+    -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
     -- A recovery that does not finish is retried before the next write batch is decided, so a recovering writer never refuses writes as having no writer while it still holds its seat.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.

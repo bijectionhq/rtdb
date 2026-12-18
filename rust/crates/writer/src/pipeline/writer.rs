@@ -2693,12 +2693,13 @@ impl WriteView<'_> {
 impl Writes<'_> {
     pub fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
-        let sequencer = Sequencer::home(state.stream.version(state.head)?);
-        let next = next(state.head)?;
+        let pipeline = self.database.write_view().new_pipeline()?;
+        let (decided, next) = recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?;
+        let sequencer = Sequencer::home(decided);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let writer = Speculation {
             writer_epoch,
-            pipeline: self.database.write_view().new_pipeline()?,
+            pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
             idle_since: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, state.head),

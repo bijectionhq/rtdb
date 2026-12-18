@@ -76,18 +76,20 @@ impl DbHead {
         Ok(next)
     }
 
+    /// The first frame follows every inherited cut and cap, including on an offset parent.
+    pub fn fork_line_start(&self, first: Lsn) -> Result<Version> {
+        let inherited = self.inherited_birth_version().filter(|_| self.filtered_birth_census().is_none());
+        let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at)).chain(inherited).max();
+        match capped {
+            Some(cap) if cap.0 >= first.0 => cap.0.checked_add(1).map(Version).ok_or_else(||
+                Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version")),
+            _ => Ok(Version(first.0)),
+        }
+    }
+
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
-    /// The version at the child's first LSN when inherited versions require an offset.
-    /// Shared births start above their inherited cut and every applicable birth cap.
-    /// A filtered birth materializes its selection under the child's aligned line.
-    pub fn fork_line_start(&self, first: Lsn) -> Option<Version> {
-        let inherited = self.inherited_birth_version().filter(|_| self.filtered_birth_census().is_none());
-        let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at)).chain(inherited).max()?;
-        (capped.0 >= first.0).then(|| Version(capped.0.saturating_add(1)))
-    }
-
     pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
         if self.index.lineage.caps.contains(&cap) {
             return self.clone();
@@ -286,7 +288,7 @@ impl DbHead {
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
                 let first = Lsn(at.0.checked_add(1).ok_or_else(fork_depth_overflow)?);
-                let opening = child.fork_line_start(first).unwrap_or(Version(first.0));
+                let opening = child.fork_line_start(first)?;
                 child.index_mut().revocations = revocations.inherited(opening);
                 Ok(child)
             })
@@ -471,11 +473,13 @@ mod tests {
     #[test]
     fn a_fork_child_s_line_starts_above_its_highest_birth_cap_only_once_the_cap_passes_its_first_position() {
         let cap = |at| ForkCap { at, position: 30, system_time: Timestamp(300), valid_time: None };
-        assert_eq!(DbHead::genesis(CHILD).fork_line_start(Lsn(11)), None, "a child with no cap continues at its log positions");
-        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(10)).fork_line_start(Lsn(11)), None, "a cap at its root's position");
+        assert_eq!(DbHead::genesis(CHILD).fork_line_start(Lsn(11)).unwrap(), Version(11), "a child with no cap continues at its log positions");
+        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(10)).fork_line_start(Lsn(11)).unwrap(), Version(11), "a cap at its root's position");
         let composed = DbHead::genesis(CHILD).with_birth_cap(cap(12)).with_birth_cap(cap(40));
-        assert_eq!(composed.fork_line_start(Lsn(11)), Some(Version(41)), "above the root of roots' version frontier");
-        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(Lsn(11)), Some(Version(12)), "a cap at its first position");
+        assert_eq!(composed.fork_line_start(Lsn(11)).unwrap(), Version(41), "above the root of roots' version frontier");
+        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(Lsn(11)).unwrap(), Version(12), "a cap at its first position");
+        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(u64::MAX)).fork_line_start(Lsn(11)).unwrap_err().code,
+            rtdb_history::errors::VERSION_UNMAPPED);
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a composed birth caps every composed file at its cut even where home's image stands at the cut,

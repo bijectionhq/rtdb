@@ -611,10 +611,16 @@ impl Committed {
     pub async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(head.catalog()));
-        // A root fixes the stream's offset; over no root, the first frame applied does (SHARD-v1 §11 F2).
-        let fixed = root.as_ref().filter(|root| root.root_publish.frontier.0 >= root.root_publish.through.0)
-            .map(|root| FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier))
-            .transpose()?;
+        // Both cold and retained replay start on the selected line, even with no suffix.
+        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
+        let fixed = if let Some(root) = &root {
+            Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
+        } else if head.meta.birth_root_lsn() == Some(rtdb_value::coord::Lsn(predecessor.0)) {
+            let first = head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?;
+            Some(FrameCoordinates::aligned_at(floor, first)?)
+        } else {
+            None
+        };
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
@@ -633,7 +639,7 @@ impl Committed {
             buffers,
             floor,
             log_floor: floor,
-            head: Lsn(floor.0 - 1),
+            head: predecessor,
             recorded_cut: None,
             epoch: WriterEpoch(0),
             forked: None,
@@ -670,6 +676,7 @@ impl Committed {
                 }
                 head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
+                state.stream_fixed = true;
                 state.born_with_window(*window)?;
                 Ok(state)
             }
@@ -696,12 +703,6 @@ impl Committed {
                 }
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
-                // Shared forks start above their inherited cut and caps, including a one-stream fork of a parent with an
-                // aligned offset.
-                if let Some(first) = state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)) {
-                    state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
-                    state.stream_fixed = true;
-                }
                 let first = state.stream.version(first_lsn)?;
                 state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
@@ -786,7 +787,7 @@ impl Committed {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(db_log, catalogs, receipt_retention, end).await;
+            return Self::open(db_log, catalogs, receipt_retention, end, None).await;
         };
         state.frame_facts = db_log.facts();
         let mut verify = (!state.records.is_empty()).then_some(state.head);
@@ -812,7 +813,10 @@ impl Committed {
                                 state.trim_to(floor);
                                 continue 'rescan;
                             }
-                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
+                            replay_order::TrimProgress::Restart => {
+                                let expected = state.stream_fixed.then_some(state.stream);
+                                return Self::open(db_log, catalogs, receipt_retention, end, expected).await;
+                            }
                             replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
@@ -860,6 +864,7 @@ impl Committed {
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
+        expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
@@ -958,6 +963,14 @@ impl Committed {
         }
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
+        // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
+        if floor == Lsn(1) && state.root.is_none() && forked.is_none() {
+            state.stream_fixed = true;
+        }
+        if let Some(stream) = expected {
+            stream.check_aligned(state.head, state.version_at(state.head).map_err(|error| ReplayError::failed(error, None))?)
+                .map_err(|error| ReplayError::failed(error, None))?;
+        }
         state.frame_facts = db_log.facts();
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         if let Some(root) = &state.root {
@@ -1647,7 +1660,7 @@ impl Committed {
                     // froze nothing after a root at its boundary is a claim's own, whatever root it follows: its root is
                     // still owed, and it folds as a fresh cut with nothing to freeze. One that froze rows follows the
                     // root object it was cut for, since any other root at the boundary holds every row through it.
-                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position)
+                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through.checked_add(1) == Some(position))
                         && !matches!(cut, rtdb_fold_persisted::sections::FlushCut::Boundary { through_tx: None, .. });
                     self.opened_before_publish &= own;
                     match cut {
@@ -1702,6 +1715,9 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME => {
                     let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
+                    if root_publish.through.0 >= lsn.0 || root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
+                        return Err(invalid("The publication does not name a preceding cut on this stream"));
+                    }
                     // The opened flush root's own `RootPublish` is folded into the state it opened.
                     let own = std::mem::take(&mut self.opened_before_publish)
                         && self.root.as_ref().is_some_and(|root| root.names_root_of(&root_publish));
@@ -1716,9 +1732,6 @@ impl Committed {
                             && (!republished || matches!(cut.tip, CutTip::Boundary { .. }))).cloned();
                         if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
                             return Err(invalid("The publication names a position other than the one its root covers"));
-                        }
-                        if root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
-                            return Err(invalid("The publication's frontier is not the version of the record its root covers"));
                         }
                         // The floor trails the root by the window its own image folded, which is what a replica opening
                         // from it reads.
@@ -2066,6 +2079,24 @@ mod schema_admission_tests {
         let root = RootPublished {
             at: Lsn(11), root: rtdb_fold_persisted::catalog::roots::root(db, &root_publish), root_publish,
         };
+        let mut negative = root.clone();
+        negative.root_publish.frontier = Version(9);
+        assert_eq!(Committed::over(head.clone(), &catalogs, duration, Lsn(11), Some(negative)).await.err().unwrap().code,
+            rtdb_history::errors::VERSION_UNMAPPED);
+
+        let mut offset = root.clone();
+        offset.root_publish.frontier = Version(50);
+        let mut mapped = Committed::over(head.clone(), &catalogs, duration, Lsn(5), Some(offset)).await?;
+        assert_eq!(mapped.version_at(mapped.head)?, Version(44));
+        let mut control = beacon(observation.clone());
+        control.coordinates = FrameCoordinates::aligned(41);
+        assert_eq!(mapped.read_stream(Lsn(5), &control).unwrap_err().code, rtdb_history::errors::STREAM_MISALIGNED);
+        control.coordinates = FrameCoordinates::aligned(40);
+        let checked = mapped.check_entry(Lsn(5), &control, Some(&enrolled), Some("cell"))?;
+        assert!(mapped.apply_checked(Lsn(5), control, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
+        assert_eq!(mapped.version_at(mapped.head)?, Version(45));
+        assert!(mapped.transactions.head().meta.principal_revocations().is_empty());
+
         let mut state = Committed::over(head.clone(), &catalogs, duration, Lsn(9), Some(root.clone())).await?;
 
         let covered = beacon(observation.clone());
@@ -2390,6 +2421,9 @@ mod stream_index_tests {
             Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
         };
 
+        let mut shifted = entries(parent_version);
+        shifted.coordinates = FrameCoordinates::aligned(41);
+        assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_history::errors::STREAM_MISALIGNED);
         assert_eq!(state.apply(lsn, entries(Version(7)), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(7));
         state.apply(lsn, entries(parent_version), 0).await.unwrap();

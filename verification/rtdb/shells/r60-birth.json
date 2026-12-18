@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Option<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|_\\| self\\.filtered_birth_census\\(\\)\\.is_none\\(\\)\\);\\s+let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\.chain\\(inherited\\)\\.max\\(\\)\\?;\\s+\\(capped\\.0 >= first\\.0\\)\\.then\\(\\|\\| Version\\(capped\\.0\\.saturating_add\\(1\\)\\)\\)"
+        "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Result<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|_\\| self\\.filtered_birth_census\\(\\)\\.is_none\\(\\)\\);\\s+let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\.chain\\(inherited\\)\\.max\\(\\);\\s+match capped \\{\\s+Some\\(cap\\) if cap\\.0 >= first\\.0 => cap\\.0\\.checked_add\\(1\\)\\.map\\(Version\\)\\.ok_or_else\\("
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)": "let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;[\\s\\S]*?if let Some\\(first\\) = state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
+        "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)": "let fixed = if let Some\\(root\\) = &root \\{\\s+Some\\(FrameCoordinates::aligned_at\\(Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.frontier\\)\\?\\)\\s+\\} else if head\\.meta\\.birth_root_lsn\\(\\) == Some\\(rtdb_value::coord::Lsn\\(predecessor\\.0\\)\\) \\{\\s+let first = head\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(floor\\.0\\)\\)\\?;\\s+Some\\(FrameCoordinates::aligned_at\\(floor, first\\)\\?\\)[\\s\\S]*?stream: fixed\\.unwrap_or_default\\(\\),\\s+stream_fixed: fixed\\.is_some\\(\\),"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     }

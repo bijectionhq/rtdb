@@ -698,7 +698,7 @@ class WriterShellTests(ShellCase):
              "prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten)",
              "prepare_birth_append(&cold, self.database.state().transactions.head().meta.inherited_birth_version(), cold_cut_time, unwritten)"),
             ("r60-birth", "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
-             ".chain(inherited).max()?", ".max()?"),
+             ".chain(inherited).max();", ".max();"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -916,6 +916,8 @@ class WriterShellTests(ShellCase):
              "self.terminal.unwrap_or(self.version)", "self.terminal.expect(\"a terminal version\")"),
             ("the resume position covers the log head and every decided version",
              "through.max(stream.version(head)?)", "through"),
+            ("the resume position covers the log head and every decided version",
+             "stream.version(next_lsn)?;", ""),
             ("the resume position covers the log head and every decided version",
              "next(head)?.max(next(stream.own_lsn(decided)?)?)", "next(head)?"),
             ("recovery builds the pipeline from the committed prefix before serving",
@@ -1560,9 +1562,9 @@ class WriterShellTests(ShellCase):
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         for law, original, replacement in (
-            ("today's writer resumes its sequencer at the replayed stream's version of the head",
-             "Sequencer::home(state.stream.version(state.head)?)",
-             "Sequencer::home(Version(state.head.0))"),
+            ("today's writer resumes its sequencer at the greater of the mapped head and the decided frontier",
+             "recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?",
+             "recovery::resume_position(state.stream, state.head, Version(0))?"),
             ("a grant's first version is above the sequencer's last and at the stream's version of the next position",
              ".max(stream.version(after.next_lsn)?);", ";"),
             ("the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position",
@@ -1643,10 +1645,10 @@ class WriterShellTests(ShellCase):
         line = "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
         replay = "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
-            (line, "(capped.0 >= first.0).then(", "(capped.0 > first.0).then("),
-            (line, "Version(capped.0.saturating_add(1))", "Version(first.0)"),
-            (replay, "if let Some(first) = state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)) {",
-             "if let Some(first) = None::<rtdb_value::coord::Version> {"),
+            (line, "Some(cap) if cap.0 >= first.0", "Some(cap) if cap.0 > first.0"),
+            (line, "cap.0.checked_add(1)", "Some(cap.0.saturating_add(1))"),
+            (replay, "head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?",
+             "Version(floor.0)"),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))
 

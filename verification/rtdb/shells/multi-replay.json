@@ -118,7 +118,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "today's writer resumes its sequencer at the replayed stream's version of the head": "let\\s+sequencer\\s*=\\s*Sequencer::home\\(state\\.stream\\.version\\(state\\.head\\)\\?\\);"
+        "today's writer resumes its sequencer at the greater of the mapped head and the decided frontier": "let pipeline = self\\.database\\.write_view\\(\\)\\.new_pipeline\\(\\)\\?;\\s*let \\(decided, next\\) = recovery::resume_position\\(state\\.stream, state\\.head, Version\\(pipeline\\.decided_through\\(\\)\\)\\)\\?;\\s*let sequencer = Sequencer::home\\(decided\\);"
       }
     },
     {

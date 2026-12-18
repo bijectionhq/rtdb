@@ -920,6 +920,13 @@ invariant BirthOffsetZero {
 }
 
 -- The database records one aligned stream and preserves the existing single-log checkpoint, annex and operation encodings.
+-- An imported birth fixes the line at physical zero and the certified version.
+-- A fork starts at its first physical slot or the successor of its greatest applicable inherited version or cap, whichever is later.
+-- An absent successor refuses the birth.
+-- A published root fixes the offset from its physical through and logical frontier even when no suffix remains.
+-- A negative or unrepresentable signed offset refuses replay before admission.
+-- Each opened Home record, including covered controls, must preserve that offset at ordinal zero with checked unsigned version addition.
+-- A trim restart preserves the same mapping and each publication names a preceding cut on it.
 -- A Reservation is an aligned record and does not establish a placement.
 -- Format 7 lineage manifests emit a fresh non-nil per-write identity on every CAS so returning to an earlier logical manifest never aliases object bytes or ETags.
 -- Before adopting a loss successor the writer authenticates the retained tail beyond the surviving point and refuses a retired record or critical frame.

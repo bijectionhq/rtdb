@@ -5,9 +5,11 @@ use super::super::quarantine::WriterEquivocation;
 use super::super::seat::{RecoveryCause, WriterMode};
 
 /// A durable decision can reserve a slot beyond the last log frame.
-fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
+pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
+    let stream = stream.require_aligned()?;
     let decided = through.max(stream.version(head)?);
     let next_lsn = next(head)?.max(next(stream.own_lsn(decided)?)?);
+    stream.version(next_lsn)?;
     Ok((decided, next_lsn))
 }
 
@@ -523,6 +525,13 @@ mod tests {
 
     #[test]
     fn recovery_follows_both_the_log_and_decisions_in_the_aligned_stream() {
+        let birth = FrameCoordinates::aligned_at(Lsn(0), Version(40)).unwrap();
+        assert_eq!(resume_position(birth, Lsn(5), Version(44)).unwrap(), (Version(45), Lsn(6)));
+        assert_eq!(resume_position(birth, Lsn(5), Version(47)).unwrap(), (Version(47), Lsn(8)));
+        assert!(resume_position(birth, Lsn(5), Version(u64::MAX)).is_err());
+        assert!(resume_position(birth, Lsn(u64::MAX - 40), Version(0)).is_err());
+        assert!(resume_position(FrameCoordinates::aligned(-1), Lsn(5), Version(0)).is_err());
+        assert!(resume_position(FrameCoordinates { ordinal: 1, ..birth }, Lsn(5), Version(0)).is_err());
         let stream = FrameCoordinates::aligned(20);
         assert_eq!(resume_position(stream, Lsn(7), Version(25)).unwrap(), (Version(27), Lsn(8)));
         assert_eq!(resume_position(stream, Lsn(7), Version(29)).unwrap(), (Version(29), Lsn(10)));
