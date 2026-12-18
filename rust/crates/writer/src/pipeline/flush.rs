@@ -1380,7 +1380,9 @@ impl FlushWriter<'_> {
         }
         let root = (root_publish.through.0, root_publish.root);
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
-        self.database.seat.withheld_roots = self.database.withheld_root().into_iter().chain(std::iter::once(root)).collect();
+        if !self.database.seat.withheld_roots.contains(&root) {
+            self.database.seat.withheld_roots.push(root);
+        }
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
@@ -1666,7 +1668,8 @@ impl FlushWriter<'_> {
             }
             // A birth root names no position in this log, and a fork child's names its parent's pages, so nothing forks
             // from either: the first root is cut here, once the database has a record to root or is a fork child.
-            None if state.forked.is_some() || state.head >= state.floor => {}
+            // A non-birth cold root that opened withheld must also be replaced here before any fork or job uses it.
+            None if state.forked.is_some() || state.head >= state.floor || self.database.withheld_root().is_some() => {}
             None => return Ok(false),
         }
         Ok(true)

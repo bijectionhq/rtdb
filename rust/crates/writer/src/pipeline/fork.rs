@@ -501,7 +501,6 @@ impl<'a> ForkHistory<'a> {
     fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, RootPublish)> {
         let state = self.database.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
-        let withheld = self.database.withheld_root();
         let retained = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
             sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten()
                 .map(|root_publish| (Lsn(state.floor.0 + offset as u64), root_publish.0))
@@ -517,7 +516,7 @@ impl<'a> ForkHistory<'a> {
             .filter(|(lsn, _)| *lsn >= state.log_floor)
             .chain(opened)
             .filter(|(_, root_publish)| fits(root_publish.through.0)
-                && withheld != Some((root_publish.through.0, root_publish.root)))
+                && !self.database.is_withheld((root_publish.through.0, root_publish.root)))
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 

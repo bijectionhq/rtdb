@@ -4559,6 +4559,51 @@ async fn an_idle_database_replaces_a_withheld_root() {
     assert!(writer.seat.withheld_roots.is_empty());
 }
 
+#[tokio::test]
+async fn consecutive_withheld_roots_skip_every_unpublished_root_in_newest_retained() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let current = |writer: &WriterCore| {
+        let newest = writer.state().newest_root().unwrap();
+        (newest.root_publish.through.0, newest.root_publish.root)
+    };
+    writer.apply_transaction(&put(1, 1, "r1")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("r1 flushes");
+    let r1 = current(&writer);
+
+    writer.apply_transaction(&put(2, 2, "r2")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("r2 flushes");
+    let r2 = current(&writer);
+
+    writer.apply_transaction(&put(3, 3, "r3")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("r3 flushes");
+    let r3 = current(&writer);
+
+    // Simulate two consecutive roots (r2, r3) withheld while r1 remains the newest published root
+    // in the root register: `register_roots` keeps only r1 (published) and r3 (pending), evicting r2.
+    let epoch = writer.authority().unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+        .write_root_register(DATABASE, epoch.epoch.0, [r1], Some(r3))
+        .await
+        .unwrap();
+    writer.seat.withheld_roots = vec![r2, r3];
+
+    let selected = writer.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest));
+    assert_eq!(selected, Some(r1), "newest_retained must skip every withheld root, not only the newest");
+
+    // Reopening on a fresh writer when the register publishes only r1 must withhold both r2 and r3.
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(
+        second.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest)),
+        Some(r1),
+        "withhold_unpublished_root must withhold every unpublished root in the retained log"
+    );
+    let (through, digest) = second.forks().retained_root(None).await.unwrap();
+    assert!(through >= r1.0 && digest != r2.1);
+}
+
 /// Erases the row [`super::put_subject`] writes.
 fn erase_subject(key: u8) -> GuardedWrite {
     super::request(key, RowEffect::Erase { table: super::table(), ids: vec![EntityId::String(super::SUBJECT.into())], permit_digest: None })

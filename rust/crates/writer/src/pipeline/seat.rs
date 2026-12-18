@@ -532,10 +532,35 @@ impl WriterCore {
         if woken { return Ok(()); }
         let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
             .read_root_register(self.options.database).await?;
-        if register.is_some_and(|register| register.root_published().any(|published| published == root)) {
+        if register.as_ref().is_some_and(|register| register.root_published().any(|published| published == root)) {
             return Ok(());
         }
-        self.seat.withheld_roots.push(root);
+        // Record every unpublished root in the retained log as withheld, not only the newest:
+        // if an earlier root stayed pending and was later dropped from the root register when a
+        // newer pending root superseded it, `newest_retained` must skip every unpublished root
+        // rather than falling back to one absent from the inventory.
+        let published: std::collections::BTreeSet<_> = register.iter()
+            .flat_map(rtdb_reclaim_ledger::collection::RootRegister::root_published)
+            .collect();
+        let state = self.state();
+        let unpublished: Vec<_> = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
+            let lsn = Lsn(state.floor.0 + offset as u64);
+            (lsn >= state.log_floor && lsn > Lsn(0)).then_some(sections)
+                .and_then(|s| s.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten())
+                .map(|rp| (rp.0.through.0, rp.0.root))
+        }).chain(state.root_publishes.iter().flat_map(|(previous, newest)| {
+            previous.iter().chain(std::iter::once(newest))
+                .filter(|rp| rp.at >= state.log_floor && rp.at > Lsn(0))
+                .map(|rp| (rp.root_publish.through.0, rp.root_publish.root))
+        })).filter(|candidate| !published.contains(candidate)).collect();
+        for candidate in unpublished {
+            if !self.seat.withheld_roots.contains(&candidate) {
+                self.seat.withheld_roots.push(candidate);
+            }
+        }
+        if !self.seat.withheld_roots.contains(&root) {
+            self.seat.withheld_roots.push(root);
+        }
         self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
         Ok(())
     }
@@ -545,6 +570,11 @@ impl WriterCore {
         let newest = self.seat.phase.prefix()?.newest_root()?;
         let root = (newest.root_publish.through.0, newest.root_publish.root);
         self.seat.withheld_roots.contains(&root).then_some(root)
+    }
+
+    /// Whether `root` is withheld on this writer incarnation and must not be selected as a published basis.
+    pub(super) fn is_withheld(&self, root: rtdb_reclaim_ledger::collection::RegisteredRoot) -> bool {
+        self.seat.withheld_roots.contains(&root)
     }
 }
 
