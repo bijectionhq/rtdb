@@ -3687,6 +3687,8 @@ class ControlPlaneShellTests(ShellCase):
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
              "|| lost.0 != predecessor", ""),
+            ("the restore marker pairs the acknowledged frame with its own seal",
+             "seat.log.acknowledged_frame(&segment, at_lsn, segment_end)", "seat.log.acknowledged_frame(&segment, at_lsn, None)"),
             ("scoped rewind reads the fork birth from the observation",
              "        if log.scoped_heads.is_some() {\n            return Err(birth_evidence_missing());\n        }", ""),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
