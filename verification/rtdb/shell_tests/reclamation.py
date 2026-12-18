@@ -786,7 +786,7 @@ class ReclamationShellTests(ShellCase):
             ("a loss durable point comes only from the checked head RootBasis::Lost",
              "                    _ => None,\n                };", "                    _ => Some(end.0),\n                };"),
             ("a loss durable point comes only from the checked head RootBasis::Lost",
-             "DurablePoint::Checkpoint { checkpoint, .. } => checkpoint.through.0,", "DurablePoint::Checkpoint { .. } => 0,"),
+             "DurablePoint::Checkpoint(checkpoint) => checkpoint.through.0,", "DurablePoint::Checkpoint(_) => 0,"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",

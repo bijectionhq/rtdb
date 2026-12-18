@@ -78,7 +78,7 @@
         "keeper/src/core/fence.rs"
       ],
       "require": {
-        "each fence response signs the keeper's accepted prefix for this segment": "(?s)let mut state = live\\.state\\(\\);\\s*state\\.fencing = Fencing::Fenced;\\s*let chain = live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*let stamp = match stamper\\.sign\\(live\\.id, live\\.genesis\\.time_floor, &state, chain, ZERO_NONCE\\) \\{\\s*Ok\\(stamp\\) => stamp,\\s*Err\\(refusal\\) => return refused\\(refusal\\),\\s*\\};\\s*let was = live\\.fenced;\\s*live\\.fenced = law::fenced_after\\(was, true\\);.*?state\\.stamp = Some\\(stamp\\);\\s*\\(SegReply::State\\(state\\), events\\)"
+        "each fence response signs the keeper's accepted prefix for this segment": "(?s)let mut state = live\\.state\\(\\);\\s*state\\.fencing = Fencing::Fenced;\\s*let chain = live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*let stamp = match stamper\\.sign\\(live\\.id, &state, chain, ZERO_NONCE\\) \\{\\s*Ok\\(stamp\\) => stamp,\\s*Err\\(refusal\\) => return refused\\(refusal\\),\\s*\\};\\s*let was = live\\.fenced;\\s*live\\.fenced = law::fenced_after\\(was, true\\);.*?state\\.stamp = Some\\(stamp\\);\\s*\\(SegReply::State\\(state\\), events\\)"
       }
     },
     {

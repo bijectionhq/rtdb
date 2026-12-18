@@ -108,14 +108,14 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(OriginalReceipt::Absent) => Err", "Ok(OriginalReceipt::Absent) | Err(_) => Err"),
             ("the original namespace and anchor are read only at or above the recorded first claim",
              "position < birth.first_claim()", "position <= birth.first_claim()"),
-            ("retirement is strict, conditional on the original claim and ordered against revocation",
-             "lower > end", "lower >= end"),
-            ("the proposed horizon explicitly records a cutoff or the original omission",
-             "not_after.map_or(RetryHorizon::Unbounded, RetryHorizon::At)", "RetryHorizon::Unbounded"),
-            ("the horizon is required by the current private binding format",
-             'OWNER, "principal-receipt-birth", 3', 'OWNER, "principal-receipt-birth", 1'),
+            ("retirement requires lapse and a current lease before deleting the identified row",
+             "if !self.floor_matches_lease(cell, lease, row_deadline).await?", "if false"),
+            ("the issued identity supplies the optional horizon at claim",
+             "if let Some(horizon) = self.issued_key.horizon()", "if let Some(horizon) = None"),
+            ("the current private binding format uses conditional deletion",
+             'OWNER, "principal-receipt-birth", 5', 'OWNER, "principal-receipt-birth", 1'),
             ("the register address includes the realm-checked actor and full issued key",
-             "&[&hex_bytes(&owner), &hex_bytes(&self.issued_key)]", "&[&hex_bytes(&self.issued_key)]"),
+             "&[&hex_bytes(&owner), &hex_bytes(self.issued_key.as_bytes())]", "&[&hex_bytes(self.issued_key.as_bytes())]"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
              "return Ok(original);", "return Ok(birth);"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
@@ -222,8 +222,8 @@ class ControlPlaneShellTests(ShellCase):
              'ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,',
              ('ScopeJobDue::HoldFenceClose(_) => Ok(FireOutcome::Done),',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
-             'let parking = self.acts.park(issuer).await;\n            let left = ran?;',
-             ('let parking = Ok(());\n            let left = ran?;',)),
+             'let left = if transient {\n            let parking = self.acts.park(issuer).await;\n            if parking.is_err() {\n                self.acts.release_unserved(issuer).await;\n            }',
+             ('let left = if transient {\n            let parking = self.acts.park(issuer).await;',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
              'Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })',
              ('Ok(FireOutcome::Done)',)),
@@ -2369,7 +2369,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a staging sweep can only remove the version that it observed settled",
-            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),
+            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",), occurrences=2,
         )
         self.check_rejected_replacements(
             shell, "a writing attempt closes only after the witnessed deadline",
@@ -2415,7 +2415,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "return Ok(UploadOutcome::Pending);", ("return Ok(UploadOutcome::Abandoned);",),
+            "CancelSettlement::Pending => Ok(UploadOutcome::Pending)", ("CancelSettlement::Pending => Ok(UploadOutcome::Abandoned)", "CancelSettlement::Pending => Ok(UploadOutcome::ConvergedOther)"),
         )
         self.check_rejected_replacements(
             shell, "S3 allocation records only an upload ID before the parts worker runs",
@@ -2424,8 +2424,8 @@ class ControlPlaneShellTests(ShellCase):
             occurrences=2,
         )
         self.check_rejected_replacements(
-            shell, "the provider is fenced before absence can be used",
-            "if let Submission::Staged(token) = &intent.submission {\n        units.abort(token).await?;\n    }", ("",),
+            shell, "only an open attempt may reuse an immutable unit",
+            "fork.ensure_open().await.map_err(staging_error)?;", ("",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",
@@ -2449,6 +2449,12 @@ class ControlPlaneShellTests(ShellCase):
             shell, "disposal records retirement before writing the tombstone",
             "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;",
             ("",),
+        )
+
+    def test_resume_rejects_stale_grants(self):
+        self.check_rejected_replacements(
+            "standing", "Resume cannot complete using a different held grant or an old epoch",
+            "|| version != expected.0 || observed.writer_epoch < writer_epoch)", (")",),
         )
 
     def test_point_directory_calls_pass_decoded_database_identities(self):
@@ -2587,7 +2593,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+            count = 2 if original in ("let merged = current_set.join(&normalized);", "position: current_pos,") else 1
+            self.check_rejected_replacements(shell, law, original, (replacement,), occurrences=count)
         self.check_forbidden_replacements(
             shell, "the due runner never relists the pool's due reports",
             "        let rank_key = shard.rank_key(&self.pool);\n",

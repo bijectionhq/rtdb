@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/erase-ledger/src/bulk.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "LF1 a digest lookup opens a single indexed page": "let\\s+page\\s+=\\s+self\\.read_page\\(store,\\s+range,\\s+page_count\\(set,\\s+at\\)\\)\\.await\\?;\\s+Ok\\(page\\.binary_search\\(digest\\)\\.is_ok\\(\\)\\)"
+        "a moved ancestor mask fences every written unit": "for \\(index, frame\\) in \\&frames\\.frames \\{\\s+let Some\\(units\\) = frame\\.written_units\\(\\) else \\{ continue \\};\\s+for \\(ancestor, mask\\) in \\&state\\.masks \\{\\s+if mask\\.mark <= mark_read\\(\\*index, \\*ancestor\\) \\{ continue; \\}\\s+if units\\.iter\\(\\)\\.any\\(\\|unit\\| \\(mask\\.closes\\)\\(unit\\)\\) \\{\\s+return Err\\(match frame \\{\\s+GatedFrame::Commit\\(_\\) => hold_gated\\(\\),\\s+_ => self\\.marks\\.unit_erased\\(\\),\\s+\\}\\);\\s+\\}"
       }
     },
     {
@@ -13,7 +13,13 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "LF1 fresh closure checks scan candidate bulk pages or exact ordinary digests": "let\\s+closed\\s+=\\s+if\\s+let\\s+Some\\(bulk\\)\\s+=\\s+entry\\.bulk_closure\\s+\\{\\s+pages\\.intersects\\(\\&self\\.store,\\s+bulk\\.set,\\s+units\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+entry\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s+units\\.contains\\(unit\\)\\)\\s+\\};"
+        "fresh closure checks exact digests in the committed prefix": "pub async fn closes_any\\(\\&self, issuer: Uuid, units: \\&BTreeSet<\\[u8; 32\\]>, limit: u64\\) \\-> Result<bool> \\{\\s+if units\\.is_empty\\(\\) \\{\\s+return Ok\\(false\\);\\s+\\}\\s+within\\(units\\.len\\(\\), limit\\)\\?;\\s+let mark = match \\&self\\.marks \\{\\s+Some\\(marks\\) => Some\\(marks\\.read\\(issuer\\)\\.await\\?\\),\\s+None => None,\\s+\\};\\s+let \\(retired, positions\\) = retained_positions\\(\\&self\\.store, \\&self\\.domain, issuer\\)\\.await\\?;\\s+let positions = match mark\\.as_ref\\(\\)\\.map\\(\\|record\\| record\\.erase\\) \\{\\s+Some\\(Some\\(through\\)\\) => committed_prefix\\(positions, issuer, through\\.max\\(retired\\.unwrap_or\\(0\\)\\), retired\\)\\?,\\s+Some\\(None\\) => Vec::new\\(\\),\\s+None => positions,\\s+\\};\\s+for position in positions\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s+let entry = entry\\(\\&self\\.store, \\&self\\.domain, issuer, position\\)\\.await\\?;\\s+if entry\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| units\\.contains\\(unit\\)\\) \\{\\s+return Ok\\(true\\);\\s+\\}\\s+\\}\\s+Ok\\(false\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/erase-ledger/src/retirement.rs"],
+      "require": {
+        "retirement commits the exact unit set before eligibility": "let units: BTreeSet<_> = entry\\.units\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);\\s+// Keep the commitment identical if an earlier collector staged the journal record before updating its head\\.\\s+let mut digest = Sha256::new\\(\\);\\s+digest\\.update\\(b\"rtdb\\.erase\\-retirement\\.v1\\\\0\"\\);\\s+digest\\.update\\(issuer\\.as_bytes\\(\\)\\);\\s+digest\\.update\\(previous\\.map_or\\(\\[0; 32\\], \\|record\\| record\\.digest\\)\\);\\s+digest\\.update\\(position\\.to_be_bytes\\(\\)\\);\\s+digest\\.update\\(mask\\);\\s+digest\\.update\\(\\(units\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s+for unit in units \\{\\s+digest\\.update\\(unit\\);\\s+\\}\\s+eligible\\(issuer, position, entry, digest\\.finalize\\(\\)\\.into\\(\\), windows, lower, previous\\)"
       }
     }
   ]

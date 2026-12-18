@@ -20,13 +20,17 @@ class WriterShellTests(ShellCase):
 
     def test_signed_position_cutover_mutants(self):
         self.check_rejected_replacements(
+            "window-pending", "prepared time is checked against its live stand and retained clock",
+            "self.advance_online(strengthened.online_bounds()).ok()", ("self.advance_online(sample.round.online_bounds()).ok()",),
+        )
+        self.check_rejected_replacements(
             "exact-before-fence", "a seated decision is seeded only by a nonce-bound round of its segment",
             "let stamps = self.log.fresh_stamps(&stand.segment).await?;",
             ("let stamps = stand.last_append_stamps()?;",),
         )
         self.check_rejected_replacements(
             "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
-            "latest.lo.max(witness.lo)", ("witness.lo",),
+            "prev.durable_fact().max_floor(folded.durable_fact())", ("folded.durable_fact()",),
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
@@ -812,7 +816,7 @@ class WriterShellTests(ShellCase):
         for original, replacement in (
             ("keys.push(page_key(domain, issuer, position, table, page)?);",
              "keys.push(page_key(domain, issuer, position, table, 0)?);"),
-            ("keys.extend(objects.keys(units, excluded).await?);", ""),
+            ("let mut keys = vec![entry_key(domain, issuer, position)?];", ""),
             ("units.publish_erase_closure(keys).await.map_err(Into::into)", "Ok(())"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
@@ -2091,10 +2095,10 @@ class WriterShellTests(ShellCase):
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
-        segment = "segment == won.segment().id"
-        epoch = "observed.writer_epoch == won.version.0"
+        segment = "observed.head.version < installed_version"
+        epoch = "!observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false)"
         self.check_rejected_replacements(
-            shell, "a writer observes its exact won head before opening", f"{segment} && {epoch}", (segment, epoch),
+            shell, "a writer observes its exact won head before opening", f"{segment}\n            || {epoch}", (segment, epoch),
         )
         settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0"
         self.check_rejected_replacements(
@@ -2243,9 +2247,9 @@ class WriterShellTests(ShellCase):
             ("either parked checkpoint retains a local undropped segment",
              "if end != checkpoint.through || chain != checkpoint.chain", "if end != checkpoint.through"),
             ("either parked checkpoint retains a local undropped segment",
-             "Err(Refusal::Punctured) => Ok(None),", "Err(_) => Ok(None),"),
+             "if key.is_tombstoned() {", "if true {"),
             ("either parked checkpoint retains a local undropped segment",
-             "Err(Refusal::Punctured) => Ok(None),\n            Err(error) => Err(error),", "Err(Refusal::Punctured) => Ok(None),\n            Err(_) => Ok(Some(segment)),"),
+             "Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))", "Ok(None)"),
             ("a verified park selects Resume before seating the exact successor",
              "let successor_epoch = selected.successor_epoch;",
              "let successor_epoch = selected.cut.head_version;"),
@@ -2335,7 +2339,7 @@ class WriterShellTests(ShellCase):
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;",
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }).await?;"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, through.min(database.drop_limit()),",
+             "drop_covered(coverage, through.min(database.drop_limit()),",
              "drop_covered(&coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
              "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",

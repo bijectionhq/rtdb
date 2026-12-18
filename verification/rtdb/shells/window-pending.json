@@ -5,7 +5,7 @@
         "rust/crates/log/src/time.rs"
       ],
       "require": {
-        "prepared time is checked against its live stand and retained clock": "(?s)pub async fn prepare_witness\\(&self\\) -> Result<PreparedWitness> \\{\\s*let stand = self\\.stand\\(\\);\\s*let time = stand\\.witnesses\\.collect\\(\\|members\\| self\\.stamp_round\\(&stand, members\\)\\)\\.await\\?;\\s*Ok\\(PreparedWitness::new\\(&stand, time\\)\\)\\s*\\}.*?pub fn consume\\(&self, sample: PreparedWitness\\) -> Option<Witnessed> \\{\\s*let stand = self\\.seat\\.as_ref\\(\\)\\?\\.stand\\(\\);\\s*if !Arc::ptr_eq\\(&stand, &sample\\.stand\\.upgrade\\(\\)\\?\\) \\|\\| stand\\.fence_seen\\(\\) \\|\\| stand\\.unknown_seen\\(\\) \\{\\s*return None;\\s*\\}\\s*self\\.advance\\(sample\\.lo, sample\\.hi\\)\\.ok\\(\\)\\s*\\}"
+        "prepared time is checked against its live stand and retained clock": "pub async fn prepare_witness\\(\\&self\\) \\-> Result<PreparedWitness> \\{\\s+let stand = self\\.stand\\(\\);\\s+let round = stand\\.witnesses\\.collect\\(\\|members\\| self\\.stamp_round\\(\\&stand, members\\)\\)\\.await\\?;\\s+Ok\\(PreparedWitness::new\\(\\&stand, round\\)\\)\\s+\\}[\\s\\S]*?pub fn consume\\(\\&self, sample: PreparedWitness\\) \\-> Option<Witnessed> \\{\\s+let seat = self\\.seat\\.as_ref\\(\\)\\?;\\s+let stand = seat\\.stand\\(\\);\\s+if !Arc::ptr_eq\\(\\&stand, \\&sample\\.stand\\.upgrade\\(\\)\\?\\)\\s+\\|\\| !stand\\.is_current_authority\\(\\)\\s+\\|\\| seat\\.writer\\.is_withdrawn\\(\\)\\s+\\{\\s+return None;\\s+\\}\\s+let strengthened = sample\\.round\\.strengthen_policy\\(self\\.log\\.policy_floor\\(\\)\\)\\.ok\\(\\)\\?;\\s+self\\.advance_online\\(strengthened\\.online_bounds\\(\\)\\)\\.ok\\(\\)"
       }
     },
     {

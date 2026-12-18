@@ -67,42 +67,16 @@ class HistoryShellTests(ShellCase):
             ("let registered = unverified_checkpoint;",),
         )
 
-    def test_home_mask_register_and_bulk_candidates(self):
+    def test_exact_unit_closure(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
              'let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));', 'let joined = to;'),
-            ('lazy-mask-per-unit', 'LF1 fresh closure checks scan candidate bulk pages or exact ordinary digests',
-             'pages.intersects(&self.store, bulk.set, units).await?', 'false'),
-            ('lazy-mask-per-unit', 'LF1 a digest lookup opens a single indexed page',
-             'let page = self.read_page(store, range, page_count(set, at)).await?;\n        Ok(page.binary_search(digest).is_ok())',
-             'let page = self.all(store, set, u64::MAX).await?;\n        Ok(page.binary_search(digest).is_ok())'),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
-
-    def test_r106_bulk_closure_mutants(self):
-        for shell, law, original, mutant in (
-            ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',
-             'keys.extend(objects.keys(units, bulk.set).await?);',
-             'keys.push(entry_key(domain, issuer, position)?);'),
-            ('bulk-mask-refuses-write', 'BK1 family membership consults the live bulk set',
-             'self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())',
-             'self.closed.contains_key(unit)'),
-            ('bulk-mask-refuses-write', 'BK1 the fenced append checks only its known attachments (REDESIGNED \u00a72.10-H.1.3, H.19 G8: the gate checks the written units against each ancestor mask that moved)',
+            ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',
+             'if entry.units.iter().any(|unit| units.contains(unit)) {', 'if false {'),
+            ('lazy-mask-per-unit', 'a moved ancestor mask fences every written unit',
              'if units.iter().any(|unit| (mask.closes)(unit)) {', 'if false {'),
-            ('bulk-mask-refuses-write', 'BK1 open only a candidate bulk page and verify its hit',
-             'if candidates().any(|unit| page.binary_search(unit).is_ok())', 'if candidates().next().is_some()'),
-            ('bulk-retire-after-resolution', 'BK2 an ordinary purge can never select a bulk entry',
-             'self.bulk_closure.is_none().then_some(self.units.as_slice())', 'Some(self.units.as_slice())'),
-            ('bulk-retire-after-resolution', 'BK2 ordinary rewrite leaves bulk evidence to page resolution',
-             'let Some(closed_units) = entry.ordinary_purge_units() else { continue };', 'let closed_units = &entry.units;'),
-            ('bulk-retire-after-resolution', 'BK2 ordinary audit leaves bulk evidence to page resolution',
-             'let Some(closed_units) = entry.ordinary_purge_units() else { continue };', 'let closed_units = &entry.units;'),
-            ('bulk-retire-after-resolution', 'BK2 ordinary settlement refuses a receipt from a bulk entry',
-             'let Some(units) = entry.ordinary_purge_units() else { return Ok(Settlement::Pending) };',
-             'let units = &entry.units;'),
-            ('bulk-retire-after-resolution', 'BK2 ordinary retirement requires an entry without a bulk closure',
-             'let units: BTreeSet<_> = entry.ordinary_purge_units()?.iter().copied().collect();',
-             'let units: BTreeSet<_> = entry.units.iter().copied().collect();'),
+            ('lazy-mask-per-unit', 'retirement commits the exact unit set before eligibility',
+             'digest.update(unit);', 'digest.update([0; 32]);'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2527,8 +2501,7 @@ class HistoryShellTests(ShellCase):
         for original, mutants in (
             ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
             ("erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);", ("erased.close_generations(&self.purged_generations);",)),
-            ("erased.close_bulk(*issuer.as_bytes(), position, bulk.set.root, digests.into(), deadline);", ("",)),
-            ("entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", ("",)),
+            ("entry.read_into(&mut delta, db, position, &subjects)?;", ("",)),
         ):
             self.check_rejected_replacements(shell, "every ledger admission records its own deadline at the retained time", original, mutants)
         self.check_rejected_replacements(
@@ -2537,7 +2510,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
-            "let missed_units = missed_units.chain(missed_bulk);", ("let _ = missed_bulk;",),
+            "(!held.closes(unit)).then_some(*deadline)", ("held.closes(unit).then_some(*deadline)",),
         )
         self.check_rejected_replacements(
             shell, "joining a closure preserves the earliest recorded deadline of each unit",
@@ -3205,13 +3178,21 @@ class HistoryShellTests(ShellCase):
 
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
+        self.check_rejected_replacements(
+            shell, "The ordered reader append checkpoints the Beacon before replying",
+            "if committed_ok && published_ok {", ("if committed_ok {",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "keeper bounds used by disposal retain the greatest witnessed lower bound",
+            "self.lower.fetch_max(merged, Ordering::Relaxed);", ("",),
+        )
         for law, original, mutant in (
             ("A reported idle time advances the HeadWitness and the current line time",
-             ".unwrap_or(Timestamp::MIN).max(head.cut().system_time)", ".unwrap_or(Timestamp::MIN)"),
+             "if projection.lower <= head_floor || projection.lower >= Timestamp(i64::MAX - 1)", "if projection.lower < head_floor"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
-             "&& fresh.check(genesis, at, verifier)", ""),
+             "if !fresh.check(genesis, at, verifier)", "if false"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
-             "filter_map(|round| round.stamps.earliest())", "filter_map(|round| round.stamps.time_floor())"),
+             "proven_lo = proven_lo.max(append_bound.as_micros());", "proven_lo = append_bound.as_micros();"),
             ("a fresh idle round proves keepers have yet to accept the Beacon position",
              "all(|stamp| stamp.accepted < at)", "all(|stamp| stamp.accepted <= at)"),
             ("An idle time witness comes from a committed checkpointed Beacon",

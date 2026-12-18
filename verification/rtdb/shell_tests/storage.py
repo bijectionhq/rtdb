@@ -211,6 +211,8 @@ class StorageShellTests(ShellCase):
             ("unflagged lineage bytes omit the placement flag",
              ', skip_serializing_if = "std::ops::Not::not")', ')'),
             ("founder disposal preserves the placement flag before removing active lineage",
+             "if store.delete_tagged(&key, tag).await?.is_absent()", "if !store.delete_tagged(&key, tag).await?.is_absent()"),
+            ("founder disposal preserves the placement flag before removing active lineage",
              "let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };",
              "let tombstone = Lineage { unlinked: true, ..Lineage::default() };"),
         ):

@@ -150,7 +150,7 @@ The correspondence to Arrow projection, descriptor decoding, and catalog persist
 The Lean controls are `truncate_at_limit_loses_a_group`, `dropping_a_live_file_loses_its_group`, and `reading_missing_as_empty_loses_a_possible_group`.
 
 P3 models head identity by database, version, and segment, and a placement by its roll chain.
-Production names a placement by database and writer epoch instead, so the model no longer matches the source: PROOF-TASKS `P6-04-placement-is-the-tenure` states its replacement.
+Production names a placement by database and writer epoch instead, so the model no longer matches the source: PROOF-TASKS `P8-10-authority-and-succession` states its replacement.
 Its roll chain begins at the placing head and inductively preserves that origin only for a later head of the same database.
 The controls compare a fresh placement at the same segment with a different version and show what happens when either roll guard is removed.
 

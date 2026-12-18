@@ -353,7 +353,7 @@ class SystemShellTests(ShellCase):
             ("Rebuild conditionally removes retired time-index entries and continues",
              "code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key", "code = %crate::errors::DUE_KEY, %key"),
             ("Rebuild conditionally removes retired time-index entries and continues",
-             "&& self.store.delete_tagged(key, &tag).await?", "&& true"),
+             "&& self.store.delete_tagged(key, &tag).await?.is_deleted()", "&& !self.store.delete_tagged(key, &tag).await?.is_deleted()"),
             ("Rebuild conditionally removes retired time-index entries and continues",
              "                    DueSelection::Retired { .. } => {",
              "                    DueSelection::Retired { .. } => return Err(invalid_key(key)),\n                    _ => {"),

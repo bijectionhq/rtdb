@@ -938,10 +938,6 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   - each owner's settlement checks its own directory and erasures at its granted predecessor (P11, R37)
   - the pregrant plan collects typed write cells from the shared reach
   - the holder prediction follows the current owner of each cell
-- `bulk-mask-before-unfence`
-  - BK1 restore refreshes the committed mask before rebasing
-- `bulk-mask-refuses-write`
-  - BK1 the write fold consults committed family membership
 - `carried-delete-before-image`
   - R113 binds both original cell owners and requires adoption for carried history
   - R113 checks both retained addresses at their original receipts
@@ -5892,7 +5888,7 @@ The selftest controls follow `822db90f21` (retire settled tombstones by witnesse
 | The signed floor covers recursive forks and applies the least checked published floor. | GONE BY DESIGN with the signed lineage floor. | Time-only retirement instead requires each resolved ancestor's own retirement record before advancing. The mutant skips that check. |
 | `shared-reach`: a placed lineage member cannot supply an aligned signed floor. | GONE BY DESIGN. `SignedLineageFloor` no longer exists. | No control remains. |
 | Retirement needs both elapsed windows against the witnessed lower bound. | Strengthened. The law now also binds the in-flight deadline comparison and both callers' use of the witnessed lower bound, which the narrowed regex had lost. | Mutants drop the decision window, relax the strict witness or in-flight comparison, or pass the upper bound from either caller. |
-| `bulk-retire-after-resolution` BK2: ordinary retirement requires an entry without a bulk closure. | MOVED to `ordinary_purge_units()?`, which yields nothing for a bulk entry. | The mutant reads the entry's raw units. The in-flight deadline half moved to the elapsed-windows law above. |
+| Exact unit retirement | Bulk entries removed. lazy-mask-per-unit binds the ordered set commitment and moved ancestor check. | Drop a digest or skip the mask. |
 | The hosted archive precedes arming collection on every settled status retry. | MOVED to `ErasureRecords::archive_settled` in `rtdb-erasure`. | Mutants arm collection unconditionally, archive an unsettled receipt or report an archive that was never stored. |
 | `unit-binding-retirement` AD1: existing retirement heads activate the horizon when configuration is absent. | MOVED to the admission frontier's windows. | The mutant ignores a head when no configuration is present. |
 
@@ -6355,3 +6351,11 @@ The composed loss successor of "Revision R critical successor genesis" had no pr
 | Only continuing frames may carry PLACED. | **RESTORED** | The decoder refuses `GENESIS \| PLACED` as a malformed header. `mark-fold` binds the variant arms; a new mutant re-admits the placed genesis arm (`history.py`). |
 | A fork child's replay fixes its line from its birth root's cap, as D′'s from F′. | **REBOUND** | `r60-birth` binds `fork_line_start` alone. The mutant drops the line start (`writer.py`). |
 | The Exact singleton birth must authenticate before a caller reads its lineage or first version. | **KEPT** | `inherited-restore` binds the singleton batch in `verified` and `decode_birth`. `frame-facts` no longer carries `singleton_birth_of`, whose only reader was `succession_first`. |
+
+## Installed history and custody
+
+* The writer observes the installed version and segment tenure. An annex can advance the head without replacing the writer. Resume additionally checks the held grant and epoch. Failed hold-close parking releases an unserved seat.
+* The annex readback requires the same seal nonce and the shared settlement decision. The keeper signs its accepted chain with ZERO_NONCE when fencing.
+* A predecessor drop requires a tiled journal prefix, including the barrier itself. A missing keeper description cannot substitute for regional tombstones. Collection stops at outstanding leases.
+* The exact unit set replaces bulk pages. The admission gate checks each written unit at moved ancestor marks. The retirement commitment includes each digest.
+* Idle and receipt advancement recheck authority after sampling. A receipt requires both committed and published coverage. Replay folds per-answer offline bounds and keeps the widest required policy.

@@ -38,8 +38,9 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, changed in (
             ("the annex CAS returns the written version or a matching readback",
-             "if now.version >= current.version && now.annex == current.annex {",
-             "if now.version >= current.version {"),
+             "let same_seal = now.nonce == predecessor_nonce;", "let same_seal = true;"),
+            ("the annex CAS returns the written version or a matching readback",
+             "settle_unknown_annex(expected, &now, &current.annex)", "settle_unknown_annex(expected, &now, &now.annex)"),
             ("a seal CAS carries the annex chosen by the envelope",
              "annex: envelope.annex_over(&current.annex),",
              "annex: current.annex.clone(),"),
@@ -121,6 +122,8 @@ class LogkeeperShellTests(ShellCase):
              "ResealRefusal::Retain(busy)", "ResealRefusal::Consume(busy)"),
             ("writer reseal admits at most sixteen envelopes",
              "pub const MAX_RESEAL_ATTEMPTS: usize = 16;", "pub const MAX_RESEAL_ATTEMPTS: usize = 17;"),
+            ("each fence response signs the keeper's accepted prefix for this segment",
+             "stamper.sign(live.id, &state, chain, ZERO_NONCE)", "stamper.sign(live.id, &state, chain, nonce)"),
             ("a roll must name the exact Hot predecessor segment",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(segment) => segment == from,",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(_) => true,"),
