@@ -361,7 +361,25 @@ private def publish : Run (ready row) :=
 
 def published := (publish row).now
 
-def root : Checkpoint (Digest R) R := ⟨3, chainTo link seed row 3, row, .sealed 1⟩
+/-- The ideal checkpoint needs a total ghost log. Use the same padding
+as Sys.init outside its certified prefix, never later writer decisions. -/
+def root : Checkpoint (Digest R) R :=
+  ⟨3, chainTo link seed row 3, fun p => if p ≤ 3 then row p else row 0, .sealed 1⟩
+
+theorem root_independent (other : Nat → R) (padding : row 0 = other 0)
+    (same : Agree row other 3) : root row = root other := by
+  have noSuffix : (fun p => if p ≤ 3 then row p else row 0) =
+      (fun p => if p ≤ 3 then other p else other 0) := by
+    funext p
+    by_cases zero : p = 0
+    · subst p
+      exact padding
+    by_cases inside : p ≤ 3
+    · rw [if_pos inside, if_pos inside]
+      exact same p (by omega) inside
+    · rw [if_neg inside, if_neg inside, padding]
+  unfold root
+  rw [chainTo_congr link seed same, noSuffix]
 
 theorem verified_ready : (root row).Verified link seed (ready row) :=
   ⟨rfl, «seal», rfl, rfl, rfl⟩
@@ -528,6 +546,58 @@ theorem scheduled :
       (frames.take 13).map (fun f => some f.version) ∧
     ((frames.take 13).drop 3).map (fun f => (restart row).log 2 f.lsn) = suffix row :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-! Specialize the transport to the actual frame projection. The producer
+uses the original read round and samples. A receipt reader has neither. -/
+
+namespace Interpretation
+
+open Core.Resolve Record.ExampleA
+
+private def decision (f : Frame) : Option (Core.Time × List (Core.Op Nat)) :=
+  match f.kind with
+  | .authorization => some (90, [effect 10, effect 20])
+  | .sibling => some (if f.segment = 1 then 90 else 190, [])
+  | .terminal => some (190, [effect 11])
+  | .claim => some (260, [effect 14])
+  | .mark => some (300, [effect 15])
+  | .imported | .boundary .. | .publish .. | .sketchesDropped | .rootPublish .. => none
+
+def producer : Record.Producer Nat Nat where
+  birth := (HistoryA.basis.offset, 0)
+  input v := do
+    let p ← HistoryA.basis.position v
+    let f ← atLsn p
+    let (sample, ops) ← decision f
+    return intake (UInt8.ofNat p) f.version f.globalThrough f.priorRow
+      (Int.ofNat f.priorTime) sample (Int.ofNat f.time) ops
+
+def item (f : Frame) : Record.Item Nat Nat Kind :=
+  match decision f with
+  | some (sample, ops) =>
+    .tx (issued (UInt8.ofNat f.lsn) f.version (Int.ofNat f.time) sample) ops
+  | none => .control f.version (.material f.kind)
+
+def items := frames.map item
+
+theorem valid : Record.Valid producer (Retained.project []) items :=
+  ⟨trivial, ⟨rfl,rfl,rfl,rfl⟩, ⟨rfl,rfl,rfl,rfl⟩,
+    trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+    ⟨rfl,rfl,rfl,rfl⟩, ⟨rfl,rfl,rfl,rfl⟩, ⟨rfl,rfl,rfl,rfl⟩, ⟨rfl,rfl,rfl,rfl⟩, trivial⟩
+
+/-- A concrete reachable run whose signed records are the frame values.
+The complete history is used only to establish origin. The keyed directory
+is derived from the transaction projection, including the empty arms. -/
+theorem realized :
+    Reachable link seed (finalState atLsn) ∧
+    (List.range 15).mapM (fun i => (history (finalState atLsn) (i+1)).map item) = some items ∧
+    Retained.Serialized producer.orders (Retained.project []) (items.map Record.Item.events).flatten ∧
+    Record.writesAt (req 2).slot items = [effect 10, effect 20] ∧
+    Record.writesAt (req 12).slot items = [effect 11] ∧
+    (root atLsn).root 12 = none ∧ (root atLsn).root 15 = none :=
+  ⟨(extension atLsn).reachable (reachable atLsn), rfl, valid.serialized, rfl, rfl, rfl, rfl⟩
+
+end Interpretation
 
 end
 end RTDB.System.Multi.NativeHistory
