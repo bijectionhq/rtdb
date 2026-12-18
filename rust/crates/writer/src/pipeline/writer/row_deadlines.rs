@@ -708,6 +708,14 @@ impl DeadlineWriter {
             match outcome {
                 Ok(observation) => {
                     let observed = observation.observe();
+                    if observed.authority == rtdb_log::segment_log::ObservedAuthority::HistoricalOnly {
+                        let cause = if self.seat.stand().fence_seen() || self.seat.writer.is_withdrawn() {
+                            SegmentLogError::Fenced
+                        } else {
+                            SegmentLogError::Unavailable
+                        };
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(cause)));
+                    }
                     if let Some(reserved) = reserved {
                         reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
                     }
@@ -1693,5 +1701,83 @@ mod tests {
             let _ = tokio::time::timeout(Duration::from_millis(20), &mut append_fut).await;
         }
         assert!(seat_writer.stand().unknown_seen());
+    }
+
+    #[tokio::test]
+    async fn deadline_writer_stops_without_sending_next_group_on_historical_only_observation() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use bytes::Bytes;
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_value::coord::WriterEpoch;
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        world.lock().unwrap().set_time(100_000_000);
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+        ));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(79) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { head, writer } = handle
+            .seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected hot writer");
+        };
+        let scope = Scope { cell, pool };
+        let database = Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .database(database)
+        };
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Hold(release_rx)])));
+        let (wrapped, captured) = InterceptAck::new(writer, script);
+        let seat_writer = Arc::new(Seat::new(Box::new(wrapped), Vec::new(), std::time::Instant::now));
+        let witnessed = Arc::new(rtdb_log::WitnessedTime::new());
+        let deadline_writer = DeadlineWriter {
+            seat: SeatedLog {
+                log,
+                writer: Arc::clone(&seat_writer),
+                epoch: WriterEpoch(head.version.0),
+                witnessed: Arc::clone(&witnessed),
+            },
+            db: Db(database),
+            reported: Db(database),
+            objects: RegisterStore::in_memory(),
+            memory: MemoryBudget::new(1 << 20),
+            reporter: None,
+        };
+
+        // Multi-group deadline batch: while Group 0 is in flight, the stand is fenced.
+        // Group 0's genuine late reply still folds Group 0's witness, then returns `Unknown(Fenced)`
+        // without ever sending Group 1.
+        let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
+        let records: Vec<_> = (1..=count)
+            .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"h"), [(i & 0xff) as u8; 32])))
+            .collect();
+        let batch = DeadlineBatch(vec![None; records.len()]);
+        let seat_for_fence = Arc::clone(&seat_writer);
+        let fencer = tokio::spawn(async move {
+            tokio::task::yield_now().await;
+            seat_for_fence.stand().mark_fenced();
+            let _ = release_tx.send(());
+        });
+        let outcome = deadline_writer.append(&batch, &records, AppendKind::Submits, None).await;
+        fencer.await.unwrap();
+        assert!(matches!(outcome, Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Fenced)))));
+        assert_eq!(captured.lock().unwrap().len(), 1, "Group 1 must never be sent after a HistoricalOnly Group 0 reply");
+        assert_eq!(
+            witnessed.unfolded(Lsn(count + 1)).iter().map(|w| w.through).collect::<Vec<_>>(),
+            [Lsn(logkeeper_contract::MAX_APPEND_RECORDS as u64)],
+            "Group 0's genuine late verified prefix is still recorded on its originating witness",
+        );
     }
 }

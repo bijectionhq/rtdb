@@ -1332,6 +1332,17 @@ impl SegmentLog {
                     landed.step(&mut inflight, first, last, outcome).await?;
                 }
                 for range in deferred {
+                    let current_stand = seat.stand();
+                    if seat.writer.is_withdrawn() || current_stand.fence_seen() {
+                        let _ = landed.drain(&mut inflight).await;
+                        landed.record_send_error(WriteError::Definite(Refusal::Fenced), &current_stand);
+                        return Err(());
+                    }
+                    if current_stand.unknown_seen() {
+                        let _ = landed.drain(&mut inflight).await;
+                        landed.record_send_error(WriteError::unknown(UnknownCause::Append), &current_stand);
+                        return Err(());
+                    }
                     let group = &records[range];
                     let at = group[0].0;
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
