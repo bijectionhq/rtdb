@@ -1017,6 +1017,7 @@ mod tests {
             }
             assert!(db_a.writes().recover_writer().await.is_err());
             assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
+            assert_eq!(crate::pipeline::tests::visible_docs(&db_b).await, if installed { 6 } else { 3 });
             let mut five_position = None;
             for index in [0, 2, 1] {
                 let request = &second[index];
@@ -1052,6 +1053,14 @@ mod tests {
             let replay = returned.apply_transaction(&second[1]).await.unwrap();
             assert!(replay.replayed);
             assert_eq!(replay.basis.position(), five_position);
+            assert_eq!(crate::pipeline::tests::visible_docs(&returned).await, 6);
+            let parked = returned.seat_lifecycle().park_cold().await.unwrap();
+            returned.seat_lifecycle().seal_parked(parked).await.unwrap();
+            let mut cold = cell.writer(DATABASE, 2).await;
+            let after_park = cold.apply_transaction(&second[1]).await.unwrap();
+            assert!(after_park.replayed);
+            assert_eq!(after_park.basis, replay.basis);
+            assert_eq!(crate::pipeline::tests::visible_docs(&cold).await, 6);
         }
     }
 

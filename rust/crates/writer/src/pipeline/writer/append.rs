@@ -1289,6 +1289,11 @@ mod tests {
 
     #[tokio::test]
     async fn cancelling_submitted_claim_marks_stand_unknown_synchronously() {
+        cancel_submitted_claim(false).await;
+        cancel_submitted_claim(true).await;
+    }
+
+    async fn cancel_submitted_claim(poll_owner: bool) {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
@@ -1320,8 +1325,8 @@ mod tests {
             panic!("expected hot seal");
         };
         let (_release_tx, release_rx) = tokio::sync::oneshot::channel();
-        let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Hold(release_rx)])));
-        let (wrapped, _) = InterceptAck::new(writer, script);
+        let script = Arc::new(Mutex::new(VecDeque::new()));
+        let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
         let mut db = cell.storage.writer_state(DATABASE).await.unwrap();
         db.seat_lifecycle()
             .open_writer(crate::recovery::Won {
@@ -1333,17 +1338,22 @@ mod tests {
             })
             .await
             .unwrap();
+        script.lock().unwrap().push_back(AckRewrite::Hold(release_rx));
         let epoch = db.authority().unwrap();
         let write = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
         let prepared = authority.prepare(vec![write], 0).await.unwrap_or_else(|_| panic!("prepare append"));
-        let Sending::Sent(sent) = authority.send(prepared, AppendKind::Submits).await else {
+        let Sending::Sent(mut sent) = authority.send(prepared, AppendKind::Submits).await else {
             panic!("expected sent submit claim");
         };
         let seat = db.db_log.seat().unwrap().clone();
         assert!(!seat.stand().unknown_seen());
 
         let actual = seat.stand();
+        if poll_owner {
+            assert!(futures::poll!(&mut sent).is_pending());
+            tokio::task::yield_now().await;
+        }
         drop(sent);
         assert!(actual.unknown_seen());
         assert!(seat.stand().unknown_seen());

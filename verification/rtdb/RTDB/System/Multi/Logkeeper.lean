@@ -245,13 +245,10 @@ theorem ordered_distinct (s : Retained.State A) (x y : Retained.Tx A)
   have fresh : Retained.admissible s x.request.slot := legal.1
   have later := ((ordered_append _ _ _).mp legal.2).2
   rw [orderedEvents] at later
-  let root := middle.foldl Retained.step (Retained.step s (.tx x))
-  have free : Retained.admissible root y.request.slot := later.1
-  have used : (root.rows y.request.slot).isSome = true := by
-    apply Retained.occupied_suffix
-    simp [Retained.step, fresh, same]
-  have empty := free.2
-  cases row : root.rows y.request.slot <;> simp [row] at used empty
+  have free : Retained.admissible (middle.foldl Retained.step (Retained.step s (.tx x)))
+      y.request.slot := later.1
+  rw [same] at free
+  exact Retained.not_fresh_again s x middle fresh free
 
 def openSlot (openFrame : Nat → B → Option (Core.Framed V))
     (slot : B × Nat) : Option (Core.Framed V) :=
@@ -261,11 +258,19 @@ def pageFrames (openFrame : Nat → B → Option (Core.Framed V))
     (after : Nat) (records : List B) : Option (List (Core.Framed V)) :=
   (records.zipIdx (after + 1)).mapM (openSlot openFrame)
 
+/-- An offset stream resolves the logical version before the receipt
+    check. The physical page number is still the input to openFrame. -/
+def streamEvents (version : Nat → Option Nat)
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (f : Core.Framed V) : Option (List (Retained.Event A)) := do
+  let v ← version f.pos
+  (events f).filter fun es => es.all fun e => match e with
+    | .tx tx => decide (tx.pos = v)
+    | _ => true
+
 def positionedEvents (events : Core.Framed V → Option (List (Retained.Event A)))
     (f : Core.Framed V) : Option (List (Retained.Event A)) :=
-  (events f).filter fun es => es.all fun e => match e with
-    | .tx tx => decide (tx.pos = f.pos)
-    | _ => true
+  streamEvents some events f
 
 /-- Use the very same owner projection for the caller and the page.
     This specialization handles a single transaction without other events. -/
@@ -312,7 +317,7 @@ theorem repaired_page_event (line : Log.Logkeeper.Timeline H d0 key states)
     (decoded : frames.mapM (positionedEvents events) = some groups)
     {frame : Core.Framed V} {tx : Retained.Tx A}
     (sent : transactionDecoder openFrame events p
-      (sealPayload p (inputs[p - expected.atPos]'(Log.Logkeeper.Timeline.packetExtent packet lo hi).2.2.2).message) = some (frame, tx)) :
+      (sealPayload p (inputs[p - expected.atPos]'(Log.Logkeeper.Timeline.packetExtent (states := states) (i := i) packet lo hi).2.2.2).message) = some (frame, tx)) :
     frame ∈ frames ∧ Retained.Event.tx tx ∈ groups.flatten := by
   obtain ⟨_, _, bytes, _⟩ := (line.interval le).authenticated_position inj
     (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet lo hi
@@ -425,6 +430,37 @@ theorem rooted_page {line : Log.Logkeeper.Timeline H d0 key states}
       some (page.after + page.records.length, Retained.project (xs ++ groups.flatten)) :=
   ⟨.extend page prior later read decoded legal, page_checkpoint xs openFrame events page read decoded⟩
 
+/-- The selected prefix itself supplies the admission premise for the
+    final transaction. Changing the event list requires changing a page,
+    an opening, or the owner decoder. -/
+theorem JournalPrefix.last_retry {line : Log.Logkeeper.Timeline H d0 key states}
+    {openFrame : Nat → B → Option (Core.Framed V)}
+    {events : Core.Framed V → Option (List (Retained.Event A))}
+    {i cut : Nat} {xs : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : JournalPrefix line openFrame events i cut (xs ++ [.tx tx]))
+    (duration : Nat)
+    (live : Retained.lapsed (Retained.project xs).floor tx.request.slot tx.time duration = false) :
+    Retained.observe (Retained.project (xs ++ [.tx tx])) (.retry tx.request)
+      duration true true = .original tx.pos tx.decision := by
+  have finalStep := ((ordered_append _ _ _).mp run.ordered).2
+  rw [orderedEvents] at finalStep
+  have fresh : Retained.admissible (Retained.project xs) tx.request.slot := finalStep.1
+  rw [Retained.checkpoint]
+  exact Retained.«exact» _ tx duration fresh live
+
+def replayStreamPage (version : Nat → Option Nat) (root : Retained.State A)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state) : Option (Retained.State A) :=
+  (pageFrames openFrame page.after page.records).bind
+    (Retained.installed root (streamEvents version events))
+
+theorem aligned_stream (root : Retained.State A)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state) :
+    replayStreamPage some root openFrame events page = replayPage root openFrame events page := rfl
+
 private def historyRequest (ticket : UInt8) : Retained.Request :=
   ⟨⟨some 1, none, none, false, [ticket], none⟩, [42, ticket], none, none, none, [], none, none⟩
 
@@ -444,6 +480,54 @@ theorem repaired_five_and_discarded_five :
     lookup later 5 = .original 7 (.applied 7) ∧
     lookup (first ++ [.tx ⟨historyRequest 5, 5, 30, .sourcesRetired, []⟩]) 5 =
       .original 5 .sourcesRetired := by
+  decide
+
+/-- The non-vacuity witness uses Logkeeper's symbolic record alphabet.
+    A byte value is the ticket, independently of the page index. -/
+private def sampleRecord (p value : Nat) : Core.Framed Nat :=
+  ⟨p, ⟨Vector.replicate 32 0, none⟩,
+    ⟨.batch ⟨30, [.assert (Vector.replicate 32 (UInt8.ofNat value))], none, none⟩,
+      Vector.replicate 32 (UInt8.ofNat value)⟩⟩
+
+private def sampleFrame (p value : Nat) := some (sampleRecord p value)
+
+private def sampleEvents (f : Core.Framed Nat) : Option (List (Retained.Event Nat)) :=
+  some [historyTx f.stored.digest[0] f.pos]
+
+private def sampleRead (s : Sys Nat Nat Nat Nat) (seal : SealRec Nat) (p : Nat) :=
+  if p ≤ seal.E then
+    (transactionDecoder sampleFrame sampleEvents p (history s p)).map Prod.snd
+  else none
+
+theorem witnessed_installations :
+    let hash := fun (d : List Nat) (x : Nat) => x :: d
+    ∃ (s short full : Sys Nat Nat Nat Nat) (a b : SealRec Nat),
+      Reachable hash [] s ∧ Acked s 1 3 ∧ s.aacc 1 1 = 6 ∧
+      Steps hash [] s short ∧ short.sealed 1 = some a ∧ a.E = 3 ∧
+      Steps hash [] s full ∧ full.sealed 1 = some b ∧ b.E = 6 ∧
+      sampleRead short a 2 = some ⟨historyRequest 2, 2, 30, .applied 2, []⟩ ∧
+      sampleRead full b 2 = sampleRead short a 2 ∧ sampleRead short a 5 = none ∧
+      sampleRead full b 5 = some ⟨historyRequest 5, 5, 30, .applied 5, []⟩ ∧
+      ¬ Committed full 1 5 ∧ ¬ Acked full 1 6 := by
+  obtain ⟨s, short, full, a, b, reached, ack, ahead, left, hs, cutA, twoA, _, right,
+    hf, cutB, twoB, five, _, minority, silent⟩ :=
+    _root_.Logkeeper.Ideal.Export.history_a_two_installations
+  refine ⟨s, short, full, a, b, reached, ack, ahead, left, hs, cutA, right, hf, cutB,
+    ?_, ?_, ?_, ?_, minority, silent⟩
+  · unfold sampleRead
+    rw [cutA, twoA] <;> rfl
+  · unfold sampleRead
+    rw [cutA, cutB, twoA, twoB] <;> rfl
+  · simp [sampleRead, cutA]
+  · unfold sampleRead
+    rw [cutB, five] <;> rfl
+
+theorem offset_and_missing_controls :
+    let f := sampleRecord 2 5
+    let events := fun (_ : Core.Framed Nat) => some [historyTx 5 5]
+    positionedEvents events f = none ∧
+    streamEvents (fun p => some (p + 3)) events f = some [historyTx 5 5] ∧
+    pageFrames (fun _ (_ : Nat) => (none : Option (Core.Framed Nat))) 3 [4, 5, 6] = none := by
   decide
 
 end Journal
