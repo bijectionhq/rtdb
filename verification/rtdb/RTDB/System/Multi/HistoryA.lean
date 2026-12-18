@@ -1,0 +1,312 @@
+import RTDB.System.Multi.Logkeeper
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.HistoryA
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export _root_.Logkeeper.Composition
+
+noncomputable section
+
+def basis : StreamBasis := ⟨40, by decide⟩
+
+def digest (p : Nat) : Core.Digest := Vector.replicate 32 (UInt8.ofNat p)
+
+/-- Symbolic X-1 opening dictionary of this imported stream. The sealed
+    coordinates are indexed by digest independently of the reader's cut. -/
+def coordinates (d : Core.Digest) : Option FrameCoordinates :=
+  if d ∈ [digest 1, digest 2, digest 3, digest 4, digest 5, digest 6]
+  then some ⟨0, 40, 0⟩ else none
+
+def openFrame {V : Type} (_ : Nat) (bytes : Option (Core.Framed V)) :
+    Option (FrameCoordinates × Core.Framed V) := do
+  let f ← bytes
+  let header ← coordinates f.stored.digest
+  return (header, f)
+
+variable {R : Type}
+
+def hash (d : List R) (r : R) := r :: d
+
+theorem inj : ChainInjective (hash (R := R)) :=
+  fun _ _ _ _ h => (List.cons.inj h).symm
+
+def genesis : Genesis Nat Nat where
+  writer := 1
+  base := 1
+  members := [1, 2, 3]
+  lastAllowed := 6
+  maxRecords := 6
+  validCutoff := by decide
+  nodup := by decide
+
+def votes (k : Nat) := decide (k = 1 ∨ k = 2)
+
+private theorem majority : Quorum genesis.members votes := by
+  unfold Quorum
+  decide
+
+private abbrev State (R : Type) := Sys Nat Nat R Nat
+
+/-- Keep each concrete state definitionally available to the next step.
+    The path carries the exact tenure and per-operation sync updates. -/
+private structure Point (R : Type) where
+  s : State R
+  wf : WriterFaithfulTenure s
+  sync : AppendOp (List R) → Nat → Option Nat
+  run : HistoryRun hash [] id s wf sync
+
+private structure Path (a : Point R) where
+  b : Point R
+  steps : HistoryRunSteps hash [] a.s a.wf a.sync b.s b.wf b.sync
+
+private def start (a : Point R) : Path a := ⟨a, .refl _ _⟩
+
+variable {a : Point R}
+
+private def push (x : Path a) {s : State R} {wf : WriterFaithfulTenure s}
+    {sync : AppendOp (List R) → Nat → Option Nat}
+    (h : HistoryStep hash [] x.b.s x.b.wf x.b.sync s wf sync) : Path a :=
+  ⟨⟨s, wf, sync, x.b.run.extend ((HistoryRunSteps.refl _ _).tail h)⟩, x.steps.tail h⟩
+
+private def initial (row : Nat → R) : Point R :=
+  ⟨Sys.init (fun _ => row 0) (fun _ _ => row 0),
+    WriterFaithfulTenure.init (fun _ => row 0) (fun _ _ => row 0) id
+    (fun _ _ h => h), fun _ _ => none,
+    ⟨fun _ => row 0, fun _ _ => row 0, fun _ _ h => h, .refl _ _⟩⟩
+
+private def birth (row : Nat → R) : Path (initial row) :=
+  let x := start (initial row)
+  let y := push x (.other inj x.b.run.syncTrace.reachable
+    (.createKey _ 1 1 (some 0) rfl (by simp [x, start, initial, Sys.init])) rfl
+    (fun _ _ _ => rfl) (fun _ _ h => h) (fun _ _ _ h => by cases h)
+    (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl (fun _ h => .inl h))
+  push y (.other inj y.b.run.syncTrace.reachable (.genesis _ 1 genesis (fun _ => row 0) rfl (by decide)) rfl
+    (fun _ _ h => False.elim (h rfl)) (fun _ _ h => by cases h)
+    (by
+      intro t g _ hg
+      change upd (fun _ => none) 1 (some genesis) t = some g at hg
+      by_cases ht : t = 1
+      · subst t
+        have same : genesis = g := Option.some.inj hg
+        subst g
+        exact ⟨by decide, fun _ => rfl⟩
+      · simp [upd, ht] at hg)
+    (fun _ h => False.elim (h rfl)) (fun _ _ h => False.elim (h rfl)) rfl
+    (fun _ h => .inl h))
+
+private def member (x : Path a) (k : Nat) (hg : x.b.s.gen 1 = some genesis)
+    (hk : k ∈ genesis.members) (alive : x.b.s.gone k 1 = false)
+    (fresh : x.b.s.created k 1 = false) : Path a :=
+  push x (.other inj x.b.run.syncTrace.reachable (.createMember _ k 1 genesis hg hk alive fresh)
+    rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+    (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
+    (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl (fun _ h => .inl h))
+
+private def wake (row : Nat → R) : Path (initial row) :=
+  let y := member (birth row) 1 rfl (by decide) rfl rfl
+  let x := member y 2 rfl (by decide) rfl rfl
+  push x (.newEpochWake inj x.b.run.syncTrace.reachable 1 0 1 (fun _ => row 0) genesis rfl rfl rfl rfl rfl
+    ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩ (fun _ _ h => by cases h))
+
+private def write (x : Path a) (r : R) (hg : x.b.s.gen 1 = some genesis)
+    (installed : x.b.s.installed 1 = some 4) (fits : x.b.s.wlen 1 + 1 ≤ 6) : Path a :=
+  push x (.other inj x.b.run.syncTrace.reachable (.write _ 1 r genesis 4 hg installed fits)
+    rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+    (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
+    (by
+      intro t _
+      by_cases he : t = 1
+      · subst t
+        exact Nat.le_succ _
+      · simp [upd, he])
+    (by
+      intro t p _ bound
+      apply chainTo_congr
+      intro n _ hn
+      change (if t = 1 ∧ n = x.b.s.wlen 1 + 1 then r else x.b.s.log t n) = _
+      rw [if_neg]
+      rintro ⟨rfl, eq⟩
+      omega)
+    rfl (fun _ h => .inl h))
+
+private def accept (x : Path a) (k p : Nat) (hg : x.b.s.gen 1 = some genesis)
+    (hk : k ∈ genesis.members) (hp : x.b.s.Present k 1) (hf : x.b.s.fenced k 1 = false)
+    (next : p = x.b.s.acc k 1 + 1) (within : p ≤ x.b.s.wlen 1) : Path a := by
+  classical
+  let op : AppendOp (List R) := ⟨1, p, chainTo hash [] (x.b.s.log 1) p⟩
+  let times := fun o i => if o = op ∧ i = k then some x.b.s.now else x.b.sync o i
+  exact push x (.accept (syncTime' := times) inj x.b.run.syncTrace.reachable k 1 1 p
+    (x.b.s.log 1 p) genesis hg hk rfl hp hf next within rfl
+    (if_pos ⟨rfl, rfl⟩) (fun _ _ h => if_neg h))
+
+private def commit (x : Path a) (p : Nat) (hg : x.b.s.gen 1 = some genesis)
+    (installed : x.b.s.installed 1 = some 4) (lo : 1 ≤ p) (mono : x.b.s.wcommit 1 ≤ p)
+    (one : p ≤ x.b.s.aacc 1 1) (two : p ≤ x.b.s.aacc 2 1) : Path a :=
+  let counted : ∀ k ∈ genesis.members, votes k = true → p ≤ x.b.s.aacc k 1 := by
+    intro k _ h
+    unfold votes at h
+    rcases of_decide_eq_true h with rfl | rfl
+    · exact one
+    · exact two
+  push x (.other inj x.b.run.syncTrace.reachable
+    (.commit _ 1 p votes genesis 4 hg installed majority counted lo mono)
+    rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+    (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
+    (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl
+    (by
+      intro f h
+      rcases List.mem_cons.mp h with rfl | old
+      · exact .inr ⟨rfl, genesis, hg, counted⟩
+      · exact .inl old))
+
+variable (row : Nat → R)
+
+/-- An uninterrupted acceptance sequence per holder, then one writer
+    observation at the packet end. No fence or fact between acceptances. -/
+private def first : Path (initial row) :=
+  let w := write (wake row) (row 1) rfl rfl (show 1 ≤ 6 by decide)
+  let x := accept w 1 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
+  let y := accept x 2 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
+  commit y 1 rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
+
+private def before : Point R :=
+  let w := write (first row) (row 2) rfl rfl (show 2 ≤ 6 by decide)
+  let z := write w (row 3) rfl rfl (show 3 ≤ 6 by decide)
+  let x := accept z 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
+  let y := accept x 1 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+  let u := accept y 2 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
+  let v := accept u 2 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+  (commit v 3 rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl _) (Nat.le_refl _)).b
+
+def fact1 : Fact Nat := ⟨1, 1, votes, 8, .writer⟩
+def fact3 : Fact Nat := ⟨1, 3, votes, 15, .writer⟩
+def fact6 : Fact Nat := ⟨1, 6, votes, 27, .writer⟩
+
+/-- The symbolic plaintext commitment represents the ordered records of
+    this packet only. The chain includes all preceding packets. -/
+def batch3 : BatchSeal (List R) :=
+  ⟨3, 1, [row 1], [row 3, row 2, row 1], [row 2, row 3], 3⟩
+
+def batch6 : BatchSeal (List R) :=
+  ⟨6, 3, (batch3 row).chain, [row 6, row 5, row 4, row 3, row 2, row 1],
+    [row 4, row 5, row 6], 6⟩
+
+def root : Checkpoint (List R) R :=
+  ⟨3, (batch3 row).chain, row, .committed 1 (batch3 row)⟩
+
+private theorem verified3 (s : State R) (hg : s.gen 1 = some genesis)
+    (chain : chainTo hash [] (s.log 1) 3 = (batch3 row).chain)
+    (fact : fact3 ∈ s.facts) (kept : s.lost 1 = none) :
+    (root row).Verified hash [] s :=
+  ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, hg, show 1 ≤ 3 by decide⟩, chain.symm,
+      .inr ⟨fact3, fact, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by rw [kept] at h; cases h⟩
+
+private def trim (x : Path a) (k : Nat) (hg : x.b.s.gen 1 = some genesis)
+    (hk : k ∈ genesis.members) (hp : x.b.s.Present k 1)
+    (chain : chainTo hash [] (x.b.s.log 1) 3 = (batch3 row).chain)
+    (fact : fact3 ∈ x.b.s.facts) (kept : x.b.s.lost 1 = none)
+    (accepted : 3 ≤ x.b.s.acc k 1) (floor : x.b.s.trimBase k 1 = 1) : Path a :=
+  push x (.other inj x.b.run.syncTrace.reachable
+    (.trim _ k 1 (root row) 3 genesis hg hk hp (verified3 row _ hg chain fact kept)
+      (Nat.le_refl _) accepted (by rw [floor]; decide))
+    rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+    (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
+    (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl (fun _ h => .inl h))
+
+private def later : Path (before row) :=
+  let t := trim row (start (before row)) 1 rfl (by decide) ⟨rfl, rfl⟩ rfl
+    List.mem_cons_self rfl (Nat.le_refl _) rfl
+  let u := trim row t 2 rfl (by decide) ⟨rfl, rfl⟩ rfl List.mem_cons_self rfl (Nat.le_refl _) rfl
+  let w := write u (row 4) rfl rfl (show 4 ≤ 6 by decide)
+  let y := write w (row 5) rfl rfl (Nat.le_succ 5)
+  let z := write y (row 6) rfl rfl (Nat.le_refl 6)
+  let i := accept z 1 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
+  let j := accept i 1 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
+  let k := accept j 1 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
+  let l := accept k 2 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
+  let m := accept l 2 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
+  let n := accept m 2 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
+  commit n 6 rfl rfl (by decide) (show 3 ≤ 6 by decide) (Nat.le_refl _) (Nat.le_refl _)
+
+private def point (t : Nat) := if t < 15 then before row else (later row).b
+
+def states (t : Nat) : Sys Nat Nat R Nat := (point row t).s
+
+private theorem adjacent (t : Nat) :
+    HistoryRunSteps hash [] (point row t).s (point row t).wf (point row t).sync
+      (point row (t+1)).s (point row (t+1)).wf (point row (t+1)).sync := by
+  unfold point
+  by_cases early : t+1 < 15
+  · rw [if_pos early, if_pos (show t < 15 by omega)]
+    exact .refl _ _
+  · rw [if_neg early]
+    by_cases h : t < 15
+    · rw [if_pos h]
+      exact (later row).steps
+    · rw [if_neg h]
+      exact .refl _ _
+
+def line : Log.Logkeeper.Timeline hash [] id (states row) where
+  prefixAt t := ⟨(point row t).wf, (point row t).sync, (point row t).run⟩
+  adjacent := adjacent row
+
+theorem ack3 : fact3 ∈ (states row 0).facts := List.mem_cons_self
+theorem ack6 : fact6 ∈ (states row 15).facts := List.mem_cons_self
+
+theorem installed3 :
+    (root row).evidence.Installed hash [] (states row 0) 3 (root row).chain :=
+  .writer 1 (batch3 row)
+    ⟨⟨genesis, rfl, show 1 ≤ 3 by decide⟩, rfl,
+      .inr ⟨fact3, ack3 row, rfl, rfl, Nat.le_refl _⟩⟩
+    (Nat.le_refl _) (fun _ h => by cases h)
+
+def «prefix» : Log.Logkeeper.VerifiedPage hash [] (states row 0) where
+  checkpoint := root row
+  verified := verified3 row _ rfl rfl (ack3 row) rfl
+  after := 0
+  records := [row 1, row 2, row 3]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 3 at hi
+    have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases choices with rfl | rfl | rfl
+    · exact ⟨[], row, rfl⟩
+    · exact ⟨[row 1], row, rfl⟩
+    · exact ⟨[row 2, row 1], row, rfl⟩
+
+def suffix : Log.Logkeeper.VerifiedPage hash [] (states row 15) where
+  checkpoint := ⟨6, (batch6 row).chain, row, .committed 1 (batch6 row)⟩
+  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, rfl, show 1 ≤ 6 by decide⟩, rfl, .inr ⟨fact6, ack6 row, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by cases h⟩
+  after := 3
+  records := [row 4, row 5, row 6]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 3 at hi
+    have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases choices with rfl | rfl | rfl
+    · exact ⟨(batch3 row).chain, row, rfl⟩
+    · exact ⟨row 4 :: (batch3 row).chain, row, rfl⟩
+    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, rfl⟩
+
+theorem trimmed {p : Nat} (hi : p ≤ 3) : ¬ SegmentOpenable (states row 15) 1 p := by
+  rintro ⟨_, _, g, hg, k, hk, live, _, floor, _⟩
+  have same : genesis = g := Option.some.inj hg
+  subst g
+  simp [genesis] at hk
+  rcases hk with rfl | rfl | rfl
+  · exact Nat.not_succ_le_self 3 (Nat.le_trans (show 4 ≤ p from floor) hi)
+  · exact Nat.not_succ_le_self 3 (Nat.le_trans (show 4 ≤ p from floor) hi)
+  · exact Bool.false_ne_true live
+
+theorem survives {p : Nat} (lo : 3 < p) (hi : p ≤ 6) : SegmentOpenable (states row 15) 1 p :=
+  ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, lo, hi⟩
+
+end
+end RTDB.System.Multi.HistoryA
