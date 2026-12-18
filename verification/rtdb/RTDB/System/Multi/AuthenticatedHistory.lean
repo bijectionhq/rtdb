@@ -186,6 +186,25 @@ def importBasis (certified stored : ImageBinding) (owner through frontier : Nat)
       signed = .succeedsLoss stored.source ⟨⟨owner, stored.source, frontier, some time⟩, none⟩
   then StreamBasis.alignedAt through frontier else none
 
+/-- A replay starting on the imported image still needs the signed
+    singleton, even though its owner projection is a no-op. -/
+theorem imported_identity {certified stored : ImageBinding} {owner through frontier : Nat}
+    {time : Core.Time} {signed : Option Birth} {stream : StreamBasis}
+    (hit : signed.bind (importBasis certified stored owner through frontier time) = some stream) :
+    stored = certified ∧ through = 0 ∧ frontier = certified.version ∧ time = certified.recorded ∧
+    signed = some (.succeedsLoss certified.source
+      ⟨⟨owner, certified.source, certified.version, some certified.recorded⟩, none⟩) := by
+  cases signed with
+  | none => simp at hit
+  | some birth =>
+    change importBasis certified stored owner through frontier time birth = some stream at hit
+    unfold importBasis at hit
+    split at hit
+    · rename_i valid
+      obtain ⟨rfl, _, _, rfl, rfl, rfl, _, rfl⟩ := valid
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · contradiction
+
 def source : ImageBinding := ⟨2, 2, digest 20, digest 21, 40, 40, 0⟩
 
 /-- The authenticated genesis token also identifies its origin.

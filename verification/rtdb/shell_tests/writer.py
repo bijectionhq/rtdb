@@ -2031,6 +2031,19 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("speculative-submit-settlement", law, original, (replacement,))
 
+    def test_import_origin_is_checked_on_both_replay_paths(self):
+        origin = "the signed import names the child and the lost predecessor at the opened cut"
+        for law, original, replacement in (
+            ("uncovered frames check the imported origin before replay",
+             "opening.check_import(at, &state)", "opening.check_import(Lsn(2), &state)"),
+            ("incremental replay checks the opened origin before applying the entry",
+             "opening.check_import(lsn, &state)", "opening.check_import(Lsn(2), &state)"),
+            (origin, "birth.child().0 == child && predecessor.0 == lost", "birth.child().0 == child"),
+            (origin, "cut.basis.version() == version && cut.system_time == time", "cut.basis.version() == version"),
+            (origin, "cut.basis.version() == version && cut.system_time == time", "cut.system_time == time"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (replacement,))
+
     def test_retained_replay_rejects_decoding_past_the_selected_end(self):
         bounded = "let mut records = self.records_for_replay(from..=end);"
         self.check_rejected_replacements(

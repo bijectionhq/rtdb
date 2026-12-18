@@ -495,6 +495,46 @@ fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) ->
     RootPublished { at: Lsn(0), root_publish: imported.root_publish.clone(), root: imported.catalog_root() }
 }
 
+/// Decoding projects an imported singleton to a Beacon. Keep its authenticated origin
+/// until replay selects the image. Only the singleton needs storage for a birth.
+struct ReplayOpening {
+    digest: [u8; 32],
+    imported: Option<Box<ForkedBirth>>,
+}
+
+impl ReplayOpening {
+    fn read(bytes: &[u8], entry: &Entry<Record>) -> Result<Self> {
+        let header = rtdb_log::segment_log::commitment::StoredFrame::opening(bytes)?.header;
+        let imported = header.birth().and_then(|birth| birth.forked())
+            .filter(|birth| entry.fork.is_none() && birth.point().is_some()).map(Box::new);
+        Ok(Self { digest: header.digest(), imported })
+    }
+
+    fn check_import(&self, at: Lsn, state: &Committed) -> Result<()> {
+        if at != Lsn(1) {
+            return Ok(());
+        }
+        let Some(root) = state.root.as_ref().filter(|root| root.at == Lsn(0) && root.root_publish.frontier.0 > 0) else {
+            return if self.imported.is_none() { Ok(()) } else { Err(invalid("The imported genesis has no birth image")) };
+        };
+        let meta = &state.transactions.head().meta;
+        let lost = meta.succeeds_loss().ok_or_else(|| invalid("The imported image has no predecessor"))?;
+        self.require_origin(meta.head().basis.database_id(), lost, root.root_publish.frontier, root.root_publish.t_through)
+    }
+
+    fn require_origin(&self, child: [u8; 16], lost: [u8; 16], version: Version, time: Timestamp) -> Result<()> {
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+        if let Some(birth) = self.imported.as_deref()
+            && let ForkOrigin::SucceedsLoss { lost: predecessor, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
+            && birth.child().0 == child && predecessor.0 == lost && cut.basis.database_id() == lost
+            && cut.basis.version() == version && cut.system_time == time
+        {
+            return Ok(());
+        }
+        Err(invalid("The imported genesis disagrees with the image's predecessor or certified cut"))
+    }
+}
+
 /// The imported birth root of a database whose retained log starts at its first position with no root of its own.
 async fn imported_birth(
     database: Uuid, catalogs: &Catalogs, floor: Lsn,
@@ -863,15 +903,17 @@ impl Committed {
                     },
                 };
                 let stored = Sha256::digest(&bytes).into();
-                let exact = rtdb_log::segment_log::commitment::frame_digest(&bytes)
-                    .map_err(|error| ReplayError::failed(error, None))?;
+                let opening = ReplayOpening::read(&bytes, &entry).map_err(|error| ReplayError::failed(error, None))?;
+                if let Err(error) = opening.check_import(lsn, &state) {
+                    return Err(ReplayError::failed(error, Some(state)));
+                }
                 if let Err(error) = state.apply_log(db_log, lsn, entry, charge).await {
                     if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) });
                     }
                     return Err(ReplayError::failed(error, Some(state)));
                 }
-                state.read_back(stored, exact);
+                state.read_back(stored, opening.digest);
             }
             return Ok(state);
         }
@@ -885,7 +927,8 @@ impl Committed {
     ) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
-            Ok((entry, charge, rtdb_log::segment_log::commitment::frame_digest(bytes)?))
+            let opening = ReplayOpening::read(bytes, &entry)?;
+            Ok((entry, charge, opening))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let publications = decoded.iter().filter_map(|frame| {
@@ -1002,8 +1045,12 @@ impl Committed {
         }
         let scope = db_log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
-        for Retained { at, entry: (entry, charge, exact), digest } in decoded {
+        for Retained { at, entry: (entry, charge, opening), digest } in decoded {
             let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
+            if !is_covered {
+                opening.check_import(at, &state).map_err(|error| ReplayError::failed(error, None))?;
+            }
+            let exact = opening.digest;
             let previous = if is_covered {
                 covered.as_ref().map(|admitted| &admitted.map)
             } else {
@@ -2301,6 +2348,29 @@ mod scan_tests {
 #[cfg(test)]
 mod stream_index_tests {
     use super::*;
+
+    #[test]
+    fn a_replayed_import_requires_the_opened_predecessor_and_recorded_time() -> Result<()> {
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+        let child = Uuid::from_u128(1);
+        let source = Uuid::from_u128(2);
+        let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
+        let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
+            lost: source.into(), start: LossStart::At(ForkPoint { cut, filter: None }),
+        })?;
+        let opening = ReplayOpening { digest: [7; 32], imported: Some(Box::new(birth)) };
+        let child = child.into_bytes();
+        let source = source.into_bytes();
+        opening.require_origin(child, source, Version(40), Timestamp(100))?;
+        for time in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
+            assert_eq!(opening.require_origin(child, source, Version(40), time).unwrap_err().code, crate::errors::MULTI_REPLAY);
+        }
+        assert!(opening.require_origin(child, [3; 16], Version(40), Timestamp(100)).is_err());
+        assert!(opening.require_origin(child, source, Version(41), Timestamp(100)).is_err());
+        let missing = ReplayOpening { imported: None, ..opening };
+        assert!(missing.require_origin(child, source, Version(40), Timestamp(100)).is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_lineage_mask_refuses_a_snapshot_from_the_previous_predecessor_at_equal_time() -> Result<()> {

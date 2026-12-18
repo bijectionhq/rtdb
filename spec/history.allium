@@ -960,6 +960,9 @@ invariant AlignedBirth {
 -- An imported birth fixes the line at physical zero and the certified version.
 -- Its catalog-free singleton at physical one names the same lost predecessor as the unfiltered point.
 -- Both preparation and opening refuse any other offset, including a different positive offset.
+-- Before applying the singleton over its imported image, retained and incremental replay compare the signed child,
+-- immediate predecessor, version and recorded time with the opened image.
+-- An already covering publication requires no retained birth frame.
 -- A fork starts at its first physical slot or the successor of its greatest applicable inherited version or cap, whichever is later.
 -- An absent successor refuses the birth.
 -- A published root fixes the offset from its physical through and logical frontier even when no suffix remains.

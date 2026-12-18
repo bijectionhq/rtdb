@@ -158,7 +158,10 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge, exact\\), digest \\} in decoded \\{.*?state\\.apply_checked\\(at, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream\\).*?if state\\.head < end \\{\\s*return Err"
+        "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge, opening\\), digest \\} in decoded \\{.*?state\\.apply_checked\\(at, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream\\).*?if state\\.head < end \\{\\s*return Err",
+        "uncovered frames check the imported origin before replay": "let is_covered = checkpoint\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(through, _, _, _\\)\\| at <= \\*through\\);\\s+if !is_covered \\{\\s+opening\\.check_import\\(at, &state\\)\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s+\\}\\s+let exact = opening\\.digest;",
+        "incremental replay checks the opened origin before applying the entry": "let opening = ReplayOpening::read\\(&bytes, &entry\\)\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s+if let Err\\(error\\) = opening\\.check_import\\(lsn, &state\\) \\{\\s+return Err\\(ReplayError::failed\\(error, Some\\(state\\)\\)\\);\\s+\\}\\s+if let Err\\(error\\) = state\\.apply_log\\(db_log, lsn, entry, charge\\)\\.await",
+        "the signed import names the child and the lost predecessor at the opened cut": "self\\.require_origin\\(meta\\.head\\(\\)\\.basis\\.database_id\\(\\), lost, root\\.root_publish\\.frontier, root\\.root_publish\\.t_through\\)[\\s\\S]*?&& birth\\.child\\(\\)\\.0 == child && predecessor\\.0 == lost && cut\\.basis\\.database_id\\(\\) == lost\\s+&& cut\\.basis\\.version\\(\\) == version && cut\\.system_time == time\\s+\\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(invalid\\("
       }
     },
     {
@@ -190,7 +193,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, bytes\\)\\?;\\s*Ok\\(\\(entry, charge, rtdb_log::segment_log::commitment::frame_digest\\(bytes\\)\\?\\)\\)\\s*\\}\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let publications = decoded\\.iter\\(\\)\\.filter_map[\\s\\S]*?let root = publications\\.last\\(\\)\\.cloned\\(\\);"
+        "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, bytes\\)\\?;\\s*let opening = ReplayOpening::read\\(bytes, &entry\\)\\?;\\s*Ok\\(\\(entry, charge, opening\\)\\)\\s*\\}\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let publications = decoded\\.iter\\(\\)\\.filter_map[\\s\\S]*?let root = publications\\.last\\(\\)\\.cloned\\(\\);"
       }
     },
     {
