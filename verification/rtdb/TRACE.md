@@ -462,6 +462,14 @@ Lean modules are paths under `RTDB/` with the theorems cited in parentheses; `co
 | `CapabilityIsolation` | `StablePrincipal`, `Signature.Unforgeable` | trust, transaction | `Trust/ReceiptScope` (`another_actor_cannot_change_lookup`), `Read/Visibility` (`label_noninterference`); Verus `capability_admission`, `receipt_f2`; shells `capability-use`, `decisions-refuse` (DecisionClearance) and the 24 `authz-*.json` rules | partial (credential validation and scoped rights per database, pool, label scope and action are checked statically, not proved; decision noninterference outside cleared support has no theorem, see PROOF-TASKS "Decision clearance noninterference") |
 | `BoundedResources` | none | read, sql, writer, control-plane | `Query/MemoryAdmission` (`admitted_charge_stays_within_its_limits`), `Multi/GroupCommit` (`a_group_of_two_or_more_holds_at_most_G_frames`); Verus `limit_bounds`; shells `capacity-refusal`, `quota-backstop`, `head-annex-budget`, `escrow-bounds`, `shard-capacity`, `total-bound` | partial (spill, derivation concurrency, fork-filter ranges and census register entries have no bound theorem) |
 
+ForkStaging::drain reserves one of at most 64 ids before ProviderBackend::settle_fork_upload races cancellation against an exact lookup.
+Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and recurrent_owned and indefinite_sibling the projection onto one surviving handle.
+The visit model counts a terminal reply only with durable payment, and represents a lost payment by interruptedAfterReply.
+The queue abstracts away concurrent exact removals, which may shorten the prefix but cannot insert new ids.
+The staging-disposal shell binds these steps and the five-second outer timeout.
+Provider truth, unique single-use handles, stable reads, X-1 digest binding, X-2 conditional storage and X-3 durable restart remain premises.
+A lost unrecorded empty allocation needs independent provider cleanup.
+
 Control reclamation uses the rank sample in cell/src/control/reclamation.rs and the exact clock and navigation writes in cell-records/src/records/{receipt_clock,receipt_reclamation}.rs.
 RTDB.Cell.ReceiptRace.Clock.ordered_sample, delayed_helper, blocked_projection, crash_history and interrupted_window cover conditional publication, replay and reservation under X-2.
 The shell binding is authz-receipt-birth.json.

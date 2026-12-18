@@ -2447,6 +2447,14 @@ class ControlPlaneShellTests(ShellCase):
             "rtdb_blob::ForkCancellation::Unconfirmed) => false,", ("rtdb_blob::ForkCancellation::Unconfirmed) => true,",)
         )
         self.check_rejected_replacements(
+            shell, "fork recovery fences the attached provider handle before using object absence",
+            "Either::Right((Ok(Some(_)), _))", ("Either::Right((Ok(_), _))",),
+        )
+        self.check_rejected_replacements(
+            shell, "the closed visit uses the proved slot and wait caps",
+            "const MAX_LIVE_UPLOADS: usize = 64;", ("const MAX_LIVE_UPLOADS: usize = 65;",),
+        )
+        self.check_rejected_replacements(
             shell, "S3 allocation records only an upload ID before the parts worker runs",
             "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();",
             ("let upload_id = String::new();\n        let key = token.key().clone();",),

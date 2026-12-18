@@ -513,10 +513,13 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     assert_eq!(units.settle_fork_upload(&u4).await.unwrap(), UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Abandoned));
 }
 
-#[tokio::test]
-async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligation_and_discharges_on_delayed_commit_across_restart() {
+#[tokio::test(start_paused = true)]
+async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_after_restart() {
     struct UnfencedDelayedProvider {
         inner: Arc<dyn BlobStore>,
+        stall: Arc<AtomicBool>,
+        fence: Arc<AtomicBool>,
+        reading: Arc<Notify>,
     }
 
     #[async_trait::async_trait]
@@ -542,20 +545,36 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
             self.inner.transfer_fork(token, payload, expected).await
         }
         async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            if self.stall.load(Ordering::SeqCst) {
+                return std::future::pending().await;
+            }
+            if self.fence.load(Ordering::SeqCst) {
+                return self.inner.cancel_fork(token).await;
+            }
             if token.id().0 == Uuid::from_u128(0x9900) {
                 self.inner.cancel_fork(token).await?;
             }
             Ok(ForkCancellation::AllocationReleased)
         }
         async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<Option<BlobMeta>> {
-            self.inner.completed_fork(token, expected).await
+            let observed = self.inner.completed_fork(token, expected).await?;
+            if self.stall.load(Ordering::SeqCst) && observed.is_none() {
+                self.reading.notify_one();
+                return std::future::pending().await;
+            }
+            Ok(observed)
         }
     }
 
     let blob = MemoryBlobStore::new("ns-fork-delayed-restart");
     let root = StorageRoot::parse("data/test-domain").unwrap();
+    let stall = Arc::new(AtomicBool::new(false));
+    let fence = Arc::new(AtomicBool::new(false));
+    let reading = Arc::new(Notify::new());
     let (opened, _) = blob
-        .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider { inner }))
+        .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider {
+            inner, stall: stall.clone(), fence: fence.clone(), reading: reading.clone(),
+        }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
@@ -566,7 +585,6 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
     let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
 
-    // 1. One unarmed upload + one attached upload that crashes before transfer_fork completes.
     let unarmed_upload = ForkUpload {
         id: ForkUploadId(Uuid::from_u128(0x9901)),
         key: ObjectKey::new("~objects/00000000-0000-0000-0000-000000009999/unarmed").unwrap(),
@@ -596,12 +614,16 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     let empty_token = blob.allocate_fork(&full_delayed, empty.id, empty.length).await.unwrap();
     let empty = writer.record_allocation(&empty, empty_token).await.unwrap();
 
-    // 2. Crash before transfer_fork; expiry closes admission; drain #1 discharges the unarmed
-    //    upload and transitions Draining -> LogicallyClosed { physical_obligations: { attached } }.
+    let sibling = ForkUpload { id: ForkUploadId(Uuid::from_u128(0x9903)), ..delayed_unarmed.clone() };
+    writer.admit(&sibling).await.unwrap();
+    let sibling_token = blob.allocate_fork(&full_delayed, sibling.id, sibling.length).await.unwrap();
+    let allocated = writer.record_allocation(&sibling, sibling_token).await.unwrap();
+    let sibling = writer.authorize(&allocated).await.unwrap();
+
     staging.close_expired(attempt, 51).await.unwrap();
     assert_eq!(
         staging.drain(attempt, &units).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 },
     );
 
     assert!(writer.authorize(&empty).await.is_err());
@@ -609,9 +631,9 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     // reclamation obligation remains durable and visible (`has_writers() == true`, `settle` refused).
     assert!(!staging.has_open_writers().await.unwrap());
     assert!(staging.has_writers().await.unwrap());
-    assert_eq!(staging.physical_obligations().await.unwrap(), vec![attached.clone()]);
+    assert_eq!(staging.physical_obligations().await.unwrap(), vec![attached.clone(), sibling.clone()]);
     assert!(writer.admit(&ForkUpload {
-        id: ForkUploadId(Uuid::from_u128(0x9903)),
+        id: ForkUploadId(Uuid::from_u128(0x9904)),
         ..unarmed_upload.clone()
     }).await.is_err());
     let observed_closed = staging.observe_identified(attempt).await.unwrap().unwrap();
@@ -624,21 +646,40 @@ async fn unfenced_attach_before_complete_closes_logically_keeps_physical_obligat
     let restarted = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
     assert_eq!(
         restarted.drain(attempt, &units).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 },
     );
     assert!(restarted.has_writers().await.unwrap());
 
-    // 4. Delayed completion of THIS exact upload finally lands on the provider; post-restart
-    //    drain observes Owned -> Committed -> discharges the physical obligation -> Finished.
+    stall.store(true, Ordering::SeqCst);
+    tokio::select! {
+        result = restarted.drain(attempt, &units) => panic!("unexpected completed visit {result:?}"),
+        _ = reading.notified() => {}
+    }
+    let resumed = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
+    let closed = resumed.observe(attempt).await.unwrap().unwrap();
+    assert!(matches!(closed.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.id));
+    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![attached, sibling.clone()]);
+
     let expected = ExpectedObject { sha256: sha256(&delayed_bytes), length: Some(delayed_bytes.len() as u64) };
     blob.transfer_fork(&token, StagePayload::Bytes(delayed_bytes), expected).await.unwrap();
-    assert_eq!(restarted.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
-    assert!(!restarted.has_writers().await.unwrap());
-    assert!(restarted.physical_obligations().await.unwrap().is_empty());
-    let observed_finished = restarted.observe_identified(attempt).await.unwrap().unwrap();
-    assert_eq!(observed_finished.value, ForkStagingPhase::Finished);
-    restarted.settle_identified(attempt, &observed_finished).await.unwrap();
-    assert!(restarted.observe(attempt).await.unwrap().is_none());
+    assert_eq!(resumed.drain(attempt, &units).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+    assert!(resumed.drain(attempt, &units).await.is_err());
+    stall.store(false, Ordering::SeqCst);
+    assert_eq!(resumed.drain(attempt, &units).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+    assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling]);
+    assert!(writer.finish().await.is_err());
+    assert!(resumed.has_writers().await.unwrap());
+
+    fence.store(true, Ordering::SeqCst);
+    assert_eq!(resumed.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+    assert!(!resumed.has_writers().await.unwrap());
+    assert!(resumed.physical_obligations().await.unwrap().is_empty());
+    let finished = resumed.observe_identified(attempt).await.unwrap().unwrap();
+    assert_eq!(finished.value, ForkStagingPhase::Finished);
+    resumed.settle_identified(attempt, &finished).await.unwrap();
+    assert!(resumed.observe(attempt).await.unwrap().is_none());
 }
 
 #[tokio::test]

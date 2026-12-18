@@ -1452,19 +1452,39 @@ impl ProviderBackend {
             ForkUploadFence::Attached(token) => token,
         };
         let expected = rtdb_blob::ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
-        let provider_fenced = match self.units.cancel_fork(&upload.key, upload.id, token).await {
+        // A stalled cancel must not hide an owned completion for the whole visit.
+        // Only positive ownership can stand alone. Re-read after a fence because
+        // an earlier miss may have raced the final commit.
+        use futures::future::{Either, select};
+        let lookup = || self.units.completed_fork(&upload.key, upload.id, token, expected);
+        let (cancelled, concurrent) = {
+            let cancel = std::pin::pin!(self.units.cancel_fork(&upload.key, upload.id, token));
+            let completion = std::pin::pin!(lookup());
+            match select(cancel, completion).await {
+                Either::Left((Ok(rtdb_blob::ForkCancellation::Fenced), _)) =>
+                    (Ok(rtdb_blob::ForkCancellation::Fenced), None),
+                Either::Left((result, pending)) => (result, Some(pending.await)),
+                Either::Right((Ok(Some(_)), _)) =>
+                    return Ok(UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed)),
+                Either::Right((Ok(None) | Err(_), pending)) => (pending.await, None),
+            }
+        };
+        let completed = match concurrent {
+            Some(result) => result,
+            None => lookup().await,
+        };
+        let provider_fenced = match cancelled {
             Ok(rtdb_blob::ForkCancellation::Fenced) => true,
             Ok(rtdb_blob::ForkCancellation::AllocationReleased | rtdb_blob::ForkCancellation::Unconfirmed) => false,
             Err(error) => {
-                // Cancellation and read permissions can change independently.
-                return match self.units.completed_fork(&upload.key, upload.id, token, expected).await {
+                return match completed {
                     Ok(Some(_)) => Ok(UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed)),
                     Ok(None) | Err(_) => Err(error),
                 };
             }
         };
         let (observed_present, content_matches, operation_matches) =
-            if self.units.completed_fork(&upload.key, upload.id, token, expected).await?.is_some() {
+            if completed?.is_some() {
                 (true, true, true)
             } else if !provider_fenced {
                 // Provider cancellation is Unconfirmed and this exact fork upload is not confirmed

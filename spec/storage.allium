@@ -123,7 +123,13 @@
 -- Select the first id strictly after the cursor, wrapping to the first live id, even when the previous operation failed or disappeared.
 -- A five-second wait budget bounds one provider visit and never proves cancellation.
 -- Error, interruption and Pending preserve debt and cannot block the next id under fair durable due delivery and successful register access.
--- On cancellation error an independently verified completion of this exact operation may still discharge it.
+-- Attached settlement polls exact completion even when cancellation stalls.
+-- Only verified ownership may discharge independently of cancellation, including when cancellation fails or never replies.
+-- A fence requires fresh read-back after cancellation, never an overlapping negative observation.
+-- Losing the visit before the conditional payment leaves the same slot eligible for another reservation.
+-- Under successful reservations any surviving id is selected within 64 turns even if siblings disappear.
+-- Payment additionally needs terminal evidence and a successful exact register update in the same visit or a matching late transfer.
+-- Repeated interruption or ambiguous attachment can leave debt indefinitely.
 -- Only explicit GCS session revocation (499) fences cancellation, while 404, 410, 412 and generic successes require independent completion evidence.
 -- Memory removes the exact allocation under lock and filesystem abort serializes against transfer under its stage lock.
 -- Every filesystem cancellation synchronizes the stage directory, including retries after an interrupted unlink.

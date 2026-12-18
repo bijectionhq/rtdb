@@ -247,6 +247,150 @@ theorem sibling_cannot_consume_receipt (deadline : Nat) (owed : List Handle) (re
     acceptTransfer .closed (receipt :: owed) receipt = false := by
   simp [acceptTransfer, absent]
 
+/-- A closed attempt's key order is fixed. Late resolutions can remove keys
+but cannot insert a new one. The cursor may itself have disappeared. -/
+def nextId (ids : List Nat) (cursor : Option Nat) : Option Nat :=
+  match cursor with
+  | none => ids.head?
+  | some last =>
+    match ids.find? (fun id => decide (last < id)) with
+    | some id => some id
+    | none => ids.head?
+
+theorem next_after_removed (last first : Nat) (low high : List Nat)
+    (passed : ∀ i ∈ low, i ≤ last) (ahead : last < first) :
+    nextId (low ++ first :: high) (some last) = some first := by
+  have found : (low ++ first :: high).find? (fun id => decide (last < id)) = some first := by
+    induction low with
+    | nil => simp [List.find?, ahead]
+    | cons i rest ih =>
+      have old := passed i (by simp)
+      have tail := ih (fun j hj => passed j (by simp [hj]))
+      simp [List.find?, Nat.not_lt.mpr old, tail]
+  unfold nextId
+  rw [found] <;> rfl
+
+theorem wrap_after_last (last first : Nat) (rest : List Nat)
+    (passed : ∀ i ∈ first :: rest, i ≤ last) :
+    nextId (first :: rest) (some last) = some first := by
+  have missed : ∀ xs : List Nat, (∀ i ∈ xs, i ≤ last) →
+      xs.find? (fun id => decide (last < id)) = none := by
+    intro xs
+    induction xs with
+    | nil => intro _; rfl
+    | cons i xs ih =>
+      intro prior
+      simp [List.find?, Nat.not_lt.mpr (prior i (by simp)), ih (fun j hj => prior j (by simp [hj]))]
+  unfold nextId
+  rw [missed _ passed] <;> rfl
+
+/-- A visit can lose an exact result before its payment CAS. A concurrent
+lookup supplies ownership only. Other conclusions use a post-fence read. -/
+inductive Visit
+  | reserved
+  | dispatched
+  | interruptedAfterReply
+  | allocation (cancel : Cancellation)
+  | concurrent (creator : Handle)
+  | readBack (cancel : Cancellation) (present content owned : Bool)
+
+def paidAt (h : Handle) (slot : Slot) : Visit → Bool
+  | .reserved | .dispatched | .interruptedAfterReply => false
+  | .allocation c => match slot with
+    | .allocated _ => discharge slot h c false false false
+    | _ => false
+  | .concurrent creator => match slot with
+    | .attached _ => discharge slot h .unconfirmed true true (decide (creator = h))
+    | _ => false
+  | .readBack c p d op => match slot with
+    | .attached _ => discharge slot h c p d op
+    | _ => false
+
+theorem concurrent_exact (h creator : Handle) :
+    paidAt h (.attached h) (.concurrent creator) = true ↔ creator = h := by
+  simp [paidAt, attached_discharge_is_exact]
+
+theorem empty_custody (h : Handle) (c : Cancellation) :
+    paidAt h (.allocated h) (.allocation c) = true ↔ c ≠ .unconfirmed := by
+  simp [paidAt, discharge]
+
+-- Order starts just after the durable cursor. Before reservation there is no
+-- turn. After reservation even an interrupted turn moves the head to the back.
+def settleTurn (slot : Handle → Slot) (v : Visit) : List Handle → List Handle
+  | [] => []
+  | h :: rest => if paidAt h (slot h) v then rest else rest ++ [h]
+
+def runVisits (slot : Handle → Slot) : List Visit → List Handle → List Handle
+  | [], q => q
+  | v :: vs, q => runVisits slot vs (settleTurn slot v q)
+
+theorem one_cycle (slot : Handle → Slot) (before after : List Handle) (h : Handle) (vs : List Visit)
+    (size : vs.length = before.length)
+    (bounded : (before ++ h :: after).length ≤ 64) :
+    ∃ tail, runVisits slot vs (before ++ h :: after) = h :: tail ∧
+      tail.length ≤ before.length + after.length ∧ vs.length < 64 := by
+  induction before generalizing vs after with
+  | nil =>
+    cases vs with
+    | nil => exact ⟨after, rfl, by simp, by decide⟩
+    | cons => simp at size
+  | cons x xs ih =>
+    cases vs with
+    | nil => simp at size
+    | cons v vs =>
+      simp only [List.length_cons, Nat.succ.injEq] at size
+      simp only [List.length_append, List.length_cons] at bounded
+      simp only [List.cons_append, runVisits, settleTurn]
+      split
+      · obtain ⟨tail, path, len, _⟩ := ih after vs size (by simp <;> omega)
+        exact ⟨tail, path, by simp <;> omega, by simp <;> omega⟩
+      · rw [List.append_assoc]
+        obtain ⟨tail, path, len, _⟩ := ih (after ++ [x]) vs size (by simp <;> omega)
+        simp only [List.length_append, List.length_cons, List.length_nil] at len
+        exact ⟨tail, path, by simp <;> omega, by simp <;> omega⟩
+
+theorem productive_cycle (slot : Handle → Slot) (before after : List Handle) (h : Handle)
+    (vs : List Visit) (size : vs.length = before.length)
+    (bounded : (before ++ h :: after).length ≤ 64)
+    (attached : slot h = .attached h) :
+    ∃ tail, runVisits slot vs (before ++ h :: after) = h :: tail ∧
+      settleTurn slot (.concurrent h) (h :: tail) = tail ∧
+      tail.length < (before ++ h :: after).length ∧ vs.length < 64 := by
+  obtain ⟨tail, path, len, limit⟩ := one_cycle slot before after h vs size bounded
+  refine ⟨tail, path, ?_, ?_, limit⟩
+  · simp [settleTurn, attached, (concurrent_exact h h).mpr rfl]
+  · simp only [List.length_append, List.length_cons]
+    omega
+
+/-- Count actual visits of this id, ignoring intervening siblings.
+A productive visit requires dispatch, verified evidence and durable payment.
+Failed payments are interruptedAfterReply, even after an owned read. -/
+def survives (h : Handle) (slot : Slot) : List Visit → Bool
+  | [] => true
+  | v :: vs => !(paidAt h slot v) && survives h slot vs
+
+theorem recurrent_owned (h : Handle) (before after : List Visit) :
+    survives h (.attached h) (before ++ .concurrent h :: after) = false := by
+  induction before with
+  | nil => simp [survives, (concurrent_exact h h).mpr rfl]
+  | cons v vs ih => simp [survives, ih]
+
+theorem indefinite_sibling (h other : Handle) (different : other ≠ h) (n : Nat) :
+    survives h (.attached h) (List.replicate n (.concurrent other)) = true ∧
+    survives h (.attached h) (List.replicate n (.readBack .allocationReleased true true false)) = true ∧
+    survives h (.attached h) (List.replicate n .interruptedAfterReply) = true := by
+  have sibling : paidAt h (.attached h) (.concurrent other) = false := by
+    cases e : paidAt h (.attached h) (.concurrent other) with
+    | false => rfl
+    | true => exact (different ((concurrent_exact h other).mp e)).elim
+  have ambiguous : paidAt h (.attached h) (.readBack .allocationReleased true true false) = false :=
+    (release_is_not_a_fence h true true).2.1
+  induction n with
+  | zero => exact ⟨rfl, rfl, rfl⟩
+  | succ n ih =>
+    simp only [List.replicate_succ, survives, sibling, ambiguous]
+    exact ih
+
 inductive Claim
   | attaching
   | expired
