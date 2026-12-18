@@ -154,7 +154,7 @@ impl JoinAccessInputs {
             per_row: right.disclosure.per_row_admitted,
             unique_point,
             staged,
-            measurable: right.disclosure.clear_fields_only && !right.disclosure.per_row_admitted,
+            measurable: right.can_use_existence_access(),
             residual,
         }
     }
