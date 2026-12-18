@@ -3,6 +3,7 @@ import RTDB.System.Multi.NativePublication
 import RTDB.System.Multi.RetirementA
 
 set_option autoImplicit false
+set_option maxRecDepth 8192
 
 namespace RTDB.System.Multi.Restart
 
@@ -38,21 +39,51 @@ def Valid (row : Nat → R) (decode : R → Option (Retained.Tx A)) : Prop :=
 def transactions (decode : R → Option (Retained.Tx A)) (xs : List R) :=
   (xs.filterMap decode).map Retained.Event.tx
 
-/-- The writer's projection before any interruption. Co-written material is
-    tagged with its original version. Ordering includes every control, while
-    the transaction predecessor changes only on a keyed decision. -/
+abbrev Tape (R : Type) := List (Frame × R)
+
+def recordAt (row : Nat → R) (fs : List Frame) : Tape R :=
+  fs.map fun f => (f, row f.lsn)
+
+def writes (xs : Tape R) := xs.filterMap fun (f, r) => match f.kind with
+  | .authorization | .terminal => some (f.version, r)
+  | _ => none
+
+def keyedFrames (xs : Tape R) := xs.filter fun x => match x.1.kind with
+  | .authorization | .terminal | .sibling => true
+  | _ => false
+
+def receipts (decode : R → Option (Retained.Tx A)) (xs : Tape R) :=
+  transactions decode ((keyedFrames xs).map Prod.snd)
+
+def order (start : Nat) (xs : Tape R) := xs.foldl (fun _ x => x.1.version) start
+
+def previous (start : Nat × Core.Time) (xs : Tape R) :=
+  (keyedFrames xs).foldl (fun _ x => (x.1.version, Int.ofNat x.1.time)) start
+
+/-- Historical comparison only. The reader never projects the old records. -/
+def image (offset : Nat) (decode : R → Option (Retained.Tx A)) (xs : Tape R)
+    (owed : List Closure) : View R A :=
+  ⟨writes xs, directory (Retained.project (receipts decode xs)),
+    order offset xs, previous (offset, 0) xs, owed⟩
+
+def extend (decode : R → Option (Retained.Tx A)) (v : View R A) (xs : Tape R) : View R A :=
+  ⟨v.material ++ writes xs, (receipts decode xs).foldl Directory.step v.rows,
+    order v.head xs, previous v.lastTx xs, v.owed⟩
+
+theorem extend_image (offset : Nat) (decode : R → Option (Retained.Tx A))
+    (past tail : Tape R) (owed : List Closure) :
+    extend decode (image offset decode past owed) tail = image offset decode (past ++ tail) owed := by
+  have events : receipts decode (past ++ tail) = receipts decode past ++ receipts decode tail := by
+    simp only [receipts, transactions, keyedFrames, List.filter_append, List.map_append, List.filterMap_append]
+  simp only [extend, image, events]
+  have resumed := directory_restart (receipts decode past) [] (receipts decode tail)
+  simp only [List.append_nil, List.foldl_nil] at resumed
+  rw [resumed]
+  simp only [writes, order, previous, keyedFrames, List.filterMap_append, List.filter_append,
+    List.foldl_append]
+
 def uninterrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) (n : Nat) : View R A :=
-  let fs := NativeHistory.frames.take n
-  let writes := fs.filterMap fun f => match f.kind with
-    | .authorization | .terminal => some (f.version, row f.lsn)
-    | _ => none
-  let keyed := fs.filter fun f => match f.kind with
-    | .authorization | .terminal | .sibling => true
-    | _ => false
-  let txs := transactions decode (keyed.map fun f => row f.lsn)
-  let head := fs.foldl (fun _ f => f.version) 40
-  let last := keyed.foldl (fun _ f => (f.version, Int.ofNat f.time)) (40, 0)
-  ⟨writes, directory (Retained.project txs), head, last, []⟩
+  image 40 decode (recordAt row (NativeHistory.frames.take n)) []
 
 def reached (row : Nat → R) (decode : R → Option (Retained.Tx A)) : View R A :=
   uninterrupted row decode 13
@@ -91,10 +122,17 @@ structure Lookup (R A : Type) where
   stored : RootWitness Nat (Token R A)
   loss : Option (List Nat)
 
+structure Cut where
+  sealed : Nat
+  successor : Nat
+  through : Nat
+  offset : Nat
+
 /-- Inputs left after the drop. The chain fields are commitments from the
     fenced predecessor and the surviving committed packet respectively.
-    There is no predecessor reader or point pack here. -/
+    The frames annotation may be empty on entry to read. -/
 structure Survives (R A : Type) where
+  cut : Cut
   boundary : NativeHistory.Digest R
   tip : NativeHistory.Digest R
   request : RootWitness Nat (Token R A)
@@ -106,17 +144,17 @@ structure Survives (R A : Type) where
   frames : List Frame
   records : List R
 
-def policy (boundary : NativeHistory.Digest R) : RootPolicy Nat (Token R A) :=
+def policy (cut : Cut) (boundary : NativeHistory.Digest R) : RootPolicy Nat (Token R A) :=
   ⟨fun db evidence through digest =>
-    db = 1 ∧ evidence = .sealed 1 ∧ through = 3 ∧ digest = .chain boundary, 3, 2⟩
+    db = 1 ∧ evidence = .sealed cut.sealed ∧ through = cut.through ∧ digest = .chain boundary, 3, 2⟩
 
-/-- This recording has no new loss on segment 1 or 2. A loss declaration
+/-- Neither stream has a new loss above the import. The declaration
     on the import was consumed at birth. A changed lookup needs a new check. -/
 def Checked (s : Survives R A) (l : Lookup R A) (top : Top R A) : Prop :=
-  RootWitness.Completed (policy s.boundary) hashObject .absent s.request l.stored l.loss l.fetched ∧
+  RootWitness.Completed (policy s.cut s.boundary) hashObject .absent s.request l.stored l.loss l.fetched ∧
   l.loss = none ∧ s.request.ref.lastMasking = 0 ∧
   l.fetched.bytes.through = l.fetched.through ∧
-  l.fetched.bytes.frontier = l.fetched.through + 40 ∧
+  l.fetched.bytes.frontier = l.fetched.through + s.cut.offset ∧
   top.frontier = l.fetched.bytes.frontier ∧ commit top = l.fetched.bytes.catalog ∧
   s.register.winner = some l.fetched.bytes.catalog
 
@@ -138,69 +176,98 @@ def reopen (s : Survives R A) : Option (View R A × List Table) := do
   let retry ← s.retry
   checkPages s l top data retry
 
-/-- Check the row predecessor independently of the ordering predecessor,
-    even for a control. The authenticated frame codec supplies the physical
-    coordinates alongside each owner body. -/
-def follows (head : Nat) (prior : Nat × Core.Time) (f : Frame) : Bool :=
-  f.segment == 2 && f.lsn + 40 == f.version && f.version == head + 1 &&
-    f.globalThrough == head && f.priorRow == prior.1 && Int.ofNat f.priorTime == prior.2
+/-- Packet authentication precedes this projection. A frame either starts a
+    fresh packet or continues the previous signed extent to the same end. -/
+def follows (cut : Cut) (head packet : Nat) (prior : Nat × Core.Time) (f : Frame) : Bool :=
+  f.segment == cut.successor && f.lsn + cut.offset == f.version && f.version == head + 1 &&
+    f.globalThrough == head && f.priorRow == prior.1 && Int.ofNat f.priorTime == prior.2 &&
+    _root_.decide (f.lsn ≤ f.packetEnd) && (packet + 1 == f.lsn || packet == f.packetEnd)
 
-/-- A boundary that froze rows is already reflected in the opened catalog.
-    Consume its actual file entries exactly once, in descriptor order. -/
-def controls (head : Nat) (prior : Nat × Core.Time) (files : List Table) :
-    List Frame → Option Nat
-  | [] => none
-  | f :: rest =>
-    if follows head prior f && Int.ofNat f.time == prior.2 then
-      match f.kind, files with
-      | .boundary endPos through, _ =>
-        if f.lsn == 4 && f.packetEnd == 4 && endPos + 1 == f.lsn && through == prior.1 then
-          controls f.version prior files rest
-        else none
-      | .publish name through, file :: more =>
-        if f.lsn > 4 ∧ f.packetEnd = 10 ∧ name = file ∧ through = prior.1 then
-          controls f.version prior more rest
-        else none
-      | .rootPublish through frontier, [] =>
-        if through == 3 && frontier == 43 && f.packetEnd == 11 && rest.isEmpty then some f.version else none
-      | _, _ => none
-    else none
+def decisionOK (decode : R → Option (Retained.Tx A)) (f : Frame) (r : R) : Bool :=
+  match decode r with
+  | none => false
+  | some t =>
+    t.pos == f.version && t.time == Int.ofNat f.time &&
+      match f.kind with
+      | .sibling => true
+      | .authorization | .terminal => match t.decision with
+        | .applied _ => true
+        | _ => false
+      | _ => false
 
-def applyTx (decode : R → Option (Retained.Tx A)) (v : View R A) (f : Frame) (r : R) :
-    Option (View R A) :=
-  (decode r).bind fun t =>
-  if follows v.head v.lastTx f && f.packetEnd == 13 && t.pos == f.version && t.time == Int.ofNat f.time then
-    let updated := { v with rows := v.rows.step (.tx t), head := f.version, lastTx := (t.pos, t.time) }
-    match f.kind, t.decision with
-    | .terminal, .applied _ => some { updated with material := v.material ++ [(t.pos, r)] }
-    | .sibling, _ => some updated
-    | _, _ => none
-  else none
+/-- The expected controls come from the opened file descriptors. Each
+    consumes order once, never installs its files or changes lastTx again.
+    Keyed decisions may interleave after the boundary. -/
+def ordered (cut : Cut) (decode : R → Option (Retained.Tx A)) (head packet : Nat)
+    (prior : Nat × Core.Time) (expected : List NativeHistory.Kind) : Tape R → Bool
+  | [] => expected.isEmpty && packet + cut.offset == head
+  | (f,r) :: rest =>
+    follows cut head packet prior f &&
+      match f.kind with
+      | .authorization | .terminal | .sibling =>
+        _root_.decide (cut.through + 1 < f.lsn) && decisionOK decode f r &&
+          ordered cut decode f.version f.packetEnd (f.version, Int.ofNat f.time) expected rest
+      | _ =>
+        match expected with
+        | [] => false
+        | k :: ks => f.kind == k && Int.ofNat f.time == prior.2 &&
+            ordered cut decode f.version f.packetEnd prior ks rest
+
+def controls (cut : Cut) (v : View R A) (tables : List Table) :=
+  [NativeHistory.Kind.boundary cut.through v.lastTx.1] ++
+    (tables.map fun t => NativeHistory.Kind.publish t v.lastTx.1) ++
+    [.rootPublish cut.through v.head]
+
+def admitted (cut : Cut) (decode : R → Option (Retained.Tx A)) (base : View R A × List Table)
+    (frames : List Frame) (records : List R) : Bool :=
+  frames.length == records.length &&
+    ordered cut decode base.1.head cut.through base.1.lastTx (controls cut base.1 base.2)
+      (frames.zip records)
 
 def settle (ledger : Ledger) (v : View R A) : View R A :=
-  { v with owed := outstanding 1 v.head ledger v.owed }
+  { v with owed := (maskedDebts 1 v.head ledger v.owed).2 }
 
-/-- Check every physical body against the committed tip, including bodies
-    with no receipt effect. Only the last packet projects keyed events. -/
-def replayTail (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
-    (base : View R A × List Table) (frames : List Frame) (records : List R) : Option (View R A) := do
-  let head ← controls base.1.head base.1.lastTx base.2 (frames.take 8)
-  match frames.drop 8, records.drop 8 with
-  | [f, g], [r, t] =>
-    match f.kind, g.kind with
-    | .terminal, .sibling =>
-      let first ← applyTx decode { base.1 with head } f r
-      let last ← applyTx decode first g t
-      return settle ledger last
-    | _, _ => none
-  | _, _ => none
+def replayTail (cut : Cut) (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (base : View R A × List Table) (frames : List Frame) (records : List R) : Option (View R A) :=
+  if admitted cut decode base frames records then
+    some (settle ledger (extend decode base.1 (frames.zip records)))
+  else none
 
 def resume (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
     (s : Survives R A) : Option (View R A) :=
   (reopen s).bind fun base =>
   if s.records.foldl NativeHistory.link s.boundary = s.tip then
-    replayTail decode ledger base s.frames s.records
+    replayTail s.cut decode ledger base s.frames s.records
   else none
+
+/-- Operational entry. Decode headers from the authenticated suffix.
+    s.frames is a history annotation and is replaced before any check. -/
+def read (header : R → Option Frame) (decode : R → Option (Retained.Tx A))
+    (ledger : Ledger) (s : Survives R A) : Option (View R A) := do
+  let frames ← s.records.mapM header
+  resume decode ledger { s with frames }
+
+theorem read_eq (header : R → Option Frame) (decode : R → Option (Retained.Tx A))
+    (ledger : Ledger) (s : Survives R A) (h : s.records.mapM header = some s.frames) :
+    read header decode ledger s = resume decode ledger s := by
+  unfold read
+  rw [h] <;> rfl
+
+/-- Neither the prefix nor its producer is an argument to resume.
+    The historical side establishes what was written and the live side
+    supplies only checked pages, decoded headers and readable records. -/
+theorem decompose (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (s : Survives R A) (past : Tape R) (owed : List Closure) (tables : List Table)
+    (opened : reopen s = some (image s.cut.offset decode past owed, tables))
+    (chain : s.records.foldl NativeHistory.link s.boundary = s.tip)
+    (ok : admitted s.cut decode (image s.cut.offset decode past owed, tables)
+      s.frames s.records = true) :
+    resume decode ledger s = some (settle ledger
+      (image s.cut.offset decode (past ++ s.frames.zip s.records) owed)) := by
+  unfold resume
+  rw [opened, Option.bind_some, if_pos chain]
+  unfold replayTail
+  rw [if_pos ok, extend_image]
 
 /-- Historical construction of the files frozen at 43. The six descriptors
     are the file emissions of the producer, before the RootPublish record. -/
@@ -210,20 +277,24 @@ def files := NativeHistory.files ((NativeHistory.frames.take 3).flatMap fun f =>
 def frozen (row : Nat → R) (decode : R → Option (Retained.Tx A)) : View R A :=
   uninterrupted row decode 3
 
-def topOf (v : View R A) : Top R A :=
-  ⟨files, commit v.material, commit v.rows, v.head, v.lastTx⟩
+def catalogOf (tables : List Table) (v : View R A) : Top R A :=
+  ⟨tables, commit v.material, commit v.rows, v.head, v.lastTx⟩
+
+def topOf (v : View R A) := catalogOf files v
 
 /-- The writer commits the frozen catalog before appending its publication. -/
 def catalogDigest (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
   commit (topOf (frozen row decode))
 
-def fetchedAt (row : Nat → R) (v : View R A)
+def fetched (segment : Nat) (chain : NativeHistory.Digest R) (v : View R A)
     (point : Nat × Commitment (Top R A)) : Lookup R A :=
-  let cp := NativeHistory.root row
   let body : Object R A := ⟨point.1, v.head, point.2, v.owed⟩
-  let key : RootRef Nat (Token R A) := ⟨1, point.1, .chain cp.chain, hashObject body, 0⟩
-  let witness : RootWitness Nat (Token R A) := ⟨key, .sealed 1, 0⟩
-  ⟨⟨1, point.1, .chain cp.chain, body, some key⟩, witness, none⟩
+  let key : RootRef Nat (Token R A) := ⟨1, point.1, .chain chain, hashObject body, 0⟩
+  let witness : RootWitness Nat (Token R A) := ⟨key, .sealed segment, 0⟩
+  ⟨⟨1, point.1, .chain chain, body, some key⟩, witness, none⟩
+
+def fetchedAt (row : Nat → R) (v : View R A) :=
+  fetched 1 (NativeHistory.root row).chain v
 
 def objectAt (row : Nat → R) (v : View R A) : Lookup R A :=
   fetchedAt row v (NativePublication.prepare row (commit (topOf v))).point
@@ -237,7 +308,7 @@ def issue (row : Nat → R) (v : View R A) : Survives R A :=
   let cp := NativeHistory.root row
   let request : RootWitness Nat (Token R A) :=
     ⟨⟨1, cp.through, .chain cp.chain, hashObject ⟨cp.through, v.head, commit (topOf v), v.owed⟩, 0⟩, .sealed 1, 0⟩
-  ⟨cp.chain, (NativeHistory.batch13 row).chain, request, lookupAt row v (.afterSwap [.current]),
+  ⟨⟨1,2,3,40⟩, cp.chain, (NativeHistory.batch13 row).chain, request, lookupAt row v (.afterSwap [.current]),
    NativePublication.register row (commit (topOf v)), some (topOf v), some v.material, some v.rows,
    (NativeHistory.frames.drop 3).take 10, RetirementA.suffix row⟩
 
@@ -264,7 +335,7 @@ theorem interrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     identify the writer image. The served history uses only frozen. -/
 theorem promoted (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
     Checked (issue row v) (objectAt row v) (topOf v) := by
-  have check : (objectAt row v).stored.Checked (policy (NativeHistory.root row).chain) :=
+  have check : (objectAt row v).stored.Checked (policy ⟨1,2,3,40⟩ (NativeHistory.root row).chain) :=
     ⟨Nat.le_refl _, Nat.zero_le _, rfl, rfl, rfl, rfl⟩
   refine ⟨⟨check, ?_, rfl, check, True.intro, rfl, rfl, rfl, rfl, rfl⟩,
     rfl, rfl, rfl, frontier, rfl, rfl, NativePublication.won row (commit (topOf v))⟩
@@ -280,9 +351,15 @@ theorem reopened (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
     ⟨promoted row v frontier, rfl, rfl⟩
   rw [if_pos ok]
 
-theorem maintenance :
-    controls 43 (43, 120) files ((NativeHistory.frames.drop 3).take 8) = some 51 := by
-  rfl
+theorem maintenance (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
+    let v := frozen row decode
+    let history := recordAt row ((NativeHistory.frames.drop 3).take 8)
+    admitted ⟨1,2,3,40⟩ decode (v, files) history.unzip.1 history.unzip.2 = true ∧
+    extend decode v history = { v with head := 51 } := by
+  let v := frozen row decode
+  refine ⟨rfl, ?_⟩
+  change View.mk (v.material ++ []) v.rows 51 v.lastTx v.owed = _
+  rw [List.append_nil]
 
 private theorem suffix_bound (row : Nat → R) :
     (RetirementA.suffix row).foldl NativeHistory.link (NativeHistory.root row).chain =
@@ -290,53 +367,25 @@ private theorem suffix_bound (row : Nat → R) :
   rw [RetirementA.suffix_eq]
   exact NativeHistory.suffix_chain row
 
-/-- This extra parameter exercises the general member-local rule. The served
-    writer cut below has no debt. A writerless projection can carry debt. -/
-theorem resumed (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode)
-    (ledger : Ledger) (owed : List Closure) :
-    resume decode ledger (issue row { frozen row decode with owed }) =
-      some { reached row decode with owed := outstanding 1 53 ledger owed } := by
-  let v := { frozen row decode with owed }
-  have bound : (issue row v).records.foldl NativeHistory.link (issue row v).boundary =
-      (issue row v).tip := suffix_bound row
-  change resume decode ledger (issue row v) = _
-  unfold resume
-  rw [reopened row v rfl, Option.bind_some, if_pos bound]
-  change replayTail decode ledger (v, files) ((NativeHistory.frames.drop 3).take 10)
-      (RetirementA.suffix row) = _
-  rw [RetirementA.suffix_eq]
-  obtain ⟨a,b,c,d,ha,hb,hc,hd,_,_,_,_,pc,tc,pd,td,_,x,hx⟩ := h
-  let before := transactions decode [row 2, row 3]
-  let after := [Retained.Event.tx c, Retained.Event.tx d]
-  have directoryEq : ((directory (Retained.project before)).step (.tx c)).step (.tx d) =
-      (reached row decode).rows := by
-    have split : transactions decode [row 2, row 3, row 12, row 13] = before ++ after := by
-      simp [transactions, before, after, ha, hb, hc, hd]
-    change after.foldl Directory.step (directory (Retained.project before)) =
-      directory (Retained.project (transactions decode [row 2, row 3, row 12, row 13]))
-    rw [split, Retained.checkpoint, directory_suffix _ (coherent before)]
-  let f : Frame := ⟨2,12,52,.terminal,43,120,51,200,13⟩
-  let g : Frame := ⟨2,13,53,.sibling,52,200,52,220,13⟩
-  let first : View R A := ⟨[(42,row 2),(52,row 12)],
-    (directory (Retained.project before)).step (.tx c), 52, (52,200), owed⟩
-  have terminal : applyTx decode { v with head := 51 } f (row 12) = some first := by
-    unfold applyTx
-    rw [hc, Option.bind_some]
-    simp only [pc, tc, hx] <;> rfl
-  have sibling : applyTx decode first g (row 13) =
-      some { reached row decode with owed } := by
-    unfold applyTx
-    rw [hd, Option.bind_some]
-    simp only [pd, td]
-    change some (View.mk [(42,row 2),(52,row 12)] (first.rows.step (.tx d)) 53 (53,220) owed) = _
-    rw [show first.rows.step (.tx d) = (reached row decode).rows from directoryEq] <;> rfl
-  change (applyTx decode { v with head := 51 } f (row 12)).bind
-    (fun first => (applyTx decode first g (row 13)).bind fun last => some (settle ledger last)) = _
-  rw [terminal, Option.bind_some, sibling] <;> rfl
-
 theorem recovered (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode) :
-    recover row decode = some (reached row decode) :=
-  resumed row decode h emptyLedger []
+    recover row decode = some (reached row decode) := by
+  let past := recordAt row (NativeHistory.frames.take 3)
+  let v := image 40 decode past []
+  let s := issue row v
+  have ok : admitted s.cut decode (v, files) s.frames s.records = true := by
+    change admitted s.cut decode (v, files) s.frames (RetirementA.suffix row) = true
+    rw [RetirementA.suffix_eq]
+    obtain ⟨_,_,c,d,_,_,hc,hd,_,_,_,_,pc,tc,pd,td,_,x,hx⟩ := h
+    let f : Frame := ⟨2,12,52,.terminal,43,120,51,200,13⟩
+    let g : Frame := ⟨2,13,53,.sibling,52,200,52,220,13⟩
+    change (decisionOK decode f (row 12) && (decisionOK decode g (row 13) && true)) = true
+    simp only [decisionOK, hc, hd, pc, tc, pd, td, hx, f, g] <;> rfl
+  have split : past ++ s.frames.zip s.records = recordAt row (NativeHistory.frames.take 13) := by
+    change past ++ s.frames.zip (RetirementA.suffix row) = _
+    rw [RetirementA.suffix_eq] <;> rfl
+  have eq := decompose decode emptyLedger s past [] files (reopened row v rfl) (suffix_bound row) ok
+  rw [split] at eq
+  exact eq
 
 /-- X-1 fixes the owner decoder before considering any substitute image.
     The historical derivation reads the applied control. Only the resulting
@@ -361,14 +410,141 @@ theorem observations (row : Nat → R) (decode : R → Option (Retained.Tx A)) (
   rw [recovered row decode h, ← observe_directory _ (coherent
     (transactions decode [row 2,row 3,row 12,row 13])) q duration available caughtUp] <;> rfl
 
-theorem points (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode) :
-    recover row decode = some (reached row decode) ∧
-    RetirementA.archived row = some (row 2) ∧ RetirementA.live row = some (row 12) :=
-  ⟨recovered row decode h, (RetirementA.archived_position row).1, (RetirementA.live_position row).1⟩
+/-! The second takeover leaves just the sibling's batch and receipt dirty.
+    Earlier file work belongs to the protected image, not the new cut. -/
 
-theorem missing_point (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode) :
-    recover row decode = some (reached row decode) ∧ RetirementA.archiveRead row none = none :=
-  ⟨recovered row decode h, RetirementA.missing row⟩
+def AlternateValid (row : Nat → R) (decode : R → Option (Retained.Tx A)) : Prop :=
+  ∃ a b c d, decode (row 2) = some a ∧ decode (row 4) = some b ∧
+    decode (row 16) = some c ∧ decode (row 17) = some d ∧
+    a.pos = 42 ∧ a.time = 100 ∧ b.pos = 44 ∧ b.time = 120 ∧
+    c.pos = 56 ∧ c.time = 200 ∧ d.pos = 57 ∧ d.time = 220 ∧
+    (∃ x, a.decision = .applied x) ∧ (∃ y, c.decision = .applied y)
+
+def alternateImage (row : Nat → R) (decode : R → Option (Retained.Tx A)) (n : Nat) :=
+  image 40 decode (recordAt row (NativeHistory.alternate.take n)) []
+
+def alternateReached (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
+  alternateImage row decode 17
+
+def priorDigest (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
+  let tables := NativeHistory.files ((NativeHistory.alternate.take 2).flatMap fun f =>
+    NativeHistory.predecessorChanges f.kind)
+  commit (catalogOf tables (alternateImage row decode 2))
+
+def alternateFiles :=
+  NativeHistory.files (((NativeHistory.alternate.take 11).drop 2).flatMap fun f =>
+    NativeHistory.predecessorChanges f.kind)
+
+def alternateTop (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
+  catalogOf alternateFiles (alternateImage row decode 11)
+
+def alternateDigest (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
+  commit (alternateTop row decode)
+
+def alternateIssue (row : Nat → R) (decode : R → Option (Retained.Tx A)) : Survives R A :=
+  let v := alternateImage row decode 11
+  let cp := NativeHistory.Alt.root row
+  let prior := priorDigest row decode
+  let digest := alternateDigest row decode
+  let request : RootWitness Nat (Token R A) :=
+    ⟨⟨1, cp.through, .chain cp.chain, hashObject ⟨cp.through, v.head, digest, v.owed⟩, 0⟩, .sealed 2, 0⟩
+  ⟨⟨2,3,11,40⟩, cp.chain, (NativeHistory.Alt.batch17 row).chain, request,
+    (NativePublication.alternateReplay row prior digest).map (fetched 2 cp.chain v),
+    NativePublication.alternateRegister row prior digest, some (alternateTop row decode),
+    some v.material, some v.rows, (NativeHistory.alternate.drop 11).take 6,
+    RetirementA.alternateSuffix row⟩
+
+def alternate (row : Nat → R) (decode : R → Option (Retained.Tx A)) (ledger : Ledger) :=
+  resume decode ledger (alternateIssue row decode)
+
+theorem alternate_reopened (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
+    reopen (alternateIssue row decode) = some (alternateImage row decode 11, alternateFiles) := by
+  let s := alternateIssue row decode
+  let v := alternateImage row decode 11
+  let top := alternateTop row decode
+  let l := fetched 2 s.boundary v (11, commit top)
+  have check : l.stored.Checked (policy s.cut s.boundary) :=
+    ⟨Nat.le_refl _, Nat.zero_le _, rfl, rfl, rfl, rfl⟩
+  have ok : Checked s l top ∧ commit v.material = top.data ∧ commit v.rows = top.retry := by
+    refine ⟨⟨⟨check, ?_, rfl, check, True.intro, rfl, rfl, rfl, rfl, rfl⟩,
+      rfl, rfl, rfl, rfl, rfl, rfl, NativePublication.alternateWon row (priorDigest row decode)
+        (commit top)⟩, rfl, rfl⟩
+    intro h
+    cases h
+  change checkPages s l top v.material v.rows = _
+  unfold checkPages
+  rw [if_pos ok]
+
+theorem alternate_recovered (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (h : AlternateValid row decode) (ledger : Ledger) :
+    alternate row decode ledger = some (alternateReached row decode) := by
+  let s := alternateIssue row decode
+  let past := recordAt row (NativeHistory.alternate.take 11)
+  let v := alternateImage row decode 11
+  have chain : s.records.foldl NativeHistory.link s.boundary = s.tip := by
+    change (RetirementA.alternateSuffix row).foldl NativeHistory.link s.boundary = s.tip
+    rw [RetirementA.alternateSuffix_eq]
+    exact NativeHistory.Alt.suffix_chain row
+  have ok : admitted s.cut decode (v, alternateFiles) s.frames s.records = true := by
+    change admitted s.cut decode (v, alternateFiles) s.frames (RetirementA.alternateSuffix row) = true
+    rw [RetirementA.alternateSuffix_eq]
+    obtain ⟨_,_,c,d,_,_,hc,hd,_,_,_,_,pc,tc,pd,td,_,x,hx⟩ := h
+    let f : Frame := ⟨3,16,56,.terminal,44,120,55,200,16⟩
+    let g : Frame := ⟨3,17,57,.sibling,56,200,56,220,17⟩
+    change (decisionOK decode f (row 16) && (decisionOK decode g (row 17) && true)) = true
+    simp only [decisionOK, hc, hd, pc, tc, pd, td, hx, f, g] <;> rfl
+  have split : past ++ s.frames.zip s.records = recordAt row (NativeHistory.alternate.take 17) := by
+    change past ++ s.frames.zip (RetirementA.alternateSuffix row) = _
+    rw [RetirementA.alternateSuffix_eq] <;> rfl
+  have eq := decompose decode ledger s past [] alternateFiles (alternate_reopened row decode) chain ok
+  rw [split] at eq
+  exact eq
+
+theorem alternate_bound_restart (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (h : AlternateValid row decode) (ledger : Ledger)
+    (decodeRoot : R → Option (Nat × Nat × Commitment (Top R A)))
+    (names : NativePublication.AlternateNames row (priorDigest row decode)
+      (alternateDigest row decode) decodeRoot) :
+    NativePublication.alternateFromRecord row decodeRoot = some (alternateIssue row decode).register ∧
+    (NativePublication.alternateFromRecord row decodeRoot).bind Register.winner =
+      some (alternateDigest row decode) ∧
+    alternate row decode ledger = some (alternateReached row decode) := by
+  obtain ⟨source, winner⟩ := NativePublication.alternateBound row (priorDigest row decode)
+    (alternateDigest row decode) decodeRoot names
+  refine ⟨source, ?_, alternate_recovered row decode h ledger⟩
+  rw [source, Option.bind_some] <;> exact winner
+
+theorem alternate_joint (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (h : AlternateValid row decode) (ledger : Ledger)
+    (header : R → Option Frame)
+    (faithful : (RetirementA.alternateSuffix row).mapM header =
+      some ((NativeHistory.alternate.drop 11).take 6)) :
+    let s := alternateIssue row decode
+    (NativeHistory.Alt.root row).Verified NativeHistory.link NativeHistory.seed
+      (NativeHistory.Alt.applied row) ∧
+    (NativeHistory.Alt.restart row).keys 1 = .deleted ∧
+    (NativeHistory.Alt.restart row).keys 2 = .deleted ∧
+    (NativeHistory.Alt.restart row).dropped 1 = true ∧
+    (NativeHistory.Alt.restart row).dropped 2 = true ∧
+    s.frames.map (fun f => (NativeHistory.Alt.restart row).log f.segment f.lsn) = s.records ∧
+    read header decode ledger { s with frames := [] } = some (alternateReached row decode) := by
+  let s := alternateIssue row decode
+  refine ⟨NativeHistory.Alt.verified_applied row, rfl, rfl, rfl, rfl, ?_, ?_⟩
+  · exact (RetirementA.alternateSuffix_eq row).symm
+  · change read header decode ledger s = _
+    rw [read_eq header decode ledger s faithful]
+    exact alternate_recovered row decode h ledger
+
+theorem alternate_observations (row : Nat → R) (decode : R → Option (Retained.Tx A))
+    (h : AlternateValid row decode) (ledger : Ledger)
+    (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :
+    (alternate row decode ledger).map (fun v =>
+      (v.material, v.head, v.lastTx, v.owed, v.rows.observe q duration available caughtUp)) =
+    some ([(42, row 2), (56, row 16)], 57, (57, 220), [],
+      Retained.observe (Retained.project (transactions decode [row 2,row 4,row 16,row 17]))
+        q duration available caughtUp) := by
+  rw [alternate_recovered row decode h ledger, ← observe_directory _ (coherent
+    (transactions decode [row 2,row 4,row 16,row 17])) q duration available caughtUp] <;> rfl
 
 /-- Every body has one physical opening at its own position. X-1 is the
     correspondence between the owner's encoding and these frame fields. -/
@@ -394,14 +570,11 @@ theorem joint (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Val
     s.frames.map (fun f => (NativeHistory.restart row).log f.segment f.lsn) = s.records ∧
     s.records.foldl NativeHistory.link s.boundary = s.tip ∧
     resume decode emptyLedger s = some (uninterrupted row decode 13) ∧
-    (recover row decode).map View.material =
-      some [(42,row 2),(52,row 12)] ∧
-    RetirementA.archived row = some (row 2) ∧ RetirementA.live row = some (row 12) := by
-  obtain ⟨ok, old, live⟩ := points row decode h
+    (recover row decode).map View.material = some [(42,row 2),(52,row 12)] := by
   refine ⟨NativeHistory.verified row, rfl, rfl, promoted row (frozen row decode) rfl, rfl, rfl, ?_,
-    suffix_bound row, ok, ?_, old, live⟩
+    suffix_bound row, recovered row decode h, ?_⟩
   · exact (NativeHistory.scheduled row).2.2.2.2.trans (RetirementA.suffix_eq row).symm
-  · rw [ok] <;> rfl
+  · rw [recovered row decode h] <;> rfl
 
 /-- Projection of the two funded writes only. A permitted historical read
     also needs a retained lower bound and a cut reached by this reader. -/
@@ -529,7 +702,17 @@ theorem broken_predecessor (row : Nat → R) (decode : R → Option (Retained.Tx
     suffix_bound row
   change resume decode emptyLedger changed = none
   unfold resume
-  rw [opened, Option.bind_some, if_pos bound] <;> rfl
+  rw [opened, Option.bind_some, if_pos bound]
+  change replayTail s.cut decode emptyLedger (v, files) changed.frames (RetirementA.suffix row) = none
+  rw [RetirementA.suffix_eq] <;> rfl
+
+theorem wrong_chain (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (s : Survives R A) (wrong : s.records.foldl NativeHistory.link s.boundary ≠ s.tip) :
+    resume decode ledger s = none := by
+  unfold resume
+  cases reopen s with
+  | none => rfl
+  | some base => rw [Option.bind_some, if_neg wrong]
 
 theorem omitted_control (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     let s := issue row (frozen row decode)
@@ -542,7 +725,7 @@ theorem omitted_control (row : Nat → R) (decode : R → Option (Retained.Tx A)
   unfold resume
   rw [opened, Option.bind_some]
   split
-  · change replayTail decode emptyLedger (v, files) s.frames ((RetirementA.suffix row).drop 1) = none
+  · change replayTail s.cut decode emptyLedger (v, files) s.frames ((RetirementA.suffix row).drop 1) = none
     rw [RetirementA.suffix_eq] <;> rfl
   · rfl
 
@@ -569,21 +752,108 @@ theorem changed_obligations (row : Nat → R) (decode : R → Option (Retained.T
   exact different (checked_obligations (issue row v) (objectAt row alt) (topOf v) ok.1
     ⟨3, v.head, commit (topOf v), v.owed⟩ rfl)
 
-theorem local_resolution (row : Nat → R) (decode : R → Option (Retained.Tx A)) (h : Valid row decode)
-    (ledger : Ledger) (owed : List Closure) (debt : Closure) (held : debt ∈ owed) :
-    let s := issue row { frozen row decode with owed }
-    (resume decode ledger s).map View.owed = some (outstanding 1 53 ledger owed) ∧
-    (debt ∉ outstanding 1 53 ledger owed ↔
-      ∃ e ∈ ledger.entries, e.member = 1 ∧ e.version ≤ 53 ∧
-        (∃ mark, ledger.marked 1 = some mark ∧ e.version ≤ mark) ∧
-        (debt.issuer, debt.position) ∈ e.resolves) := by
-  refine ⟨?_, discharge held⟩
-  rw [resumed row decode h ledger owed] <;> rfl
+/-! The cache is a prior reader result. The promotion evidence below is
+    compared before using that result. D denotes binding identities for
+    root objects, full journal publications and authenticated prefix tips. -/
+structure Opening (D : Type) where
+  object : D
+  publication : D
+  through : Nat
+  depth : Nat
+  mask : Nat
+  owed : List Closure
+
+structure Prefix (D : Type) where
+  opening : Opening D
+  head : Nat
+  epoch : Nat
+  tip : D
+  applied : List (Nat × D)
+
+/-- At the opening itself only exact root reuse is possible. Cross-root
+    reuse needs an actual journal record strictly beyond the cut. -/
+def Reusable {D : Type} (cached : Prefix D) (won : Opening D)
+    (through epoch : Nat) (tip : D) : Prop :=
+  won.through ≤ cached.head ∧ cached.head ≤ through ∧ cached.epoch ≤ epoch ∧
+  cached.opening.mask = won.mask ∧ cached.opening.depth = won.depth ∧
+  (cached.head = won.through ∨ cached.tip = tip) ∧
+  (cached.opening = won ∨
+    (cached.opening.owed = [] ∧ won.owed = [] ∧
+      ∃ atPos, (atPos, won.publication) ∈ cached.applied ∧ won.through < atPos ∧ atPos ≤ cached.head))
+
+def promote {D : Type} (cached : Prefix D) (won : Opening D) (through epoch : Nat) (tip : D)
+    (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (prefixView : View R A) (delta : Tape R) : Option (View R A) :=
+  if Reusable cached won through epoch tip then some (settle ledger (extend decode prefixView delta))
+  else none
+
+/-- X-1 and the won branch identify the already validated common prefix.
+    This theorem consumes a cache built by replay up to that prefix. No
+    replay of the cached portion occurs in promote. -/
+theorem warm_eq_cold {D : Type} (cached : Prefix D) (won : Opening D)
+    (through epoch : Nat) (tip : D) (allowed : Reusable cached won through epoch tip)
+    (decode : R → Option (Retained.Tx A)) (ledger : Ledger) (s : Survives R A)
+    (past warm delta : Tape R) (owed : List Closure) (tables : List Table)
+    (opened : reopen s = some (image s.cut.offset decode past owed, tables))
+    (chain : s.records.foldl NativeHistory.link s.boundary = s.tip)
+    (ok : admitted s.cut decode (image s.cut.offset decode past owed, tables) s.frames s.records = true)
+    (split : s.frames.zip s.records = warm ++ delta)
+    (sameCut : order s.cut.offset (past ++ warm) = cached.head + s.cut.offset)
+    (selected : won.through = s.cut.through)
+    (carried : won.owed = owed)
+    (endCut : order s.cut.offset (past ++ warm ++ delta) = through + s.cut.offset) :
+    promote cached won through epoch tip decode ledger
+      (extend decode (image s.cut.offset decode past owed) warm) delta = resume decode ledger s ∧
+    won.through ≤ cached.head ∧
+    s.cut.through + s.cut.offset ≤ order s.cut.offset (past ++ warm) ∧
+    order s.cut.offset (past ++ warm ++ delta) = through + s.cut.offset ∧
+    cached.opening.owed = owed := by
+  refine ⟨?_, allowed.1, ?_, endCut, ?_⟩
+  · unfold promote
+    rw [if_pos allowed, decompose decode ledger s past owed tables opened chain ok,
+      split, extend_image, extend_image, List.append_assoc]
+  · rw [sameCut, ← selected]
+    exact Nat.add_le_add_right allowed.1 _
+  · rw [← carried]
+    rcases allowed.2.2.2.2.2.2 with same | changed
+    · rw [same]
+    · exact changed.1.trans changed.2.1.symm
+
+/-- A permitted reuse carries the selected root's original obligations.
+    Read the current member ledger at the reached cut in either case. -/
+theorem warm_debt {D : Type} {cached : Prefix D} {won : Opening D}
+    {through epoch : Nat} {tip : D} (allowed : Reusable cached won through epoch tip)
+    (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (v : View R A) (delta : Tape R) (held : v.owed = cached.opening.owed) :
+    (promote cached won through epoch tip decode ledger v delta).map View.owed =
+      some (outstanding 1 (order v.head delta) ledger won.owed) := by
+  have same : cached.opening.owed = won.owed := by
+    rcases allowed.2.2.2.2.2.2 with exactRoot | changed
+    · rw [exactRoot]
+    · exact changed.1.trans changed.2.1.symm
+  unfold promote
+  rw [if_pos allowed, ← same, ← held] <;> rfl
+
+theorem reuse_limits (debt : Closure) :
+    let opening : Opening Nat := ⟨1,2,2,0,0,[]⟩
+    let won : Opening Nat := ⟨3,4,11,0,0,[]⟩
+    let cached : Prefix Nat := ⟨opening,15,3,7,[(15,4)]⟩
+    Reusable cached won 17 4 7 ∧
+    Reusable { cached with opening := { opening with owed := [debt] } }
+      { opening with owed := [debt] } 17 4 7 ∧
+    ¬ Reusable cached { won with mask := 1 } 17 4 7 ∧
+    ¬ Reusable cached { won with depth := 1 } 17 4 7 ∧
+    ¬ Reusable cached { won with owed := [debt] } 17 4 7 ∧
+    ¬ Reusable { cached with opening := { opening with owed := [debt] } } won 17 4 7 ∧
+    ¬ Reusable cached won 17 4 8 ∧
+    ¬ Reusable { cached with applied := [(11,4)] } won 17 4 7 ∧
+    ¬ Reusable { cached with applied := [(15,5)] } won 17 4 7 := by
+  simp [Reusable, Opening.mk.injEq, Prod.mk.injEq]
 
 section Example
 
 open Multi.Record.ExampleA (req issued effect)
-open NativeHistory (atLsn)
+open NativeHistory (atLsn alternateAt)
 
 def keyed (r : Option Frame) : Option (Retained.Tx Nat) := do
   let f ← r
@@ -631,17 +901,202 @@ theorem retries :
   rw [recovered atLsn keyed valid_example]
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-theorem debt_controls :
-    let debt : Closure := ⟨2,17,100,150,5,[Vector.replicate 32 7]⟩
-    let s := issue atLsn { frozen atLsn keyed with owed := [debt] }
-    let read := fun (mark : Option Nat) (member version : Nat) =>
-      (resume keyed ⟨fun _ => mark, [⟨member,version,[(2,17)]⟩]⟩ s).map View.owed
-    read none 1 52 = some [debt] ∧ read (some 51) 1 52 = some [debt] ∧
-    read (some 53) 2 52 = some [debt] ∧ read (some 54) 1 54 = some [debt] ∧
-    read (some 53) 1 53 = some [] := by
+private theorem alternate_example : AlternateValid alternateAt keyed :=
+  ⟨issued 2 42 100 90, issued 3 44 120 90, issued 12 56 200 190, issued 13 57 220 190,
+    rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨42,rfl⟩,⟨56,rfl⟩⟩
+
+def firstRead := read id keyed emptyLedger { issue atLsn (frozen atLsn keyed) with frames := [] }
+def secondRead := read id keyed emptyLedger { alternateIssue alternateAt keyed with frames := [] }
+
+theorem both_readers :
+    firstRead = some (reached atLsn keyed) ∧
+    secondRead = some (alternateReached alternateAt keyed) := by
+  constructor
+  · change read id keyed emptyLedger (issue atLsn (frozen atLsn keyed)) = _
+    refine (read_eq _ _ _ _ ?_).trans (recovered atLsn keyed valid_example)
+    change (RetirementA.suffix atLsn).mapM id = _
+    rw [RetirementA.suffix_eq] <;> rfl
+  · change read id keyed emptyLedger (alternateIssue alternateAt keyed) = _
+    refine (read_eq _ _ _ _ ?_).trans (alternate_recovered alternateAt keyed alternate_example emptyLedger)
+    change (RetirementA.alternateSuffix alternateAt).mapM id = _
+    rw [RetirementA.alternateSuffix_eq] <;> rfl
+
+/-- At the first interruption the new writer can read the stored image
+    while the old segment is still available. The sibling landed during
+    upload. Skipping the already installed files must not skip its receipt. -/
+def interruptedBase (through : Nat) (lookup : Option (Nat × Commitment (Top R A)))
+    (top : Top R A) (data : List (Nat × R)) (rows : Directory A) : Option (View R A × List Table) :=
+  if lookup = some (through, commit top) ∧ top.data = commit data ∧ top.retry = commit rows then
+    some (⟨data, rows, top.frontier, top.lastTx, []⟩, top.files)
+  else none
+
+theorem interleaved :
+    let prior := priorDigest alternateAt keyed
+    let tail := (NativeHistory.alternate.drop 2).take 9
+    let records := tail.map fun f => (NativeHistory.Alt.published alternateAt).log 2 f.lsn
+    let base := (alternateImage alternateAt keyed 2, files)
+    interruptedBase 2 (NativePublication.interruptedReplay alternateAt prior)
+      (catalogOf files base.1) base.1.material base.1.rows = some base ∧
+    records.foldl NativeHistory.link (NativeHistory.Alt.firstRoot alternateAt).chain =
+      (NativeHistory.Alt.batch11 alternateAt).chain ∧
+    replayTail ⟨1,2,2,40⟩ keyed emptyLedger base tail records =
+      some (alternateImage alternateAt keyed 11) ∧
+    (alternateImage alternateAt keyed 11).lastTx = (44,120) ∧
+    alternateFiles = [.batches, .receipts] ∧
+    replayTail ⟨1,2,2,40⟩ keyed emptyLedger base (tail.take 8) (records.take 8) = none := by
+  refine ⟨?_,rfl,?_,rfl,rfl,rfl⟩
+  · unfold interruptedBase
+    split
+    · rfl
+    · rename_i missing
+      exact (missing ⟨rfl,rfl,rfl⟩).elim
+  let past := recordAt alternateAt (NativeHistory.alternate.take 2)
+  let tail := recordAt alternateAt ((NativeHistory.alternate.drop 2).take 9)
+  change some (settle emptyLedger (extend keyed (image 40 keyed past []) tail)) = _
+  rw [extend_image] <;> rfl
+
+/-- On the second branch a follower stops at the applied publication
+    before either split packet. It needs only 16 and 17 on resumption. -/
+theorem alternate_warm :
+    let s := alternateIssue alternateAt keyed
+    let root : Opening (Token (Option Frame) Nat) :=
+      ⟨s.request.ref.root, .chain s.boundary, s.cut.through, 0, s.request.ref.lastMasking, []⟩
+    let tip := Token.chain (A := Nat) (NativeHistory.Alt.batch15 alternateAt).chain
+    let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,tip,[]⟩
+    let warm := recordAt alternateAt ((NativeHistory.alternate.drop 11).take 4)
+    let delta := recordAt alternateAt ((NativeHistory.alternate.drop 15).take 2)
+    promote cache root 17 4 tip keyed emptyLedger
+      (extend keyed (alternateImage alternateAt keyed 11) warm) delta = secondRead := by
+  let s := alternateIssue alternateAt keyed
+  let root : Opening (Token (Option Frame) Nat) :=
+    ⟨s.request.ref.root, .chain s.boundary, s.cut.through, 0, s.request.ref.lastMasking, []⟩
+  let tip := Token.chain (A := Nat) (NativeHistory.Alt.batch15 alternateAt).chain
+  let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,tip,[]⟩
+  let past := recordAt alternateAt (NativeHistory.alternate.take 11)
+  let warm := recordAt alternateAt ((NativeHistory.alternate.drop 11).take 4)
+  let delta := recordAt alternateAt ((NativeHistory.alternate.drop 15).take 2)
+  have allowed : Reusable cache root 17 4 tip :=
+    ⟨(by decide : 11 ≤ 15), (by decide : 15 ≤ 17), (by decide : 3 ≤ 4), rfl, rfl, .inr rfl, .inl rfl⟩
+  have records : s.records = NativeHistory.Alt.suffix alternateAt :=
+    RetirementA.alternateSuffix_eq alternateAt
+  have chain : s.records.foldl NativeHistory.link s.boundary = s.tip := by
+    rw [records]
+    exact NativeHistory.Alt.suffix_chain alternateAt
+  have ok : admitted s.cut keyed (image s.cut.offset keyed past [], alternateFiles)
+      s.frames s.records = true := by rw [records] <;> rfl
+  have split : s.frames.zip s.records = warm ++ delta := by rw [records] <;> rfl
+  have result := (warm_eq_cold cache root 17 4 tip allowed keyed emptyLedger s past warm delta []
+    alternateFiles (alternate_reopened alternateAt keyed) chain ok split rfl rfl rfl rfl).1
+  exact result.trans ((alternate_recovered alternateAt keyed alternate_example emptyLedger).trans
+    both_readers.2.symm)
+
+def business (v : View (Option Frame) Nat) :=
+  let items := v.material.filterMap fun x => x.2.map NativeHistory.Interpretation.item
+  (Record.writesAt (req 2).slot items, Record.writesAt (req 12).slot items,
+    [2,3,12,13].map fun k =>
+      (v.rows.lookup (req k).slot).map fun e => (e.time, e.body.map Kept.fingerprint))
+
+def response (v : View (Option Frame) Nat) :=
+  (v.head, v.lastTx, v.material.map Prod.fst,
+    [2,3,12,13].map fun k => v.rows.observe (.retry (req k)) 3600 true true)
+
+/-- Compare the operation and scoped request projections. The local
+    transaction positions and original answers deliberately remain visible. -/
+theorem corresponding :
+    Record.Valid NativeHistory.Interpretation.alternateProducer (Retained.project [])
+      NativeHistory.Interpretation.alternateItems ∧
+    firstRead.map business = secondRead.map business ∧
+    secondRead.map business = some ([effect 10,effect 20], [effect 11],
+      [some (100,some (req 2)), some (120,some (req 3)),
+       some (200,some (req 12)), some (220,some (req 13))]) ∧
+    firstRead.map response = some (53, (53,220), [42,52],
+      [.original 42 (.applied 42), .original 43 (.applied 43),
+       .original 52 (.applied 52), .original 53 (.applied 53)]) ∧
+    secondRead.map response = some (57, (57,220), [42,56],
+      [.original 42 (.applied 42), .original 44 (.applied 44),
+       .original 56 (.applied 56), .original 57 (.applied 57)]) := by
+  rw [both_readers.1, both_readers.2]
+  exact ⟨NativeHistory.Interpretation.alternateValid, rfl, rfl, rfl, rfl⟩
+
+def later (v : View (Option Frame) Nat) (floor : Core.Time) (q : Retained.Query) :=
+  (v.rows.step (.floor floor)).observe q 100 true true
+
+theorem timed :
+    firstRead.map (fun v => later v 299 (.retry (req 12))) = some (.original 52 (.applied 52)) ∧
+    secondRead.map (fun v => later v 299 (.retry (req 12))) = some (.original 56 (.applied 56)) ∧
+    firstRead.map (fun v => later v 300 (.retry (req 12))) = some .expired ∧
+    secondRead.map (fun v => later v 300 (.retry (req 12))) = some .expired ∧
+    secondRead.map (fun v => later v 300 (.status (req 12).slot)) = some (.original 56 (.applied 56)) ∧
+    secondRead.map (fun v => later v 299 (.retry { req 12 with canonical := [9] })) = some .conflict ∧
+    secondRead.bind (fun v => changesThrough v 40 52 true) = some [(42, alternateAt 2)] ∧
+    secondRead.bind (fun v => changesThrough v 40 56 true) = some [(42, alternateAt 2),(56, alternateAt 16)] := by
+  rw [both_readers.1, both_readers.2]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Independently available evidence for the held decision. Only the
+    public point supplies the proof. Only the protected read supplies a
+    request or an answer. Missing evidence cannot be replaced by retry. -/
+inductive Refusal where
+  | stateUnavailable | missingOpening | wrongOpening | denied | masked
+
+def disclose (answer : Option (View (Option Frame) Nat)) (slot : Retained.Slot)
+    (point : Option RetirementA.PublicPoint) (expected : Nat) (allowed : Bool) :
+    Except Refusal (Retained.Decision Nat) := do
+  if !allowed then throw .denied
+  let some v := answer | throw .stateUnavailable
+  let some evidence := point | throw .missingOpening
+  let some entry := v.rows.lookup slot | throw .stateUnavailable
+  let some body := entry.body | throw .masked
+  if evidence.opening.database != 1 || evidence.opening.commitment != expected ||
+      evidence.opening.version != entry.pos || Int.ofNat evidence.opening.time != entry.time ||
+      evidence.position + 40 != entry.pos then throw .wrongOpening
+  return body.decision
+
+theorem points (a b : Nat → RetirementA.PublicOpening)
+    (ha : a 2 = ⟨1,42,100,101⟩) (hb : b 16 = ⟨1,56,200,201⟩) :
+    let auth := (RetirementA.originalPoints a).head?.join
+    let terminal := (RetirementA.alternatePoints b)[1]?.join
+    disclose firstRead (req 2).slot auth 101 true = .ok (.applied 42) ∧
+    disclose secondRead (req 12).slot terminal 201 true = .ok (.applied 56) ∧
+    disclose secondRead (req 12).slot auth 101 true = .error .wrongOpening ∧
+    disclose secondRead (req 12).slot none 201 true = .error .missingOpening ∧
+    disclose secondRead (req 12).slot terminal 201 false = .error .denied ∧
+    disclose (secondRead.map fun v => { v with rows := v.rows.step (.restore 51 57) })
+      (req 12).slot terminal 201 true = .error .masked := by
   dsimp only
-  simp only [resumed atLsn keyed valid_example, Option.map_some]
-  exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+  rw [RetirementA.originalPoints_eq, RetirementA.alternatePoints_eq, both_readers.1, both_readers.2]
+  rw [ha, hb]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+theorem unavailable_state (point : RetirementA.PublicPoint) :
+    let s := alternateIssue alternateAt keyed
+    let ask := fun media => disclose (read id keyed emptyLedger media)
+      (req 2).slot (some point) 101 true
+    ask { s with data := none } = .error .stateUnavailable ∧
+    ask { s with retry := none } = .error .stateUnavailable ∧
+    ask { s with tip := .initial } = .error .stateUnavailable ∧
+    ask { s with records := [none] } = .error .stateUnavailable := by
+  let s := alternateIssue alternateAt keyed
+  have ok : s.records.mapM id = some s.frames := by
+    change (RetirementA.alternateSuffix alternateAt).mapM id = _
+    rw [RetirementA.alternateSuffix_eq] <;> rfl
+  have wrong : resume keyed emptyLedger { s with tip := .initial } = none := by
+    apply wrong_chain
+    change (RetirementA.alternateSuffix alternateAt).foldl NativeHistory.link s.boundary ≠ .initial
+    rw [RetirementA.alternateSuffix_eq]
+    intro bad
+    cases bad
+  dsimp only
+  rw [read_eq id keyed emptyLedger { s with data := none } ok,
+      read_eq id keyed emptyLedger { s with retry := none } ok,
+      read_eq id keyed emptyLedger { s with tip := .initial } ok, wrong]
+  exact ⟨rfl,rfl,rfl,rfl⟩
+
+theorem missing_point (expected : Nat) :
+    secondRead = some (alternateReached alternateAt keyed) ∧
+    disclose secondRead (req 2).slot none expected true = .error .missingOpening := by
+  rw [both_readers.2]
+  exact ⟨rfl,rfl⟩
 
 end Example
 
@@ -652,9 +1107,15 @@ end
 #print axioms reissued
 #print axioms observations
 #print axioms changed_obligations
-#print axioms local_resolution
-#print axioms points
+#print axioms alternate_bound_restart
+#print axioms alternate_joint
+#print axioms decompose
 #print axioms joint
 #print axioms projected
+#print axioms points
+#print axioms corresponding
+#print axioms alternate_warm
+#print axioms interleaved
+#print axioms unavailable_state
 
 end RTDB.System.Multi.Restart

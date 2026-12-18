@@ -331,6 +331,21 @@ theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Ret
     rw [List.foldl_cons, List.foldl_cons, directory_step _ h]
     exact ih _ (coherent_step h e)
 
+/-- A fresh reader and a follower stopping anywhere within the tail observe
+    the same retained directory, including redaction and floor advances. -/
+theorem directory_restart (past warm delta : List (Retained.Event A)) :
+    delta.foldl Directory.step (warm.foldl Directory.step (directory (Retained.project past))) =
+      directory (Retained.project (past ++ warm ++ delta)) := by
+  rw [← List.foldl_append, List.append_assoc, Retained.checkpoint past,
+    directory_suffix _ (coherent past)]
+
+theorem observe_restart (past warm delta : List (Retained.Event A))
+    (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :
+    (delta.foldl Directory.step (warm.foldl Directory.step
+      (directory (Retained.project past)))).observe q duration available caughtUp =
+    Retained.observe (Retained.project (past ++ warm ++ delta)) q duration available caughtUp := by
+  rw [directory_restart, observe_directory _ (coherent _)]
+
 structure Pages (A : Type) where
   catalog : Repr.Catalog.Checkpoint × List Cold.Summary
   pins : List Pin
@@ -1168,6 +1183,37 @@ theorem boundary_payment :
       [{ debt with position := 19 }] := by
   decide
 
+/-- The mask covers inherited units immediately. A member resolution
+    discharges the job, while the closed units remain unavailable. -/
+def maskedDebts (member through : Nat) (ledger : Ledger) (owed : List Closure) :=
+  (owed.flatMap Closure.units, outstanding member through ledger owed)
+
+theorem local_resolution {member through : Nat} {ledger : Ledger}
+    {owed : List Closure} {debt : Closure} (held : debt ∈ owed) :
+    debt ∉ (maskedDebts member through ledger owed).2 ↔
+      ∃ e ∈ ledger.entries, e.member = member ∧ e.version ≤ through ∧
+        (∃ mark, ledger.marked member = some mark ∧ e.version ≤ mark) ∧
+        (debt.issuer, debt.position) ∈ e.resolves :=
+  discharge held
+
+/-- Child 2 reopens the actual retained file from the inherited checkpoint.
+    The resolution at 49 follows birth and genesis. Re-reading the same cut
+    against a later ledger must still show the unpaid original closure. -/
+private def childRead (through : Nat) (mark : Option Nat) :
+    Option (Cold.Access × List Core.Digest × List Closure) := do
+  let (pin, owed) ← inheritAt heldBirth 2
+  let (_, served) ← serve (filesAt (some [file]) (some file.descriptor)) pin 0 0 1
+  let ledger : Ledger := ⟨fun _ => mark,
+    [⟨1,48,[(3,17)]⟩, ⟨2,49,[(3,17)]⟩]⟩
+  return (served, maskedDebts 2 through ledger owed)
+
+theorem inherited_restart :
+    childRead 48 none = some (.opened file, debt.units, [debt]) ∧
+    childRead 49 (some 48) = some (.opened file, debt.units, [debt]) ∧
+    childRead 48 (some 49) = some (.opened file, debt.units, [debt]) ∧
+    childRead 49 (some 49) = some (.opened file, debt.units, []) := by
+  decide
+
 theorem separate_samples :
     decision 90 ≠ decision 100 ∧
     (opened 90).bind (fun p => p.2.lookup request.slot) =
@@ -1187,5 +1233,7 @@ end Witnesses
 #print axioms three_positions
 #print axioms recoverA
 #print axioms recovered_example
+#print axioms inherited_restart
+#print axioms observe_restart
 
 end RTDB.System.Multi.RecoveredImage

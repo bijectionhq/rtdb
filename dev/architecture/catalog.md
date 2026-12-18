@@ -19,6 +19,32 @@ Readmission changes the current admission producer and preserves the source vers
 `catalog/pages/compose.rs` owns the bounded catalog's merge fence, merge composition and birth composition.
 Merge composition installs the merged tables and records the completed merge in the same catalog image.
 
+## Reopening after a takeover
+
+`SeatLifecycle::open_writer` selects the physical cut and `Committed::from_cold` opens its catalog.
+The stream offset maps positions to versions.
+The transaction predecessor comes from the frozen head, even when controls have advanced the version further.
+`Committed::read_through` consumes every remaining position in order.
+`folded_into_opened_root` suppresses a file effect already present in the authenticated image while the corresponding record still advances order.
+The opening publication itself also consumes its position.
+An interrupted put can leave a protected replay source without a register winner.
+The post-retirement argument requires the applied publication and the winning catalog.
+
+In `RTDB.System.Multi.Restart` the first root through position 3 covers version 43.
+In the alternate history a sibling at position 4 lands while the upload through 2 is pending.
+Reopening that upload after the lost reply keeps the sibling at version 44.
+The next boundary covers position 11 and version 51, but only the sibling's batch and receipt are newly dirty.
+The terminal decisions at versions 52 and 56 answer the same request at the same recorded time.
+Each history retains its own version, receipt and packet evidence.
+
+The reader decodes the retained data and receipt pages and the surviving authenticated suffix.
+A missing required page blocks that read.
+A separately served public opening authenticates a position and commitment without supplying a request or restoring erased material.
+Pre-warmed reuse requires the same observed masking frontier, compatible depth and a verified tip above the opening.
+Across openings it also requires the exact applied journal publication and empty inherited debt on both sides.
+Otherwise the writer hydrates the selected root afresh.
+Either route uses the member's current marked ledger for inherited work and a separate disclosure check for returned evidence.
+
 ## Segment unit filters
 
 Flush and compaction write a Bloom filter of erased-unit digests into each signed data file descriptor.

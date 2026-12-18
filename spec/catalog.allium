@@ -16,6 +16,10 @@
 -- A boundary root includes the frozen material and receipt pages at the covered tip.
 -- Replay consumes the boundary cut, file publications and root publication above that tip in order, applying already incorporated catalog effects only once.
 -- Row origins and transaction time survive maintenance positions that advance the ordering predecessor.
+-- A boundary can cover a later control version than the last transaction whose rows it freezes.
+-- A decision admitted during an earlier upload remains above that upload's frozen transaction and enters the next cut exactly once.
+-- Given the same accepted requests and times, reopening preserves each history's own response coordinates and time-dependent retry outcomes.
+-- A pre-warmed prefix verified on the selected branch and an independently opened image produce the same answers at the same reached cut under the same mask.
 -- A missing required page withholds its dependent answer, while an available receipt conveys no present disclosure or point authority.
 -- A historical admission establishes provenance without granting access to trimmed records or serving dependencies.
 -- A superseding boundary continues from that checkpoint image so a page name never denotes different bytes.
