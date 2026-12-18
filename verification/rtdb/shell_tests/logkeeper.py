@@ -42,6 +42,21 @@ class LogkeeperShellTests(ShellCase):
                 manifest.stem, law, original, (changed,), source=self.logkeeper, manifest=manifest,
             )
 
+    def test_genesis_rejects_bare_or_shifted_checkpoint_references(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        law = "wake and handover references require a real root in the same database at the admitted cut"
+        for original, changed in (
+            ("cp.root != NO_ROOT && cp.db.same_database(&self.db)", "cp.db.same_database(&self.db)"),
+            ("cp.last_masking == self.masking_base", "cp.last_masking <= self.masking_base"),
+            ("c.root != NO_ROOT && c.db.same_database(&self.db) && c.through <= *end", "c.through <= *end"),
+            ("self.header().well_formed_with_replication(replication) && continues", "self.header().well_formed_with_replication(replication)"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-segment-continuity", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
+            )
+
     def test_logkeeper_fence_counts_only_zone_matching_replies(self):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")

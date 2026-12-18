@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["contract/src/genesis.rs"],
+      "require": {
+        "wake and handover references require a real root in the same database at the admitted cut": "(?s)Predecessor::Checkpoint\\(cp\\) => \\{\\s+cp\\.root != NO_ROOT && cp\\.db\\.same_database\\(&self\\.db\\)\\s+&& cp\\.last_masking == self\\.masking_base\\s+&& cp\\.through\\.0\\.checked_add\\(1\\) == Some\\(self\\.base\\.0\\)\\s+\\}.*?checkpoint\\s+\\.as_ref\\(\\)\\s+\\.is_none_or\\(\\|c\\| c\\.root != NO_ROOT && c\\.db\\.same_database\\(&self\\.db\\) && c\\.through <= \\*end\\)\\s+&& end\\.0\\.checked_add\\(1\\) == Some\\(self\\.base\\.0\\)\\s+&& base\\.0 >= 1\\s+&& base\\.0 - 1 <= end\\.0.*?self\\.header\\(\\)\\.well_formed_with_replication\\(replication\\) && continues"
+      }
+    },
+    {
       "paths": [
         "contract/src/verify.rs"
       ],
