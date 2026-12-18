@@ -15,6 +15,9 @@ The same frame codec seals and opens process-local scratch blocks.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and publish/settle due-armed fork-staged uploads.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
 The shared `CacheBudget` also funds process-local decoded Arrow batches, which never enter the disk or peer tiers.
+A [pool observation](../../rust/crates/unit-store/src/cache.rs) attributes transfers, file routes, decoded page visits and event materialization to that view alone.
+A visited page may already be decoded.
+The [Changes reader](read.md#retained-history-work-for-changes) reports its history admission separately.
 For a persisted ordered window, `PageReader` checks the pool, object and frame digests, ordinal, projection and opening lease before reusing a batch.
 A hit can charge the row window from the verified batch length without reading the frame metadata again.
 The reader still reserves the decode and builder bounds and applies the current cut and erase mask to the physical events.

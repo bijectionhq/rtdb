@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 mod cells;
 mod charge;
 mod deadlines;
+mod feed;
 mod footprint;
 mod histories;
 mod keys;
@@ -41,7 +42,7 @@ mod seek;
 #[cfg(test)]
 mod tests;
 
-pub use self::{deadlines::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*};
+pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*};
 use self::{cells::*, charge::*, reader::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.

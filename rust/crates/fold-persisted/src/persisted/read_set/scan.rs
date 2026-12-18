@@ -353,6 +353,16 @@ impl EventSelection<'_> {
         }
     }
 
+    /// Below the live lookup threshold we can still prune per identity while
+    /// routing each persisted file only once for the whole selection.
+    pub(super) fn small_points(&self) -> Option<&[Iid]> {
+        match self {
+            Self::Span(lower, upper) if lower == upper => Some(std::slice::from_ref(lower)),
+            Self::Selected(iids) if iids.len() <= 8 => Some(iids),
+            _ => None,
+        }
+    }
+
     pub(super) fn point(self) -> Option<Iid> {
         match self {
             Self::Span(lower, upper) if lower == upper => Some(lower),

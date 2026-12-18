@@ -8,35 +8,6 @@ use super::*;
 pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
 ) -> Result<ReadSet> {
-    prefetch_versions(head, storage, keys, Versions::At(at), admission).await
-}
-
-/// A feed resolves edits at many positions including their predecessors. Even at head,
-/// a replaced put may survive only in a historical file or a cold run.
-pub async fn prefetch_history(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, admission: &mut Admission,
-) -> Result<ReadSet> {
-    prefetch_versions(head, storage, keys, Versions::History, admission).await
-}
-
-enum Versions {
-    At(Cut),
-    History,
-}
-
-impl Versions {
-    fn open<'a>(self, head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Reader<'a>> {
-        match self {
-            Self::At(at) => Reader::new(head, storage, at, memory),
-            Self::History => Reader::history(head, storage, memory),
-        }
-    }
-}
-
-async fn prefetch_versions(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, versions: Versions, admission: &mut Admission,
-) -> Result<ReadSet> {
-    let at = match versions { Versions::At(at) => at, Versions::History => head.cut() };
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
@@ -58,7 +29,7 @@ async fn prefetch_versions(
         &resident
     };
     let memory = Arc::clone(admission.reservation_mut().budget());
-    let reader = versions.open(head, storage, memory)?;
+    let reader = Reader::new(head, storage, at, memory)?;
     let mut set = ReadSet::new(at);
     let mut charge = Charge { admission, bytes: 0 };
     let mut keys = keys.iter().peekable();
@@ -194,7 +165,7 @@ pub(in crate::persisted) async fn batch_coordinate(
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, BufferPool, Cut, MemoryBudget, Timestamp, Versions};
+    use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp};
     use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::ColdReadWindow};
     use rtdb_value::coord::{Cut as Basis, SpaceId};
 
@@ -207,10 +178,10 @@ mod tests {
             SpaceId([1; 32]), DbHead::genesis([1; 16]).advance(cut).unwrap(),
             &rtdb_unit_store::memory::writer(), PageCache::new(memory.clone()), Default::default(), rtdb_keys::memory::lineage_keys(),
         );
-        let current = Versions::At(cut).open(&head, &pool, memory.clone()).unwrap();
+        let current = Reader::new(&head, &pool, cut, memory.clone()).unwrap();
         assert!(current.at_head);
         assert_eq!(current.cold_window, None);
-        let feed = Versions::History.open(&head, &pool, memory).unwrap();
+        let feed = Reader::history(&head, &pool, memory).unwrap();
         assert!(!feed.at_head);
         assert_eq!(feed.cut, cut);
         assert_eq!(feed.cold_window, Some(ColdReadWindow::Range { from: Timestamp::MIN, to: cut.system_time }));

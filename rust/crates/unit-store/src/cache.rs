@@ -86,9 +86,17 @@ pub struct ReadIo {
     decoded_hits: AtomicU64,
     page_decodes: AtomicU64,
     lookahead_queued: AtomicU64,
+    routed_files: AtomicU64,
+    visited_pages: AtomicU64,
+    decoded_page_bytes: AtomicU64,
+    materialized_event_bytes: AtomicU64,
+    unmeasured_events: AtomicU64,
 }
 
 impl ReadIo {
+    pub fn routed_files(&self) -> u64 { self.routed_files.load(Ordering::Relaxed) }
+    pub fn visited_pages(&self) -> u64 { self.visited_pages.load(Ordering::Relaxed) }
+
     fn transferred(&self, bytes: usize) {
         self.transfers.fetch_add(1, Ordering::Relaxed);
         self.transferred_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
@@ -154,6 +162,27 @@ impl BufferPool {
             read_ctx: self.read_ctx.clone(),
         };
         (Arc::new(pool), io)
+    }
+
+    pub fn record_file_route(&self) {
+        if let Some(io) = &self.io { io.routed_files.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    /// The decoded footprint of a visited page includes hits in the decoded cache.
+    pub fn record_page_visit(&self, bytes: impl FnOnce() -> usize) {
+        if let Some(io) = &self.io {
+            io.visited_pages.fetch_add(1, Ordering::Relaxed);
+            io.decoded_page_bytes.fetch_add(bytes() as u64, Ordering::Relaxed);
+        }
+    }
+
+    pub fn record_materialized_event(&self, bytes: impl FnOnce() -> Option<usize>) {
+        if let Some(io) = &self.io {
+            match bytes() {
+                Some(size) => io.materialized_event_bytes.fetch_add(size as u64, Ordering::Relaxed),
+                None => io.unmeasured_events.fetch_add(1, Ordering::Relaxed),
+            };
+        }
     }
 
     pub fn record_decoded_hit(&self) {
@@ -412,6 +441,22 @@ impl BufferPool {
 #[cfg(test)]
 mod fairness_tests {
     use super::*;
+
+    #[test]
+    fn visits_belong_only_to_the_observed_view() {
+        let pool = BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic());
+        let (reader, io) = pool.observe_io();
+        let (_, other) = pool.observe_io();
+        pool.record_page_visit(|| panic!("unobserved"));
+        reader.record_file_route();
+        reader.record_page_visit(|| 128);
+        reader.record_page_visit(|| 256);
+        reader.record_materialized_event(|| Some(97));
+        assert_eq!((io.routed_files(), io.visited_pages()), (1, 2));
+        assert_eq!(io.decoded_page_bytes.load(Ordering::Relaxed), 384);
+        assert_eq!(io.materialized_event_bytes.load(Ordering::Relaxed), 97);
+        assert_eq!((other.routed_files(), other.visited_pages()), (0, 0));
+    }
 
     #[tokio::test]
     async fn a_scan_samples_its_budget_clock_for_the_merge_gap() {

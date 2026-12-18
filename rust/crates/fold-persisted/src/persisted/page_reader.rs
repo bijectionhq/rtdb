@@ -1207,6 +1207,7 @@ pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
+    storage.record_file_route();
     let metadata_key = trie.metadata_key();
     let mut file = PageReader::for_trie(storage, trie)?;
     let compact = read_point_directory(storage, &metadata_key, Some(trie), memory).await?;
@@ -1555,6 +1556,7 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
                     (events, Some(funded), None)
                 }
             };
+            file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
@@ -1580,6 +1582,7 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
         projection,
         prefetch,
         |_page, rows, events| {
+            file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }

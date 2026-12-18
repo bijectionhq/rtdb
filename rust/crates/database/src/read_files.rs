@@ -122,12 +122,31 @@ impl DatabaseFiles {
         Ok(PointHistories(reads))
     }
 
-    /// The keyed feed projects each receipt at its own position after loading this history.
+    /// One observed view shares the captured read's cache, admission and cancellation.
+    /// No storage counters enter a change frame or a restricted reader's diagnostics.
+    fn feed_storage(&self, scope: &ReaderScope) -> (Arc<BufferPool>, Option<Arc<rtdb_unit_store::cache::ReadIo>>) {
+        if matches!(scope, ReaderScope::Unrestricted)
+            && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG)
+        {
+            let (storage, io) = self.0.observe_io();
+            (storage, Some(io))
+        } else {
+            (Arc::clone(&self.0), None)
+        }
+    }
+
     pub(crate) async fn feed_point_histories(
-        &self, head: &CapturedHead, table: &TableRef, entities: impl IntoIterator<Item = Iid>, budget: &mut ReadBudget,
+        &self, head: &CapturedHead, table: &TableRef, entities: impl ExactSizeIterator<Item = Iid>,
+        scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
-        let keys = entities.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid }).collect();
-        persisted::prefetch_history(head.fold(), &self.0, &keys, &mut budget.0).await
+        let (storage, io) = self.feed_storage(scope);
+        let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0).await?;
+        let points = reader.points(entities).await?;
+        if let Some(io) = io {
+            tracing::debug!(target: "rtdb::operator::physical_read", ?io,
+                retained_bytes = points.bytes(), "keyed feed history");
+        }
+        Ok(points)
     }
 
     fn range_keys(table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> BTreeSet<ReadKey> {
@@ -137,10 +156,17 @@ impl DatabaseFiles {
     }
 
     pub(crate) async fn feed_range_histories(
-        &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
-    ) -> Result<RangeHistories> {
-        let keys = Self::range_keys(table, ranges);
-        persisted::prefetch_history(head.fold(), &self.0, &keys, &mut budget.0).await.map(RangeHistories)
+        &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
+        scope: &ReaderScope, budget: &mut ReadBudget,
+    ) -> Result<persisted::FeedRanges> {
+        let (storage, io) = self.feed_storage(scope);
+        let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0).await?;
+        let histories = reader.ranges(ranges).await?;
+        if let Some(io) = io {
+            tracing::debug!(target: "rtdb::operator::physical_read", ?io,
+                retained_bytes = histories.bytes(), "range feed history including identity nomination");
+        }
+        Ok(histories)
     }
 
     pub async fn range_histories(

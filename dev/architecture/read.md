@@ -1027,7 +1027,7 @@ The adapter decoder checks structural shape and callers use `InterestChange::che
 A consumer that needs the independently opened writer row, including its sparse representation or local origin, must still establish those facts.
 
 The [hosted range reader](../../rust/crates/database/src/feeds/adapter_changes.rs) uses retained history at the admitted floor and the immediately older edit at this address.
-Both point and range feeds open [retained versions](../../rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs) even at head, including closed files and cold runs under the same read admission.
+Both point and range feeds open [retained versions](../../rust/crates/fold-persisted/src/persisted/read_set/feed.rs) even at head, including closed files and cold runs under the same read admission.
 The head-only file set can omit an overwritten predecessor or the last put naming a deleted key.
 A point tombstone ends earlier coverage.
 The [embedded reader](../../rust/crates/typed-memory/src/memory.rs) keeps the replaced image at write time and checks the retained mask again at selection.
@@ -1041,6 +1041,35 @@ Neither a split commit nor its resumed suffix, coalescing, a repair, a masked sl
 Sharing equates different NaN payloads, so selected images containing NaNs at any depth get no evidence. Signed zeros stay distinct.
 A missing transition leaves the previous match unknown even for a full image.
 Refuse advancement or obtain a new baseline when maintenance depends on that distinction.
+
+### Retained history work for Changes
+
+One [feed reader](../../rust/crates/fold-persisted/src/persisted/read_set/feed.rs) owns a single captured table and admission for the duration of one keyed or range request.
+Keyed receipts supply the distinct IIDs directly.
+Ranges first scan the table for readable identities using `_id` and required mask columns.
+Overlapping and disjoint intervals nominate a single union of IIDs.
+Each nominated put must be accounted for at the same address in the subsequent full pass.
+An unavailable required file, mismatched manifest, contradictory nomination or exhausted admission aborts the request.
+The database borrows the ordered slice of this union for each original interval, projects an ordinary edit once and carries its latest erasure across overlaps.
+A ledger repair keeps each original interval, event key and erase boundary.
+
+The full pass routes each candidate file once per table request and reads matching pages for the sorted identities together.
+Before this change small sets could revisit each file for each point and separate ranges repeated the full pass.
+Up to eight identities retain indexed live lookups, cold entry pruning and file exclusion when existing point evidence or partition bounds rule out every member.
+Only singleton routes learn new negative evidence.
+Larger unions can walk whole live segments and open more cold descriptors than separate point probes, including a descriptor whose failure now refuses the read.
+The range identity pass still opens closed and cold history separately and the full pass materializes unprojected versions, including wide notes.
+A new page, scope, placement or request starts again.
+The adapter separately charges the selected put, before and repair copies retained alongside the history.
+The consumer still needs independent exact-cut writer confirmation for sparse storage, cardinality, continuation, clocks, origin, private units, valid time, expiry and custody.
+
+For unrestricted debug observations only, [DatabaseFiles](../../rust/crates/database/src/read_files.rs) records completed reads under `rtdb::operator::physical_read`.
+Each observed pool view reports routed file visits, visited pages and their decoded Arrow memory size including cache hits, plus the estimated stored-event bytes materialized before fork clipping and masking, including live events.
+The event estimate uses the read-set allowance plus encoded admission bytes and counts unmeasurable events separately.
+Buffer transfers and transferred bytes count work observed through that view, including reads served below it by caches.
+The retained byte count is the history admission charge, including keys and entries, before projection.
+These overlapping counters exclude later writer queries, dispatches, rebaselines and releases.
+They establish neither total device traffic nor peak memory or latency.
 
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.

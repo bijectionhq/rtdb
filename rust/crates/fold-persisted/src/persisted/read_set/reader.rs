@@ -155,6 +155,10 @@ impl<'a> Reader<'a> {
             columns
         });
         let source_columns = with_units.as_deref().or(put_columns);
+        let materialized = |event: StoredEvent| {
+            self.storage.record_materialized_event(|| feed_event_bytes(&event).ok());
+            event
+        };
         let mut admitted = |event: StoredEvent| {
             match masked_stored_event(erased, table, event) {
                 Some(mut event) if self.admits(&event) => {
@@ -167,16 +171,18 @@ impl<'a> Reader<'a> {
             }
         };
         for segment in self.snapshot.iter_segments(table) {
-            if let Some(iid) = selected.point() {
-                for located in segment.iid_sources(iid, &self.memory)? {
-                    let (_, row) = located?;
-                    admitted(row.batch.view().read_event_with_put_columns(row.row, source_columns)?)?;
+            if let Some(iids) = selected.small_points() {
+                for &iid in iids {
+                    for located in segment.iid_sources(iid, &self.memory)? {
+                        let (_, row) = located?;
+                        admitted(materialized(row.batch.view().read_event_with_put_columns(row.row, source_columns)?))?;
+                    }
                 }
             } else {
                 for row in segment.ordered_events()? {
                     if selected.meets(row.header.iid, row.header.iid) {
                         let source = row.source;
-                        admitted(source.batch.view().read_event_with_put_columns(source.row, source_columns)?)?;
+                        admitted(materialized(source.batch.view().read_event_with_put_columns(source.row, source_columns)?))?;
                     }
                 }
             }
@@ -185,7 +191,11 @@ impl<'a> Reader<'a> {
         use crate::persisted::{page_reader, point_routes::Files};
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
-        let cold_tries = self.resolve_cold_files(table, selected.point()).await?;
+        let cold_tries = crate::persisted::cold_manifests::matching_cold_tries(
+            &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(),
+            |entry| selected.small_points().is_none_or(|iids| iids.iter().any(|&iid| entry.matches_iid(iid))),
+            None,
+        ).await?;
         for trie in self.files(table, selected.point()).into_iter().chain(cold_tries.iter()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
@@ -193,8 +203,15 @@ impl<'a> Reader<'a> {
                 let (lower, upper) = prefixes.bounds();
                 if !selected.meets(lower, upper) { continue; }
             }
-            let point = selected.point().zip(Files::of(trie));
-            if point.is_some_and(|(iid, files)| evidence.excludes(pool, files, iid)) { continue; }
+            let files = Files::of(trie);
+            let point = selected.point().zip(files);
+            if let Some(iids) = selected.small_points() {
+                if iids.iter().all(|&iid| !rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid)
+                    || files.is_some_and(|files| evidence.excludes(pool, files, iid)))
+                {
+                    continue;
+                }
+            }
             let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
                 |first, last| selected.meets(first, last)).await?;
             // Do not publish negative point-route evidence when a caller-scoped zone-map filter prunes pages.
@@ -207,7 +224,7 @@ impl<'a> Reader<'a> {
             } else {
                 None
             };
-            let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
+            let mut uncapped = |event: StoredEvent| match trie.clip_event(materialized(event)) { Some(event) => admitted(event), None => Ok(()) };
             if zone_map_filter.is_none() && self.prefetch == page_reader::PrefetchConfig::default() {
                 page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
             } else {

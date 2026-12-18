@@ -91,6 +91,15 @@ pub async fn load_cold_tries(
     table: &TableRef,
     window: ColdReadWindow,
     iid: Option<Iid>,
+    stats: Option<&mut ColdReadStats>,
+) -> Result<Vec<CatalogTrie>> {
+    matching_cold_tries(snapshot, storage, memory, table, window,
+        |entry| iid.is_none_or(|iid| entry.matches_iid(iid)), stats).await
+}
+
+pub(super) async fn matching_cold_tries(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, window: ColdReadWindow, matches: impl Fn(&ColdRunEntry) -> bool,
     mut stats: Option<&mut ColdReadStats>,
 ) -> Result<Vec<CatalogTrie>> {
     let Some(archive) = snapshot.cold_archive(table) else {
@@ -123,7 +132,7 @@ pub async fn load_cold_tries(
             if !entry_matches_window(entry, window, entry_cap) {
                 continue;
             }
-            if iid.is_some_and(|iid| !entry.matches_iid(iid)) {
+            if !matches(entry) {
                 continue;
             }
             let trie = if let Some(source) = &entry.source {

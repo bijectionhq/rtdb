@@ -477,6 +477,8 @@ entity PublicationReceipt {
 -- The native completed stream requires EOS at the exact end.
 -- A later value decode refusal keeps the autocommitted page prefix and fails an explicit transaction, whose staged writes cannot commit.
 -- Opaque byte streams use fixed pages.
+-- An observed pool view counts file routes, visits and materialization separately from transfers and fresh decodes.
+-- Its counters grant no reuse authority and exclude work through other views of the same pool.
 -- A decoded page requires the same logical pool, immutable object and frame commitments, page ordinal and ordered projection.
 -- Only a single live opening lease permits reuse.
 -- Local puncture, lease eviction and expiry revoke dependent entries and a fill started before invalidation cannot restore them.
