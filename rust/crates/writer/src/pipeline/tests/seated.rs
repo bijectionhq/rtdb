@@ -4974,6 +4974,15 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // predecessor `S1` is unjournalled, leaving both `K_{S1}` and `K_{S2}` live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
+    let mut register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
+    let reference = published_cp.checkpoint().reference();
+    assert_ne!(reference.root, publish.root);
+    assert_eq!(published_cp.published_reference(&register), Some(reference.clone()));
+    register.pending.push((publish.through.0, publish.root));
+    assert_eq!(published_cp.published_reference(&register), None);
+    register.live = vec![(reference.through.0, reference.root)];
+    register.pending.clear();
+    assert_eq!(published_cp.published_reference(&register), None, "a reference digest cannot stand in for its catalog");
     let roots = cell.storage.parent_roots();
     let s2_end = s3.genesis.predecessor_end();
     assert!(matches!(

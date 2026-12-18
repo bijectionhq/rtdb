@@ -1803,28 +1803,26 @@ impl FlushWriter<'_> {
             logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(&seat_db) => Some(cp),
             _ => None,
         };
-        let (coverage, coverage_from_parked_predecessor) = match coverage.as_ref() {
-            Some(published) => (published.checkpoint(), false),
-            None => match parked_fallback_checkpoint {
-                Some(cp) => (cp.as_ref(), true),
-                None => return resumed,
-            },
-        };
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let records = CollectionRecords::new(self.database.store.as_ref());
         let root_register = records.read_root_register(self.database.options.database).await?;
-        let published_root_entries: Vec<(u64, [u8; 32])> = root_register
-            .as_ref()
-            .map(|register| register.root_published().collect())
-            .unwrap_or_default();
-        let coverage_published = coverage_from_parked_predecessor
-            || published_root_entries.contains(&(coverage.through.0, coverage.root));
-        let protected_bases: BTreeSet<_> = published_root_entries
-            .iter()
-            .map(|(through, _)| Lsn(*through))
+        let (coverage, published_reference) = match coverage.as_ref() {
+            Some(published) => {
+                let Some(reference) = root_register.as_ref().and_then(|register| published.published_reference(register))
+                    else { return resumed };
+                (published.checkpoint(), Some(reference))
+            }
+            None => match parked_fallback_checkpoint {
+                Some(cp) => (cp.as_ref(), None),
+                None => return resumed,
+            },
+        };
+        let protected_bases: BTreeSet<_> = root_register.iter()
+            .flat_map(|register| register.root_published())
+            .map(|(through, _)| Lsn(through))
             .collect();
         // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
-        let through = if coverage_from_parked_predecessor {
+        let through = if published_reference.is_none() {
             None
         } else {
             stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
@@ -1845,13 +1843,12 @@ impl FlushWriter<'_> {
                 && Lsn(record.extent.end) <= drop_limit
         });
         let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
-        let check_purged_barrier = coverage_published
-            && immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-                pred_end <= drop_limit
-                    && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                        &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
-                    )
-            });
+        let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
+            pred_end <= drop_limit
+                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                )
+        });
         if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
             return resumed;
         }
@@ -1997,7 +1994,7 @@ impl FlushWriter<'_> {
                                 observed,
                                 checkpoint,
                                 roots,
-                                &published_root_entries,
+                                published_reference.as_ref(),
                                 drop_limit,
                                 &walked_live,
                                 &walked_tombstoned,

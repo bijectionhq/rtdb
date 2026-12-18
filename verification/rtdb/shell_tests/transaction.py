@@ -25,6 +25,14 @@ class TransactionShellTests(ShellCase):
              "resume_segment_drops(&self.log, None,", "resume_segment_drops(&self.log, coverage,"),
             ("active trim keeps a published basis at the successor floor predecessor",
              "if seat.segment().id != segment ||", "if"),
+            ("active trim keeps a published basis at the successor floor predecessor",
+             "published.published_reference(register)", "Some(published.checkpoint().reference())"),
+            ("publication pairs the catalog registration with the reference from the same image",
+             "entry == (self.checkpoint.through.0, self.catalog)", "entry == (self.checkpoint.through.0, self.checkpoint.root)"),
+            ("retirement checks exact publication or a parked predecessor before fetching",
+             "reference == &checkpoint.reference()", "reference.through == checkpoint.through"),
+            ("retirement checks exact publication or a parked predecessor before fetching",
+             "None => checkpoint_in_chain,", "None => true,"),
         ):
             self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
 

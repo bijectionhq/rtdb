@@ -1192,7 +1192,7 @@ impl DatabaseLog {
     /// Authorizes one bounded live pre-barrier key-retirement pass, constructing the sealed
     /// [`PreBarrierAuthorization`] token ONLY after verifying every required safety precondition:
     /// 1. `observed` is a freshly observed `Head::Hot` for `self.db` (not `Cold`, `End`, or `LostEnd`),
-    /// 2. `checkpoint` is for `self.db`, verifies under `roots`, and is backed by `published_roots`
+    /// 2. `checkpoint` is for `self.db`, verifies under `roots`, and matches the publication selected by the writer
     ///    (or equals a verified same-database parked predecessor checkpoint in the walked chain),
     /// 3. The installed head reaches `barrier_parent` consuming exactly the supplied walk.
     ///    Its predecessor has a positive regional tombstone and keepers answer punctured or absent,
@@ -1204,7 +1204,7 @@ impl DatabaseLog {
         observed: HeadObservation,
         checkpoint: &Checkpoint,
         roots: &dyn RootFetch,
-        published_roots: &[(u64, [u8; 32])],
+        published_reference: Option<&logkeeper_contract::RootReference>,
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
         walked_tombstoned: &[SegmentRef],
@@ -1235,7 +1235,10 @@ impl DatabaseLog {
             .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
             .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
             .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
-        let root_published = published_roots.contains(&(checkpoint.through.0, checkpoint.root)) || checkpoint_in_chain;
+        let root_published = match published_reference {
+            Some(reference) => reference == &checkpoint.reference(),
+            None => checkpoint_in_chain,
+        };
         if !root_published || checkpoint.verify(self.verifier.as_ref(), roots).await.is_err() {
             return Ok(None);
         }

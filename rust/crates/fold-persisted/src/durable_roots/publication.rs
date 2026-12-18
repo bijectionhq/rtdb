@@ -12,7 +12,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RootRegister};
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -22,7 +22,10 @@ use uuid::Uuid;
 /// listed like any other, but leaves with its writer epoch's upload tag. It is the only evidence a live writer's segment
 /// drop rests on, and the only checkpoint a writer hands over to the segment after its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PublishedCheckpoint(Checkpoint);
+pub struct PublishedCheckpoint {
+    checkpoint: Checkpoint,
+    catalog: [u8; 32],
+}
 
 impl PublishedCheckpoint {
     /// The checkpoint of `db`'s root `publish` names, carried by the object of exactly that publication. `None` while the
@@ -45,7 +48,7 @@ impl PublishedCheckpoint {
         roots.sort_unstable_by(|a, b| b.cmp(a));
         for (through, digest) in roots {
             let published = Self::carried(store, db, Lsn(through), RootNamed::Catalog(digest)).await?;
-            if let Some(published) = published.filter(|published| published.0.genesis().id() == segment) {
+            if let Some(published) = published.filter(|published| published.checkpoint.genesis().id() == segment) {
                 return Ok(Some(published));
             }
         }
@@ -56,17 +59,26 @@ impl PublishedCheckpoint {
     async fn carried(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<Option<Self>> {
         let keys = object_keys_at(store, db, through).await?;
         let Some(image) = select_image(store, db, keys, Some(named)).await? else { return Ok(None) };
+        let ColdRoot::Root(root) = image.decode()? else { return Ok(None) };
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
         if checkpoint.db.db.0 != db.as_u128() {
             return Err(malformed("a published root's checkpoint names another database"));
         }
-        Ok(Some(Self(checkpoint)))
+        Ok(Some(Self { checkpoint, catalog: root.root_publish.root }))
     }
 
     /// The certified checkpoint Logkeeper judges.
-    pub fn checkpoint(&self) -> &Checkpoint { &self.0 }
+    pub fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
 
-    pub fn into_checkpoint(self) -> Checkpoint { self.0 }
+    pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }
+
+    /// Recheck this database's current registration before retirement.
+    /// The register names the catalog, while the checkpoint hashes the
+    /// entire encoded root containing it. Both came from the selected object.
+    pub fn published_reference(&self, register: &RootRegister) -> Option<logkeeper_contract::RootReference> {
+        register.root_published().any(|entry| entry == (self.checkpoint.through.0, self.catalog))
+            .then(|| self.checkpoint.reference())
+    }
 }
 
 /// Writes `root` as `db`'s root object at its `through`, named for the writer epoch `epoch`, on `checkpoint`, the `Committed` checkpoint its writer took
