@@ -224,6 +224,29 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         self.legs.iter().fold(0u64, |acc, leg| acc.saturating_add(leg.kind.retained_bytes()))
     }
 
+    /// Checked total retained bytes across all component legs plus both materialized fused
+    /// snapshots (`current_window` and `current_top`) without cloning rows (`F10-03`).
+    pub fn retained_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&RankedRowKey, &F64, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut total = 0u64;
+        for leg in &self.legs {
+            total = total
+                .checked_add(leg.kind.retained_bytes())
+                .ok_or(RefillReason::MemoryBound)?;
+        }
+        let window_bytes = entries_bytes_checked(&self.current_window, &measure_bytes)?;
+        let top_bytes = entries_bytes_checked(&self.current_top, &measure_bytes)?;
+        total
+            .checked_add(window_bytes)
+            .and_then(|n| n.checked_add(top_bytes))
+            .ok_or(RefillReason::MemoryBound)
+    }
+
     /// Post-`require_all` visible fused hits.
     pub fn snapshot(&self) -> &[FusedTopEntry<R>] {
         if self.poisoned.is_some() {
@@ -251,24 +274,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         if self.poisoned.is_some() {
             return Ok(0);
         }
-        let mut total = 0u64;
-        for entry in &self.current_window {
-            let key = (entry.id.clone(), entry.place.clone());
-            let row_bytes = measure_bytes(&key, &entry.score, &entry.row);
-            let meta_bytes = u64::try_from(
-                std::mem::size_of::<FusedTopEntry<R>>()
-                    .checked_add(entry.table.schema.len())
-                    .and_then(|n| n.checked_add(entry.table.name.len()))
-                    .and_then(|n| n.checked_add(entry.ranks.len().checked_mul(std::mem::size_of::<Option<u32>>())?))
-                    .ok_or(RefillReason::MemoryBound)?,
-            )
-            .map_err(|_| RefillReason::MemoryBound)?;
-            total = total
-                .checked_add(meta_bytes)
-                .and_then(|n| n.checked_add(row_bytes))
-                .ok_or(RefillReason::MemoryBound)?;
-        }
-        Ok(total)
+        entries_bytes_checked(&self.current_window, &measure_bytes)
     }
 
     /// True iff pre-`require_all` fused candidates exceeded `limit` (matching RTDB `fuse_rank`
@@ -432,6 +438,33 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
     }
 }
 
+fn entries_bytes_checked<R, F>(
+    entries: &[FusedTopEntry<R>],
+    measure_bytes: &F,
+) -> Result<u64, RefillReason>
+where
+    F: Fn(&RankedRowKey, &F64, &R) -> u64,
+{
+    let mut total = 0u64;
+    for entry in entries {
+        let key = (entry.id.clone(), entry.place.clone());
+        let row_bytes = measure_bytes(&key, &entry.score, &entry.row);
+        let meta_bytes = u64::try_from(
+            std::mem::size_of::<FusedTopEntry<R>>()
+                .checked_add(entry.table.schema.len())
+                .and_then(|n| n.checked_add(entry.table.name.len()))
+                .and_then(|n| n.checked_add(entry.ranks.len().checked_mul(std::mem::size_of::<Option<u32>>())?))
+                .ok_or(RefillReason::MemoryBound)?,
+        )
+        .map_err(|_| RefillReason::MemoryBound)?;
+        total = total
+            .checked_add(meta_bytes)
+            .and_then(|n| n.checked_add(row_bytes))
+            .ok_or(RefillReason::MemoryBound)?;
+    }
+    Ok(total)
+}
+
 type FusedSnapshot<R> = (
     Vec<FusedTopEntry<R>>,
     Vec<FusedTopEntry<R>>,
@@ -573,6 +606,19 @@ impl MaintainedRankedJoinGuard {
     pub fn is_left_complete(&self) -> bool { self.left_complete }
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
+
+    /// Checked retained bytes for the guard's resident join-key set (0 when poisoned).
+    pub fn retained_bytes_checked(&self) -> Result<u64, RefillReason> {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut total = 0u64;
+        for value in &self.left_keys {
+            let entry = u64::try_from(value.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
+            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        }
+        Ok(total)
+    }
 
     pub fn update_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
         if self.poisoned.is_none() {
@@ -956,5 +1002,28 @@ mod tests {
         assert!(zero_w.snapshot().is_empty());
         assert_eq!(zero_w.pre_require_all_window().len(), 2);
         assert!(!zero_w.pre_require_all_truncated());
+
+        // `F10-03`: `retained_bytes_checked` accounts for both `current_window` and `current_top`
+        // beyond leg-only `retained_bytes()`, and returns 0 once poisoned.
+        let mut open = MaintainedExactFusedTopK::new(2, false, mk_legs(0.5), |_, _| Ok(true)).unwrap();
+        let leg_only = open.retained_bytes();
+        let snap_bytes = open.snapshot_bytes_checked(row_bytes).unwrap();
+        assert!(snap_bytes > 0);
+        assert_eq!(
+            open.retained_bytes_checked(row_bytes).unwrap(),
+            leg_only + snap_bytes + snap_bytes,
+        );
+        open.invalidate_with(RefillReason::MemoryBound);
+        assert_eq!(open.retained_bytes_checked(row_bytes).unwrap(), 0);
+
+        let mut guard = MaintainedRankedJoinGuard::new(
+            docs_table(),
+            version(1, 1),
+            true,
+            BTreeSet::from([Value::Utf8("wide-join-key".into())]),
+        );
+        assert!(guard.retained_bytes_checked().unwrap() >= "wide-join-key".len() as u64);
+        guard.invalidate_with(RefillReason::MemoryBound);
+        assert_eq!(guard.retained_bytes_checked().unwrap(), 0);
     }
 }

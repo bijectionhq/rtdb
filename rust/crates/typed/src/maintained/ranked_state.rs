@@ -706,7 +706,7 @@ impl RankedSeedSession {
         if legs.next().is_some() {
             return Err(RefillReason::InvalidSeed);
         }
-        if inner.retained_bytes() > max_bytes {
+        if inner.checked_retained_bytes()? > max_bytes {
             return Err(RefillReason::MemoryBound);
         }
         let fingerprint = compute_answer_fingerprint(&inner, spec.output_projection());
@@ -881,14 +881,21 @@ enum RankedInner {
 }
 
 impl RankedInner {
-    fn retained_bytes(&self) -> u64 {
+    fn checked_retained_bytes(&self) -> Result<u64, RefillReason> {
         match self {
-            Self::Spatial { operator, .. } => operator.retained_bytes(),
-            Self::Vector { operator, .. } => operator.retained_bytes(),
-            Self::Text { operator, .. } => operator.retained_bytes(),
-            Self::Fused { operator, .. } => operator.retained_bytes(),
-            Self::Joined { left, .. } => left.retained_bytes(),
+            Self::Spatial { operator, .. } => Ok(operator.retained_bytes()),
+            Self::Vector { operator, .. } => Ok(operator.retained_bytes()),
+            Self::Text { operator, .. } => Ok(operator.retained_bytes()),
+            Self::Fused { operator, .. } => operator.retained_bytes_checked(ranked_entry_row_bytes),
+            Self::Joined { left, guard, .. } => left
+                .checked_retained_bytes()?
+                .checked_add(guard.retained_bytes_checked()?)
+                .ok_or(RefillReason::MemoryBound),
         }
+    }
+
+    fn retained_bytes(&self) -> u64 {
+        self.checked_retained_bytes().unwrap_or(u64::MAX)
     }
 
     fn is_complete(&self) -> bool {
@@ -1308,18 +1315,22 @@ impl RankedInner {
                     check_fused_ceilings(ceilings, table, &entry.row)
                 }) {
                     FusedTopKStep::Quiet => {
-                        if operator.retained_bytes() > max_bytes {
-                            operator.invalidate_with(RefillReason::MemoryBound);
-                            return Err(RefillReason::MemoryBound);
+                        match operator.retained_bytes_checked(ranked_entry_row_bytes) {
+                            Ok(bytes) if bytes <= max_bytes => Ok(false),
+                            _ => {
+                                operator.invalidate_with(RefillReason::MemoryBound);
+                                Err(RefillReason::MemoryBound)
+                            }
                         }
-                        Ok(false)
                     }
                     FusedTopKStep::Changed { .. } => {
-                        if operator.retained_bytes() > max_bytes {
-                            operator.invalidate_with(RefillReason::MemoryBound);
-                            return Err(RefillReason::MemoryBound);
+                        match operator.retained_bytes_checked(ranked_entry_row_bytes) {
+                            Ok(bytes) if bytes <= max_bytes => Ok(true),
+                            _ => {
+                                operator.invalidate_with(RefillReason::MemoryBound);
+                                Err(RefillReason::MemoryBound)
+                            }
                         }
-                        Ok(true)
                     }
                     FusedTopKStep::NeedsRefill(reason) => Err(reason),
                 }
@@ -1349,7 +1360,19 @@ impl RankedInner {
                         let left_complete = left.is_complete();
                         let left_keys = left.collect_resident_join_keys(&partner.left_key_column);
                         guard.update_left_keys(left_complete, left_keys);
-                        Ok(false)
+                        let total = left.checked_retained_bytes().and_then(|l| {
+                            guard
+                                .retained_bytes_checked()
+                                .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
+                        });
+                        match total {
+                            Ok(bytes) if bytes <= max_bytes => Ok(false),
+                            _ => {
+                                left.invalidate_with(RefillReason::MemoryBound);
+                                guard.invalidate_with(RefillReason::MemoryBound);
+                                Err(RefillReason::MemoryBound)
+                            }
+                        }
                     }
                     Ok(true) => {
                         left.invalidate_with(RefillReason::PartnerMutation);
