@@ -15,118 +15,6 @@ variable {K W R D X : Type} {H : D → R → D} {d0 : D} {s : Sys K W R X}
 
 open _root_.Logkeeper.Composition (HistoryRunSteps HistoryStep HistoryRun)
 
-/-- Installed segments form a finite support, even though segment IDs and
-epoch labels are unbounded. Only wake and hot seal add an installation. -/
-private theorem freshEpoch {a : Sys Nat W R X} (reach : Reachable H d0 a)
-    (label : Nat → Nat) : ∃ n, ∀ S i, a.installed S = some i → label S < n := by
-  induction reach with
-  | init => exact ⟨0, fun _ _ h => by cases h⟩
-  | @step pre _ _ step ih =>
-    obtain ⟨n, bound⟩ := ih
-    have add (S : Nat) : ∃ m, ∀ T i, upd pre.installed S (some pre.now) T = some i →
-        label T < m := by
-      refine ⟨n + label S + 1, ?_⟩
-      intro T i hi
-      by_cases h : T = S
-      · subst T; omega
-      · rw [upd_of_ne _ _ h] at hi
-        have := bound T i hi
-        omega
-    cases step with
-    | wake S .. => exact add S
-    | sealTo _ _ _ nx .. =>
-      cases nx with
-      | hot S => exact add S
-      | _ => exact ⟨n, bound⟩
-    | _ => exact ⟨n, bound⟩
-
-/-- Construct an example execution with a new opening on every install.
-Real traces may instead carry HistoryStep.roll. The choice of opening is
-made at installation, never when projecting an acknowledgement. -/
-private theorem liftStep {a b : Sys Nat W R X} (inj : ChainInjective H)
-    (reach : Reachable H d0 a) (wf : WriterFaithfulTenure a)
-    (st : AppendOp D → Nat → Option Nat) (step : Step H d0 a b) :
-    ∃ wf' st', HistoryStep H d0 a wf st b wf' st' := by
-  classical
-  obtain ⟨e, strict⟩ := freshEpoch reach wf.epochOf
-  have original := step
-  have lengths : ∀ T, a.gen T ≠ none → a.wlen T ≤ b.wlen T := by
-    intro T present
-    cases hg : a.gen T with
-    | none => exact False.elim (present hg)
-    | some g => exact (step.keeps_written hg (Nat.le_refl _)).2
-  have chains : ∀ T p, a.gen T ≠ none → p ≤ a.wlen T →
-      chainTo H d0 (b.log T) p = chainTo H d0 (a.log T) p := by
-    intro T p present le
-    cases hg : a.gen T with
-    | none => exact False.elim (present hg)
-    | some g => exact chainTo_congr H d0 fun _ _ h =>
-        (step.keeps_written hg (Nat.le_trans h le)).1
-  cases step with
-  | accept k S caller p r g hg hk hw hp hf hpos hl hr =>
-    let op : AppendOp D := ⟨S, p, chainTo H d0 (a.log S) p⟩
-    exact ⟨_, fun o j => if o = op ∧ j = k then some a.now else st o j,
-      .accept inj reach k S caller p r g hg hk hw hp hf hpos hl hr
-        (if_pos ⟨rfl, rfl⟩) (fun _ _ h => if_neg h)⟩
-  | wake S th root g hh hg hb hi hc key =>
-    exact ⟨_, _, .newEpochWake inj reach S th e root g hh hg hb hi hc key strict⟩
-  | sealTo S F E nx dest hh cert rep next key =>
-    cases nx with
-    | hot T =>
-      obtain ⟨g, hg, _, fresh, _⟩ := show ∃ g, a.gen T = some g ∧ g.base = E + 1 ∧
-        a.installed T = none ∧ chainTo H d0 (a.log T) E = chainTo H d0 (a.log S) E from next
-      exact ⟨_, _, .newEpochSeal inj reach S F E T dest e g hh cert rep next key hg fresh strict⟩
-    | _ =>
-      exact ⟨_, _, .other inj reach original rfl (fun _ _ _ => rfl) (fun _ _ h => h)
-        (fun _ _ h h' => by rw [h] at h'; cases h') lengths chains rfl (fun _ h => .inl h)⟩
-  | genesis S g _ fresh base =>
-    refine ⟨_, _, .other inj reach original rfl ?_ (fun _ _ h => original.keeps_genesis h)
-      ?_ lengths chains rfl (fun _ h => .inl h)⟩
-    · intro k T present
-      have ne : T ≠ S := fun eq => present (eq ▸ fresh)
-      simp [ne]
-    · intro T g' absent created
-      by_cases eq : T = S
-      · subst T
-        rw [upd_same] at created
-        cases created
-        exact ⟨base, fun _ => by simp⟩
-      · rw [upd_of_ne _ _ eq, absent] at created
-        cases created
-  | commit S c A g t hg hi hq acc hb hm =>
-    refine ⟨_, _, .other inj reach original rfl (fun _ _ _ => rfl) (fun _ _ h => h)
-      (fun _ _ h h' => by rw [h] at h'; cases h') lengths chains rfl ?_⟩
-    intro f hf
-    rcases List.mem_cons.mp hf with rfl | old
-    · exact .inr ⟨rfl, g, hg, acc⟩
-    · exact .inl old
-  | answerQuorum r t0 S t g Q x hr ha hi hg hq resp =>
-    refine ⟨_, _, .other inj reach original rfl (fun _ _ _ => rfl) (fun _ _ h => h)
-      (fun _ _ h h' => by rw [h] at h'; cases h') lengths chains rfl ?_⟩
-    intro f hf
-    rcases List.mem_cons.mp hf with rfl | old
-    · refine .inr ⟨rfl, g, hg, fun k hk vote => ?_⟩
-      obtain ⟨sn, hs, seg, nf, acc⟩ := resp k hk vote
-      obtain ⟨_, _, _, _, _, _, _, ok, _, _⟩ := (reachable_inv inj reach).resp_ok r k sn hs
-      have le := ok nf
-      rw [seg, acc] at le
-      exact le
-    · exact .inl old
-  | _ =>
-    exact ⟨_, _, .other inj reach original rfl (fun _ _ _ => rfl) (fun _ _ h => h)
-      (fun _ _ h h' => by rw [h] at h'; cases h') lengths chains rfl (fun _ h => .inl h)⟩
-
-theorem extend_history {a b : Sys Nat W R X} (inj : ChainInjective H)
-    (reach : Reachable H d0 a) (wf : WriterFaithfulTenure a)
-    (st : AppendOp D → Nat → Option Nat) (steps : Steps H d0 a b) :
-    ∃ wf' st', HistoryRunSteps H d0 a wf st b wf' st' := by
-  induction steps with
-  | refl => exact ⟨_, _, .refl wf st⟩
-  | tail past step ih =>
-    obtain ⟨w, s, run⟩ := ih
-    obtain ⟨w', s', next⟩ := liftStep inj (past.reachable reach) w s step
-    exact ⟨w', s', run.tail next⟩
-
 /-- One observation carries both indices of the same installed history. -/
 structure Prefix (H : D → R → D) (d0 : D) (key : W → Nat) (a : Sys Nat W R X) where
   tenure : WriterFaithfulTenure a
@@ -138,12 +26,6 @@ variable {key : W → Nat} {states : Nat → Sys Nat W R X}
 def Prefix.Extends {a b : Sys Nat W R X} (x : Prefix H d0 key a) (y : Prefix H d0 key b) :=
   HistoryRunSteps H d0 a x.tenure x.sync b y.tenure y.sync
 
-theorem Prefix.next {a b : Sys Nat W R X} (x : Prefix H d0 key a)
-    (inj : ChainInjective H) (steps : Steps H d0 a b) :
-    ∃ y : Prefix H d0 key b, x.Extends y := by
-  obtain ⟨wf, st, run⟩ := extend_history inj x.rooted.syncTrace.reachable x.tenure x.sync steps
-  exact ⟨⟨wf, st, x.rooted.extend run⟩, run⟩
-
 /-- Only adjacent observations are inputs. Longer intervals concatenate
 these exact continuations, including stuttering replica steps. -/
 structure Timeline (H : D → R → D) (d0 : D) (key : W → Nat)
@@ -151,13 +33,18 @@ structure Timeline (H : D → R → D) (d0 : D) (key : W → Nat)
   prefixAt : ∀ t, Prefix H d0 key (states t)
   adjacent : ∀ t, (prefixAt t).Extends (prefixAt (t+1))
 
-noncomputable def Timeline.ofSteps (inj : ChainInjective H)
-    (start : Prefix H d0 key (states 0))
-    (steps : ∀ t, Steps H d0 (states t) (states (t+1))) : Timeline H d0 key states :=
-  let point : ∀ t, Prefix H d0 key (states t) :=
-    Nat.rec (motive := fun t => Prefix H d0 key (states t)) start
-      (fun t x => Classical.choose (x.next inj (steps t)))
-  ⟨point, fun t => Classical.choose_spec ((point t).next inj (steps t))⟩
+/-- Use the actual opening decisions, including rolls. Reconstruct the
+rooted prefix from the adjacent steps instead of choosing a new partition. -/
+def Timeline.ofHistory (wf : ∀ t, WriterFaithfulTenure (states t))
+    (sync : Nat → AppendOp D → Nat → Option Nat)
+    (start : HistoryRun H d0 key (states 0) (wf 0) (sync 0))
+    (steps : ∀ t, HistoryRunSteps H d0 (states t) (wf t) (sync t)
+      (states (t+1)) (wf (t+1)) (sync (t+1))) : Timeline H d0 key states where
+  prefixAt t := ⟨wf t, sync t, by
+    induction t with
+    | zero => exact start
+    | succ t ih => exact ih.extend (steps t)⟩
+  adjacent := steps
 
 theorem Timeline.interval (line : Timeline H d0 key states) {i j : Nat} (le : i ≤ j) :
     HistoryRunSteps H d0 (states i) (line.prefixAt i).tenure (line.prefixAt i).sync
@@ -165,6 +52,22 @@ theorem Timeline.interval (line : Timeline H d0 key states) {i j : Nat} (le : i 
   induction le with
   | refl => exact .refl _ _
   | step _ ih => exact ih.trans (line.adjacent _)
+
+/-- Clock arithmetic uses only the same authorized cell and the same
+nonce-bound answers. Project a later roster back to the original installed
+segment without claiming that the successor already existed there. -/
+theorem Timeline.cellWitness (line : Timeline H d0 key states) {i j S ti : Nat}
+    (le : i ≤ j) (installed : (states i).installed S = some ti)
+    {zones : List Nat} {zoneOf : Nat → Nat}
+    {answers : List _root_.Logkeeper.DurableTime.Answer} {nonce f : Nat}
+    (later : _root_.Logkeeper.Composition.WitnessSelection H d0 (states j) S
+      zones zoneOf answers nonce f) :
+    _root_.Logkeeper.Composition.WitnessSelection H d0 (states i) S
+      zones zoneOf answers nonce f ∧ (states j).installed S = some ti := by
+  have authorized := later.toZoneSelectedAnswers
+  exact ⟨.cellZones ⟨ti, installed⟩ authorized.distinctZones authorized.distinctDomains
+    (fun a ha => ⟨authorized.configuredZones a ha, authorized.named a ha⟩)
+    authorized.enoughAnswers, (line.interval le).steps.keeps_installed installed⟩
 
 /-- Installed repair is sufficient. No writer fact, original quorum or
 online clock is reconstructed. The wipe budget starts at the repair round. -/
