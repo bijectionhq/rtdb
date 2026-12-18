@@ -46,6 +46,14 @@ impl Seats {
         self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
     }
 
+    fn matches_held_tenure(&self, db: Db, observed: &HeadObservation, seated_epoch: u64) -> bool {
+        if self.log(db).scoped_heads.is_some() {
+            self.in_tenure(observed, seated_epoch)
+        } else {
+            matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+        }
+    }
+
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
         let reseated = match self.roll(db, no_reopening()).await? {
@@ -54,11 +62,16 @@ impl Seats {
             Rolled::Kept | Rolled::InPlace => false,
         };
         let prepared: Result<_> = async {
-            let serving = self.held(db).ok_or_else(|| not_held(db))?;
+            let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
+            let transient_erase = seated.transient_erase();
+            let seated_epoch = seated.writer_epoch;
+            let serving = seated.seat;
             let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            let purpose = if matches!(&purpose, ParkPurpose::Idle)
-                && self.residency.get(db).and_then(|tenancy| tenancy.held()).is_some_and(|held| held.transient_erase())
-            {
+            if !self.matches_held_tenure(db, &before, seated_epoch) {
+                self.release(db).await;
+                return Err(head_moved(db, "the held writer's tenure ended before Park"));
+            }
+            let purpose = if matches!(&purpose, ParkPurpose::Idle) && transient_erase {
                 let standing = Standing::read_live(&self.log(db), &before.head).await?;
                 ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
             } else {
@@ -81,9 +94,9 @@ impl Seats {
                 _ => None,
             };
             let segment = decide::parked_segment(&before.head.value, self.me);
-            Ok((serving, purpose, certify, segment))
+            Ok((serving, seated_epoch, purpose, certify, segment))
         }.await;
-        let (serving, purpose, certify, segment) = match prepared {
+        let (serving, seated_epoch, purpose, certify, segment) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
                 if reseated {
@@ -101,7 +114,9 @@ impl Seats {
                     if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated(_) | Rolled::InPlace) {
                         return Err(error);
                     }
-                    let serving = self.held(db).ok_or_else(|| not_held(db))?;
+                    let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
+                    let serving = seated.seat;
+                    let seated_epoch = seated.writer_epoch;
                     // The roll left the writer on a fresh segment, which is the one this park fences.
                     let rolled = match self.observe(db).await {
                         Ok(Some(observed)) => observed,
@@ -114,6 +129,10 @@ impl Seats {
                             return Err(err);
                         }
                     };
+                    if !self.matches_held_tenure(db, &rolled, seated_epoch) {
+                        self.release(db).await;
+                        return Err(head_moved(db, "the held writer's tenure ended before Park"));
+                    }
                     let segment = decide::parked_segment(&rolled.head.value, self.me);
                     let parked = match serving.park_cold(certify).await {
                         Ok(parked) => parked,
@@ -123,7 +142,7 @@ impl Seats {
                             return Err(err);
                         }
                     };
-                    return self.seal_park(db, &serving, parked, segment, ParkPurpose::Idle).await;
+                    return self.seal_park(db, &serving, seated_epoch, parked, segment, ParkPurpose::Idle).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;
@@ -131,20 +150,26 @@ impl Seats {
                 }
             },
         };
-        self.seal_park(db, &serving, parked, segment, purpose).await
+        self.seal_park(db, &serving, seated_epoch, parked, segment, purpose).await
     }
 
     async fn seal_park(
-        &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
+        &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
         purpose: ParkPurpose,
     ) -> Result<Versioned<Head>> {
-        // The cover can predate an admitted write. Report from the fenced root before making it Cold.
+        // The cover can predate an admitted write. Verify the head is still this seat's tenure and segment before
+        // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let reported = async {
+            let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            if !self.matches_held_tenure(db, &current, seated_epoch)
+                || segment.as_ref().is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
+            {
+                return Err(head_moved(db, "the held writer's tenure changed before Park"));
+            }
             if parked.owes_maintenance {
                 let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
                 self.registers.timers().arm(&marker, self.node.as_str()).await?;
             }
-            let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
             let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };

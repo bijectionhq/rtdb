@@ -112,7 +112,16 @@ impl WriterImageSource {
             return Err(fault("The image source captures only its own Cell's databases"));
         }
         let log = self.logs.database(at.database);
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if !matches!(observed.head.value, logkeeper_contract::Head::Hot { .. })
+            || (log.scoped_heads.is_some() && observed.writer_epoch != at.writer_epoch.get())
+        {
+            return Err(Anomaly::from_code(
+                Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
+                "The barrier database's writer tenure has been superseded",
+            ));
+        }
+        let head = observed.head;
         let cut = ExportCut {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };

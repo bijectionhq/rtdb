@@ -73,8 +73,15 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+            let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+            let seat_segment = seat.segment().id;
+            let log = &seat.log;
             let observed = log.observe_head().await.map_err(log_anomaly)?;
+            if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat_segment)
+                || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
+            {
+                return Err(rtdb_log::no_writer());
+            }
             let history = self.database.fork_history();
             let (floor, _) = history.restore_floor(log, &observed).await?;
             let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(time)).await?;
@@ -142,8 +149,10 @@ impl Forks<'_> {
                     registers.publish_last_restore(&seat_log.db, &last_restore).await?;
                 }
             }
-            let seat_log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-            self.reconcile_awake_row_deadlines(&seat_log, restore.position, restore.cap, restore.at, time).await?;
+            let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+            let seat_log = seat.log.clone();
+            let seat_segment = seat.segment().id;
+            self.reconcile_awake_row_deadlines(&seat_log, writer_epoch, seat_segment, restore.position, restore.cap, restore.at, time).await?;
             rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
                 .raise_floor(restore.at).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -693,8 +702,16 @@ impl Forks<'_> {
         Ok(Some(next))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn reconcile_awake_row_deadlines(
-        &mut self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
+        &mut self,
+        log: &DatabaseLog,
+        writer_epoch: AppendAuthority,
+        seat_segment: logkeeper_contract::SegmentId,
+        position: u64,
+        cap: Timestamp,
+        restore_at: u64,
+        witnessed_upper: Timestamp,
     ) -> Result<()> {
         use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
@@ -711,10 +728,15 @@ impl Forks<'_> {
         ).await?;
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
-        let mut observed = log.head().await.map_err(log_anomaly)?;
+        let mut observed = log.observe_head().await.map_err(log_anomaly)?;
         let mut settled = None;
         for _ in 0..8 {
-            let pre_roots = match log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? {
+            if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat_segment)
+                || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
+            {
+                return Err(rtdb_log::no_writer());
+            }
+            let pre_roots = match log.read_row_deadline_head(&observed.head).await.map_err(log_anomaly)? {
                 RowDeadlineHead::Open(roots) => roots,
                 _ => return Ok(()),
             };
@@ -730,12 +752,14 @@ impl Forks<'_> {
                 settled = Some((next, reconciled));
                 break;
             }
-            match log.compare_row_deadline_roots(observed, next).await {
+            match log.compare_row_deadline_roots(observed.head, next).await {
                 Ok(_) => {
                     settled = Some((next, reconciled));
                     break;
                 }
-                Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
+                Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { .. })) => {
+                    observed = log.observe_head().await.map_err(log_anomaly)?;
+                }
                 Err(error) => return Err(write_anomaly(error)),
             }
         }

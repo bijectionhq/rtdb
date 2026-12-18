@@ -207,7 +207,18 @@ impl PreWarmedSeat {
         parked_cut: Lsn,
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let cutover_started = Instant::now();
+        if won.log.database() != self.ready.db_id.uuid() {
+            let _ = self.handle.shutdown().await;
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: won head belongs to database {}",
+                    self.ready.db_id, won.log.database()
+                ),
+            ));
+        }
         if won.version.0 <= self.ready.head_version.0 || won.version.0 <= self.predecessor_epoch {
+            let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,
                 format!(
@@ -217,7 +228,10 @@ impl PreWarmedSeat {
             ));
         }
         let successor_epoch = WriterEpoch(won.version.0);
-        self.handle.open_writer_with_grant(won, grant).await?;
+        if let Err(error) = self.handle.open_writer_with_grant(won, grant).await {
+            let _ = self.handle.shutdown().await;
+            return Err(error);
+        }
         match self.handle.status().role {
             Role::Writer(epoch) if epoch == successor_epoch && epoch.0 > self.predecessor_epoch => {}
             other => {
@@ -805,6 +819,52 @@ mod tests {
             .await
             .err()
             .expect("activation must fail without strictly newer fenced epoch");
+        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+    }
+
+    #[tokio::test]
+    async fn prewarmed_seat_refuses_activation_for_another_database() {
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x704);
+        let other = Uuid::from_u128(0x705);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        cell.create(other).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+        let other_writer = cell.writer(other, 1).await;
+        other_writer.transact(put_row(1)).await.unwrap();
+
+        let target = LocalPreWarmTarget::new(cell.logs().observer_pool(), cell.storage().clone());
+        let seat = target
+            .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        let parked_cut = other_writer.watch_applied().position();
+        let fenced = other_writer.fence_for_move().await.unwrap();
+        let log_other = cell.logs().database_log(Arc::new(cell.logs().handle(2)), other);
+        let sealed = log_other
+            .heads
+            .seal(SealEnvelope::new(
+                &log_other.db,
+                fenced.version(),
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap();
+        let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
+        let won = Won::failover(log_other, writer, cell.store().as_ref(), head).await.unwrap();
+
+        let err = seat
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .await
+            .err()
+            .expect("activation must refuse a Won head belonging to another database");
         assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
     }
 }

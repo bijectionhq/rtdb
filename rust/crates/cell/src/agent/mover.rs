@@ -262,6 +262,13 @@ impl Mover {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
+            drop(hold);
+            if error.is_not_here() {
+                let _ = self.residency.acts().release_stale(db, DispatchBudget::standard()).await;
+            }
+            return Err(error);
+        }
         self.residency.run_hold_close(hold).await
     }
 
@@ -279,6 +286,13 @@ impl Mover {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
+            drop(hold);
+            if error.is_not_here() {
+                let _ = self.residency.acts().release_stale(db, DispatchBudget::standard()).await;
+            }
+            return Err(error);
+        }
         self.residency.maintain_held(hold, work, self).await
     }
 

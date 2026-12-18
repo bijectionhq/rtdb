@@ -82,6 +82,16 @@ impl LifecycleActs {
             None => None,
         };
         if target_position == frontier && custody_edep.is_none() {
+            if keep_as.is_some() {
+                let (now_version, now_lsn, now_standing) = self.heads.read_standing(db).await?;
+                if now_version != version || now_lsn != lsn || now_standing != current {
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved during pre-restore fork")));
+                }
+                let (now_frontier, now_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await?;
+                if now_frontier != frontier || now_epoch != writer_epoch {
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s restore frontier changed during pre-restore fork")));
+                }
+            }
             let epoch = writer_epoch.0;
             let scope = ServingScope {
                 r#ref: ScopeRef { database_id: db, writer_epoch: epoch },

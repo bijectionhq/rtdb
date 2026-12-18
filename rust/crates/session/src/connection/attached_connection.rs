@@ -534,8 +534,10 @@ impl SessionPlacement {
     /// own placement, waiting across a same-tenure reopen as [`crate::serving::HeldQueryDelivery`] does.
     pub(crate) async fn answer_release(&self, cancellation: &CancellationToken) -> Result<AnswerRelease> {
         self.while_placed(&self.database, || async {
-            let (_, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
-            admission.into_answer_release(&self.identity, &self.database, &self.node)
+            let (local, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
+            self.node.catalog().with_current_attachment(&local, || {
+                admission.into_answer_release(&self.identity, &self.database, &self.node)
+            })
         }).await
     }
 

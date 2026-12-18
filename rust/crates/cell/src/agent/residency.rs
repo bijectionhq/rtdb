@@ -609,6 +609,18 @@ impl NodeServing {
         Ok(crate::peer::HoldCloseOutcome::Nothing)
     }
 
+    /// Verifies that the seat `hold` binds still owns `db`'s committed head tenure before a forwarded peer act settles.
+    pub(super) async fn require_in_tenure(&self, db: Db, hold: &InUse) -> Result<()> {
+        let writer_epoch = self.residency.get(db).and_then(|tenancy| tenancy.held())
+            .filter(|seated| hold.attachment.ptr_eq(&Arc::downgrade(&seated.seat)))
+            .map(|seated| seated.writer_epoch)
+            .ok_or_else(not_held)?;
+        if !self.seats.observe(db).await?.is_some_and(|observed| self.seats.in_tenure(&observed, writer_epoch)) {
+            return Err(not_held());
+        }
+        Ok(())
+    }
+
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
         self.jobs.domain_jobs()
     }

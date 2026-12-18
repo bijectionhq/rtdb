@@ -502,7 +502,7 @@ impl LifecycleActs {
         mut post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
         let dropped = matches!(plan.seal, SealOp::Drop { .. });
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. });
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {

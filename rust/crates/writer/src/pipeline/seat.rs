@@ -545,6 +545,12 @@ impl SeatStatus<'_> {
             return Err(rtdb_log::log_error(Refusal::Fenced));
         }
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat.segment().id)
+            || (seat.log.scoped_heads.is_some() && observed.writer_epoch != epoch.0)
+        {
+            return Err(rtdb_log::log_error(Refusal::Fenced));
+        }
         seat.writer.tenure().await.map_err(rtdb_log::log_error)
     }
 
@@ -1371,4 +1377,32 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     let writer_b = crate::WriterHandle::new(target_b);
     writer_b.transact(put(8)).await.unwrap();
     assert!(writer_b.watch_applied().position() > head_after_open);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
+    use logkeeper_contract::{Next, SealEnvelope};
+    use rtdb_value::error::{ConflictKind, Kind};
+    use super::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer_a = cell.writer(DATABASE, 1).await;
+    let epoch_a = writer_a.authority().unwrap().epoch;
+
+    // Externally fence writer A's segment and seal a successor epoch while writer A remains locally seated.
+    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
+    let head = log_b.head().await.unwrap();
+    let segment = head.value.segment().expect("hot head carries segment");
+    log_b.maintenance.fence(&segment).await.unwrap();
+    log_b
+        .heads
+        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        .await
+        .unwrap();
+
+    let tenure_err = writer_a.seat_status().tenure(epoch_a).await.err().expect("superseded tenure must refuse signing");
+    assert!(tenure_err.is(&Kind::Conflict(ConflictKind::Fenced)));
+    assert!(writer_a.forks().restore_to(Timestamp(10)).await.is_err());
 }

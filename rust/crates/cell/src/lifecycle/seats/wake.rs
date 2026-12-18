@@ -24,7 +24,11 @@ impl Seats {
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
             let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if !held.seat.writer().status().handed_off && self.in_tenure(&observed, held.writer_epoch) {
+            let status = held.seat.writer().status();
+            if !status.handed_off
+                && matches!(status.role, Role::Writer(WriterEpoch(epoch)) if epoch == held.writer_epoch)
+                && self.in_tenure(&observed, held.writer_epoch)
+            {
                 let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
