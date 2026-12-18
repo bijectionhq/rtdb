@@ -1162,7 +1162,7 @@ class WriterShellTests(ShellCase):
             ("refresh binds repair to the snapshot and validates the receipt key",
              "set.cut() == snapshot.acknowledged_cut() && set.contains(&key)", "set.cut() == snapshot.acknowledged_cut()"),
             ("only the actor takes the next barrier and a blocking cut stops fresh intake",
-             "if !upload.as_ref().is_some_and(CutTask::blocks_intake)", "if true"),
+             "if !upload.as_ref().is_some_and(|task| pressure || task.blocks_intake())", "if true"),
             ("the last retention search and completed cut phases stop fresh intake",
              "Self::Files { task, .. } => task.is_finished(),", "Self::Files { .. } => false,"),
             ("the last retention search and completed cut phases stop fresh intake",
@@ -1953,8 +1953,8 @@ class WriterShellTests(ShellCase):
              ".open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;",
              ";"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             "self.input\n            .send(Submission::Write(work))",
-             "self.control\n            .send(Submission::Write(work))"),
+             "let slot = self.input.reserve().await",
+             "let slot = self.control.reserve().await"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
