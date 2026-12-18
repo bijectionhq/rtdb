@@ -245,7 +245,7 @@ impl<'a> EraseSwap<'a> {
             for edit in edits {
                 let Some(successors) = edit.change.successors() else { continue };
                 for page_succ in successors.iter() {
-                    target.insert(ObjectKey::new(&page_succ.successor.patch)?);
+                    retain_successor(self.storage.store(), &page_succ.successor, target).await?;
                 }
             }
         }
@@ -628,4 +628,48 @@ fn rand_landing() -> Result<[u8; 16]> {
     rtdb_crypto::symmetric::fill_random(&mut landing)
         .map_err(|_| Anomaly::from_code(crate::errors::ERASE_JOB, "Could not draw a landing name"))?;
     Ok(landing)
+}
+
+/// Resolve both definite and ambiguous landings before releasing a single claim.
+async fn retain_successor(store: &UnitStore, successor: &Successor, target: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    use super::patch::{PatchKind, read_metadata_patch};
+    let patch = ObjectKey::new(&successor.patch)?;
+    if !target.insert(patch) || PatchKind::of(&successor.patch)? == PatchKind::Pages {
+        return Ok(());
+    }
+    let replacement = read_metadata_patch(store, successor).await?;
+    for object in replacement.file.objects() {
+        let name = object.name.clone().ok_or_else(|| super::corrupt("Missing replacement object name"))?;
+        target.insert(ObjectKey::new(rtdb_value::object::published_object_key(name.try_into()?)?)?);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanup() {
+    use rtdb_value::object::PhysicalObjectName;
+    let store = rtdb_unit_store::memory::writer();
+    let key = ObjectKey::new("data/test/patches/00000000000000000000000000000001/0000000000000001-x.meta").unwrap();
+    let successor = Successor { patch: key.to_string(), page: 0, scope: [1; 16], segment: 1 };
+    assert!(retain_successor(&store, &successor, &mut BTreeSet::new()).await.is_err());
+    let database_id = Uuid::new_v4();
+    let name = |sequence| PhysicalObjectName { database_id, sequence };
+    let object = |sequence| publication::PhysicalObject {
+        name: Some(name(sequence).history_name().into()), length: Some(12), sha256: Some(vec![1; 32]), ..Default::default()
+    };
+    let file = publication::File {
+        data: Some(object(1)), metadata: Some(object(2)),
+        sections: vec![publication::IndexSection {
+            identity: Some(vec![2; 32]), generation: Some(1), object: Some(object(3)),
+        }],
+        ..Default::default()
+    };
+    super::patch::put_metadata_patch(&store, key.clone(), file).await.unwrap();
+    let mut retained = BTreeSet::new();
+    retain_successor(&store, &successor, &mut retained).await.unwrap();
+    assert!(retained.contains(&key));
+    for sequence in 1..=3 {
+        assert!(retained.contains(&ObjectKey::new(name(sequence).to_string()).unwrap()));
+    }
+    assert!(!retained.contains(&ObjectKey::new(name(4).to_string()).unwrap()));
 }

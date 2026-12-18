@@ -1083,3 +1083,5 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The data puncture and metadata successor share a conditional keyring edit, subject to outside-subtree reach.
 -- A root or manifest alone never authorizes destruction.
 -- Regional settlement, durable lease accounting and the later witnessed expiry remain separate from the logical successor.
+-- Partial swap cleanup resolves every landed or ambiguous metadata patch to all replacement objects before releasing claims or destroying unrelated uploads.
+-- An unreadable replacement holds the entire cleanup attempt.

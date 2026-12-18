@@ -209,7 +209,7 @@ pub fn rewrite_parquet_metadata(
     if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
-    let written = file.write_to(&mut sink);
+    let written = file.write_to(&mut sink).map(drop);
     let (bytes, _) = sink.finish(written)?;
     Ok(PatchedMetadata { bytes, run_index: None })
 }
