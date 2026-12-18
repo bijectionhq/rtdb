@@ -522,6 +522,21 @@ impl DueSet {
             };
         };
         match incoming_pos.cmp(&current_pos) {
+            // A cover stored as the first report hedges a seal that may never land. A confirmed report from the
+            // surviving lower tenure joins its duties without lowering the cover position (so neither the surviving
+            // writer's new obligations nor a landed park's hedged duties are lost before a confirmed successor lands).
+            std::cmp::Ordering::Less if current_pos.is_cover() && !incoming_pos.is_cover() => {
+                let merged = current_set.join(&normalized);
+                if merged == *current_set {
+                    ReportApplied::Ignored
+                } else {
+                    ReportApplied::Updated {
+                        position: current_pos,
+                        set: merged,
+                        superseded: Vec::new(),
+                    }
+                }
+            }
             std::cmp::Ordering::Less => ReportApplied::Ignored,
             _ if incoming_pos.is_cover() => {
                 let merged = current_set.join(&normalized);
@@ -886,6 +901,68 @@ mod tests {
             "a park that seals replaces its own cover",
         );
         assert_eq!(DueSet::apply_report(Some((tenure, &app)), ReportPosition::cover(4), DueSet::empty()), ReportApplied::Ignored);
+    }
+
+    /// Paired history (failure between due cover and park seal):
+    /// - H1: a park writes `Cover(2)` when no prior report exists and fails before `seal_parked_under`; the surviving
+    ///   writer at epoch 1 later reports `Sealed(1, 5)` with a new `Erase` obligation, which MUST land rather than be
+    ///   dropped as stale below the unconfirmed cover.
+    /// - H2: the park at version 2 succeeds and crashes before its post-seal `Sealed(2, 5)` report while delayed
+    ///   `Sealed(1, 5)` / `Sealed(1, 6)` reports arrive; `Cover(2)`'s hedged `RowExpiry` MUST remain armed until
+    ///   confirmed `Sealed(2, 5)` replaces the cover, after which stale `Sealed(1, 7)` is ignored.
+    #[test]
+    fn failure_between_due_cover_and_park_preserves_both_surviving_writer_and_park_hedge() {
+        let expiry = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10 }]);
+        let erase = DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(20) }]);
+        let app = DueSet::from_iter([DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] })]);
+
+        // Initial pre-seal cover stored when no earlier report existed.
+        let ReportApplied::Updated { position, set, superseded } =
+            DueSet::apply_report(None, ReportPosition::cover(2), expiry.clone())
+        else {
+            panic!("initial cover must land");
+        };
+        assert_eq!(position, ReportPosition::cover(2));
+        assert!(superseded.is_empty());
+
+        // H1 (failed park): surviving tenure 1 reports new Erase duty; it joins into the unconfirmed cover.
+        let ReportApplied::Updated { position: pos_after_h1, set: set_after_h1, superseded } =
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(1, Lsn(5)), erase.clone())
+        else {
+            panic!("surviving tenure report below unconfirmed cover must join its duties");
+        };
+        assert_eq!(pos_after_h1, ReportPosition::cover(2));
+        assert!(superseded.is_empty());
+        assert_eq!(set_after_h1, expiry.join(&erase));
+
+        // H2 (landed park, lost exact report): a later delayed report from epoch 1 also joins without dropping RowExpiry.
+        let ReportApplied::Updated { position: pos_after_h2, set: set_after_h2, superseded } =
+            DueSet::apply_report(Some((pos_after_h1, &set_after_h1)), ReportPosition::sealed(1, Lsn(6)), app.clone())
+        else {
+            panic!("subsequent lower-tenure report joins without dropping cover hedge");
+        };
+        assert_eq!(pos_after_h2, ReportPosition::cover(2));
+        assert!(superseded.is_empty());
+        assert!(set_after_h2.by_key().contains_key(&DueKey::RowExpiry));
+        assert!(set_after_h2.by_key().contains_key(&DueKey::Erase));
+        assert!(set_after_h2.by_key().contains_key(&DueKey::App));
+
+        // Confirmed successor seal at version 2 replaces the cover cleanly and supersedes old keys.
+        let ReportApplied::Updated { position: confirmed_pos, set: confirmed_set, superseded } =
+            DueSet::apply_report(Some((pos_after_h2, &set_after_h2)), ReportPosition::sealed(2, Lsn(5)), expiry.clone())
+        else {
+            panic!("confirmed successor must supersede cover");
+        };
+        assert_eq!(confirmed_pos, ReportPosition::sealed(2, Lsn(5)));
+        assert_eq!(confirmed_set, expiry);
+        assert!(superseded.contains(&DueKey::Erase));
+        assert!(superseded.contains(&DueKey::App));
+
+        // Once a confirmed Sealed report exists at version 2, any stale epoch-1 report is strictly ignored.
+        assert_eq!(
+            DueSet::apply_report(Some((confirmed_pos, &confirmed_set)), ReportPosition::sealed(1, Lsn(7)), erase),
+            ReportApplied::Ignored,
+        );
     }
 
     #[test]

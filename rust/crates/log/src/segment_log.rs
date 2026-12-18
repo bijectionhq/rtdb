@@ -242,8 +242,18 @@ impl SeatedLog {
     /// of this choice for every scope check: the caller still refuses a head it does not own or a stand seen fenced.
     pub async fn head_epoch(&self) -> logkeeper_contract::ReadResult<(u64, bool)> {
         if self.has_head_lease() { return Ok((self.epoch.0, true)) }
-        let (recorded, owns_head) = self.writer.observe_head(&self.log).await?;
+        let (recorded, owns_head) = self.writer.observe_head_at(&self.log, self.epoch.0).await?;
         Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))
+    }
+
+    /// Whether `observed` names this seated writer's exact active segment and tenure.
+    pub fn matches_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
+        self.writer.matches_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())
+    }
+
+    /// Whether `observed` names a segment owned by this seated writer's tenure (including in-place rolls).
+    pub fn owns_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
+        self.writer.owns_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())
     }
 }
 

@@ -207,7 +207,7 @@ impl PreWarmedSeat {
         parked_cut: Lsn,
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let cutover_started = Instant::now();
-        if won.log.database() != self.ready.db_id.uuid() {
+        if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.db != won.log.db {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,

@@ -92,6 +92,7 @@ impl WriterCore {
     /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
+        let _ = self.flush_read().policy_head(authority).await?;
         let time = self.keeper_time_source().ok_or_else(no_writer)?;
         let root = self.state().transactions.head().meta.staging_root().clone();
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root, &time).await

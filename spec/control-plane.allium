@@ -648,7 +648,8 @@ rule PreWarmedHandoffPhaseOneLeavesSourceServing {
 
 rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
     -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady.
-    -- The target activates its writer seat only after winning a strictly newer fenced writer epoch, reusing its pre-warmed prefix so cutover replays only the delta above PreWarmReady.through through parked_cut.
+    -- The target activates its writer seat only after winning a strictly newer fenced writer epoch on the same logical database and pool (`won.segment().genesis.db == won.log.db`), reusing its pre-warmed prefix only when the opening root matches or was applied on the same branch (`Committed::contains_root_publish`) and the prefix tip frame verifies against the won branch (`Committed::verify_branch_prefix`).
+    -- A changed branch discards the pre-warmed prefix cleanly and rehydrates from the new branch's cold root rather than serving stale state or faulting.
     when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, parked_cut, target)
     requires: prewarm.prewarm_ready
         and fenced_predecessor.confirmed

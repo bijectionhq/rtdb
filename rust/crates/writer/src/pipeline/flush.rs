@@ -1857,14 +1857,13 @@ pub async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> 
 }
 
 impl FlushRead<'_> {
-    async fn policy_head(&self, epoch: AppendAuthority) -> Result<rtdb_log::scoped_head::HeadObservation> {
+    pub(in crate::pipeline) async fn policy_head(&self, epoch: AppendAuthority) -> Result<rtdb_log::scoped_head::HeadObservation> {
         if self.database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         if seat.epoch != epoch.epoch { return Err(no_writer()); }
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !matches!(&observed.head.value, Head::Hot { segment, .. } if *segment == seat.segment().id)
-            || (seat.log.scoped_heads.is_some() && observed.writer_epoch != epoch.epoch.0)
-        {
+        if !seat.matches_observed(&observed) {
+            seat.stand().mark_fenced();
             return Err(no_writer());
         }
         Ok(observed)
@@ -1905,9 +1904,7 @@ impl FlushRead<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !matches!(&observed.head.value, Head::Hot { segment, .. } if *segment == seat.segment().id)
-            || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
-        {
+        if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
             return Err(no_writer());
         }
         let clock = self.database.monotonic();
@@ -2044,7 +2041,17 @@ impl FlushRead<'_> {
 
     pub async fn report_collection(&self) -> Result<()> {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(()) };
+        let authority = self.database.authority()?;
+        if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
+            return Err(no_writer());
+        }
         let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
+        if self.database.authority()?.epoch != authority.epoch
+            || position.head_version != authority.epoch.0
+            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+        {
+            return Err(no_writer());
+        }
         reporter.report(self.database.options.database, position, &set).await
     }
 

@@ -538,6 +538,29 @@ impl Committed {
         Ok(true)
     }
 
+    /// Whether this pre-warmed prefix has already opened on or applied `root_publish` (exact `(through, root)` match).
+    pub fn contains_root_publish(&self, root_publish: &RootPublish) -> bool {
+        self.root.as_ref().is_some_and(|root| root.names_root_of(root_publish))
+            || self.root_publishes.as_ref().is_some_and(|(older, newest)| {
+                newest.names_root_of(root_publish)
+                    || older.as_ref().is_some_and(|older| older.names_root_of(root_publish))
+            })
+    }
+
+    /// Whether this pre-warmed prefix's committed tip frame matches `db_log` at `self.head` (non-trimmed and exact
+    /// frame/digest continuity), proving `db_log` continues the same branch rather than a restored or replaced one.
+    pub async fn verify_branch_prefix(&self, db_log: &SegmentLog) -> Result<bool> {
+        if self.records.is_empty() {
+            return Ok(true);
+        }
+        let mut records = db_log.records_for_replay(self.head..=self.head);
+        match records.next().await {
+            Some(Ok((lsn, bytes))) if lsn == self.head => self.replayed(db_log, lsn, &bytes).await,
+            Some(Ok(_)) | None | Some(Err(ScanError::Trimmed { .. })) => Ok(false),
+            Some(Err(error)) => Err(replay_scan_failure(error, None).into_anomaly()),
+        }
+    }
+
     /// A state over `head`, with no log record applied yet.
     pub async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));

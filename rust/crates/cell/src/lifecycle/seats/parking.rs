@@ -46,14 +46,6 @@ impl Seats {
         self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
     }
 
-    fn matches_held_tenure(&self, db: Db, observed: &HeadObservation, seated_epoch: u64) -> bool {
-        if self.log(db).scoped_heads.is_some() {
-            self.in_tenure(observed, seated_epoch)
-        } else {
-            matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
-        }
-    }
-
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
         let reseated = match self.roll(db, no_reopening()).await? {
@@ -67,7 +59,7 @@ impl Seats {
             let seated_epoch = seated.writer_epoch;
             let serving = seated.seat;
             let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if !self.matches_held_tenure(db, &before, seated_epoch) {
+            if !self.in_tenure(&before, &serving, seated_epoch) {
                 self.release(db).await;
                 return Err(head_moved(db, "the held writer's tenure ended before Park"));
             }
@@ -129,7 +121,7 @@ impl Seats {
                             return Err(err);
                         }
                     };
-                    if !self.matches_held_tenure(db, &rolled, seated_epoch) {
+                    if !self.in_tenure(&rolled, &serving, seated_epoch) {
                         self.release(db).await;
                         return Err(head_moved(db, "the held writer's tenure ended before Park"));
                     }
@@ -161,7 +153,7 @@ impl Seats {
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let reported = async {
             let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if !self.matches_held_tenure(db, &current, seated_epoch)
+            if !self.matches_active_tenure(&current, serving, seated_epoch)
                 || segment.as_ref().is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
             {
                 return Err(head_moved(db, "the held writer's tenure changed before Park"));

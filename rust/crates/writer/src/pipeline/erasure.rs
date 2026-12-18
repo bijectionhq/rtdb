@@ -33,8 +33,15 @@ pub(super) struct HotTenure<'a> {
 impl HotTenure<'_> {
     /// Refuses once the head left this tenure: a writer took the database over, or its loss or end was sealed.
     async fn require_standing(&self) -> Result<()> {
-        let current = self.log.head().await.map_err(rtdb_log::log_error)?;
-        if current.value.segment().is_some_and(|segment| segment.id == self.segment) { return Ok(()); }
+        let observed = self.log.observe_head().await.map_err(rtdb_log::log_error)?;
+        let in_tenure = observed.head.pool == self.log.db.pool
+            && (self.log.scoped_heads.is_none() || observed.writer_epoch == self.epoch.epoch.0)
+            && matches!(
+                &observed.head.value,
+                logkeeper_contract::Head::Hot { segment, genesis, .. }
+                    if *segment == self.segment && genesis.db == self.log.db
+            );
+        if in_tenure { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
             "The database left the tenure its recovery observed; nothing was published for it"))
     }
@@ -502,13 +509,18 @@ impl ErasureView<'_> {
             (None, _) => false,
             (Some(_), None) => true,
             (Some(raised), Some(seat)) => {
-                let history = seat.log.observe_head().await.and_then(|head| {
-                    rtdb_log::restorable_floor::RetainedHistory::from_head(&head.head)
-                });
-                history.map_or(true, |history| {
-                    history.in_force.time_micros.is_none_or(|time| time < raised.time.0)
-                        || history.collected_before < raised.position.min(history.in_force.position)
-                })
+                match seat.log.observe_head().await {
+                    Ok(head) => {
+                        if disposition == crate::due::Disposition::Serving && !seat.matches_observed(&head) {
+                            return Err(rtdb_log::no_writer());
+                        }
+                        rtdb_log::restorable_floor::RetainedHistory::from_head(&head.head).map_or(true, |history| {
+                            history.in_force.time_micros.is_none_or(|time| time < raised.time.0)
+                                || history.collected_before < raised.position.min(history.in_force.position)
+                        })
+                    }
+                    Err(_) => true,
+                }
             }
         };
         let evidence = rtdb_reclaim::DueEvidence {
@@ -539,12 +551,25 @@ impl ErasureView<'_> {
     }
 
     /// Reports this database's current [`crate::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
-    /// A failure is logged as an incident rather than the caller's error: the commit is durable and
-    /// the next reclaim pass or control-plane tend reports again.
+    /// Requires active writer authority both before and after awaits so a withdrawn or superseded writer never emits a
+    /// stale or epoch-zero report. A failure is logged as an incident rather than the caller's error: the commit is
+    /// durable and the next reclaim pass or control-plane tend reports again.
     pub async fn report_due(&self) {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return };
+        let Ok(authority) = self.database.authority() else { return };
+        if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
+            return;
+        }
         let reported = match self.due_report(false, crate::due::Disposition::Serving).await {
-            Ok((position, set)) => reporter.report(self.database.options.database, position, &set).await,
+            Ok((position, set)) => {
+                if self.database.authority().ok().is_none_or(|live| live.epoch != authority.epoch)
+                    || position.head_version != authority.epoch.0
+                    || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+                {
+                    return;
+                }
+                reporter.report(self.database.options.database, position, &set).await
+            }
             Err(error) => Err(error),
         };
         if let Err(error) = reported {

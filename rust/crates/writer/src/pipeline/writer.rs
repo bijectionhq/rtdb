@@ -551,6 +551,7 @@ pub struct WriterHandle {
 pub struct WriterStatus {
     pub role: Role,
     seated_epoch: Option<u64>,
+    seat: Option<rtdb_log::segment_log::SeatedLog>,
     pub failure: Option<Anomaly>,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
@@ -565,6 +566,7 @@ impl WriterStatus {
         Self {
             role: database.role(),
             seated_epoch: database.db_log.seat().map(|seat| seat.epoch.0),
+            seat: database.db_log.seat().cloned(),
             failure: database.require_locally_clear().err(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
@@ -665,6 +667,20 @@ impl WriterHandle {
     }
 
     pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
+
+    /// Whether `observed` names a segment owned by this writer's seat in `expected_epoch` (including in-place rolls).
+    pub fn owns_observed_head(&self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64) -> bool {
+        let status = self.status.borrow();
+        let Some(seat) = status.seat.as_ref() else { return false };
+        seat.epoch.0 == expected_epoch && seat.owns_observed(observed)
+    }
+
+    /// Whether `observed` names this writer's exact active segment and tenure in `expected_epoch`.
+    pub fn matches_observed_head(&self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64) -> bool {
+        let status = self.status.borrow();
+        let Some(seat) = status.seat.as_ref() else { return false };
+        seat.epoch.0 == expected_epoch && seat.matches_observed(observed)
+    }
 
     pub fn watch_applied(&self) -> rtdb_log::AppliedWatch {
         let mut applied = self.applied.clone();
@@ -2654,7 +2670,6 @@ impl Writes<'_> {
         let epoch = self.database.authority()?;
         let state = self.database.state();
         let top = state.stream.version(state.head)?;
-        let head = state.transactions.head();
         if after > top || through <= top {
             return Ok(None);
         }
@@ -2664,6 +2679,10 @@ impl Writes<'_> {
             return Ok(None);
         }
         let sample = self.database.db_log.sample_idle_time().await?;
+        if self.database.authority()?.epoch != epoch.epoch {
+            return Err(no_writer());
+        }
+        let head = self.database.state().transactions.head();
         if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time)
             || sample.lower() >= Timestamp(i64::MAX - 1)
         {
@@ -2689,13 +2708,23 @@ impl Writes<'_> {
         if head.meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
             return Ok(ReceiptWitness::NotDue);
         }
-        let floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
         let sample = self.database.db_log.sample_idle_time().await?;
+        if self.database.authority()?.epoch != epoch.epoch {
+            return Err(no_writer());
+        }
+        let head = self.database.state().transactions.head();
+        if head.meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
+            return Ok(ReceiptWitness::NotDue);
+        }
+        let floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
         if sample.lower() < horizon || sample.lower() <= floor || sample.lower() >= Timestamp(i64::MAX - 1) {
             let within_uncertainty = match self.database.keeper_time_source() {
                 Some(time) => time.witness().await.is_ok_and(|witnessed| witnessed.upper() >= horizon),
                 None => false,
             };
+            if self.database.authority()?.epoch != epoch.epoch {
+                return Err(no_writer());
+            }
             return Ok(if within_uncertainty { ReceiptWitness::RetrySoon } else { ReceiptWitness::NotDue });
         }
         let mut write = self.reserve_control(epoch, Record::Beacon)?;

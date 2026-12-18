@@ -27,7 +27,7 @@ impl Seats {
             let status = held.seat.writer().status();
             if !status.handed_off
                 && matches!(status.role, Role::Writer(WriterEpoch(epoch)) if epoch == held.writer_epoch)
-                && self.in_tenure(&observed, held.writer_epoch)
+                && self.in_tenure(&observed, &held.seat, held.writer_epoch)
             {
                 let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })

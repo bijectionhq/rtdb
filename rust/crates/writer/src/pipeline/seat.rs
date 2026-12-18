@@ -545,10 +545,11 @@ impl SeatStatus<'_> {
             return Err(rtdb_log::log_error(Refusal::Fenced));
         }
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        if seat.epoch != epoch {
+            return Err(rtdb_log::log_error(Refusal::Fenced));
+        }
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat.segment().id)
-            || (seat.log.scoped_heads.is_some() && observed.writer_epoch != epoch.0)
-        {
+        if !seat.matches_observed(&observed) {
             return Err(rtdb_log::log_error(Refusal::Fenced));
         }
         seat.writer.tenure().await.map_err(rtdb_log::log_error)
@@ -562,7 +563,7 @@ impl SeatStatus<'_> {
     /// The writer tick's head observation, needed only while the seat has no current lease.
     pub async fn observe_head(&self) -> Result<()> {
         if let Some(seat) = self.database.db_log.seat().filter(|seat| !seat.has_head_lease()) {
-            seat.writer.observe_head(&seat.log).await.map_err(log_anomaly)?;
+            seat.writer.observe_head_at(&seat.log, seat.epoch.0).await.map_err(log_anomaly)?;
         }
         Ok(())
     }
@@ -803,21 +804,25 @@ impl SeatLifecycle<'_> {
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
 
     /// Installs `grant` and opens the writer seat, reporting the initial `DueSet` before returning
-    /// to the serving region (Pass C §1.4, §3.4, T11a-S). A failed seat report withdraws the writer.
+    /// to the serving region (Pass C §1.4, §3.4, T11a-S). Any post-open failure withdraws the writer.
     pub async fn open_writer_with_grant(&mut self, won: Won, grant: super::SeatGrant) -> Result<Version> {
         self.database.seat.grant = grant;
         let opened = self.open_writer(won).await?;
-        // A woken fork family member resolves every family erase its chain holds before it serves or decides.
-        self.database.erasure_work().hold_family_closure().await?;
-        if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let (position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
-            if let Err(error) = reporter.report(self.database.options.database, position, &set).await {
-                if let Some(seat) = self.database.db_log.seat().cloned() {
-                    let _ = seat.writer.withdraw().await;
-                }
-                self.database.seat.unseat();
-                return Err(error);
+        let admitted: Result<()> = async {
+            // A woken fork family member resolves every family erase its chain holds before it serves or decides.
+            self.database.erasure_work().hold_family_closure().await?;
+            if let Some(reporter) = self.database.options.due_reporter.clone() {
+                let (position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
+                reporter.report(self.database.options.database, position, &set).await?;
             }
+            Ok(())
+        }.await;
+        if let Err(error) = admitted {
+            if let Some(seat) = self.database.db_log.seat().cloned() {
+                let _ = seat.writer.withdraw().await;
+            }
+            self.database.seat.unseat();
+            return Err(error);
         }
         Ok(opened)
     }
@@ -861,9 +866,8 @@ impl SeatLifecycle<'_> {
                 "An active writer reopens only through a fresh database"));
         }
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
-        match observed.head.value {
-            Head::Hot { segment, .. } if segment == won.segment().id => {}
-            _ => return Err(rtdb_log::no_writer()),
+        if !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false) {
+            return Err(rtdb_log::no_writer());
         }
         // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
         // earlier tenure's.
@@ -1002,14 +1006,17 @@ impl SeatLifecycle<'_> {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
             let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
-            let prewarmed = take_reusable_prewarmed(
+            let prewarmed = match take_reusable_prewarmed(
                 &mut self.database.seat.phase,
                 prewarmed_root.as_ref(),
                 &cold,
                 opened,
                 through,
                 writer_epoch.epoch,
-            );
+            ) {
+                Some(prefix) if prefix.head == opened || prefix.verify_branch_prefix(&self.database.db_log).await? => Some(prefix),
+                Some(_) | None => None,
+            };
             let state = match prewarmed {
                 Some(mut state) => {
                     self.database.create_keys().await?;
@@ -1256,8 +1263,8 @@ impl SeatStatus<'_> {
     }
 }
 
-/// Reuses a pre-warmed read-only [`Committed`] prefix when promoting onto a won `Hot` head if its root and monotonic
-/// position guarantee exact continuity with `(prewarmed.head..=through]` verification in [`Committed::read_through`].
+/// Reuses a pre-warmed read-only [`Committed`] prefix when promoting onto a won `Hot` head only if its root
+/// identity and branch continuity guarantee exact agreement with the won log branch.
 fn take_reusable_prewarmed(
     phase: &mut SeatPhase,
     prewarmed_root: Option<&ColdRoot>,
@@ -1271,7 +1278,16 @@ fn take_reusable_prewarmed(
     if prefix.head < opened || prefix.head > through || prefix.epoch > writer_epoch {
         return None;
     }
-    if root_matches || (matches!(cold, ColdRoot::Root(_)) && prewarmed_root.is_some() && prefix.head > opened && !prefix.records.is_empty()) {
+    if prefix.head > opened && prefix.records.is_empty() {
+        return None;
+    }
+    let same_branch_root = match cold {
+        ColdRoot::Root(root) if prewarmed_root.is_some() && !prefix.records.is_empty() => {
+            prefix.contains_root_publish(&root.root_publish)
+        }
+        _ => false,
+    };
+    if root_matches || same_branch_root {
         Some(prefix)
     } else {
         None
@@ -1284,13 +1300,14 @@ pub(super) fn roll_waits(cut_pending: bool, forced: bool) -> bool {
     cut_pending && !forced
 }
 
-/// The head version a seal over `seat` expects: the head's, while it names the seat's segment, else `rtdb/no-writer`.
+/// The head version a seal over `seat` expects: the head's, while it still matches `seat`'s active segment and tenure,
+/// else `rtdb/no-writer`.
 pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
-    let head = seat.log.head().await.map_err(log_anomaly)?;
-    match head.value {
-        Head::Hot { segment, .. } if segment == seat.segment().id => Ok(head.version),
-        _ => Err(rtdb_log::no_writer()),
+    let observed = seat.log.observe_head().await.map_err(log_anomaly)?;
+    if !seat.matches_observed(&observed) {
+        return Err(rtdb_log::no_writer());
     }
+    Ok(observed.head.version)
 }
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
@@ -1424,4 +1441,128 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
     let tenure_err = writer_a.seat_status().tenure(epoch_a).await.err().expect("superseded tenure must refuse signing");
     assert!(tenure_err.is(&Kind::Conflict(ConflictKind::Fenced)));
     assert!(writer_a.forks().restore_to(Timestamp(10)).await.is_err());
+}
+
+/// Paired history (changed branch during pre-warmed promotion):
+/// Target B pre-warms Branch 1 through `Lsn(5)`. Before Phase 2, Branch 2 replaces the history at `Lsn(1..=5)` with
+/// different committed records. Promoting Target B onto Branch 2 MUST reject stale prefix reuse
+/// (`prewarmed_through() == None`) and hydrate cleanly from Branch 2 rather than serving Branch 1 or faulting.
+#[cfg(test)]
+#[tokio::test]
+async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_root() {
+    use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use super::test_support::{Cell, DATABASE};
+
+    let put = |id: i64, tag: &str| GuardedWrite {
+        adapter: None,
+        request_digest: None,
+        request_memory: None,
+        client_admission_tag: None,
+        write_admission: None,
+        anchor: Default::default(),
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([(id as u8).max(1); 16]).unwrap(),
+        require: vec![],
+        window: Window::default(),
+        guards: vec![],
+        otherwise: Effects::default(),
+        requires: vec![],
+        then: RowEffect::Put {
+            table: TableRef::new("public", "items"),
+            rows: vec![Row {
+                id: EntityId::Integer(id),
+                valid: None,
+                cells: [("v".into(), TxCell::Value(Value::Utf8(format!("{tag}-{id}"))))].into(),
+            }],
+            if_absent: false,
+        }
+        .into(),
+    };
+
+    // Branch 1: Target B pre-warms through Lsn >= 5.
+    let branch_1 = Cell::new();
+    branch_1.create(DATABASE).await;
+    let writer_1 = crate::WriterHandle::new(branch_1.writer(DATABASE, 1).await);
+    for id in 1..=5 {
+        writer_1.transact(put(id, "branch1")).await.unwrap();
+    }
+    let mut target_b = branch_1.reader(DATABASE).await;
+    assert!(target_b.state().head.0 >= 5);
+
+    // Branch 2: Distinct history on the same logical database id with different committed records at Lsn 1..=6.
+    let branch_2 = Cell::new();
+    branch_2.create(DATABASE).await;
+    let writer_2 = crate::WriterHandle::new(branch_2.writer(DATABASE, 1).await);
+    for id in 1..=6 {
+        writer_2.transact(put(id, "branch2")).await.unwrap();
+    }
+    let fenced_2 = writer_2.fence_for_move().await.unwrap();
+    let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
+    let logkeeper_contract::Sealed::Hot { head, writer } = log_b
+        .heads
+        .seal(logkeeper_contract::SealEnvelope::new(
+            &log_b.db,
+            fenced_2.version(),
+            logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None },
+        ))
+        .await
+        .unwrap()
+    else {
+        panic!("expected Hot seal on branch 2");
+    };
+    let won_2 = Won::failover(log_b, writer, branch_2.store.as_ref(), head).await.unwrap();
+
+    // Point target_b at branch 2's store and promote: verify_branch_prefix MUST reject branch 1's cached prefix!
+    target_b.store = Arc::clone(&branch_2.store);
+    target_b.seat_lifecycle().open_writer(won_2).await.unwrap();
+    assert_eq!(target_b.seat_status().prewarmed_through(), None, "changed branch must reject prewarmed prefix reuse");
+    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced_2.version().0));
+}
+
+/// Paired history (stale fence & stale callbacks after takeover):
+/// Once writer B takes over, superseded writer A's `park_cold`, `report_due` (emits zero due reports),
+/// `report_collection`, and `retire_staged_payload_keys` all fail closed without touching successor B's work.
+#[cfg(test)]
+#[tokio::test]
+async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use logkeeper_contract::{Next, SealEnvelope};
+    use super::test_support::{Cell, DATABASE};
+
+    #[derive(Default)]
+    struct CountingDueReporter(AtomicUsize);
+
+    impl crate::due::DueReporter for CountingDueReporter {
+        fn report<'a>(
+            &'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet,
+        ) -> futures::future::BoxFuture<'a, Result<()>> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer_a = cell.writer(DATABASE, 1).await;
+    let reporter = Arc::new(CountingDueReporter::default());
+    writer_a.options.due_reporter = Some(reporter.clone());
+
+    // Successor writer B fences A's segment and installs a newer Hot tenure.
+    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
+    let head = log_b.head().await.unwrap();
+    let segment = head.value.segment().expect("hot head carries segment");
+    log_b.maintenance.fence(&segment).await.unwrap();
+    log_b
+        .heads
+        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        .await
+        .unwrap();
+
+    // Superseded writer A cannot retire staged payload keys, cannot park, and emits zero due reports once withdrawn.
+    assert!(writer_a.retire_staged_payload_keys().await.is_err());
+    assert!(writer_a.seat_lifecycle().park_cold().await.is_err());
+    assert!(writer_a.flush_writer().report_collection().await.is_err());
+    let before = reporter.0.load(Ordering::Relaxed);
+    writer_a.erasure().report_due().await;
+    assert_eq!(reporter.0.load(Ordering::Relaxed), before, "withdrawn/superseded writer must emit zero due reports");
 }

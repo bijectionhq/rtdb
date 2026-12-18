@@ -113,9 +113,10 @@ impl WriterImageSource {
         }
         let log = self.logs.database(at.database);
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !matches!(observed.head.value, logkeeper_contract::Head::Hot { .. })
-            || (log.scoped_heads.is_some() && observed.writer_epoch != at.writer_epoch.get())
-        {
+        let in_tenure = observed.head.pool == log.db.pool
+            && (log.scoped_heads.is_none() || observed.writer_epoch == at.writer_epoch.get())
+            && matches!(&observed.head.value, logkeeper_contract::Head::Hot { genesis, .. } if genesis.db == log.db);
+        if !in_tenure {
             return Err(Anomaly::from_code(
                 Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
                 "The barrier database's writer tenure has been superseded",

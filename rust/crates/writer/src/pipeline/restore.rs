@@ -74,12 +74,9 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-            let seat_segment = seat.segment().id;
             let log = &seat.log;
             let observed = log.observe_head().await.map_err(log_anomaly)?;
-            if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat_segment)
-                || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
-            {
+            if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
                 return Err(rtdb_log::no_writer());
             }
             let history = self.database.fork_history();
@@ -178,8 +175,8 @@ impl Forks<'_> {
             }
             let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
             let seat_log = seat.log.clone();
-            let seat_segment = seat.segment().id;
-            self.reconcile_awake_row_deadlines(&seat_log, writer_epoch, seat_segment, restore.position, restore.cap, restore.at, time).await?;
+            let seat_segment = seat.segment();
+            self.reconcile_awake_row_deadlines(&seat_log, writer_epoch, &seat_segment, restore.position, restore.cap, restore.at, time).await?;
             rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
                 .raise_floor(restore.at).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -771,7 +768,7 @@ impl Forks<'_> {
         &mut self,
         log: &DatabaseLog,
         writer_epoch: AppendAuthority,
-        seat_segment: logkeeper_contract::SegmentId,
+        seat_segment: &logkeeper_contract::SegmentRef,
         position: u64,
         cap: Timestamp,
         restore_at: u64,
@@ -795,9 +792,7 @@ impl Forks<'_> {
         let mut observed = log.observe_head().await.map_err(log_anomaly)?;
         let mut settled = None;
         for _ in 0..8 {
-            if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat_segment)
-                || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
-            {
+            if !observed.matches_segment_tenure(seat_segment, writer_epoch.epoch.0, log.scoped_heads.is_some()) {
                 return Err(rtdb_log::no_writer());
             }
             let pre_roots = match log.read_row_deadline_head(&observed.head).await.map_err(log_anomaly)? {

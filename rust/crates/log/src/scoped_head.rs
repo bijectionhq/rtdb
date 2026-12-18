@@ -9,9 +9,10 @@ use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
-    Heads, HeadSlot, HeadVersion, Lsn, Next, Predecessor, ReadResult, Refusal, Replication, RetireUnborn,
-    RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed, SealEnvelope, SegmentReads, SegmentRef,
-    UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
+    Heads, HeadSlot, HeadVersion, KeyDigest, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
+    Replication, RetireUnborn, RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed,
+    SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
+    Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
 };
 use logkeeper_proto::put_if_exact;
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
@@ -258,6 +259,49 @@ impl HeadObservation {
 
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
         Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
+    }
+
+    /// Whether this observed head names `segment` as its exact active `Hot` segment in the same cell, pool, logical
+    /// database, writer CA identity, authenticated node UUID, and ephemeral `segment_key`, matching `expected_epoch`
+    /// when scoped head epochs are active.
+    pub fn matches_segment_tenure(&self, segment: &SegmentRef, expected_epoch: u64, scoped: bool) -> bool {
+        if self.head.pool != segment.db().pool || (scoped && self.writer_epoch != expected_epoch) {
+            return false;
+        }
+        matches!(
+            &self.head.value,
+            Head::Hot { segment: id, writer, genesis }
+                if *id == segment.id
+                    && genesis.db == *segment.db()
+                    && *writer == segment.genesis.writer
+                    && genesis.writer_node == segment.genesis.writer_node
+                    && genesis.segment_key == segment.genesis.segment_key
+        )
+    }
+
+    /// Whether this observed head names a `Hot` segment owned by the seat of `(db, writer, writer_node)` in the same
+    /// tenure (`owns_segment(id)` holds across same-tenure in-place rolls, never matching a predecessor writer's tail
+    /// or a new tenure's segment on the same node), matching `expected_epoch` when scoped head epochs are active.
+    pub fn matches_owned_tenure(
+        &self,
+        db: &DbRef,
+        writer: KeyDigest,
+        writer_node: NodeId,
+        expected_epoch: u64,
+        scoped: bool,
+        owns_segment: impl FnOnce(SegmentId) -> bool,
+    ) -> bool {
+        if self.head.pool != db.pool || (scoped && self.writer_epoch != expected_epoch) {
+            return false;
+        }
+        matches!(
+            &self.head.value,
+            Head::Hot { segment, writer: head_writer, genesis }
+                if genesis.db == *db
+                    && *head_writer == writer
+                    && genesis.writer_node == writer_node
+                    && owns_segment(*segment)
+        )
     }
 
     pub(crate) fn feed_key(&self) -> ReadResult<Option<logkeeper_contract::FeedKey>> {
@@ -1526,8 +1570,23 @@ impl ScopedHeadRegisters {
                 None
             };
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
-                (Some(segment), Some((before, epoch, _, _)), Head::Hot { writer, .. })
-                    if matches!(before.head, Head::Hot { segment: from, writer: previous, .. } if from == segment && previous == *writer) => Some(*epoch),
+                (
+                    Some(segment),
+                    Some((before, epoch, _, _)),
+                    Head::Hot { writer, genesis: next_genesis, .. },
+                ) if before.db == next.db
+                    && before.version.0.checked_add(1) == Some(next.version.0)
+                    && matches!(
+                        &before.head,
+                        Head::Hot { segment: from, writer: previous, genesis: prior_genesis }
+                            if *from == segment
+                                && *previous == *writer
+                                && prior_genesis.writer_node == next_genesis.writer_node
+                    )
+                    && matches!(
+                        &next_genesis.predecessor,
+                        Predecessor::Segment { id, .. } if *id == segment
+                    ) => Some(*epoch),
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => None,
             };
@@ -2374,6 +2433,135 @@ mod tests {
             "a Cold working head has no segment to have fenced");
         registers.cancel_fenced_empty_restore(&db, [8; 32], Lsn(5), Lsn(4)).await.unwrap();
         assert!(registers.pending_restore(&db).await.unwrap().is_some(), "another retry's rewind is left alone");
+    }
+
+    /// Paired histories (different segment same tenure vs changed branch / node / pool / same-node reincarnation):
+    /// - Valid same-writer `rolling_from(S1)` with continuous `Predecessor::Segment(S1)`, same `(db, pool, writer,
+    ///   writer_node)` and `version + 1` preserves `writer_epoch`.
+    /// - `rolling_from(S1)` with a non-chaining predecessor (changed branch), changed `writer_node`, or changed pool
+    ///   is refused (`RegisterError::Lost`).
+    /// - A non-rolling same-node takeover (A -> B -> A) strictly advances `writer_epoch` even though writer key and
+    ///   pool are identical.
+    #[tokio::test]
+    async fn roll_epoch_requires_exact_segment_lineage_pool_and_node_and_rejects_changed_branch() {
+        use logkeeper_contract::{CellId, DbId, Heads, NodeId, NoRoots};
+        use logkeeper_testkit::MemoryLog;
+        use std::time::Duration;
+
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(77) };
+        let key = head_key(&db);
+
+        let log_a = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let log_b = MemoryLog::handle(&world, [2; 32], NodeId(2), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let born = log_a.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { head: hot1, writer: w1 } = log_a
+            .seal(SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected Hot 1");
+        };
+        let seg1 = w1.segment().clone();
+        let w2 = w1.reseal(None).await.unwrap();
+        let seg2 = w2.segment().clone();
+        let hot2 = log_a.head(&db).await.unwrap().unwrap();
+        let Sealed::Hot { head: hot_b, writer: wb } = log_b
+            .seal(SealEnvelope::new(&db, hot2.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected Hot B");
+        };
+        let seg_b = wb.segment().clone();
+        let Sealed::Hot { head: hot_a2, writer: wa2 } = log_a
+            .seal(SealEnvelope::new(&db, hot_b.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await
+            .unwrap()
+        else {
+            panic!("expected Hot A2");
+        };
+        let seg_a2 = wa2.segment().clone();
+
+        let make_record = |version: HeadVersion, nonce: u128, seg: &SegmentRef, rec_db: &DbRef| HeadRecord {
+            db: rec_db.clone(),
+            feed_key: seg.genesis.feed_key.clone(),
+            version,
+            nonce,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Hot { segment: seg.id, writer: seg.genesis.writer, genesis: Box::new(seg.genesis.clone()) },
+        };
+
+        let store = Arc::new(MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let cold = HeadRecord {
+            db: db.clone(),
+            feed_key: seg1.genesis.feed_key.clone(),
+            version: HeadVersion(1),
+            nonce: 1,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::from_static(b"root"))),
+        };
+        let tag1 = logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+
+        // Install S1 at version 2 -> tenure epoch 2.
+        let rec1 = make_record(HeadVersion(2), 2, &seg1, &db);
+        let env1 = SealEnvelope::new(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
+        let tag2 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec1.bytes().into(), Condition::Matches(tag1), &env1).await.unwrap();
+        let obs1 = registers.read(&db, None).await.unwrap();
+        assert_eq!(obs1.writer_epoch, 2);
+
+        // Adverse 1 (changed branch): rolling_from(S1) with Predecessor::Empty (not Segment(S1)) MUST be refused.
+        let mut forged_branch_genesis = seg2.genesis.clone();
+        forged_branch_genesis.predecessor = Predecessor::Empty;
+        let forged_branch_seg = SegmentRef::new(forged_branch_genesis);
+        let forged_branch = make_record(HeadVersion(3), 30, &forged_branch_seg, &db);
+        let roll_env = SealEnvelope::new(&db, HeadVersion(2), Next::Hot { checkpoint: None, last_allowed: None }).rolling_from(seg1.id);
+        assert_eq!(
+            logkeeper::HeadRegister::put_for_seal(&registers, &key, forged_branch.bytes().into(), Condition::Matches(tag2.clone()), &roll_env).await,
+            Err(RegisterError::Lost),
+        );
+
+        // Adverse 2 (changed writer_node): rolling_from(S1) with same CA key but different NodeId MUST be refused.
+        let mut forged_node_genesis = seg2.genesis.clone();
+        forged_node_genesis.writer_node = NodeId(99);
+        let forged_node_seg = SegmentRef::new(forged_node_genesis);
+        let forged_node = make_record(HeadVersion(3), 31, &forged_node_seg, &db);
+        assert_eq!(
+            logkeeper::HeadRegister::put_for_seal(&registers, &key, forged_node.bytes().into(), Condition::Matches(tag2.clone()), &roll_env).await,
+            Err(RegisterError::Lost),
+        );
+
+        // Positive (different segment, same tenure): authentic roll S1 -> S2 preserves writer_epoch = 2.
+        let rec2 = make_record(HeadVersion(3), 3, &seg2, &db);
+        let tag3 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec2.bytes().into(), Condition::Matches(tag2), &roll_env).await.unwrap();
+        let obs2 = registers.read(&db, None).await.unwrap();
+        assert_eq!(obs2.head.version, HeadVersion(3));
+        assert_eq!(obs2.writer_epoch, 2, "authentic same-writer roll preserves tenure epoch");
+
+        // A -> B -> A placement: takeover by B advances epoch to 4, then return to node A advances epoch to 5.
+        let rec_b = make_record(HeadVersion(4), 4, &seg_b, &db);
+        let env_b = SealEnvelope::new(&db, HeadVersion(3), Next::Hot { checkpoint: None, last_allowed: None });
+        let tag4 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_b.bytes().into(), Condition::Matches(tag3), &env_b).await.unwrap();
+        let obs_b = registers.read(&db, None).await.unwrap();
+        assert_eq!(obs_b.writer_epoch, 4);
+
+        let rec_a2 = make_record(HeadVersion(5), 5, &seg_a2, &db);
+        let env_a2 = SealEnvelope::new(&db, HeadVersion(4), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_a2.bytes().into(), Condition::Matches(tag4), &env_a2).await.unwrap();
+        let obs_a2 = registers.read(&db, None).await.unwrap();
+        assert_eq!(obs_a2.writer_epoch, 5, "A -> B -> A return to node A MUST strictly advance writer_epoch");
+
+        // Canonical HeadObservation matchers enforce exact segment/owned-set identity even without scoped epochs.
+        assert!(obs1.matches_segment_tenure(&seg1, 2, true));
+        assert!(!obs2.matches_segment_tenure(&seg1, 2, true));
+        assert!(obs2.matches_segment_tenure(&seg2, 2, true));
+        assert!(obs2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
+        assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
+        assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, false, |id| id == seg1.id || id == seg2.id),
+            "same-node A -> B -> A reincarnation is rejected even when scoped_heads is absent");
+        let _ = (hot1, hot2, hot_b, hot_a2);
     }
 
 }

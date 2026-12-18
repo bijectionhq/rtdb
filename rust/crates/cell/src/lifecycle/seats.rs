@@ -381,12 +381,18 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Whether `observed` is the head of this node's tenure at `writer_epoch`. The writer key alone does not say so: the
-    /// same node can release a database and win it again, and a duplicate process of the node presents the same key.
-    /// Every seal that begins a tenure records a higher epoch, and only the capability that writes the head's segment
-    /// seals onward under the epoch it holds.
-    pub(crate) fn in_tenure(&self, observed: &HeadObservation, writer_epoch: u64) -> bool {
-        observed.writer_epoch == writer_epoch && matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+    /// Whether `observed` is the head of this node's held seat tenure at `writer_epoch` (accepting any segment owned
+    /// by `serving`'s in-place rolls, never another node, another pool, a predecessor writer's tail, or a new tenure
+    /// on this same node — even without scoped head registers).
+    pub(crate) fn in_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
+        matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+            && serving.writer().owns_observed_head(observed, writer_epoch)
+    }
+
+    /// Whether `observed` names `serving`'s exact active segment and tenure at `writer_epoch`.
+    pub(crate) fn matches_active_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
+        matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+            && serving.writer().matches_observed_head(observed, writer_epoch)
     }
 
     /// Releases any writer this node still holds for `db` once the head left its tenure, under the caller's turn. Read
@@ -394,7 +400,7 @@ impl Seats {
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
         let current = self.observe(db).await?;
-        if !current.is_some_and(|observed| self.in_tenure(&observed, held.writer_epoch)) {
+        if !current.is_some_and(|observed| self.in_tenure(&observed, &held.seat, held.writer_epoch)) {
             self.release(db).await;
         }
         Ok(())

@@ -136,9 +136,7 @@ impl SeatLifecycle<'_> {
             let time = self.database.fork_history().restore_cap_time(through).await?;
             let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
             let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-            if !matches!(observed.head.value, Head::Hot { segment, .. } if segment == seat.segment().id)
-                || (seat.log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
-            {
+            if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
                 return Err(no_writer());
             }
             if let Some(certify) = certify {
@@ -158,9 +156,7 @@ impl SeatLifecycle<'_> {
             // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
             let head = if certify.is_some() {
                 let latest = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-                if !matches!(latest.head.value, Head::Hot { segment, .. } if segment == seat.segment().id)
-                    || (seat.log.scoped_heads.is_some() && latest.writer_epoch != writer_epoch.epoch.0)
-                {
+                if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&latest) {
                     return Err(no_writer());
                 }
                 latest.head
