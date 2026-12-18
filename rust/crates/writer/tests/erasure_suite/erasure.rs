@@ -1491,6 +1491,9 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await);
 
     *refused.lock().unwrap() = None;
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
+        .expect_err("the ambiguous sender still has time to land");
+    cell.advance_by(16 * 60 * 1_000_000);
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert_eq!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region holds the puncture");
     assert!(evidence().await.recovery_settled(), "and only now is the erase purged");

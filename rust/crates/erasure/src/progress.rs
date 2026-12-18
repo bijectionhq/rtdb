@@ -51,7 +51,7 @@ pub enum EraseProgress {
     /// A pass is about to puncture leaves of the keyring `keyring` of the fork family `lineage`: recorded and
     /// published before its swap, so a pass that fails after the serving region took the swap and before the recovery
     /// region did still names the keyring.
-    Keyring { attempt: [u8; 16], lineage: [u8; 16], keyring: [u8; 16] },
+    Keyring { attempt: [u8; 16], send_until: u64, lineage: [u8; 16], keyring: [u8; 16] },
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
     RecoveryInStep { keyrings: [u8; 32], lease_until: i64 },
@@ -113,7 +113,7 @@ pub struct EraseEvidence {
     /// Every keyring a pass of the erase punctured or was about to: the key-home objects with a copy in each region.
     pub keyrings: BTreeSet<KeyringId>,
     /// Even a second puncture on the same ring invalidates its old confirmation.
-    pub attempts: BTreeSet<[u8; 16]>,
+    pub attempts: BTreeMap<[u8; 16], u64>,
     /// The keyring sets, by [`Self::keyrings_digest`], whose recovery-region copies a pass found in step.
     pub recovery_in_step: BTreeMap<[u8; 32], i64>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
@@ -178,6 +178,12 @@ impl EraseEvidence {
             .is_some_and(|lower| self.reader_leases_expired(*lower))
     }
 
+    /// A concurrent pass can still swap after a regional comparison until it completes or loses send authority.
+    pub(crate) fn sends_finished(&self, lower: i64) -> bool {
+        self.attempts.iter().all(|(pass, until)| self.swept_by_pass.contains_key(pass)
+            || (*until > 0 && u64::try_from(lower).is_ok_and(|now| now >= *until)))
+    }
+
     pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
         self.keyrings.is_empty() || self.recovery_in_step.get(&self.keyrings_digest()).is_some_and(|until| lower >= *until)
     }
@@ -229,7 +235,10 @@ impl EraseEvidence {
         let mut hash = Sha256::new();
         hash.update(b"rtdb.erase.keyrings.v2");
         hash.update((self.attempts.len() as u64).to_be_bytes());
-        for attempt in &self.attempts { hash.update(attempt); }
+        for (attempt, send_until) in &self.attempts {
+            hash.update(attempt);
+            hash.update(send_until.to_be_bytes());
+        }
         hash.update((self.swept_by_pass.values().filter(|work| work.punctured > 0).count() as u64).to_be_bytes());
         for (pass, work) in &self.swept_by_pass {
             if work.punctured > 0 { hash.update(pass); }
@@ -384,8 +393,8 @@ impl<'a> EraseProgressRecords<'a> {
                     out.settled = out.settled.max(at_micros);
                     out.audited_masks.extend(family_mask_digest);
                 }
-                EraseProgress::Keyring { attempt, lineage, keyring } => {
-                    out.attempts.insert(attempt);
+                EraseProgress::Keyring { attempt, send_until, lineage, keyring } => {
+                    out.attempts.entry(attempt).and_modify(|old| *old = (*old).max(send_until)).or_insert(send_until);
                     out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring });
                 }
                 EraseProgress::RecoveryInStep { keyrings, lease_until } => {
@@ -669,7 +678,7 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l1".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l2".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Judged { landing: "l1".into() }).await.unwrap();
-        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [9; 16], lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [9; 16], send_until: 50, lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
         keys.publish().await.unwrap();
 
         let reader = EraseProgressRecords::new(units.as_ref(), "test");
@@ -698,11 +707,16 @@ mod tests {
         assert!(reader.evidence(issuer, 7).await.unwrap().images_retired(issuer));
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
-        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [10; 16], lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [10; 16], send_until: 150, lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
         keys.publish().await.unwrap();
         let reopened = reader.evidence(issuer, 7).await.unwrap();
         assert!(!reopened.recovery_settled());
         assert!(!reopened.images_retired(issuer));
+        assert!(!reopened.sends_finished(149));
+        assert!(reopened.sends_finished(150));
+        let mut completed = reopened;
+        completed.swept_by_pass.insert([10; 16], RewriteWork { punctured: 1, ..Default::default() });
+        assert!(completed.sends_finished(149));
     }
 
     #[tokio::test]

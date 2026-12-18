@@ -713,10 +713,10 @@ impl Collector {
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
-            let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
+            let pass = Uuid::new_v4().into_bytes();
+            let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired = BTreeSet::new();
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.
-            let pass = Uuid::new_v4().into_bytes();
             let earlier = prior.claimed_members();
             let has_claim = !alone || !earlier.is_empty();
             if has_claim {
@@ -768,7 +768,7 @@ impl Collector {
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
-                    "The recovery region's copy of a keyring this erase punctured does not hold the puncture yet; the erase stays pending");
+                    "A send remains outstanding or recovery has not confirmed the puncture");
                 behind.push((position, entry.erase_by));
             }
             for (object, pages) in &outcome.lost {
@@ -859,7 +859,7 @@ impl Collector {
         if !behind.is_empty() {
             let positions: Vec<u64> = behind.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
-                format!("The recovery region does not yet hold the punctures of {issuer}'s erases at {positions:?}")));
+                format!("Outstanding sends or recovery copies still hold {issuer}'s erases at {positions:?}")));
         }
         // SHARD-v2 R53, R37: a staged part carrying an erased unit, or a protected payload whose key is not yet retired in both
         // regions, holds the receipt; the timer that ran this pass stays armed and runs it again, and pages near the deadline.
@@ -981,7 +981,7 @@ impl Collector {
     }
 
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records
-    /// the set once each settled. Answers whether it did. Runs after this pass's swap and audit read the punctures, so a
+    /// the set once each settled. Answers whether it did. Runs after this pass's swap and before audit. A
     /// settle that answers afterwards confirms them in the recovery region too; a keyring collection retired counts only
     /// once both regions hold its tombstone. The serving region's punctures alone purge nothing: the erase stays pending
     /// until this holds (round 28 G4).
@@ -993,6 +993,9 @@ impl Collector {
         let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
         if evidence.recovery_settled() {
             return Ok(true);
+        }
+        if !evidence.sends_finished(self.time.witness_scope().await?.lower().0) {
+            return Ok(false);
         }
         for ring in &evidence.keyrings {
             match self.storage.units().keys().settle(*ring).await? {

@@ -1095,3 +1095,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Purged can report pending surfaces until these reviews complete and cannot then be archived as settled.
 -- Inherited readers follow both metadata and data successors for rewrite scheduling.
 -- Protection of original data by another fork does not waive audit of independently disposable intermediate replacements.
+-- An intent records the pass and its maximum permitted send deadline before any conditional swap.
+-- Recovery confirmation waits for Swept of that pass or a witnessed lower bound reaching that deadline before comparing regions.
+-- This relies on completion of each admitted conditional send within the reserved margin.

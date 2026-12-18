@@ -63,6 +63,7 @@ impl PublishedPatches {
 /// Where a pass records the keyrings an erase is about to puncture, before it swaps any of them.
 pub(super) struct PunctureIntent<'a> {
     /// The erase job's marking store and its keyring, published here so the records stand even if the swap fails.
+    pub(super) pass: [u8; 16],
     pub(super) marking: &'a UnitStore,
     pub(super) marks: &'a PublicationKeys,
     pub(super) domain: &'a str,
@@ -75,11 +76,13 @@ impl PunctureIntent<'_> {
     /// a keyring swap before the recovery region does, so a swap that fails between them leaves a puncture the next
     /// pass finds already made and does not make again; the record is how the erase still knows to follow that
     /// keyring into the recovery region.
-    async fn record(&self, rings: impl Iterator<Item = KeyringId>) -> Result<()> {
+    async fn record(&self, send_until: u64, rings: impl Iterator<Item = KeyringId>) -> Result<()> {
         let progress = EraseProgressRecords::new(self.marking, self.domain);
         let mut recorded = false;
         for ring in rings {
-            progress.write(self.issuer, self.position, &EraseProgress::Keyring { attempt: rand_landing()?, lineage: ring.lineage.0, keyring: ring.keyring }).await?;
+            progress.write(self.issuer, self.position, &EraseProgress::Keyring {
+                attempt: self.pass, send_until, lineage: ring.lineage.0, keyring: ring.keyring,
+            }).await?;
             recorded = true;
         }
         if recorded {
@@ -463,7 +466,7 @@ impl<'a> EraseSwap<'a> {
             outcome.punctured += usize::from(edit.punctures());
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
-        intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
+        intent.record(attempt.uploads.lease_expires(), by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
         let ring_edits: Vec<(KeyringId, Vec<ObjectErasure>)> = by_ring.into_iter().collect();
         attempt.swapped = true;
         let mut landed = BTreeSet::new();

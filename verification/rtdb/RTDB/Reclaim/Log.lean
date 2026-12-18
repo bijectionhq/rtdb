@@ -276,4 +276,16 @@ theorem every_reader_expired {primary secondary : Bool} {previous upper duration
   intro start member
   exact cached_key_expired (bounded start member) release
 
+/-- A send observed in an intent can only have landed before the regional
+comparison if its pass completed or the last allowed landing time elapsed. -/
+theorem send_before_confirmation {landed expires observed : Nat} {swept : Prop}
+    (finished : swept ∨ expires ≤ observed)
+    (completed : swept → landed ≤ observed)
+    (boundedSend : landed ≤ expires) : landed ≤ observed := by
+  rcases finished with done | expired
+  · exact completed done
+  · exact Nat.le_trans boundedSend expired
+
+example : ¬ (False ∨ (15 : Nat) ≤ 14) := by decide
+
 end RTDB.Reclaim.Residual
