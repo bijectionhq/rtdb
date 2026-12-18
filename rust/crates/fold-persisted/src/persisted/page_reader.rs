@@ -1513,11 +1513,27 @@ pub(super) async fn visit_routed_with_zone_map_query_prefetch(
 pub(super) async fn visit_routed_with_zone_map_prefetch(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    learning: Option<&mut super::point_routes::Learning>,
+    zone_map_filter: Option<&ZoneMapFilter<'_>>,
+    stats: Option<&mut ZoneMapPruningStats>,
+    prefetch: PrefetchConfig,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    visit_routed_rows(
+        routed, memory, cancellation, selected, put_columns, learning, zone_map_filter, stats, prefetch,
+        |events, row| visit(events.read_event(row)?),
+    ).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn visit_routed_rows(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     mut learning: Option<&mut super::point_routes::Learning>,
     zone_map_filter: Option<&ZoneMapFilter<'_>>,
     mut stats: Option<&mut ZoneMapPruningStats>,
     prefetch: PrefetchConfig,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    mut visit: impl FnMut(&EventBatch, usize) -> Result<()>,
 ) -> Result<()> {
     use super::read_set::EventSelection;
     let mut routed = routed;
@@ -1567,7 +1583,7 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
             for row in 0..events.len() {
                 let iid = iids.get(row)?;
                 if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
+                if selected.meets(iid, iid) { visit(&events, row)?; }
             }
         }
         return Ok(());
@@ -1593,7 +1609,7 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
             for row in 0..events.len() {
                 let iid = iids.get(row)?;
                 if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
+                if selected.meets(iid, iid) { visit(&events, row)?; }
             }
             Ok(())
         },

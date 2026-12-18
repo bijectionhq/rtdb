@@ -142,7 +142,7 @@ impl<'a> Reader<'a> {
         selected: EventSelection<'_>,
         put_columns: Option<&[String]>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
-        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
         visit: &mut Visit<'_>,
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
@@ -170,19 +170,38 @@ impl<'a> Reader<'a> {
                 _ => Ok(()),
             }
         };
+        self.visit_source_rows(table, selected, source_columns, zone_map_filter, stats, |batch, row, trie| {
+            let event = match trie {
+                None => materialized(batch.read_event_with_put_columns(row, source_columns)?),
+                Some(trie) => {
+                    let Some(event) = trie.clip_event(materialized(batch.read_event(row)?)) else { return Ok(()) };
+                    event
+                }
+            };
+            admitted(event)
+        }).await
+    }
+
+    /// Keep the funded source page alive while the caller opens the selected row.
+    async fn visit_source_rows(
+        &self, table: &TableRef, selected: EventSelection<'_>, source_columns: Option<&[String]>,
+        zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        mut visit: impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send,
+    ) -> Result<()> {
         for segment in self.snapshot.iter_segments(table) {
             if let Some(iids) = selected.small_points() {
                 for &iid in iids {
                     for located in segment.iid_sources(iid, &self.memory)? {
                         let (_, row) = located?;
-                        admitted(materialized(row.batch.view().read_event_with_put_columns(row.row, source_columns)?))?;
+                        visit(row.batch.view(), row.row, None)?;
                     }
                 }
             } else {
                 for row in segment.ordered_events()? {
                     if selected.meets(row.header.iid, row.header.iid) {
                         let source = row.source;
-                        admitted(materialized(source.batch.view().read_event_with_put_columns(source.row, source_columns)?))?;
+                        visit(source.batch.view(), source.row, None)?;
                     }
                 }
             }
@@ -224,23 +243,11 @@ impl<'a> Reader<'a> {
             } else {
                 None
             };
-            let mut uncapped = |event: StoredEvent| match trie.clip_event(materialized(event)) { Some(event) => admitted(event), None => Ok(()) };
-            if zone_map_filter.is_none() && self.prefetch == page_reader::PrefetchConfig::default() {
-                page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
-            } else {
-                page_reader::visit_routed_with_zone_map_prefetch(
-                    routed,
-                    &self.memory,
-                    &self.cancellation,
-                    selected,
-                    source_columns,
-                    learning.as_mut(),
-                    zone_map_filter,
-                    stats.as_deref_mut(),
-                    self.prefetch,
-                    &mut uncapped,
-                ).await?;
-            }
+            page_reader::visit_routed_rows(
+                routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(),
+                zone_map_filter, stats.as_deref_mut(), self.prefetch,
+                |batch, row| visit(batch, row, Some(trie)),
+            ).await?;
             if let Some(route) = learning { evidence.publish(route); }
         }
         Ok(())
