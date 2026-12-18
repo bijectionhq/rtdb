@@ -201,6 +201,10 @@ Only deferred requests discard their prepared witnesses, and each repair remains
 The writer can form successive groups of disjoint prepared writes within a closed decision pass.
 A request with a private timestamp sample runs individually.
 Each parallel group uses a shared ordered round or append bounds and validates conflicts against every earlier installed decision.
+The passive unpublished candidate borrows no mutable pipeline state.
+It holds its generation and a strong reference to the immutable predecessor metadata until staging.
+The writer checks that exact predecessor, transaction basis, receipt and deciding set before recording the footprint or taking the grant.
+This covers witness advances at an unchanged cut and generation changes that reuse a position.
 A read miss keeps the remaining decisions on the serial path so the first pinned request still closes the pass.
 Reentry consumes no additional resident credit, takes priority over new intake, and repeated misses pin the request for synchronous resolution.
 The proposed grant and admission drop before the worker starts.

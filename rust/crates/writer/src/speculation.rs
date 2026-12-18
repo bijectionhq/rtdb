@@ -262,6 +262,8 @@ impl InFlight {
 
 /// A decision still private to the ordering call, with all the state needed for its installation.
 pub(crate) struct UnpublishedDecision {
+    generation: SpeculativeGeneration,
+    predecessor: Arc<DbHead>,
     pending: InFlight,
     footprint: ReadFootprint,
     entry: rtdb_history::Entry,
@@ -391,7 +393,11 @@ impl SpeculativeHead {
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.
     pub fn meta(&self) -> &DbHead {
-        self.in_flight.back().map_or_else(|| self.durable.head().meta.as_ref(), |last| last.meta.as_ref())
+        self.predecessor_meta()
+    }
+
+    fn predecessor_meta(&self) -> &Arc<DbHead> {
+        self.in_flight.back().map_or(&self.durable.head().meta, |last| &last.meta)
     }
 
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
@@ -587,7 +593,7 @@ impl SpeculativeHead {
         self.require_append_room()?;
         self.require_after_decided(frame.position.0)?;
         let (prepared, write, footprint) = payload.finish_meta(self.meta())?;
-        Self::unpublished_with_footprint(identity, frame, prepared, write, footprint)
+        self.unpublished_with_footprint(identity, frame, prepared, write, footprint)
     }
 
     /// Validate every dependency against the retained suffix before consuming the provisional append.
@@ -638,7 +644,7 @@ impl SpeculativeHead {
         )?
             else { return Ok(None) };
         if write.retained_batch_bytes() > staging_room { return Ok(None); }
-        Self::unpublished_with_footprint(identity, context.frame, prepared, write, footprint).map(Some)
+        self.unpublished_with_footprint(identity, context.frame, prepared, write, footprint).map(Some)
     }
 
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
@@ -713,20 +719,20 @@ impl SpeculativeHead {
         if write.retained_batch_bytes() > staging_room {
             return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
-        Self::unpublished(identity, frame, prepared, write).map(SpeculationDecision::Append)
+        self.unpublished(identity, frame, prepared, write).map(SpeculationDecision::Append)
     }
 
-    fn unpublished(identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>) -> Result<UnpublishedDecision> {
+    fn unpublished(&self, identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>) -> Result<UnpublishedDecision> {
         let cut = prepared.cut();
         if cut.basis.position() != frame.position.0 {
             return Err(order_error("The prepared cut does not match the candidate's decision version"));
         }
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
-        Self::unpublished_with_footprint(identity, frame, prepared, write, footprint)
+        self.unpublished_with_footprint(identity, frame, prepared, write, footprint)
     }
 
     fn unpublished_with_footprint(
-        identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>, footprint: ReadFootprint,
+        &self, identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>, footprint: ReadFootprint,
     ) -> Result<UnpublishedDecision> {
         let cut = prepared.cut();
         if cut.basis.position() != frame.position.0 {
@@ -735,7 +741,11 @@ impl SpeculativeHead {
         let meta = Arc::clone(prepared.meta());
         let (batch, deferred, entry) = StagedBatch::from_decision_deferred(prepared)?;
         let pending = InFlight { position: frame.position.0, key: identity, batch, write, meta, cut };
-        Ok(UnpublishedDecision { pending, footprint, entry, deferred })
+        Ok(UnpublishedDecision {
+            generation: self.generation(),
+            predecessor: Arc::clone(self.predecessor_meta()),
+            pending, footprint, entry, deferred,
+        })
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -748,16 +758,26 @@ impl SpeculativeHead {
         Ok(())
     }
 
-    /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
+    /// Installs the candidate after checking admission and before consuming the grant.
     pub(crate) fn stage_decided(
         &mut self, candidate: UnpublishedDecision,
-    ) -> (rtdb_history::Entry, Option<rtdb_tx::replay::DeferredEntry>, Arc<ResolvedTransact>) {
-        let UnpublishedDecision { pending, footprint, entry, deferred } = candidate;
+    ) -> Result<(rtdb_history::Entry, Option<rtdb_tx::replay::DeferredEntry>, Arc<ResolvedTransact>)> {
+        let UnpublishedDecision { generation, predecessor, pending, footprint, entry, deferred } = candidate;
+        // A witness can move the retry floor even at the same timed cut.
+        if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
+            || pending.write.predecessor() != self.tx_basis()
+            || !pending.matches_identity(pending.batch.transaction().receipt())
+        {
+            return Err(order_error("The decision no longer matches its ordered predecessor or receipt"));
+        }
+        if self.is_deciding(&pending.key) {
+            return Err(pending_error());
+        }
         let tx = pending.batch.transaction_arc();
         self.conflicts.record_written(footprint, Arc::clone(&pending.write));
         self.conflicts.mark_deciding(pending.key.clone());
         self.in_flight.push_back(pending);
-        (entry, deferred, tx)
+        Ok((entry, deferred, tx))
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
@@ -1033,7 +1053,7 @@ mod tests {
                 SpeculationDecision::Append(candidate) => {
                     let position = candidate.cut().basis.position();
                     admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                    let (entry, deferred, _) = head_state.stage_decided(candidate);
+                    let (entry, deferred, _) = head_state.stage_decided(candidate)?;
                     let entry = match deferred {
                         Some(deferred) => deferred.materialize()?,
                         None => entry,
@@ -1091,6 +1111,51 @@ mod tests {
         let resolved = resolved.expect("literal write on an existing table");
         decide_at(pipeline, store, Frame::at(Version(2)), &literal_put(2, intervening_id)).await?;
         Ok((reads, resolved))
+    }
+
+    #[tokio::test]
+    async fn only_the_original_predecessor_can_stage_a_candidate() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        let mut write = literal_put(5, 1);
+        write.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(110), [5; 16]).unwrap();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
+        pipeline.fold_witness(Timestamp(100))?;
+        let kernel = Request::Write(Box::new(write));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
+        let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
+        let decide = |owner: &SpeculativeHead, set: &ReadSet, position, lower| {
+            let frame = Frame::at(Version(position)).with_witnessed_lower(Timestamp(lower));
+            let context = DecisionContext::for_write(frame, Timestamp(lower), WriteContext::new(&[], &NoClaims, None));
+            owner.decide_kernel(&kernel, set, context, None, u64::MAX)
+        };
+        let empty = ReadSet::empty(head.cut());
+        assert!(matches!(decide(&pipeline, &empty, 5, 100)?, SpeculationDecision::NeedReads(_)));
+        let first = loop {
+            match decide(&pipeline, &reads, 5, 100)? {
+                SpeculationDecision::NeedReads(more) =>
+                    reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
+                SpeculationDecision::Append(candidate) => break candidate,
+                _ => panic!("expected an append at the inclusive maximum window"),
+            }
+        };
+        assert_eq!(decide(&pipeline, &reads, 5, 110).err().unwrap().code, rtdb_tx::errors::KEY_EXPIRED);
+        pipeline.fold_witness(Timestamp(101))?;
+        assert_eq!(pipeline.predecessor(), head.cut());
+        assert_eq!(pipeline.stage_decided(first).err().unwrap().code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
+        assert_eq!(pipeline.in_flight(), 0);
+        let SpeculationDecision::Append(fresh) = decide(&pipeline, &reads, 5, 101)? else { panic!("expected new turn") };
+        let SpeculationDecision::Append(rival) = decide(&pipeline, &reads, 7, 101)? else { panic!("expected rival") };
+        let _ = pipeline.stage_decided(fresh)?;
+        assert!(pipeline.stage_decided(rival).is_err());
+        assert_eq!(pipeline.in_flight(), 1);
+        assert_eq!(pipeline.acknowledge(5)?.len(), 1);
+        assert_eq!(decide(&pipeline, &reads, 7, 100).err().unwrap().code, rtdb_fold_persisted::errors::READ_SET_CUT);
+        assert_eq!(pipeline.in_flight(), 0);
+        Ok(())
     }
 
     #[tokio::test]
@@ -1458,7 +1523,7 @@ mod tests {
                 SpeculationDecision::Append(candidate) => {
                     assert_eq!(candidate.cut().basis.position(), 1);
                     admission.hold_staged(candidate.write().retained_batch_bytes()).unwrap();
-                    head_state.stage_decided(candidate);
+                    head_state.stage_decided(candidate).unwrap();
                     break;
                 }
                 _ => panic!("expected a single-record append at position 1"),

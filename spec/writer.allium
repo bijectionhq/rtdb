@@ -111,6 +111,13 @@
 -- A receipt-only group requires no stamp and may discard speculative evidence.
 -- A deferred suffix, refresh or later intake gets a new subscription and cannot inherit an outstanding or completed response.
 -- Every member retains its own time window, authority check, predecessor and grant.
+-- A candidate may stage only against the speculative generation and immutable metadata that completed its ordered decision.
+-- Advancing a witness can invalidate that predecessor even when the timed cut is unchanged.
+-- Before taking the grant, the writer checks the staged write's transaction basis, receipt identity and absence from the deciding set.
+-- A mismatch leaves the grant, conflict window and deciding set untouched.
+-- A joined waiter reads its own anchored receipt after publication and never contributes a second application.
+-- A missing read, unrecorded refusal or failed admission contributes no journal decision.
+-- A recorded frameless refusal occupies the slot without selecting any application arm.
 -- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.
 
 entity PublicationStage {

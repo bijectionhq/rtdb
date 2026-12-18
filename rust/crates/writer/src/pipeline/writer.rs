@@ -3208,7 +3208,7 @@ fn stage_ordered(
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
     let automatic_expiries = candidate.write().automatic_expiries().clone();
-    let (entry, deferred_entry, staged_tx) = writer.pipeline.stage_decided(candidate);
+    let (entry, deferred_entry, staged_tx) = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         genesis: None,
