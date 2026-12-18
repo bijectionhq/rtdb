@@ -1340,7 +1340,7 @@ mod tests {
         };
         let mut buf = TransactionBuffer::new(
             base.snapshot().clone(),
-            rtdb_fold_persisted::live::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
             memory,
         )?;
         let StoredOperation::Put(stored) = put(1, 3, &image("one two three four".into())).operation else { unreachable!() };
@@ -1436,7 +1436,7 @@ mod tests {
         image.columns.insert("part".into(), Value::Utf8("one two".into()));
         let mut buf = TransactionBuffer::new(
             base.snapshot().clone(),
-            rtdb_fold_persisted::live::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
             memory,
         )?;
         let StoredOperation::Put(stored) = put(1, 3, &image).operation else { unreachable!() };

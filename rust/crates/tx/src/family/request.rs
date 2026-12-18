@@ -635,7 +635,7 @@ mod tests {
                 ("a".into(), Cell::Value(Value::Utf8("ok".into()))),
             ]),
         };
-        let tag = ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, b"client-tag".to_vec()).unwrap();
+        let tag = ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, b"client-tag").unwrap();
         let request = GuardedWrite {
             key: key.clone(),
             require: vec!["b".into(), "a".into(), "b".into()],

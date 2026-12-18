@@ -133,7 +133,7 @@ mod tests {
     use rtdb_fold_persisted::{
         catalog::PageCache,
         index::sql,
-        live::{TransactionBuffer, TransactionKey},
+        live::TransactionBuffer,
         sections::{SqlTextWriteProjections, TextEraseSources, TextWriteProjections},
     };
     use rtdb_format::{
@@ -148,7 +148,7 @@ mod tests {
         coord::{Cut, SpaceId, TimedCut},
         id::{Iid, TableRef},
         ordered::StructFields,
-        position::TxId,
+        position::{TransactionKey, TxId},
         time::Interval,
         timestamp::Timestamp,
         value::Value as Stored,
