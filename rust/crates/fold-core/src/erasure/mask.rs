@@ -143,8 +143,8 @@ pub struct LineageErasures {
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), FamilyErase>,
-    /// The family erases, by issuer and position, that the reading database's own ledger resolved.
-    resolved: BTreeSet<([u8; 16], u64)>,
+    /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
+    resolved: BTreeMap<([u8; 16], u64), Version>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
@@ -478,7 +478,7 @@ impl LineageErasures {
     /// place in its order yet and closes every aggregate. A withheld answer is closed from its own decision on.
     pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
         if self.closes(digest) || *digest == dependency::withheld_digest() { return true; }
-        let unresolved = || self.family.keys().any(|erase| !self.resolved.contains(erase));
+        let unresolved = || self.family.keys().any(|erase| !self.resolved.contains_key(erase));
         if *digest == dependency::unresolved_digest() { return unresolved(); }
         if self.is_empty() && self.entries.is_empty() { return false; }
         let closed = self.dependents.0.get_or_init(|| self.closed_dependencies());
@@ -516,7 +516,7 @@ impl LineageErasures {
     /// An inherited mask still awaiting its member resolution cannot close the member's anchor.
     pub fn closes_on_member(&self, unit: &[u8; 32]) -> bool {
         self.closed.contains_key(unit) && !self.family.iter().any(|(key, erase)| {
-            !self.resolved.contains(key) && erase.units.contains(unit)
+            !self.resolved.contains_key(key) && erase.units.contains(unit)
         })
     }
 
@@ -527,7 +527,7 @@ impl LineageErasures {
     pub fn for_family_resolution_reads(&self) -> Self {
         let mut masks = self.clone();
         for (key, erase) in &self.family {
-            if !self.resolved.contains(key) {
+            if !self.resolved.contains_key(key) {
                 for unit in &erase.units {
                     masks.closed.remove(unit);
                 }
@@ -560,20 +560,27 @@ impl LineageErasures {
     }
 
     /// Records that the ledger read resolved the family erase `issuer` issued at `position`.
-    pub fn resolve(&mut self, issuer: [u8; 16], position: u64) { self.resolved.insert((issuer, position)); }
+    pub fn resolve(&mut self, issuer: [u8; 16], position: u64, local: Version) {
+        self.resolved.entry((issuer, position)).and_modify(|first| *first = (*first).min(local)).or_insert(local);
+    }
+
+    /// A later resolution cannot discharge a debt in a root recovered at an earlier cut.
+    pub fn resolved_by(&self, issuer: [u8; 16], position: u64, through: Version) -> bool {
+        self.resolved.get(&(issuer, position)).is_some_and(|first| *first <= through)
+    }
 
     /// The erases by unit another database of the chain issued that the reading database's own ledger has not
     /// resolved yet, oldest issuer position first within each issuer: each still owes the versions of its own history
     /// carrying one of its units their masking and purge.
     pub fn unresolved(&self) -> Vec<FamilyErase> {
-        self.family.iter().filter(|(erase, _)| !self.resolved.contains(*erase))
+        self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))
             .map(|(_, erase)| erase.clone())
             .collect()
     }
 
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
-        self.closed.keys().any(|unit| !captured.closes(unit)) || !self.resolved.is_subset(&captured.resolved)
+        self.closed.keys().any(|unit| !captured.closes(unit)) || self.resolved.keys().any(|key| !captured.resolved.contains_key(key))
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -590,7 +597,7 @@ impl LineageErasures {
         digest.update((self.closed.len() as u64).to_be_bytes());
         for unit in self.closed.keys() { digest.update(unit); }
         digest.update((self.resolved.len() as u64).to_be_bytes());
-        for (database, position) in &self.resolved {
+        for (database, position) in self.resolved.keys() {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
@@ -629,7 +636,9 @@ impl LineageErasures {
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
-        self.resolved.extend(other.resolved.iter().copied());
+        for (&(issuer, position), &local) in &other.resolved {
+            self.resolve(issuer, position, local);
+        }
     }
 
     /// The highest generation of this protection closed by the captured family ledger.
@@ -900,7 +909,7 @@ mod tests {
         let mut member = inherit(names(3));
         let marker = dependency::unresolved_digest();
         assert!(member.closes_dependency(&marker, 12), "an unresolved family erase closes every aggregate");
-        member.resolve([1; 16], 8);
+        member.resolve([1; 16], 8, Version(10));
         assert!(!member.closes_dependency(&marker, 12));
         let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         let unreflected = member.on_history([2; 16], |_| Some(5), |_, _| None);
@@ -910,7 +919,7 @@ mod tests {
             assert!(unreflected.closes_dependency(&closed, 12), "an erase not yet reflected follows every receipt");
         }
         let mut beyond = inherit(names(6));
-        beyond.resolve([1; 16], 8);
+        beyond.resolve([1; 16], 8, Version(10));
         let beyond = beyond.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         assert!(!beyond.closes_dependency(&dependency::aggregate_digest(&table), 9),
             "a source past the fork is no row of this history, and the member's own resolution names its own");
@@ -1089,7 +1098,7 @@ mod tests {
 
         let mut parent = LineageErasures::default();
         parent.close_units([gone], Timestamp(50));
-        parent.resolve(root, 5);
+        parent.resolve(root, 5, Version(9));
         let mut grandchild = LineageErasures::default();
         grandchild.extend_inherited(&issued);
         grandchild.extend_inherited(&parent);
@@ -1097,10 +1106,26 @@ mod tests {
 
         let mut resolution = LineageErasures::default();
         resolution.close_units([gone], Timestamp(50));
-        resolution.resolve(root, 5);
+        resolution.resolve(root, 5, Version(9));
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
         assert!(fork.closes_on_member(&gone));
+    }
+
+    #[test]
+    fn only_a_local_resolution_in_the_recovered_prefix_releases_a_birth_debt() {
+        let issuer = [1; 16];
+        let mut own = LineageErasures::default();
+        let mut entry = LineageErasures::default();
+        entry.resolve(issuer, 7, Version(45));
+        own.extend_inherited(&entry);
+        assert!(!own.resolved_by(issuer, 7, Version(45)));
+        own.extend(&entry);
+        own.resolve(issuer, 7, Version(49));
+        assert!(!own.resolved_by(issuer, 7, Version(44)));
+        assert!(!own.resolved_by([2; 16], 7, Version(45)));
+        assert!(!own.resolved_by(issuer, 8, Version(45)));
+        assert!(own.resolved_by(issuer, 7, Version(45)));
     }
 
     #[test]
@@ -1115,7 +1140,7 @@ mod tests {
         member.extend_inherited(&issuer);
         assert!(member.inherited_unit_masks_advanced_since(&baseline));
         let admitted = member.clone();
-        member.resolve(root, 1);
+        member.resolve(root, 1, Version(3));
         assert!(!member.inherited_unit_masks_advanced_since(&admitted));
     }
 

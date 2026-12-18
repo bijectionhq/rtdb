@@ -548,7 +548,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
     assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
     assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
-    assert_eq!(sealed.unresolved_birth_erases(), imported.owed, "a root recovered from this history carries the debt");
+    assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()).unwrap(), imported.owed, "a root recovered from this history carries the debt");
 }
 
 /// F01-2. The replacement's first writer stops before it resolves the family erase it was born owing, and the segment
@@ -590,9 +590,68 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         let held = reader.erasure_reader.current();
         assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)), "the recovered root masks the debt it owes");
 
+        restore_unwoken_fork(&cell, &root.owed, unit).await;
+
         let (born, _) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
             .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None).await.unwrap();
         assert_eq!(born.decode().unwrap().owed(), imported.owed, "the successor is born owing what the lost database owed");
+    }
+}
+
+async fn restore_unwoken_fork(
+    cell: &Cell, owed: &[rtdb_keys::family_head::recovery::image::AppliedClosure], unit: [u8; 32],
+) {
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_value::coord::TerminalCut;
+    use crate::test_support::CHILD;
+
+    let owes = !owed.is_empty();
+    let (image, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap()
+        .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    assert_eq!(image.decode().unwrap().owed(), owed);
+    if owes {
+        let ColdRoot::Fork(mut changed) = image.decode().unwrap() else { panic!("a fork root") };
+        changed.owed.clear();
+        let stripped = ColdImage::of(&ColdRoot::Fork(changed), basis.clone()).unwrap();
+        assert!(put_birth_root(cell.store.as_ref(), CHILD, &stripped, None).await.is_err());
+    }
+    put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
+    let child = cell.logs.scoped_log(1, CHILD);
+    let born = child.adopt_fork(image.root.clone(), basis).await.unwrap();
+
+    let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
+    unseated.forks().load_birth_root().await.unwrap();
+    unseated.refresh().await.unwrap();
+    assert_eq!(unseated.erasure_reader.current().closes(&unit), owes, "a read of the parked birth root masks the debt");
+    let inherited = unseated.head().meta.inherited_birth_version().unwrap();
+
+    let scope = RestoreScopeChange {
+        database: CHILD.into_bytes(), retry_digest: [8; 32], kept_database: None,
+        predecessor_epoch: child.observe_head().await.unwrap().writer_epoch, successor_epoch: born.version.0 + 1,
+        pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: inherited.0, time_micros: None };
+    let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
+    let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11)).await.unwrap();
+    assert!(rewind.is_none(), "the restore stamped the head");
+    let ColdRoot::Root(root) = ColdImage::of_cold_head(&head.value).unwrap().decode().unwrap() else { panic!("a root of its own") };
+    assert_eq!(root.owed, owed, "no writer resolved the erase, so the restored root still owes it");
+
+    let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
+    unseated.forks().load_newest_root().await.unwrap();
+    unseated.refresh().await.unwrap();
+    let held = unseated.erasure_reader.current();
+    assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)));
+
+    let mut woken = cell.writer(CHILD, 1).await;
+    woken.erasure_work().hold_family_closure().await.unwrap();
+    let held = woken.erasure_reader.current();
+    assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
+    let through = woken.head().cut().basis.version();
+    for debt in owed {
+        assert!(!held.resolved_by(debt.issuer.into_bytes(), debt.position, inherited));
+        assert!(held.resolved_by(debt.issuer.into_bytes(), debt.position, through));
     }
 }
 

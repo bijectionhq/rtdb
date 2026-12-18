@@ -45,7 +45,7 @@ use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
-    coord::Lsn as RootLsn,
+    coord::{Lsn as RootLsn, Version},
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -163,11 +163,12 @@ impl WriterCore {
 
     /// The family erases this database was born owing and has not resolved at the state it holds, which a root recovered
     /// without its writer carries on.
-    pub(super) fn unresolved_birth_erases(&self) -> Vec<AppliedClosure> {
-        let Some(opening) = &self.seat.opening_root else { return Vec::new() };
-        let unresolved = self.erasure_reader.current().unresolved();
-        opening.root.owed().iter().filter(|owed| unresolved.iter()
-            .any(|erase| erase.issuer == owed.issuer.into_bytes() && erase.position == owed.position)).cloned().collect()
+    pub(super) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
+        let opening = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
+        let masks = self.erasure_reader.current();
+        Ok(opening.root.owed().iter().filter(|owed| {
+            !masks.resolved_by(owed.issuer.into_bytes(), owed.position, through)
+        }).cloned().collect())
     }
 
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
@@ -228,7 +229,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
     }
 
     /// Resume K4 from the very image replay opened. Listing again can select another

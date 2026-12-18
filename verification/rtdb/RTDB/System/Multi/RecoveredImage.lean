@@ -17,10 +17,58 @@ structure Pin where
   held : Cold.Head
   deriving DecidableEq
 
+/-- The family head assigns one effect to each issuer position. A boundary
+    carries the complete original bytes even though a resolution names the pair. -/
+structure Closure where
+  issuer : Nat
+  position : Nat
+  admitted : Core.Time
+  deadline : Core.Time
+  inflight : Nat
+  units : List Core.Digest
+  deriving DecidableEq
+
+/-- Authenticated erase entries and the observed committed prefix of each ledger.
+    Entries above the mark can already exist in storage. -/
+structure Resolution where
+  member : Nat
+  version : Nat
+  resolves : List (Nat × Nat)
+
+structure Ledger where
+  marked : Nat → Option Nat
+  entries : List Resolution
+
+def pays (db through : Nat) (ledger : Ledger) (debt : Closure) (entry : Resolution) : Bool :=
+  entry.member == db && _root_.decide (entry.version ≤ through) &&
+    (ledger.marked db).any (fun mark => _root_.decide (entry.version ≤ mark)) &&
+    entry.resolves.contains (debt.issuer, debt.position)
+
+def outstanding (db through : Nat) (ledger : Ledger) (birth : List Closure) :=
+  birth.filter fun debt => !(ledger.entries.any (pays db through ledger debt))
+
+theorem discharge {db through : Nat} {ledger : Ledger} {debt : Closure} {birth : List Closure}
+    (owed : debt ∈ birth) :
+    debt ∉ outstanding db through ledger birth ↔
+      ∃ e ∈ ledger.entries, e.member = db ∧ e.version ≤ through ∧
+        (∃ mark, ledger.marked db = some mark ∧ e.version ≤ mark) ∧
+        (debt.issuer, debt.position) ∈ e.resolves := by
+  have removed : debt ∉ outstanding db through ledger birth ↔
+      ledger.entries.any (pays db through ledger debt) = true := by
+    cases found : ledger.entries.any (pays db through ledger debt) <;>
+      simp only [outstanding, List.mem_filter, owed, found] <;> decide
+  rw [removed, List.any_eq_true]
+  cases h : ledger.marked db <;> simp [pays, h, Option.any, and_assoc]
+
+theorem paid_once (db through : Nat) (ledger : Ledger) (birth : List Closure) :
+    outstanding db through ledger (outstanding db through ledger birth) =
+      outstanding db through ledger birth := by
+  simp [outstanding, List.filter_filter]
+
 structure Material where
   catalog : Cold.Head
   pins : List Pin
-  owed : List Nat
+  owed : List Closure
   deriving DecidableEq
 
 inductive Command where
@@ -28,8 +76,6 @@ inductive Command where
   | offload (winner : Cold.Replacement)
   | pin (child cap : Nat)
   | release (child : Nat)
-  | owe (identity : Nat)
-  | settle (identity : Nat)
   | unchanged
 
 structure Change where
@@ -48,8 +94,6 @@ def change (db table : Nat) (m : Material) (c : Change) : Option Material :=
       some { m with pins := ⟨child, cap, m.catalog⟩ :: m.pins }
     else none
   | .release child => some { m with pins := m.pins.filter fun p => p.child != child }
-  | .owe id => some { m with owed := id :: m.owed }
-  | .settle id => some { m with owed := m.owed.erase id }
   | .unchanged => some m
 
 variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
@@ -59,6 +103,7 @@ structure Source (B V A : Type) where
   db : Nat
   table : Nat
   birth : Material
+  ledger : Ledger
   basis : StreamBasis
   openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)
   events : Nat → Core.Framed V → Option (List (Retained.Event A))
@@ -77,7 +122,9 @@ structure Chunk (A : Type) where
 def events (xs : List (Chunk A)) := xs.flatMap Chunk.events
 
 def advance (src : Source B V A) (prior : Option Material) (chunk : Chunk A) :=
-  chunk.changes.foldl (fun m c => m.bind fun s => change src.db src.table s c) prior
+  chunk.changes.foldl (fun m c => do
+    let next ← change src.db src.table (← m) c
+    return { next with owed := outstanding src.db c.version src.ledger next.owed }) prior
 
 def materialize (src : Source B V A) (xs : List (Chunk A)) :=
   xs.foldl (advance src) (some src.birth)
@@ -285,7 +332,7 @@ structure Pages (A : Type) where
 def writePages (s : Image A) : Pages A :=
   ⟨Cold.seal s.material.catalog, s.material.pins, directory s.receipts⟩
 
-def decodePages (p : Pages A) (owed : List Nat) : Material × Directory A :=
+def decodePages (p : Pages A) (owed : List Closure) : Material × Directory A :=
   (⟨Cold.reopen p.catalog, p.pins, owed⟩, p.rows)
 
 theorem decoded_write (s : Image A) :
@@ -309,7 +356,7 @@ structure Header (D : Type) where
   frontier : Nat
   mask : Nat
   catalog : D
-  owed : List Nat
+  owed : List Closure
 
 structure Store (A D : Type) where
   digest : Pages A → D
@@ -551,12 +598,13 @@ private def request : Retained.Request :=
 private def decision (sample : Core.Time) : Retained.Tx Nat :=
   ⟨request, 45, 120, .refused 9, [], sample⟩
 
+private def debt : Closure := ⟨3, 17, 100, 150, 5, [Vector.replicate 32 7]⟩
+
 private def staged : Option Material := do
-  let fork ← change 1 9 start ⟨43, .pin 2 42⟩
+  let fork ← change 1 9 { start with owed := [debt] } ⟨43, .pin 2 42⟩
   let cold ← change 1 9 fork ⟨44, .offload winner⟩
   let erased ← change 1 9 cold ⟨46, .catalog .noteErase⟩
-  let floor ← change 1 9 erased ⟨47, .catalog (.noteFloor 42)⟩
-  change 1 9 floor ⟨48, .owe 17⟩
+  change 1 9 erased ⟨47, .catalog (.noteFloor 42)⟩
 
 private def opened (sample : Core.Time) : Option (Material × Directory Nat) := do
   let m ← staged
@@ -566,8 +614,19 @@ private def opened (sample : Core.Time) : Option (Material × Directory Nat) := 
 theorem fork_and_debt :
     (opened 90).map (fun p => (p.1.catalog.archive, p.1.catalog.hot.live, p.1.catalog.hot.erased,
         p.1.catalog.hot.floor, p.1.pins.map Pin.held, p.1.owed, p.2.floor)) =
-      some ([(71, [file])], [], [46], 42, [start.catalog], [17], some 100) ∧
+      some ([(71, [file])], [], [46], 42, [start.catalog], [debt], some 100) ∧
     (opened 90).bind (fun p => change 1 9 p.1 ⟨49, .offload { winner with key := 72 }⟩) = none := by
+  decide
+
+private def capture (mark : Option Nat) : Ledger :=
+  ⟨fun _ => mark, [⟨2, 43, [(3,17)]⟩, ⟨1, 44, [(4,17), (3,18)]⟩, ⟨1, 45, [(3,17)]⟩]⟩
+
+theorem boundary_payment :
+    outstanding 1 45 (capture none) [debt] = [debt] ∧
+    outstanding 1 45 (capture (some 44)) [debt] = [debt] ∧
+    outstanding 1 44 (capture (some 45)) [debt] = [debt] ∧
+    outstanding 1 45 (capture (some 45)) [debt, { debt with position := 19 }] =
+      [{ debt with position := 19 }] := by
   decide
 
 theorem separate_samples :

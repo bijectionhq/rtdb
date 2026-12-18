@@ -327,6 +327,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
     -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
     -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
+    -- Boundary recovery carries each original birth closure until the committed local ledger names its issuer and issuer position at or below the recovered version.
+    -- A prepared entry, a sibling member's resolution and an empty mask cache cannot discharge it.
     -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
