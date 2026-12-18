@@ -783,3 +783,11 @@ invariant DeclaredLossCoversSuffix {
 -- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) always passes the active log's segment-key service, preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
+
+-- RTDB.Log.Logkeeper.Timeline indexes observations by adjacent HistoryRunSteps.
+-- The same installation, chain and keeper synchronization times survive each projection.
+-- A writer fact through the group end covers interior slots above the segment base inclusively.
+-- A repaired installed end also includes those slots without requiring a writer fact.
+-- Readability after repair counts wipes from the recovery round or uses checkpoint coverage.
+-- Neither coverage nor the installed end gives service availability or permission to disclose.
+-- The strict durability cutoff requires a measured post-sync round in the authorized cell.

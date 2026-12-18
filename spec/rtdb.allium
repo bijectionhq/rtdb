@@ -1345,3 +1345,8 @@ guarantee BoundedResources {
         r.row == resource implies
             (r.envelope != null and (r.declared_cost > r.envelope.declared or r.envelope.supplied < r.envelope.declared)))
 }
+
+-- System.Multi.Logkeeper.repaired_slot binds replay to the originating segment and group chain.
+-- For an intact first receipt the retry key selects the row and request digest selects original or conflict.
+-- The original result contains the frame digest, distinct from the request digest.
+-- No receipt is constructed from an unavailable page or a private suffix beyond the installed end.

@@ -1,3 +1,4 @@
+import RTDB.Core.Resolve
 import RTDB.Log.Logkeeper
 import RTDB.System.Assumptions
 import RTDB.Writer.Session
@@ -124,5 +125,69 @@ theorem readback_distinguishes_roll_from_return :
       Writer.Session.mayAppend (some 7) 7 11 11 = true ∧
       Writer.Session.mayAppend (some 9) 7 11 11 = false := by
   decide
+
+open RTDB.Core.Resolve.Receipt (State Ticket record answer first_execution_records_receipt retry_one_effect
+  retry_conflict_preserves_receipt)
+
+/-- Receipt transition for one decoded journal entry. Request body and
+stored frame digest are different identities. An exact reply returns the
+latter. Only a live, intact, first occurrence has this transition. -/
+theorem replay_exact_retry (prior : State Core.Digest) (ticket : Ticket)
+    (body digest : Core.Digest) (position : Nat) (accepted retry : Core.Time)
+    (writes : List (Core.TableRef × Core.Iid))
+    (fresh : prior ticket.key = none) (ordered : accepted ≤ retry)
+    (live : retry < ticket.expiresAt) :
+    let replayed := record prior ticket accepted body position digest writes
+    answer replayed ticket retry body = .original position digest ∧
+    (∀ p next affected, record replayed ticket retry body p next affected = replayed) ∧
+    (∀ other, other ≠ body → answer replayed ticket retry other = .conflict) := by
+  let replayed := record prior ticket accepted body position digest writes
+  have saved := first_execution_records_receipt prior ticket accepted body position digest writes
+    fresh (Int.lt_of_le_of_lt ordered live)
+  have once := retry_one_effect replayed ticket retry body saved live
+  exact ⟨once.1, once.2, fun other ne =>
+    (retry_conflict_preserves_receipt replayed ticket retry other saved live ne).1⟩
+
+/-- Bind an interior slot to the exact original segment and group tip.
+The seal may have been produced by repair alone. Neither a checkpoint
+nor the numerical end alone supplies an authenticated response. -/
+theorem repaired_slot {W V D X : Type}
+    {H : D → Option (Core.Framed V) → D} {d0 : D} {key : W → Nat}
+    {states : Nat → Sys Nat W (Option (Core.Framed V)) X}
+    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {i j S p tip : Nat} (le : i ≤ j) {seal : SealRec Nat}
+    (sealedAt : (states i).sealed S = some seal)
+    {g : Genesis Nat W} (gen : (states i).gen S = some g)
+    (localPos : g.base ≤ p) (inside : p ≤ tip) (covered : tip ≤ seal.E)
+    {sent : Nat → Option (Core.Framed V)}
+    (commitment : chainTo H d0 sent tip = chainTo H d0 ((states i).log S) tip)
+    {expected : Core.Framed V} (slot : sent p = some expected) :
+    history (states j) p = some expected ∧
+    ∀ (page : Log.Logkeeper.VerifiedPage H d0 (states j)) (index : Nat)
+      (inPage : index < page.records.length), page.after + index + 1 = p →
+      page.records[index] = some expected := by
+  have reached := (line.prefixAt i).rooted.syncTrace.reachable
+  have positive := Nat.le_trans (_root_.Logkeeper.Ideal.Export.gen_base_pos reached gen) localPos
+  have installed := line.repaired inj le sealedAt positive (Nat.le_trans inside covered)
+  have same := (agree_of_chainTo inj d0 commitment) p positive inside
+  have exactSlot := installed.2.1.trans (same.symm.trans slot)
+  refine ⟨exactSlot, ?_⟩
+  intro page index inPage atPos
+  have read := (Log.Logkeeper.page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
+    page index inPage).1
+  rw [atPos] at read
+  exact read.symm.trans exactSlot
+
+theorem repaired_five_and_discarded_five (body digest : Core.Digest) :
+    let ticket : Ticket := ⟨⟨"A", "transfer-5"⟩, 100⟩
+    let empty : State Core.Digest := fun _ => none
+    let kept := record empty ticket 30 body 5 digest []
+    answer kept ticket 90 body = .original 5 digest ∧
+      answer empty ticket 90 body = .execute ∧ answer kept ticket 100 body = .expired ∧
+      (∀ other, other ≠ body → answer kept ticket 90 other = .conflict) := by
+  let ticket : Ticket := ⟨⟨"A", "transfer-5"⟩, 100⟩
+  have result := replay_exact_retry (fun _ => none) ticket body digest 5 30 90 []
+    rfl (by decide) (by decide)
+  exact ⟨result.1, rfl, by simp [record, answer, Core.Resolve.Receipt.Record.expiresAt, ticket], result.2.2⟩
 
 end RTDB.System.Multi
