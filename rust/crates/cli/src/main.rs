@@ -115,6 +115,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `run`: the process the document names, on the deployment it names.
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
+    // Disable core dumps and (on Linux) unprivileged ptrace / `/proc/<pid>/mem`
+    // before loading segment keys, KMS credentials, or serving (X-6).
+    rtdb_host::process_runtime::harden_process_memory().map_err(|error| {
+        Anomaly::from_code(errors::DRIVER, format!("Could not harden process memory: {error}"))
+    })?;
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;
