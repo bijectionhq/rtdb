@@ -10,6 +10,8 @@
 -- Preserve both read witnesses including negative probes and settle only complete right runs or witnessed existence.
 -- A filtered unfinished run advances its seek without proving absence, yielding progress after eight empty pages.
 -- A partial index settles only complete indexed prefixes, ordered by full composite key then original ordinal.
+-- Scalar and composite batches must arrive in nondecreasing key order inside the requested probes and strictly below the unfinished frontier.
+-- Failed batch, run or prefix feedback leaves no position that the passive equality traversal can finish.
 -- Only the accepted prefix of offered pairs advances delivery, and only settled left ordinals with no pair across any page count as omissions.
 -- A split replays at most one bounded window of admitted partners after its anchor, comparing the ordered digest before new delivery even across smaller grants and filtered progress.
 -- Repeated positions, shortened replay and altered prefix evidence refuse.

@@ -758,7 +758,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         let awaiting_state = std::mem::replace(awaiting, Awaiting::None);
         match awaiting_state {
             Awaiting::IntermediateBatch { slot, probes } => {
-                validate_batch_reply(&probes, &reply)?;
+                validate_batch_keys(&probes, &reply.keys, reply.below.as_ref())?;
                 let least = probes[0].clone();
                 let (settled_any, next_frontier) = IntermediateFrontier::opened(&least, reply.below.as_ref());
                 let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
@@ -778,7 +778,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 self.advance(consumer, consumer_budget)
             },
             Awaiting::TerminalBatch { probes } => {
-                validate_batch_reply(&probes, &reply)?;
+                validate_batch_keys(&probes, &reply.keys, reply.below.as_ref())?;
                 let first = &probes[0];
                 let (finished_level, progress) = {
                     let level = levels.last_mut().ok_or_else(|| invalid("Missing terminal level"))?;
@@ -1788,29 +1788,26 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
     }
 }
 
-fn validate_batch_reply(probes: &[JoinKey], reply: &BatchReply) -> Result<()> {
-    if probes.is_empty() {
-        return Err(invalid("Batch reply supplied for empty probes"));
+/// Ordered right replies have the same frontier for borrowed scalar
+/// probes and owned composite probes. Ties keep their input order.
+pub(super) fn validate_batch_keys<K: Ord, P: std::borrow::Borrow<K>>(
+    probes: &[P], keys: &[Option<K>], below: Option<&K>,
+) -> Result<()> {
+    let least = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?.borrow();
+    if keys.len() > SIDE_LIMIT || !keys.is_sorted() {
+        return Err(invalid("Invalid batch reply size or order"));
     }
-    if !reply.keys.is_sorted() {
-        return Err(invalid("Batch reply keys are not sorted"));
-    }
-    let least = &probes[0];
-    if let Some(ref below) = reply.below
-        && below < least
-    {
+    if below.is_some_and(|bound| bound < least) {
         return Err(invalid("Batch reply below bound precedes least requested probe"));
     }
-    for key in &reply.keys {
+    for key in keys {
         let Some(key) = key else {
             return Err(invalid("Batch reply contains a null key"));
         };
-        if probes.binary_search(key).is_err() {
+        if probes.binary_search_by(|probe| probe.borrow().cmp(key)).is_err() {
             return Err(invalid("Batch reply key was not requested"));
         }
-        if let Some(ref below) = reply.below
-            && key >= below
-        {
+        if below.is_some_and(|bound| key >= bound) {
             return Err(invalid("Batch reply key is not strictly below its settled bound"));
         }
     }

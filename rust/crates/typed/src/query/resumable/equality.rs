@@ -5,7 +5,7 @@ use crate::{
     planning::{JOIN_SCRATCH_BYTES, ProbeAccess, ProbeInputs, probe_access},
     query::{
         equijoin::{Mode, Pair, Receipt, Resume, SIDE_LIMIT, emissions, page, probes},
-        join_traversal::IntermediateFrontier,
+        join_traversal::{IntermediateFrontier, validate_batch_keys},
     },
 };
 use rtdb_value::error::Result;
@@ -67,6 +67,7 @@ enum Pending<'a, K, B, C> {
     Run { limit: usize },
     Offer { pairs: Vec<Pair>, source: Source<B, C> },
     Done,
+    Failed,
 }
 
 pub struct Offer<'a, B> {
@@ -121,6 +122,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         match self.pending {
             Pending::Offer { .. } => return Ok(Request::Offer),
             Pending::Done => return Ok(Request::Done),
+            Pending::Failed => return Err(invalid("Failed equality traversal")),
             Pending::Ready => {},
             Pending::Run { .. } | Pending::Batch { .. } => return Err(invalid("Missing equality reply")),
         }
@@ -185,16 +187,11 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
     }
 
     pub fn batch(&mut self, keys: Vec<Option<K>>, below: Option<K>, rows: B) -> Result<()> {
-        let Pending::Batch { slot, probes } = std::mem::replace(&mut self.pending, Pending::Done) else {
+        let Pending::Batch { slot, probes } = std::mem::replace(&mut self.pending, Pending::Failed) else {
             return Err(invalid("Unexpected equality batch"));
         };
         let from = *probes.first().ok_or_else(|| invalid("Missing equality probes"))?;
-        if keys.len() > SIDE_LIMIT || below.as_ref().is_some_and(|k| k < from)
-            || keys.iter().any(|k| k.as_ref().is_none_or(|k| probes.binary_search(&k).is_err()
-                || below.as_ref().is_some_and(|end| k >= end)))
-        {
-            return Err(invalid("Invalid equality batch bounds"));
-        }
+        validate_batch_keys(&probes, &keys, below.as_ref())?;
         let (settled, frontier) = IntermediateFrontier::opened(from, below.as_ref());
         self.plan.batched(settled);
         self.frontier = frontier;
@@ -206,7 +203,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
     pub fn run(&mut self, rows: B, count: usize, next: Option<C>,
         mut digest: impl FnMut(&B, usize) -> Option<[u8; 32]>,
     ) -> Result<()> {
-        let Pending::Run { limit } = std::mem::replace(&mut self.pending, Pending::Done) else {
+        let Pending::Run { limit } = std::mem::replace(&mut self.pending, Pending::Failed) else {
             return Err(invalid("Unexpected equality run"));
         };
         if count > limit || (next.is_some() && self.at.run == next) {
@@ -216,6 +213,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             self.at.run = next;
             self.empty += 1;
             if self.empty >= MAX_SEEK_EMPTY_WINDOWS {
+                self.pending = Pending::Done;
                 if self.accepted == 0 {
                     self.strategy = Some(ResumeStrategy::SeekProgressEmpty);
                 }
@@ -261,7 +259,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
     /// Commit only the accepted prefix. A rejected first pair is legal
     /// after a previous window contributed output to the caller's page.
     pub fn accept(&mut self, count: usize, mut digest: impl FnMut(&B, usize) -> Option<[u8; 32]>) -> Result<()> {
-        let Pending::Offer { pairs, source } = std::mem::replace(&mut self.pending, Pending::Done) else {
+        let Pending::Offer { pairs, source } = std::mem::replace(&mut self.pending, Pending::Failed) else {
             return Err(invalid("Unexpected equality feedback"));
         };
         let accepted = pairs.get(..count).ok_or_else(|| invalid("Invalid equality prefix"))?;
@@ -312,7 +310,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             Source::Run { .. } => self.plan.ran(),
             Source::Null => {},
         }
-        if stop.is_none() { self.pending = Pending::Ready; }
+        self.pending = if stop.is_none() { Pending::Ready } else { Pending::Done };
         Ok(())
     }
 
@@ -349,6 +347,49 @@ mod tests {
 
     fn digest(rows: &Vec<u8>, i: usize) -> Option<[u8; 32]> {
         rows.get(i).map(|&v| [v; 32])
+    }
+
+    #[test]
+    fn only_successful_feedback_can_finish_a_split() -> Result<()> {
+        let left = [Some(2), Some(1)];
+        let mut bad = Walk::open(&left, Mode::Inner, Position::at(0), 3)?;
+        bad.request(digest)?;
+        assert!(bad.batch(vec![Some(2), Some(1)], None, vec![7, 8]).is_err());
+        assert!(bad.request(digest).is_err());
+        assert!(bad.finish().is_err());
+
+        let mut at = Position::at(0);
+        at.run = Some(8);
+        let mut run = Walk::open(&left, Mode::Inner, at, 3)?;
+        run.request(digest)?;
+        assert!(run.run(vec![], 0, Some(8), digest).is_err());
+        assert!(run.finish().is_err());
+
+        for accepted in [1, 4] {
+            let mut walk = Walk::open(&left, Mode::Inner, Position::at(0), 3)?;
+            walk.request(digest)?;
+            walk.batch(vec![Some(2); 3], None, vec![7, 8, 9])?;
+            walk.request(digest)?;
+            assert_eq!(walk.offer()?.pairs.len(), 3);
+            if accepted == 4 {
+                assert!(walk.accept(accepted, digest).is_err());
+                assert!(walk.finish().is_err());
+            } else {
+                walk.accept(accepted, digest)?;
+                let (at, omitted, _) = walk.finish()?;
+                assert_eq!((at.ordinal, at.split.emitted, omitted), (0, 1, 0));
+                let mut tail = Walk::open(&left, Mode::Inner, at, 3)?;
+                tail.request(digest)?;
+                tail.batch(vec![Some(2); 3], None, vec![7, 8, 9])?;
+                tail.request(digest)?;
+                let indices: Vec<_> = tail.offer()?.pairs.iter().map(|p| p.right).collect();
+                assert_eq!(indices, [Some(1), Some(2)]);
+                tail.accept(2, digest)?;
+                assert!(matches!(tail.request(digest)?, Request::Done));
+                assert_eq!(tail.finish()?.1, 1);
+            }
+        }
+        Ok(())
     }
 
     #[test]
