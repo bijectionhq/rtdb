@@ -1366,7 +1366,13 @@ impl Committed {
             Some(lo) if last_frame_meta.witnessed_lo() < Some(lo) => Arc::new(last_frame_meta.witnessed(lo)),
             _ => Arc::clone(last_frame_meta),
         };
-        let receipts = candidate.prefix.transactions.adopt_staged_group(frames, last_meta)?;
+        let adoptions: Vec<_> = frames.iter().map(|frame| crate::transact::state::StagedAdoption {
+            tx: frame.batch.transaction(),
+            write: frame.write,
+            meta: frame.meta,
+            cut: frame.cut,
+        }).collect();
+        let receipts = candidate.prefix.transactions.adopt_staged_group(&adoptions, last_meta)?;
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);

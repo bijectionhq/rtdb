@@ -20,7 +20,7 @@ pub struct SubmitFrame {
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
-    time_assignment: Option<crate::transact::GrantedTime>,
+    time_assignment: Option<crate::model::GrantedTime>,
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
@@ -77,7 +77,7 @@ impl SubmitFrame {
                 if writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty() && fit_denials.is_empty())
     }
 
-    pub(crate) fn set_time_assignment(&mut self, time: crate::transact::GrantedTime) {
+    pub(crate) fn set_time_assignment(&mut self, time: crate::model::GrantedTime) {
         self.time_assignment = Some(time);
     }
 
@@ -95,7 +95,7 @@ impl SubmitFrame {
     /// Records a publication whose selected branch validated without row effects.
     pub(crate) fn validated_publication(
         mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
-        submission: &crate::transact::AdapterSubmission, branch: rtdb_typed::submit::Branch,
+        submission: &crate::model::AdapterSubmission, branch: rtdb_typed::submit::Branch,
         tag: Option<[u8; 32]>,
     ) -> Result<Self> {
         if position <= predecessor.cut.through
@@ -112,7 +112,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: Vec::new(),
             reaction_only: false,
-            fingerprint: super::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
+            fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
                 row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
@@ -140,7 +140,7 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
             BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
             BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
-                Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?),
+                Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?),
             BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
@@ -197,7 +197,7 @@ impl SubmitFrame {
                 Some(hint) => TimeReq::Hint { hint, observed },
                 None => TimeReq::Observed(observed),
             };
-            let assignment = crate::transact::GrantedTime {
+            let assignment = crate::model::GrantedTime {
                 request, lead: frame.system_time_lead, predecessor: frame.ordering_predecessor_time.map(Timestamp),
             };
             if assignment.predecessor < predecessor.time || assignment.assigned() != Ok(time) {
@@ -268,7 +268,7 @@ impl SubmitFrame {
                 BatchOutcome::Refused(refusal)
             }
             Outcome::CapacityRefused(refusal) => {
-                let cause = crate::transact::adapter_refusal_of(refusal).map_err(|_| invalid_frame())?;
+                let cause = crate::family::refusal::adapter_refusal_of(refusal).map_err(|_| invalid_frame())?;
                 if cause.bound_denial().is_none() {
                     return Err(invalid_frame());
                 }

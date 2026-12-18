@@ -7,7 +7,7 @@ use rtdb_value::{coord::TimedCut, error::Result, hash::Digest};
 use uuid::Uuid;
 
 pub use rtdb_typed::submit::reaction::LayoutRead;
-pub(super) use rtdb_typed::submit::reaction::LayoutWitness;
+pub(crate) use rtdb_typed::submit::reaction::LayoutWitness;
 
 pub fn seal_layout_read(
     issuer: &TokenIssuer, cut: TimedCut, incarnation: u64, principal: Digest, id: Uuid, layout: Layout,
@@ -17,7 +17,7 @@ pub fn seal_layout_read(
     Ok(LayoutRead { cut, layout, witness })
 }
 
-pub(super) async fn open_layout_witness(database: Uuid, keys: &dyn TokenKeyRing, sealed: &[u8]) -> Result<LayoutWitness> {
+pub(crate) async fn open_layout_witness(database: Uuid, keys: &dyn TokenKeyRing, sealed: &[u8]) -> Result<LayoutWitness> {
     let bytes = tokens::open_read_token::<LayoutToken>(database, keys, sealed).await?;
     LayoutWitness::decode(&bytes)
 }

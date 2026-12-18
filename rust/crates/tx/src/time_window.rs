@@ -19,7 +19,7 @@ use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::error::Anomaly;
 use rtdb_value::timestamp::Timestamp;
 
-use crate::transact::GuardedWrite;
+use crate::model::GuardedWrite;
 
 /// Checks a request's lower window bound `not_before` against the keeper-witnessed lower bound `witnessed_lo`.
 ///

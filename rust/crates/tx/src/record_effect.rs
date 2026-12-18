@@ -5,10 +5,13 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{
     history::{CountedGroup, DomainAdvance, GroupCount, StructuralMask},
     meta::BranchTable,
+    persisted::ReadKey,
 };
+use rtdb_format::event::StoredEvent;
 use rtdb_value::{
+    coord::TimedCut,
     domain::{DomainBucket, DomainDecl},
-    id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, unit_digest::UnitDigest, value::Value,
+    id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value,
 };
 
 use crate::erased_units::marker_table;
@@ -159,7 +162,8 @@ pub fn structural_change<'d>(
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure epoch.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
-    if crate::typed::hold_places::is_legal_hold_storage(table) {
+    let base = table.table.split_once('$').map_or(table.table.as_str(), |(base, _)| base);
+    if rtdb_value::id::matches_legal_hold_table(&table.schema, base) {
         return true;
     }
     let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table) else {
@@ -230,6 +234,23 @@ pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ 
             units.iter().map(|unit| UnitDigest::of(unit).0).collect::<Vec<_>>(),
         _ => Vec::new(),
     })
+}
+
+/// The `[lo, hi)` key range covering every entity of a table; an empty `hi` is unbounded.
+pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
+    ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
+}
+
+pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
+    event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
+}
+
+pub(crate) fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
+    position.map_or(time > cut.system_time, |position| position > cut.basis.position())
+}
+
+pub(crate) fn event_after(event: &StoredEvent, cut: TimedCut) -> bool {
+    written_after(event_version(event), event.system_from, cut)
 }
 
 #[cfg(test)]

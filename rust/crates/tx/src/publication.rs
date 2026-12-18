@@ -437,7 +437,7 @@ pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<Hist
 /// The intent a Publish receipt retains: its [`publish_intent`] bound to the request's custody dependency and client admission tag.
 /// A retry is compared against it after the staged parts are released.
 pub fn retained_intent(intent: Digest, custody_edep: Option<u64>, client_admission: Option<Digest>) -> Digest {
-    crate::adapter::bind_client_admission_fingerprint(crate::adapter::bind_custody_edep_fingerprint(intent, custody_edep), client_admission)
+    crate::model::bind_client_admission_fingerprint(crate::model::bind_custody_edep_fingerprint(intent, custody_edep), client_admission)
 }
 
 #[derive(Default)]

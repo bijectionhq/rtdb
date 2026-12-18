@@ -58,10 +58,7 @@ pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
     Ok(TransactionKey { tx_id: TxId(position), system_time: cut.system_time })
 }
 
-/// The `[lo, hi)` key range covering every entity of a table; an empty `hi` is unbounded.
-pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
-    ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
-}
+pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
 
 /// The read of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
@@ -134,18 +131,6 @@ impl Version {
 /// Newest first, stopping at the newest erase: nothing before it survives.
 fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
-}
-
-pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
-    event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
-}
-
-fn written_after(position: Option<u64>, time: Timestamp, cut: Cut) -> bool {
-    position.map_or(time > cut.system_time, |position| position > cut.basis.position())
-}
-
-pub(crate) fn event_after(event: &StoredEvent, cut: Cut) -> bool {
-    written_after(event_version(event), event.system_from, cut)
 }
 
 fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {

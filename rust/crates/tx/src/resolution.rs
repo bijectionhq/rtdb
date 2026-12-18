@@ -14,7 +14,7 @@ use rtdb_columnar::documents::{ArrowDocuments, Documents};
 
 use crate::{
     ArrowDocumentWrite,
-    transact::{CatalogEffect, RowEffect},
+    model::{CatalogEffect, RowEffect},
     transaction_api::submission::{SubmitOptions, UserMetadata},
     values::{SqlArguments, TxOp},
 };

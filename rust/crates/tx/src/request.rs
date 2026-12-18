@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     ledger::{SubmitRefusal, TxKey},
-    transact::{Receipt, GuardedWrite},
+    model::{GuardedWrite, Receipt},
 };
 
 /// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and

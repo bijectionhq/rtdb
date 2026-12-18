@@ -1798,7 +1798,7 @@ impl TransactState {
     /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step.
     pub(crate) fn adopt_staged_group(
         &mut self,
-        frames: &[crate::replay::StagedFrame<'_>],
+        frames: &[StagedAdoption<'_>],
         last_meta: Arc<DbHead>,
     ) -> Result<Vec<Receipt>> {
         if frames.is_empty() {
@@ -1812,7 +1812,7 @@ impl TransactState {
         let mut final_owed: Option<OwedNotice> = None;
 
         for frame in frames {
-            let tx = frame.batch.transaction();
+            let tx = frame.tx;
             let position = frame.cut.basis.position();
             self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
             if frame.cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
@@ -1838,6 +1838,17 @@ impl TransactState {
         }
         Ok(receipts)
     }
+}
+
+/// One writer-authored staged transaction passed to [`TransactState::adopt_staged_group`].
+pub(crate) struct StagedAdoption<'a> {
+    pub(crate) tx: &'a ResolvedTransact,
+    pub(crate) write: &'a Arc<StagedWrite>,
+    pub(crate) meta: &'a Arc<DbHead>,
+    pub(crate) cut: Cut,
+}
+
+impl TransactState {
 
     fn check_staged_record(
         &self,

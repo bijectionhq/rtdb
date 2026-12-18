@@ -18,14 +18,8 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::transact::Receipt;
-
-/// A transaction's identity: its receipt namespace (scoped transacts) and typed retry identity.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TxKey {
-    pub namespace: Option<[u8; 32]>,
-    pub key: RetryIdentity,
-}
+use crate::model::Receipt;
+pub use crate::model::TxKey;
 
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);

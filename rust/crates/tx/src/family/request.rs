@@ -10,16 +10,19 @@ use {
     rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition},
     rtdb_value::labels::Visibility,
 };
+use prost::Message as _;
 use rtdb_keys::claims::Claim;
-use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, timestamp::Timestamp};
+use sha2::{Digest as _, Sha256};
 
 use super::{
     array, cut, cut_of, entity_id, entity_id_of, interval, interval_of, invalid, placement, placement_of, proto, required,
     table_of, table_ref, typed, value, value_of,
 };
-use crate::transact::{
-    AdapterSubmission, CatalogEffect, Cell, Declaration, Effects, Guard, GuardedWrite, PlacedEntity, Row, RowEffect,
-    SideIndexDeclaration, Version, When, Window,
+use crate::errors::invalid_record;
+use crate::model::{
+    AdapterSubmission, CatalogEffect, Cell, ClientAdmission, Declaration, Effects, Guard, GuardedWrite, PlacedEntity,
+    Row, RowEffect, SideIndexDeclaration, Version, When, Window,
 };
 use crate::valid_time::{ValidTime, ValidTimeBound};
 
@@ -435,4 +438,172 @@ fn effects_of(branch: proto::Effects) -> Result<Effects> {
         })).collect::<Result<_>>()?,
         rows: branch.rows.into_iter().map(row_effect_of).collect::<Result<_>>()?,
     })
+}
+
+/// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
+/// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
+const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
+
+/// A canonical request's anchor place and the encoding that follows it: `Home` and the whole encoding unless it
+/// begins with [`ANCHOR_CANONICAL`].
+pub(crate) fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
+    match bytes.strip_prefix(ANCHOR_CANONICAL).and_then(|rest| rest.split_first_chunk::<4>()) {
+        Some((place, rest)) => (Place::At(*place), rest),
+        None => (Place::Home, bytes),
+    }
+}
+
+const CUSTODY_EDEP_CANONICAL: &[u8] = b"\xffrtdb.custody-edep.v1\0";
+
+fn split_custody_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
+    let Some(stamped) = bytes.strip_prefix(CUSTODY_EDEP_CANONICAL) else {
+        return Ok((None, bytes));
+    };
+    let (version, payload) = stamped.split_first_chunk().ok_or_else(invalid_record)?;
+    Ok((Some(u64::from_be_bytes(*version)), payload))
+}
+
+pub(crate) fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
+    match dependency {
+        Some(dependency) => [CUSTODY_EDEP_CANONICAL, &dependency.to_be_bytes(), &payload].concat(),
+        None => payload,
+    }
+}
+
+// The optional v1 prefix precedes the protobuf body and follows any anchor and custody prefixes.
+const CLIENT_ADMISSION_CANONICAL: &[u8] = b"\xffrtdb.client-admission.v1\0";
+
+fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])> {
+    let Some(tagged) = bytes.strip_prefix(CLIENT_ADMISSION_CANONICAL) else {
+        return Ok((None, bytes));
+    };
+    let (tag, payload) = tagged.split_first_chunk().ok_or_else(invalid_record)?;
+    Ok((Some(tag), payload))
+}
+
+// The optional v2 prefix names a fence-writing submit's authenticated stable actor and lineage name. It immediately
+// precedes the protobuf body, so a request without a fence write keeps its exact bytes.
+const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
+
+/// The authenticated actor and its lineage name, before the frozen request body.
+fn bind_fence_lineage(payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: &rtdb_typed::fence::FenceLineageName) -> Vec<u8> {
+    let name = lineage.as_str().as_bytes();
+    [FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()
+}
+
+type BoundLineage = (rtdb_typed::fence::FenceActor, rtdb_typed::fence::FenceLineageName);
+
+fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
+    let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
+        return Ok((None, bytes));
+    };
+    let (actor, named) = named.split_first_chunk::<32>().ok_or_else(invalid_record)?;
+    let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
+    let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
+    let name = std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)?;
+    Ok((Some((rtdb_typed::fence::FenceActor::new(*actor), name)), payload))
+}
+
+/// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
+/// and peers forward it inside [`crate::transact::peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalRequest(pub(crate) Vec<u8>);
+
+impl CanonicalRequest {
+    /// The place the request anchored its receipt at.
+    pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
+
+    pub(crate) fn payload(&self) -> Result<&[u8]> {
+        let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
+        let payload = split_client_admission_tag(payload)?.1;
+        let payload = split_fence_lineage(payload)?.1;
+        if payload.first() == Some(&0) { return Err(invalid_record()); }
+        Ok(payload)
+    }
+
+    pub(crate) fn custody_edep(&self) -> Result<Option<u64>> {
+        Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
+    }
+
+    pub(crate) fn client_admission_digest(&self) -> Result<Option<[u8; 32]>> {
+        let (_, payload) = split_anchor(&self.0);
+        let (_, payload) = split_custody_edep(payload)?;
+        Ok(split_client_admission_tag(payload)?.0.copied())
+    }
+
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
+
+    pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
+}
+
+impl GuardedWrite {
+    pub fn logical_sha256(&self) -> Result<[u8; 32]> {
+        Ok(Sha256::digest(self.canonical_request()?.as_bytes()).into())
+    }
+
+    pub(crate) fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
+        self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
+    }
+
+    pub fn canonical_request(&self) -> Result<CanonicalRequest> {
+        let payload = guarded_write(self).encode_to_vec();
+        let payload = match self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref().map(|name| (submission.fence_actor, name))) {
+            Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
+            Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),
+            None => payload,
+        };
+        let payload = match self.client_admission_digest() {
+            Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
+            None => payload,
+        };
+        let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
+        Ok(CanonicalRequest(match self.anchor {
+            Place::Home => payload,
+            Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
+        }))
+    }
+
+    /// Decode a request captured by an input log. The caller still resolves it
+    /// at the writer's ordered prefix with the route's verified authority.
+    pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
+        let (anchor, payload) = split_anchor(bytes);
+        let (cover, payload) = split_custody_edep(payload)?;
+        let (tag, payload) = split_client_admission_tag(payload)?;
+        let (fence_lineage, payload) = split_fence_lineage(payload)?;
+        if matches!(payload.first(), Some(0 | 0xff)) { return Err(invalid_record()); }
+        let mut request = proto::GuardedWrite::decode(payload)
+            .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
+            .and_then(|message| guarded_write_of(message).map_err(|error| {
+                Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
+            }))?;
+        request.anchor = anchor;
+        if let Some(submission) = &mut request.adapter {
+            let (actor, name) = fence_lineage.unzip();
+            submission.submit.fence_lineage = name;
+            submission.fence_actor = actor;
+            if !submission.submit.fence_lineage_matches_writes() {
+                return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
+            }
+            submission.cached_base_fingerprint = std::sync::OnceLock::new();
+        } else if fence_lineage.is_some() {
+            return Err(invalid_record());
+        }
+        request.client_admission_tag = tag.map(|tag| ClientAdmission::Commitment(*tag));
+        if cover.is_some() {
+            request = request.with_custody_edep(cover)?;
+        }
+        if request.canonical_request()?.as_bytes() != bytes {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
+        }
+        Ok(request)
+    }
+
+    /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
+    pub fn admission_bytes(&self) -> Result<u64> {
+        if let Some((_, submit)) = self.adapter_submit() {
+            submit.validate_unit_ids()?;
+        }
+        let bytes = self.canonical_request()?.as_bytes().len().saturating_add(self.client_admission_payload_bytes());
+        Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
+    }
 }

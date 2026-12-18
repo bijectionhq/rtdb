@@ -25,6 +25,7 @@ pub(crate) mod proto {
 
 pub(crate) mod request;
 pub(crate) mod fences;
+pub(crate) mod refusal;
 pub(crate) mod typed;
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {

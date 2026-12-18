@@ -1,47 +1,20 @@
 //! The fence premises that travel with a canonical ordered write.
 
-use std::collections::BTreeSet;
-
 use rtdb_fold_persisted::history::{DbHead, FenceEdits, FoldedFences};
 use rtdb_typed::{
     fence::{
         FenceAuthorityRefusal, FenceClaim, FenceId, FenceIncarnation, FenceNamespace, FenceRefusal,
-        FenceValue, FenceWrite, LineageStamp,
+        FenceValue, FenceWrite,
     },
     judge::judge_fence_claims,
     submit::{Mutation, Refusal},
 };
 use rtdb_value::{
-    coord::{DatabaseId, Version},
+    coord::Version,
     error::{Anomaly, BusyKind, Kind, Result as TxResult},
 };
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FencePremises {
-    pub claims: Vec<FenceClaim>,
-    pub expected_incarnation: Option<FenceIncarnation>,
-}
-
-impl FencePremises {
-    pub fn is_empty(&self) -> bool {
-        self.claims.is_empty() && self.expected_incarnation.is_none()
-    }
-}
-
-/// The owner's application of the home enrollment gate at the ordered predecessor.
-#[derive(Clone, Copy, Debug)]
-pub struct FenceGate {
-    pub incarnation: FenceIncarnation,
-    pub enrollment: FenceEnrollment,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum FenceEnrollment {
-    Enrolled,
-    Unenrolled,
-    Pending(FenceId),
-    Unavailable,
-}
+pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
 
 impl FenceGate {
     pub(super) fn for_predecessor(head: &DbHead, owner_gate: Option<Self>) -> Self {
@@ -75,16 +48,6 @@ impl FenceGate {
     pub(super) fn judge(self, head: &DbHead, claims: &[FenceClaim]) -> Result<(), FenceRefusal> {
         judge_fence_claims(head.fence_floors(), self.incarnation, matches!(self.enrollment, FenceEnrollment::Enrolled), claims)
     }
-}
-
-/// A pre-append cell authorization, scoped to one database, namespace and incarnation.
-/// The object-store directory entries precede the linearizable lineage read.
-#[derive(Clone, Debug)]
-pub struct FenceAdmission {
-    pub incarnation: FenceIncarnation,
-    pub namespace: FenceNamespace,
-    pub enrolled: BTreeSet<DatabaseId>,
-    pub current_lineage: LineageStamp,
 }
 
 pub(super) fn selected_fence_operations(ops: &[Mutation]) -> Vec<FenceWrite> {
@@ -205,9 +168,10 @@ fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fe
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU64;
+    use std::{collections::BTreeSet, num::NonZeroU64};
 
-    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage};
+    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, LineageStamp};
+    use rtdb_value::coord::DatabaseId;
 
     use super::*;
 
