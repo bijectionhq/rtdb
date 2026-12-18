@@ -43,6 +43,10 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
+use crate::planning::{
+    PhysicalStrategy, PlanDomain, PlanReceipt, RankKind, RankPlanInputs, RankStrategy,
+    ScanPlanInputs, SelectionBasis, plan_rank, plan_scan, scan_receipt_from_choice,
+};
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Projection, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}, workspace::{self, Workspace}};
 
@@ -1217,6 +1221,28 @@ async fn answer_at<S: SectionSource>(
                     captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
+                    let allow_cost = table_allow_cost_alternatives(
+                        &defined.def,
+                        captured.visibility_column(&table).is_some(),
+                        access,
+                    ) && scope == &ReaderScope::Unrestricted;
+                    let props = table_scan_properties(&defined.def, access, false);
+                    let scan = plan_scan(ScanPlanInputs {
+                        properties: &props,
+                        allow_cost_alternatives: allow_cost,
+                        staged: !query.staged.is_empty(),
+                        reads_expiry: query.reads_expiry(),
+                        has_unit_filter: false,
+                        is_rows_shape: true,
+                        is_aggregate_shape: false,
+                        has_ordered_rows_plan: false,
+                        has_ordered_aggregate_plan: false,
+                        has_primary_columnar_plan: telemetry.access == AccessPath::PrimaryKeySeek,
+                        has_secondary_ordered_seek: false,
+                        every_place: telemetry.access == AccessPath::WholeTable,
+                        empty_places: telemetry.access == AccessPath::NoAccess,
+                    });
+                    telemetry.set_plan(scan.receipt);
                     telemetry.elapsed(clock, started);
                 }
                 let (answer, expiry, erasure) = result?;
@@ -1230,7 +1256,31 @@ async fn answer_at<S: SectionSource>(
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
                 if matches!(query.shape, Shape::UnitRows { .. }) {
                     let mut telemetry = work.get_mut(number);
-                    if let Some(work) = &mut telemetry { work.path(AccessPath::UnitsSeek, None); }
+                    if let Some(work) = &mut telemetry {
+                        let allow_cost = table_allow_cost_alternatives(
+                            &defined.def,
+                            captured.visibility_column(&table).is_some(),
+                            access,
+                        ) && scope == &ReaderScope::Unrestricted;
+                        let props = table_scan_properties(&defined.def, access, false);
+                        let scan = plan_scan(ScanPlanInputs {
+                            properties: &props,
+                            allow_cost_alternatives: allow_cost,
+                            staged: !query.staged.is_empty(),
+                            reads_expiry: query.reads_expiry(),
+                            has_unit_filter: true,
+                            is_rows_shape: false,
+                            is_aggregate_shape: false,
+                            has_ordered_rows_plan: false,
+                            has_ordered_aggregate_plan: false,
+                            has_primary_columnar_plan: false,
+                            has_secondary_ordered_seek: false,
+                            every_place: query.predicate.every_place(),
+                            empty_places: false,
+                        });
+                        work.path(AccessPath::UnitsSeek, None);
+                        work.set_plan(scan.receipt);
+                    }
                     let answer = unit_page(captured, defined, query, unit, destinations, admission, telemetry.as_deref_mut()).await?;
                     if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                         telemetry.elapsed(clock, started);
@@ -1247,7 +1297,29 @@ async fn answer_at<S: SectionSource>(
                     unit_expiries.insert(number, expiry);
                 }
                 if let Some(telemetry) = work.get_mut(number) {
+                    let allow_cost = table_allow_cost_alternatives(
+                        &defined.def,
+                        captured.visibility_column(&table).is_some(),
+                        access,
+                    ) && scope == &ReaderScope::Unrestricted;
+                    let props = table_scan_properties(&defined.def, access, false);
+                    let scan = plan_scan(ScanPlanInputs {
+                        properties: &props,
+                        allow_cost_alternatives: allow_cost,
+                        staged: !query.staged.is_empty(),
+                        reads_expiry: query.reads_expiry(),
+                        has_unit_filter: true,
+                        is_rows_shape: false,
+                        is_aggregate_shape: false,
+                        has_ordered_rows_plan: false,
+                        has_ordered_aggregate_plan: false,
+                        has_primary_columnar_plan: false,
+                        has_secondary_ordered_seek: false,
+                        every_place: query.predicate.every_place(),
+                        empty_places: false,
+                    });
                     telemetry.path(AccessPath::UnitsSeek, None);
+                    telemetry.set_plan(scan.receipt);
                     telemetry.examined(admitted.clone().count() as u64, true);
                 }
                 let committed = admitted.map(|(_, (row, origin))| (row, origin));
@@ -1269,6 +1341,30 @@ async fn answer_at<S: SectionSource>(
                     let places = section_places(&query.predicate, members);
                     let (answer, footprint) = match plan {
                         OrderedQuery::Rows(plan) => {
+                            if let Some(report) = telemetry.as_deref_mut() {
+                                let allow_cost = table_allow_cost_alternatives(
+                                    &defined.def,
+                                    captured.visibility_column(&table).is_some(),
+                                    access,
+                                ) && scope == &ReaderScope::Unrestricted;
+                                let props = table_scan_properties(&defined.def, access, false);
+                                let scan = plan_scan(ScanPlanInputs {
+                                    properties: &props,
+                                    allow_cost_alternatives: allow_cost,
+                                    staged: false,
+                                    reads_expiry: false,
+                                    has_unit_filter: false,
+                                    is_rows_shape: true,
+                                    is_aggregate_shape: false,
+                                    has_ordered_rows_plan: true,
+                                    has_ordered_aggregate_plan: false,
+                                    has_primary_columnar_plan: false,
+                                    has_secondary_ordered_seek: false,
+                                    every_place: query.predicate.every_place(),
+                                    empty_places: places.is_empty(),
+                                });
+                                report.set_plan(scan.receipt);
+                            }
                             let mut erasure = AnswerErasure::default();
                             let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
@@ -1279,6 +1375,30 @@ async fn answer_at<S: SectionSource>(
                             answer
                         }
                         OrderedQuery::Aggregate(plan) => {
+                            if let Some(report) = telemetry.as_deref_mut() {
+                                let allow_cost = table_allow_cost_alternatives(
+                                    &defined.def,
+                                    captured.visibility_column(&table).is_some(),
+                                    access,
+                                ) && scope == &ReaderScope::Unrestricted;
+                                let props = table_scan_properties(&defined.def, access, false);
+                                let scan = plan_scan(ScanPlanInputs {
+                                    properties: &props,
+                                    allow_cost_alternatives: allow_cost,
+                                    staged: false,
+                                    reads_expiry: false,
+                                    has_unit_filter: false,
+                                    is_rows_shape: false,
+                                    is_aggregate_shape: true,
+                                    has_ordered_rows_plan: false,
+                                    has_ordered_aggregate_plan: true,
+                                    has_primary_columnar_plan: false,
+                                    has_secondary_ordered_seek: false,
+                                    every_place: query.predicate.every_place(),
+                                    empty_places: places.is_empty(),
+                                });
+                                report.set_plan(scan.receipt);
+                            }
                             // A scoped plan pins the admitted labels in each range, and nothing between two ranges is admitted.
                             let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
                             aggregate_answer(captured, &page_cut, defined, query, plan, &places, reach, admission, telemetry.as_deref_mut()).await?
@@ -1364,8 +1484,17 @@ async fn answer_at<S: SectionSource>(
                 Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
                     let at: BTreeSet<_> = at.collect();
                     let (key, entries, choice) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
-                    if scope == &ReaderScope::Unrestricted && let Some(report) = work.get_mut(number) {
-                        report.choice = Some(choice);
+                    if let Some(report) = work.get_mut(number) {
+                        let disclosure = table_disclosure(&defined.def, access);
+                        let allow_cost = table_allow_cost_alternatives(
+                            &defined.def,
+                            captured.visibility_column(&table).is_some(),
+                            access,
+                        ) && scope == &ReaderScope::Unrestricted;
+                        if scope == &ReaderScope::Unrestricted {
+                            report.choice = Some(choice);
+                        }
+                        report.set_plan(scan_receipt_from_choice(&choice, &disclosure, allow_cost, false));
                     }
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
@@ -1409,13 +1538,44 @@ async fn answer_at<S: SectionSource>(
         let point = captured.rows(defined, named.iter().map(|key| index::row_point(key)).collect(), None, admission).await?;
         if let Some((clock, started)) = clock.zip(seek_started) {
             let elapsed = clock().saturating_duration_since(started);
-            for (number, _) in selected {
-                let (access, index) = match seeks.get(&number).map(|seek| &seek.key) {
+            for (number, query) in selected {
+                let has_seek = seeks.contains_key(&number);
+                let (access_path, index) = match seeks.get(&number).map(|seek| &seek.key) {
                     _ if every => (AccessPath::WholeTable, None),
                     Some(key) => (AccessPath::OrderedIndexSeek, Some(key.name.as_str())),
                     None => (AccessPath::PlaceSeek, None),
                 };
-                work[number].path(access, index);
+                work[number].path(access_path, index);
+                let allow_cost = table_allow_cost_alternatives(
+                    &defined.def,
+                    captured.visibility_column(&table).is_some(),
+                    access,
+                ) && scope == &ReaderScope::Unrestricted;
+                if every && has_seek {
+                    let disclosure = table_disclosure(&defined.def, access);
+                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &disclosure, allow_cost, true));
+                } else if work[number].plan.is_none() {
+                    let props = table_scan_properties(&defined.def, access, false);
+                    let scan = plan_scan(ScanPlanInputs {
+                        properties: &props,
+                        allow_cost_alternatives: allow_cost,
+                        staged: !query.staged.is_empty(),
+                        reads_expiry: query.reads_expiry(),
+                        has_unit_filter: false,
+                        is_rows_shape: false,
+                        is_aggregate_shape: matches!(
+                            query.shape,
+                            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. }
+                        ),
+                        has_ordered_rows_plan: false,
+                        has_ordered_aggregate_plan: false,
+                        has_primary_columnar_plan: false,
+                        has_secondary_ordered_seek: has_seek,
+                        every_place: every,
+                        empty_places: false,
+                    });
+                    work[number].set_plan(scan.receipt);
+                }
                 work[number].add_duration(elapsed);
             }
         }
@@ -1489,6 +1649,30 @@ fn section_places(
 
 fn invalid_predicate(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
+}
+
+fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: RowAccess<'_>) -> bool {
+    access == RowAccess::All && !has_visibility && def.place_by.is_none() && !def.expires
+}
+
+fn table_disclosure(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::Disclosure {
+    crate::algebra::Disclosure {
+        per_row_admitted: access != RowAccess::All,
+        clear_fields_only: access != RowAccess::Hidden,
+        erasure_unit_sensitive: false,
+        expiry_enforced: def.expires,
+    }
+}
+
+fn table_scan_properties(def: &TableDef, access: RowAccess<'_>, paged: bool) -> crate::algebra::Properties {
+    crate::algebra::Properties::index_scan(
+        Vec::new(),
+        false,
+        if def.valid_time { crate::algebra::ValidTime::FixedInstant } else { crate::algebra::ValidTime::Atemporal },
+        table_disclosure(def, access),
+        paged,
+        None,
+    )
 }
 
 enum OrderedQuery<'a> {
@@ -1972,6 +2156,25 @@ async fn spatial_answer<S: SectionSource>(
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?;
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
+    if let Some(work) = &mut work {
+        let allow_cost = table_allow_cost_alternatives(
+            &defined.def,
+            captured.visibility_column(&table).is_some(),
+            access.rows(),
+        );
+        let props = table_scan_properties(&defined.def, access.rows(), false);
+        let rank_plan = plan_rank(RankPlanInputs {
+            kind: if probe.is_region() { RankKind::SpatialRegion } else { RankKind::SpatialDistance },
+            properties: &props,
+            allow_cost_alternatives: allow_cost,
+            exact_requested: true,
+            paged: false,
+            empty_places: places.is_empty(),
+            has_active_router: false,
+            router_forced_exact: false,
+        });
+        work.set_plan(rank_plan.receipt);
+    }
     probe.cover();
     let mut spans = Vec::new();
     for range in places.iter().flat_map(|place| probe.span(place)) {
@@ -2300,7 +2503,7 @@ async fn vector_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Vector { index: name, near, .. } = &query.shape else { unreachable!() };
+    let Shape::Vector { index: name, near, after, .. } = &query.shape else { unreachable!() };
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
         return Ok(ranking.finish());
@@ -2316,8 +2519,8 @@ async fn vector_page<S: RankedPageSource>(
         return Err(invalid_predicate("No vector projection"));
     };
     let mode = Nearness::resolve(*near, *recall);
-    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() {
-        let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
+    let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
+    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() && after.is_none() {
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
             if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
@@ -2329,28 +2532,49 @@ async fn vector_page<S: RankedPageSource>(
                 active.insert(scope.place.clone(), router);
             }
         }
-        if !active.is_empty() {
-            let flat = places.iter().filter(|place| !active.contains_key(*place)).map(Vec::as_slice).collect();
-            if let Some(work) = &mut work { work.path(AccessPath::VectorApproximate, Some(name)); }
-            let mut answer = vector_ann_answer(
-                captured, boundary, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
-            ).await?;
-            let Answer::Nearest { page, .. } = &mut answer else { unreachable!() };
-            page.footprint = range_footprint(&query.predicate, key, ranges);
-            return Ok(answer);
+    }
+    let allow_cost = table_allow_cost_alternatives(
+        &defined.def,
+        captured.visibility_column(&table).is_some(),
+        access.rows(),
+    );
+    let rank_props = table_scan_properties(&defined.def, access.rows(), after.is_some());
+    let rank_plan = plan_rank(RankPlanInputs {
+        kind: RankKind::Vector,
+        properties: &rank_props,
+        allow_cost_alternatives: allow_cost,
+        exact_requested: mode.requires_exact(),
+        paged: after.is_some(),
+        empty_places: places.is_empty(),
+        has_active_router: !active.is_empty(),
+        router_forced_exact: false,
+    });
+    if rank_plan.plan == RankStrategy::VectorApproximate {
+        let flat = places.iter().filter(|place| !active.contains_key(*place)).map(Vec::as_slice).collect();
+        if let Some(work) = &mut work {
+            work.path(AccessPath::VectorApproximate, Some(name));
+            work.set_plan(rank_plan.receipt);
         }
+        let mut answer = vector_ann_answer(
+            captured, boundary, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
+        ).await?;
+        let Answer::Nearest { page, .. } = &mut answer else { unreachable!() };
+        page.footprint = range_footprint(&query.predicate, key, ranges);
+        return Ok(answer);
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
     if captured.vector_routing() == VectorRouting::Exact || access != RankedAccess::Unrestricted { ranking = ranking.without_router(); }
+    let exact_fallback = match rank_plan.plan {
+        RankStrategy::VectorExact { exact_fallback } => exact_fallback,
+        _ => None,
+    };
     if let Some(work) = &mut work {
         work.path(AccessPath::VectorExact, Some(name));
-        work.exact_fallback = (!mode.requires_exact() && !places.is_empty()).then_some(match access.rows() {
-            RowAccess::All => ExactFallback::NoActiveRouter,
-            RowAccess::Labels(_) | RowAccess::Hidden => ExactFallback::ReaderLabels,
-        });
+        work.set_plan(rank_plan.receipt);
+        work.exact_fallback = exact_fallback;
     }
     for row in additions {
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
@@ -2585,7 +2809,26 @@ async fn text_page<S: RankedPageSource>(
         return Ok(Answer::Ranked(query.text_replay_window(cut.basis).finish()));
     }
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
-    if let Some(work) = &mut work { work.path(AccessPath::Text, Some(name)); }
+    if let Some(work) = &mut work {
+        let allow_cost = table_allow_cost_alternatives(
+            &defined.def,
+            captured.visibility_column(&defined.def.table.table_ref()).is_some(),
+            access,
+        );
+        let props = table_scan_properties(&defined.def, access, false);
+        let rank_plan = plan_rank(RankPlanInputs {
+            kind: RankKind::TextBm25,
+            properties: &props,
+            allow_cost_alternatives: allow_cost,
+            exact_requested: true,
+            paged: false,
+            empty_places: places.is_empty(),
+            has_active_router: false,
+            router_forced_exact: false,
+        });
+        work.path(AccessPath::Text, Some(name));
+        work.set_plan(rank_plan.receipt);
+    }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
     let valid = if defined.def.valid_time { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
@@ -2751,7 +2994,19 @@ async fn total_answer<S: SectionSource>(
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    if let Some(work) = &mut work { work.path(AccessPath::Total, Some(name)); }
+    if let Some(work) = &mut work {
+        let disclosure = table_disclosure(&defined.def, access);
+        let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
+        work.path(AccessPath::Total, Some(name));
+        work.set_plan(
+            PlanReceipt::new(
+                PlanDomain::Group,
+                PhysicalStrategy::GroupIndexOnly,
+                SelectionBasis::DeclarativePreference,
+            )
+            .sanitize_for_disclosure(&disclosure, allow_cost),
+        );
+    }
     let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, .. }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };

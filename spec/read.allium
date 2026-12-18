@@ -44,6 +44,9 @@
 -- An ungrouped join encoded with a copy count carries CountedBag multiplicity and refuses unweighted downstream composition unless expanded or weighted explicitly.
 -- A post-join predicate never pushes into the right side of a left or anti join, and semi or anti joins expose no right columns downstream.
 -- Exact fallback and recall-bounded approximation are mutually exclusive, and recall-bounded rankings forbid paged continuation.
+-- Unified physical planning across scans, joins, grouping and ranking derives legal candidates strictly from admitted algebra properties, disclosure, order, exactness, staging and memory bounds before comparing costs.
+-- Committed statistics steer costed selection only for unrestricted public clear inputs without stale or staged overlays, and missing, stale, staged or withheld estimates trigger deterministic static fallback with total-order tie-breaking.
+-- Every physical plan emits a bounded closed-vocabulary receipt naming its chosen strategy, selection basis and rejected alternatives, stripped on refused reads and sanitized of data-dependent rejection details on protected, erasable, expiring or guard-scoped reads.
 -- Moving-present valid time and live-present expiry preserve clock-bound dependency across composition, and erasure-unit sensitivity preserves erasure-bound dependency.
 -- Physical choices over admitted inputs (join strategy, right access, probe access, relationship order, predicate staging and index seek choice) preserve all delivered properties and never enter a cursor or answer.
 -- Every admitted read separates caller-requested intent, algebraically eligible properties in a proof-carrying admitted plan, and realized runtime delivered properties.

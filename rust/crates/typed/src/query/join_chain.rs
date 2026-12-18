@@ -42,7 +42,7 @@ pub struct DagRelationship {
     pub unique: bool,
 }
 
-fn widening(mode: Mode, unique: bool) -> u8 {
+pub(crate) const fn widening(mode: Mode, unique: bool) -> u8 {
     match (mode, unique) {
         (Mode::Semi | Mode::Anti, _) | (Mode::Inner, true) => 0,
         (Mode::Left, true) => 1,

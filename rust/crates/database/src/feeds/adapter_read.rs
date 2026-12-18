@@ -638,6 +638,11 @@ async fn read_typed_at_mode_inner(
                     let resume = columnar.resume.clone();
                     let query_work = started.map(|started| QueryWork {
                         choice: None,
+                        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+                            rtdb_typed::planning::PlanDomain::Scan,
+                            rtdb_typed::planning::PhysicalStrategy::PrimaryColumnarScan,
+                            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
+                        )),
                         join: None,
                         executor: if query.predicate.row_filter().is_some() {
                             read::Executor::PrimaryArrowFilter
@@ -3814,6 +3819,11 @@ async fn eval_index_only_count(
 
     let query_work = started.map(|started| QueryWork {
         choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Group,
+            rtdb_typed::planning::PhysicalStrategy::GroupIndexOnly,
+            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
+        )),
         join: None,
         executor: read::Executor::IndexOnlyCount,
         access: read::AccessPath::OrderedIndexSeek,
@@ -4314,6 +4324,11 @@ async fn eval_late_materialize_count(
 
     let query_work = started.map(|started| QueryWork {
         choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Group,
+            rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
+            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
+        )),
         join: None,
         executor: read::Executor::LateMaterialize,
         access: read::AccessPath::OrderedIndexSeek,
@@ -4455,6 +4470,11 @@ async fn eval_index_only_rows(
         });
         let qwork = started.map(|started| QueryWork {
             choice: None,
+            plan: Some(rtdb_typed::planning::PlanReceipt::new(
+                rtdb_typed::planning::PlanDomain::Scan,
+                rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
+                rtdb_typed::planning::SelectionBasis::CompleteZero,
+            )),
             join: None,
             executor: read::Executor::IndexOnlyRows,
             access: read::AccessPath::OrderedIndexSeek,
@@ -4716,6 +4736,11 @@ async fn eval_index_only_rows(
     };
     let qwork = started.map(|started| QueryWork {
         choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Scan,
+            rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
+            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
+        )),
         join: None,
         executor: read::Executor::IndexOnlyRows,
         access: read::AccessPath::OrderedIndexSeek,
@@ -4811,6 +4836,11 @@ async fn eval_late_materialize_rows(
         });
         let qwork = started.map(|started| QueryWork {
             choice: None,
+            plan: Some(rtdb_typed::planning::PlanReceipt::new(
+                rtdb_typed::planning::PlanDomain::Scan,
+                rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
+                rtdb_typed::planning::SelectionBasis::CompleteZero,
+            )),
             join: None,
             executor: read::Executor::LateMaterialize,
             access: read::AccessPath::OrderedIndexSeek,
@@ -5278,6 +5308,11 @@ async fn eval_late_materialize_rows(
     };
     let qwork = started.map(|started| QueryWork {
         choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Scan,
+            rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
+            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
+        )),
         join: None,
         executor: read::Executor::LateMaterialize,
         access: read::AccessPath::OrderedIndexSeek,

@@ -995,7 +995,13 @@ The reply carries the cut's incarnation for a subsequent publication or Submit a
 A hosted capability's pool signer binds the observation and evidence to the database, cut and incarnation.
 Configured local callers use their trusted connection and the same cut evidence.
 
-### Bounded equality planning
+### Bounded physical planning
+
+`rtdb_typed::planning` unifies bounded physical strategy selection across scans (`plan_scan`, `scan_receipt_from_choice`), joins (`plan_join_strategy`, `plan_join_access`, `plan_probe_access`, `plan_join_order`), grouping (`plan_group`, delegating seek legality to `resumable::plan_group_seek_with_receipt`), and ranking (`plan_rank`).
+Every entry point derives legal physical candidates strictly from admitted `rtdb_typed::algebra::Properties`, disclosure, order, exactness, staging, and memory bounds before costing any alternative.
+Committed statistics (`RelationStats`) steer multiway join ordering only when all participating inputs are unrestricted, public, clear, non-erasable, non-expiring, and free of staged or stale overlays; otherwise planning falls back deterministically to static widening and declaration order with total-order tie-breaking.
+Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a bounded closed-vocabulary `PlanReceipt` (chosen strategy, selection basis, and up to `MAX_REJECTED_ALTERNATIVES` rejected alternatives).
+`PlanReceipt::sanitize_for_disclosure` strips all data-dependent rejection reasons and downgrades data-derived selection bases on protected, erasable, expiring, or guard-scoped reads, and `ReadReport::refused` clears `QueryWork::plan` on refused reads.
 
 `rtdb_typed::planning::join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
 These are planning units only, and emission costs up to left times right pairs for every strategy.

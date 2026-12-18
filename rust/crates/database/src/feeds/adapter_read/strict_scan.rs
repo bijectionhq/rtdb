@@ -78,6 +78,11 @@ pub(crate) async fn read_strict_scan_at(
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| QueryWork {
         choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Scan,
+            rtdb_typed::planning::PhysicalStrategy::WholeTableScan,
+            rtdb_typed::planning::SelectionBasis::OnlyLegalCandidate,
+        )),
         join: None,
         executor: read::Executor::StrictScan,
         access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,

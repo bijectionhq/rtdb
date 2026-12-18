@@ -297,20 +297,38 @@ pub enum SeekPlan {
 }
 
 /// Choose between stateless partition-ordered seeks and materialized paging
-/// purely from declarations.
-pub fn plan_group_seek(inputs: SeekInputs<'_>) -> SeekPlan {
-    if inputs.has_any_of
-        || inputs.has_overflowing_measure
-        || inputs.require_eager_bound_check
-        || inputs.dimensions.is_empty()
-    {
-        return SeekPlan::Materialized;
+/// purely from declarations, returning both the chosen [`SeekPlan`] and its
+/// closed disclosure-safe [`crate::planning::PlanReceipt`].
+pub fn plan_group_seek_with_receipt(inputs: SeekInputs<'_>) -> crate::planning::PlanChoice<SeekPlan> {
+    use crate::planning::{
+        PhysicalStrategy, PlanChoice, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason,
+        SelectionBasis,
+    };
+
+    let materialized = |reason: RejectionReason| PlanChoice {
+        plan: SeekPlan::Materialized,
+        receipt: PlanReceipt::with_rejected(
+            PlanDomain::Group,
+            PhysicalStrategy::GroupMaterializedFold,
+            SelectionBasis::OnlyLegalCandidate,
+            [RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, reason)],
+        ),
+    };
+
+    if inputs.dimensions.is_empty() || inputs.has_any_of {
+        return materialized(RejectionReason::UnsupportedShape);
+    }
+    if inputs.has_overflowing_measure {
+        return materialized(RejectionReason::OverflowRequiresCompleteFold);
+    }
+    if inputs.require_eager_bound_check {
+        return materialized(RejectionReason::EagerBoundCheckRequired);
     }
     let Some(lead) = inputs.index_fields.first() else {
-        return SeekPlan::Materialized;
+        return materialized(RejectionReason::MissingIndex);
     };
     if !lead.order_preserving {
-        return SeekPlan::Materialized;
+        return materialized(RejectionReason::OrderNotSatisfied);
     }
 
     // The effective first sort term is the first declared order term, or else
@@ -320,17 +338,34 @@ pub fn plan_group_seek(inputs: SeekInputs<'_>) -> SeekPlan {
         descending: false,
     });
     let GroupOrder { term: GroupTerm::Key(dimension), descending: false } = first else {
-        return SeekPlan::Materialized;
+        return materialized(RejectionReason::OrderNotSatisfied);
     };
     if inputs.dimensions.get(dimension).copied() != Some((0, lead.field.as_str())) {
-        return SeekPlan::Materialized;
+        return materialized(RejectionReason::OrderNotSatisfied);
     }
 
-    SeekPlan::OrderedSeek {
-        field: lead.field.clone(),
-        dimension,
-        null_phase_after: lead.nullable && !inputs.lead_excludes_null,
+    PlanChoice {
+        plan: SeekPlan::OrderedSeek {
+            field: lead.field.clone(),
+            dimension,
+            null_phase_after: lead.nullable && !inputs.lead_excludes_null,
+        },
+        receipt: PlanReceipt::with_rejected(
+            PlanDomain::Group,
+            PhysicalStrategy::GroupOrderedSeek,
+            SelectionBasis::DeclarativePreference,
+            [RejectedCandidate::new(
+                PhysicalStrategy::GroupMaterializedFold,
+                RejectionReason::HigherEstimatedCost,
+            )],
+        ),
     }
+}
+
+/// Choose between stateless partition-ordered seeks and materialized paging
+/// purely from declarations.
+pub fn plan_group_seek(inputs: SeekInputs<'_>) -> SeekPlan {
+    plan_group_seek_with_receipt(inputs).plan
 }
 
 /// Extract a base row's leading partition value. A missing field reads as `Value::Null`.

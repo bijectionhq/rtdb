@@ -4,6 +4,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::AdapterRow;
 use crate::optimizer::Choice;
+use crate::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use crate::query::Answer;
 
 /// The access path selected by the typed reader at the admitted cut.
@@ -59,6 +60,9 @@ pub struct QueryWork {
     /// Operator only, unrestricted readers only. The scalar seek choice and its window before residuals, staging and
     /// deduplication.
     pub choice: Option<Choice>,
+    /// Disclosure-safe physical planning receipt naming the chosen strategy, selection basis, and bounded rejected
+    /// alternatives. Cleared on refused reads and sanitized against non-public/protected inputs.
+    pub plan: Option<PlanReceipt>,
     pub join: Option<JoinWork>,
     pub executor: Executor,
     pub access: AccessPath,
@@ -178,6 +182,7 @@ impl ReadReport {
         let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
         for report in &mut work {
             report.choice = None;
+            report.plan = None;
             report.rows_returned = 0;
         }
         work
@@ -188,11 +193,16 @@ impl QueryWork {
     pub(super) fn empty() -> Self {
         Self {
             choice: None,
+            plan: None,
             join: None,
             executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
             exact_fallback: None, member_roots: 0,
         }
+    }
+
+    pub(super) fn set_plan(&mut self, receipt: PlanReceipt) {
+        self.plan = Some(receipt);
     }
 
     /// A spatial join's work: its left page and every right read, served by the spatial index.
@@ -209,6 +219,11 @@ impl QueryWork {
         }));
         work.join = Some(join);
         work.access = AccessPath::Spatial;
+        work.plan = Some(PlanReceipt::new(
+            PlanDomain::Rank,
+            PhysicalStrategy::RankSpatialDistance,
+            SelectionBasis::DeclarativePreference,
+        ));
         work
     }
 
@@ -216,6 +231,11 @@ impl QueryWork {
         let mut work = components.next().expect("fusion has a first ranking");
         work.access = AccessPath::Fuse;
         work.choice = None;
+        work.plan = Some(PlanReceipt::new(
+            PlanDomain::Rank,
+            PhysicalStrategy::RankFused,
+            SelectionBasis::DeclarativePreference,
+        ));
         for component in components {
             if work.secondary_index.is_none() { work.secondary_index = component.index; }
             work.index_entries = work.index_entries.saturating_add(component.index_entries);
@@ -316,5 +336,34 @@ mod tests {
         let work = QueryWork::joined([left, QueryWork::empty(), right].into_iter());
         assert_eq!(work.rows_examined, 10);
         assert_eq!(work.join, Some(JoinWork { left_rows_examined: 3, right_rows_examined: 7, right_probes: 2 }));
+    }
+
+    #[test]
+    fn refused_report_clears_plan_receipt_and_fused_emits_rank_fused() {
+        use super::ReadReport;
+        use crate::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
+
+        let report = ReadReport::from(true);
+        let mut work = QueryWork::empty();
+        work.set_plan(PlanReceipt::new(
+            PlanDomain::Scan,
+            PhysicalStrategy::OrderedIndexSeek,
+            SelectionBasis::DeclarativePreference,
+        ));
+        report.record(&[work]);
+        let refused = report.refused();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].plan, None);
+        assert_eq!(refused[0].choice, None);
+
+        let fused = QueryWork::fused([QueryWork::empty(), QueryWork::empty()].into_iter());
+        assert_eq!(
+            fused.plan,
+            Some(PlanReceipt::new(
+                PlanDomain::Rank,
+                PhysicalStrategy::RankFused,
+                SelectionBasis::DeclarativePreference,
+            ))
+        );
     }
 }
