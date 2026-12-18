@@ -800,36 +800,69 @@ def Reusable {D : Type} (cached : Prefix D) (won : Opening D)
     (cached.opening.owed = [] ∧ won.owed = [] ∧
       ∃ atPos, (atPos, won.publication) ∈ cached.applied ∧ won.through < atPos ∧ atPos ≤ cached.head))
 
-def promote {D : Type} (cached : Prefix D) (won : Opening D) (through epoch : Nat) (tip : D)
+def promote (cached : Prefix (Token R A)) (won : Opening (Token R A))
+    (through epoch : Nat) (tip target : NativeHistory.Digest R)
     (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
     (prefixView : View R A) (delta : Tape R) : Option (View R A) :=
-  if Reusable cached won through epoch tip then some (settle ledger (extend decode prefixView delta))
+  if Reusable cached won through epoch (.chain tip) ∧
+      (delta.map Prod.snd).foldl NativeHistory.link tip = target then
+    some (settle ledger (extend decode prefixView delta))
   else none
+
+theorem wrong_delta (cached : Prefix (Token R A)) (won : Opening (Token R A))
+    (through epoch : Nat) (tip target : NativeHistory.Digest R)
+    (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
+    (v : View R A) (delta : Tape R)
+    (wrong : (delta.map Prod.snd).foldl NativeHistory.link tip ≠ target) :
+    promote cached won through epoch tip target decode ledger v delta = none := by
+  unfold promote
+  exact if_neg fun h => wrong h.2
+
+private theorem zipped_records (frames : List Frame) (records : List R)
+    (same : frames.length = records.length) :
+    (frames.zip records).map Prod.snd = records := by
+  induction frames generalizing records with
+  | nil => cases records <;> simp_all
+  | cons f fs ih =>
+    cases records with
+    | nil => simp at same
+    | cons r rs =>
+      change r :: (fs.zip rs).map Prod.snd = r :: rs
+      rw [ih rs (Nat.succ.inj same)]
 
 /-- X-1 and the won branch identify the already validated common prefix.
     This theorem consumes a cache built by replay up to that prefix. No
     replay of the cached portion occurs in promote. -/
-theorem warm_eq_cold {D : Type} (cached : Prefix D) (won : Opening D)
-    (through epoch : Nat) (tip : D) (allowed : Reusable cached won through epoch tip)
+theorem warm_eq_cold (cached : Prefix (Token R A)) (won : Opening (Token R A))
+    (through epoch : Nat) (tip : NativeHistory.Digest R)
+    (allowed : Reusable cached won through epoch (.chain tip))
     (decode : R → Option (Retained.Tx A)) (ledger : Ledger) (s : Survives R A)
     (past warm delta : Tape R) (owed : List Closure) (tables : List Table)
     (opened : reopen s = some (image s.cut.offset decode past owed, tables))
     (chain : s.records.foldl NativeHistory.link s.boundary = s.tip)
     (ok : admitted s.cut decode (image s.cut.offset decode past owed, tables) s.frames s.records = true)
     (split : s.frames.zip s.records = warm ++ delta)
+    (bound : (warm.map Prod.snd).foldl NativeHistory.link s.boundary = tip)
     (sameCut : order s.cut.offset (past ++ warm) = cached.head + s.cut.offset)
     (selected : won.through = s.cut.through)
     (carried : won.owed = owed)
     (endCut : order s.cut.offset (past ++ warm ++ delta) = through + s.cut.offset) :
-    promote cached won through epoch tip decode ledger
+    promote cached won through epoch tip s.tip decode ledger
       (extend decode (image s.cut.offset decode past owed) warm) delta = resume decode ledger s ∧
     won.through ≤ cached.head ∧
     s.cut.through + s.cut.offset ≤ order s.cut.offset (past ++ warm) ∧
     order s.cut.offset (past ++ warm ++ delta) = through + s.cut.offset ∧
     cached.opening.owed = owed := by
   refine ⟨?_, allowed.1, ?_, endCut, ?_⟩
-  · unfold promote
-    rw [if_pos allowed, decompose decode ledger s past owed tables opened chain ok,
+  · have length : s.frames.length = s.records.length := by
+      unfold admitted at ok
+      simpa using (Bool.and_eq_true_iff.mp ok).1
+    have bodies := zipped_records s.frames s.records length
+    rw [split, List.map_append] at bodies
+    have tail : (delta.map Prod.snd).foldl NativeHistory.link tip = s.tip := by
+      rw [← bound, ← List.foldl_append, bodies, chain]
+    unfold promote
+    rw [if_pos (And.intro allowed tail), decompose decode ledger s past owed tables opened chain ok,
       split, extend_image, extend_image, List.append_assoc]
   · rw [sameCut, ← selected]
     exact Nat.add_le_add_right allowed.1 _
@@ -840,18 +873,20 @@ theorem warm_eq_cold {D : Type} (cached : Prefix D) (won : Opening D)
 
 /-- A permitted reuse carries the selected root's original obligations.
     Read the current member ledger at the reached cut in either case. -/
-theorem warm_debt {D : Type} {cached : Prefix D} {won : Opening D}
-    {through epoch : Nat} {tip : D} (allowed : Reusable cached won through epoch tip)
+theorem warm_debt {cached : Prefix (Token R A)} {won : Opening (Token R A)}
+    {through epoch : Nat} {tip target : NativeHistory.Digest R}
+    (allowed : Reusable cached won through epoch (.chain tip))
     (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
-    (v : View R A) (delta : Tape R) (held : v.owed = cached.opening.owed) :
-    (promote cached won through epoch tip decode ledger v delta).map View.owed =
+    (v : View R A) (delta : Tape R) (held : v.owed = cached.opening.owed)
+    (bound : (delta.map Prod.snd).foldl NativeHistory.link tip = target) :
+    (promote cached won through epoch tip target decode ledger v delta).map View.owed =
       some (outstanding 1 (order v.head delta) ledger won.owed) := by
   have same : cached.opening.owed = won.owed := by
     rcases allowed.2.2.2.2.2.2 with exactRoot | changed
     · rw [exactRoot]
     · exact changed.1.trans changed.2.1.symm
   unfold promote
-  rw [if_pos allowed, ← same, ← held] <;> rfl
+  rw [if_pos (And.intro allowed bound), ← same, ← held] <;> rfl
 
 theorem reuse_limits (debt : Closure) :
     let opening : Opening Nat := ⟨1,2,2,0,0,[]⟩
@@ -980,21 +1015,21 @@ theorem alternate_warm :
     let s := alternateIssue alternateAt keyed
     let root : Opening (Token (Option Frame) Nat) :=
       ⟨s.request.ref.root, .chain s.boundary, s.cut.through, 0, s.request.ref.lastMasking, []⟩
-    let tip := Token.chain (A := Nat) (NativeHistory.Alt.batch15 alternateAt).chain
-    let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,tip,[]⟩
+    let tip := (NativeHistory.Alt.batch15 alternateAt).chain
+    let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,.chain tip,[]⟩
     let warm := recordAt alternateAt ((NativeHistory.alternate.drop 11).take 4)
     let delta := recordAt alternateAt ((NativeHistory.alternate.drop 15).take 2)
-    promote cache root 17 4 tip keyed emptyLedger
+    promote cache root 17 4 tip s.tip keyed emptyLedger
       (extend keyed (alternateImage alternateAt keyed 11) warm) delta = secondRead := by
   let s := alternateIssue alternateAt keyed
   let root : Opening (Token (Option Frame) Nat) :=
     ⟨s.request.ref.root, .chain s.boundary, s.cut.through, 0, s.request.ref.lastMasking, []⟩
-  let tip := Token.chain (A := Nat) (NativeHistory.Alt.batch15 alternateAt).chain
-  let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,tip,[]⟩
+  let tip := (NativeHistory.Alt.batch15 alternateAt).chain
+  let cache : Prefix (Token (Option Frame) Nat) := ⟨root,15,3,.chain tip,[]⟩
   let past := recordAt alternateAt (NativeHistory.alternate.take 11)
   let warm := recordAt alternateAt ((NativeHistory.alternate.drop 11).take 4)
   let delta := recordAt alternateAt ((NativeHistory.alternate.drop 15).take 2)
-  have allowed : Reusable cache root 17 4 tip :=
+  have allowed : Reusable cache root 17 4 (.chain tip) :=
     ⟨(by decide : 11 ≤ 15), (by decide : 15 ≤ 17), (by decide : 3 ≤ 4), rfl, rfl, .inr rfl, .inl rfl⟩
   have records : s.records = NativeHistory.Alt.suffix alternateAt :=
     RetirementA.alternateSuffix_eq alternateAt
@@ -1005,7 +1040,7 @@ theorem alternate_warm :
       s.frames s.records = true := by rw [records] <;> rfl
   have split : s.frames.zip s.records = warm ++ delta := by rw [records] <;> rfl
   have result := (warm_eq_cold cache root 17 4 tip allowed keyed emptyLedger s past warm delta []
-    alternateFiles (alternate_reopened alternateAt keyed) chain ok split rfl rfl rfl rfl).1
+    alternateFiles (alternate_reopened alternateAt keyed) chain ok split rfl rfl rfl rfl rfl).1
   exact result.trans ((alternate_recovered alternateAt keyed alternate_example emptyLedger).trans
     both_readers.2.symm)
 
