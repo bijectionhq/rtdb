@@ -633,6 +633,45 @@ theorem replay_and_reopen (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Re
     exact ⟨by simp, guard.2.2.2.2.2.1, by simp [applyPublication, Replacement.hot, Replacement.runs]⟩
   · contradiction
 
+/-- A hot file is directly reachable. A cold read also needs the matching stored object. -/
+def reachable (o : Objects) (h : Head) (file : File) : Prop :=
+  file ∈ h.hot.live ∨ ∃ key runs, (key, runs) ∈ h.archive ∧ o key = some runs ∧ file ∈ runs
+
+/-- The catalog map has a single descriptor at each live name. Under that representation
+invariant, offload preserves every reachable descriptor, including the non-offloaded files. -/
+theorem preserves_reachable_files (b : Basis) (o : Objects) (h : Head) (p : Pos)
+    (r : Replacement) (next : Head) (file : File)
+    (unique : ∀ a ∈ h.hot.live, ∀ b ∈ h.hot.live, a.name = b.name → a = b)
+    (applied : stepCold b o h p r = some next) :
+    reachable o (reopen (seal next)) file ↔ reachable o h file := by
+  rw [reopen_seal]
+  unfold stepCold at applied
+  split at applied
+  · rename_i checked
+    cases applied
+    obtain ⟨_, _, _, _, _, stored, _, exactRuns, _⟩ := checked
+    have live : ∀ f ∈ r.runs, f ∈ h.hot.live := fun f member =>
+      List.contains_iff_mem.mp (List.all_eq_true.mp exactRuns f member)
+    have remaining : ∀ f, f ∈ (applyPublication h.hot p r.hot).live ↔
+        f ∈ h.hot.live ∧ f.name ∉ r.runs.map File.name := by
+      intro f
+      simp [applyPublication, Replacement.hot]
+    constructor
+    · rintro (hot | ⟨key, runs, member, loaded, found⟩)
+      · exact Or.inl ((remaining file).mp hot).1
+      · rcases List.mem_cons.mp member with first | prior
+        · obtain ⟨_, sameRuns⟩ := Prod.mk.inj first
+          exact Or.inl (live file (sameRuns ▸ found))
+        · exact Or.inr ⟨key, runs, prior, loaded, found⟩
+    · rintro (hot | ⟨key, runs, prior, loaded, found⟩)
+      · by_cases retired : file.name ∈ r.runs.map File.name
+        · obtain ⟨other, member, equal⟩ := List.mem_map.mp retired
+          have same := unique other (live other member) file hot equal
+          exact Or.inr ⟨r.key, r.runs, by simp, stored, same ▸ member⟩
+        · exact Or.inl ((remaining file).mpr ⟨hot, retired⟩)
+      · exact Or.inr ⟨key, runs, List.mem_cons_of_mem _ prior, loaded, found⟩
+  · contradiction
+
 theorem cannot_replace_twice (b : Basis) (o : Objects) (h : Head) (p q : Pos)
     (winner rival : Replacement) (next : Head)
     (applied : stepCold b o h p winner = some next)
@@ -658,6 +697,7 @@ example : stepCold basis uploads initial 3 { winner with erase := 1 } = none := 
 example : (stepCold basis uploads initial 3 winner).bind
     (fun h => stepCold basis uploads h 4 { winner with key := 72 }) = none := by decide
 
+#print axioms preserves_reachable_files
 #print axioms replay_and_reopen
 #print axioms cannot_replace_twice
 #print axioms missing_manifest

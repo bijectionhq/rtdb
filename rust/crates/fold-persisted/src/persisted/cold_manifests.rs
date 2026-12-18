@@ -318,6 +318,15 @@ mod tests {
         assert_eq!(range.len(), 2);
         assert_eq!(range[0].key.through(), Version(30));
         assert_eq!(range[1].key.through(), Version(40));
+
+        assert!(load_cold_tries(&snapshot, &pool, &memory, &table,
+            ColdReadWindow::AsOf { as_of: Timestamp(175) }, None, None).await.is_err());
+        let mut wrong = snapshot.cold_archive(&table).unwrap().clone();
+        for summary in &mut wrong.manifests { summary.manifest_sha256[0] ^= 1; }
+        let tries = snapshot.trie_catalog().with_cold_archive(table.clone(), wrong).unwrap();
+        let mismatched = snapshot.with_trie_catalog(Arc::new(tries));
+        assert!(load_cold_tries(&mismatched, &pool, &memory, &table,
+            ColdReadWindow::AsOf { as_of: Timestamp(375) }, None, None).await.is_err());
     }
 
     #[tokio::test]
