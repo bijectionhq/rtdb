@@ -317,7 +317,7 @@ impl ControlPlane {
             return Ok(still_leader);
         }
 
-        if !next_cursor.is_wrapped() && batch_more {
+        if !next_cursor.is_wrapped() && (batch_more || probe_more) {
             next_cursor.cycle_more = true;
         }
         next_cursor.probe_after_pool = next_probe_after_pool;
@@ -913,5 +913,61 @@ mod tests {
             );
             agent2.withdraw().await;
         });
+    }
+
+    #[tokio::test]
+    async fn multi_batch_uncovered_pool_sets_cycle_more_so_earlier_batch_revisits_after_probe_discovers_wide_source() {
+        // 10 live pools (> MAX_RECLAIM_POOLS_PER_STEP = 8): p01..p04 are narrow (1.5 s), p05 is
+        // healthy wide (120 s), and p01 requires 120 s. Step 1 sweeps batch 1 [p01..p08] while
+        // probing only [p01..p04] -> p01 is uncovered (probe_more = true) so cycle_more MUST be
+        // set; Step 2 sweeps [p09, p10], discovers p05 at step 0, wraps, and STILL returns
+        // Ok(true) because prev_cycle_more was preserved, promptly revisiting p01 on Step 3!
+        let pools: Vec<Pool> = (1..=10).map(|i| Pool::new(format!("p{i:02}"))).collect();
+        let l_ms = millis(RETRY_FOR) + 125_000;
+        let default_b = ValidatedClockBounds::DEFAULT;
+        let wide_b = ValidatedClockBounds::new(wide_120s()).unwrap();
+        let narrow_w = ForkTimeWitness::from_validated(l_ms * 1_000, l_ms * 1_000 + 1_000, default_b, default_b).unwrap();
+        let wide_w = ForkTimeWitness::from_validated(l_ms * 1_000, l_ms * 1_000 + 1_000, wide_b, wide_b).unwrap();
+
+        let mut sources = BTreeMap::new();
+        for p in &pools[..4] {
+            sources.insert(p.clone(), PoolTimeSource::Fixed(narrow_w));
+        }
+        sources.insert(pools[4].clone(), PoolTimeSource::Fixed(wide_w));
+        for p in &pools[5..] {
+            sources.insert(p.clone(), PoolTimeSource::Unreachable);
+        }
+        let harness = TestControlHarness::new(sources).await;
+        let records = harness.records();
+        let k_p01 = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "p01-old".into() };
+        records.begin_receipt(&pools[0], &k_p01, &settled_receipt(1_000, Db(Uuid::from_u128(101)), &pools[0])).await.unwrap().unwrap();
+
+        // Step 1: probes p01..p04 (all narrow 1.5 s), p01 target is 120 s -> uncovered, cycle_more=true.
+        let (plane1, agent1) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+        plane1.set_pool_clock_policy(pools[0].clone(), TargetClockPolicy::PoolPolicy(wide_b));
+        assert!(plane1.reclaim_cell_step().await.unwrap());
+        assert_eq!(harness.dispatcher.take_probed(), pools[..4].to_vec());
+        assert!(records.receipt_watermarks().read(&records.receipt_watermark_key(&pools[0]).unwrap()).await.unwrap().is_none());
+        agent1.withdraw().await;
+
+        // Subsequent restarted steps drain the rest of the multi-batch cycle (retaining cycle_more
+        // across the wrap!) and revisit p01 promptly with p05 (120 s) at step 0 without ever
+        // falling back to the 30 s idle interval before p01 is reclaimed.
+        for step_idx in 0..6 {
+            let (plane, agent) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
+            plane.set_pool_clock_policy(pools[0].clone(), TargetClockPolicy::PoolPolicy(wide_b));
+            let more = plane.reclaim_cell_step().await.unwrap();
+            assert_eq!(harness.dispatcher.take_probed(), vec![pools[4].clone()]);
+            agent.withdraw().await;
+            if records.receipts().read(&records.receipt_key(&pools[0], &k_p01).unwrap()).await.unwrap().is_none() {
+                break;
+            }
+            assert!(more, "cycle_more must keep draining across wrap until p01 is revisited (step {step_idx})");
+        }
+        assert_eq!(
+            records.receipt_watermarks().read(&records.receipt_watermark_key(&pools[0]).unwrap()).await.unwrap().unwrap().value,
+            5_000,
+        );
+        assert!(records.receipts().read(&records.receipt_key(&pools[0], &k_p01).unwrap()).await.unwrap().is_none());
     }
 }
