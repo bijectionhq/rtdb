@@ -460,6 +460,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     let before_use = database.cut();
     database.submit(&submit([1; 16], bounded_key.clone(), 1), principal, &scope, Timestamp(20)).unwrap();
     let perpetual_res = database.submit(&submit([1; 16], perpetual_key.clone(), 2), principal, &scope, Timestamp(30)).unwrap();
+    let perpetual_pos = database.cut().basis.version();
 
     // Before horizon, nothing reclaims.
     database.witness_time(Timestamp(99));
@@ -479,7 +480,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     // and never re-executes it, while the undone perpetual receipt stays occupied (Redacted -> RetryUnverifiable).
     database.restore(before_use.basis.position(), Timestamp(120)).unwrap();
     assert_eq!(database.submit(&submit([1; 16], bounded_key, 1), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
-    assert_eq!(database.submit(&submit([1; 16], perpetual_key, 2), principal, &scope, Timestamp(130)), Err(Refusal::RetryUnverifiable));
+    assert_eq!(database.submit(&submit([1; 16], perpetual_key, 2), principal, &scope, Timestamp(130)), Err(Refusal::RetryUnverifiable { position: perpetual_pos }));
 }
 
 #[test]
