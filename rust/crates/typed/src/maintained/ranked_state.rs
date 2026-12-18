@@ -15,24 +15,30 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
 use crate::{
-    filter::{Column, Filter, Predicate, ValidSelect},
+    filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order},
     index_projection::projection as index_projection_of,
-    model::{F32, F64, MAX_ANSWER_ROWS, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
+    model::{F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
     query::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
+        equijoin::SIDE_LIMIT,
     },
     read::{AdapterOrigin, AdapterRow, Described},
 };
 
+pub use super::fused_top_k::{
+    DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS, JoinedMode,
+};
 use super::{
     fused_top_k::{
-        FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep, JoinedPartnerChange,
-        MaintainedExactFusedTopK, MaintainedRankedJoinGuard, PartnerGuardStep,
+        FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
+        JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
+        PartnerRepairStep, PartnerStored, keyset_held_bytes,
     },
     text_top_k::{
         ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextCorpusMode, TextQuery,
@@ -82,19 +88,54 @@ impl RankedEntry<Row> {
 /// Minimal projection specification for a maintained ranked watch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RankedProjection {
-    /// Columns required by the caller's rendered output. Internal filter, scoring,
-    /// vector-ceiling, and join-key columns are unioned automatically per table and
-    /// stripped on [`MaintainedRankedState::snapshot_answer`].
+    /// Default columns required by the caller's rendered output when no per-table
+    /// override is registered in [`Self::per_table`].
     pub output: Projection,
+    /// Optional per-table output projections (used by multi-table `Fused` watches so
+    /// each table requests and retains only columns declared on its own `TableDef`).
+    pub per_table: BTreeMap<TableName, Projection>,
+    /// True iff row commit provenance (`entry.origin` / `_pos`) is observable in the
+    /// rendered output and participates in [`RankedAnswerFingerprint`]. `true` for
+    /// `Projection::All` or whenever `_pos` is explicitly picked; `false` for narrow
+    /// column picks omitting `_pos` so writes to unprojected columns stay `Quiet`.
+    pub include_origin: bool,
 }
 
 impl RankedProjection {
     pub fn all() -> Self {
-        Self { output: Projection::All }
+        Self {
+            output: Projection::All,
+            per_table: BTreeMap::new(),
+            include_origin: true,
+        }
     }
 
     pub fn columns(columns: BTreeSet<String>) -> Self {
-        Self { output: Projection::Columns(columns) }
+        Self {
+            output: Projection::Columns(columns),
+            per_table: BTreeMap::new(),
+            include_origin: true,
+        }
+    }
+
+    pub fn columns_with_origin(columns: BTreeSet<String>, include_origin: bool) -> Self {
+        Self {
+            output: Projection::Columns(columns),
+            per_table: BTreeMap::new(),
+            include_origin,
+        }
+    }
+
+    pub fn per_table(per_table: BTreeMap<TableName, Projection>, include_origin: bool) -> Self {
+        Self {
+            output: Projection::Columns(BTreeSet::new()),
+            per_table,
+            include_origin,
+        }
+    }
+
+    pub fn output_for_table(&self, table: &TableName) -> &Projection {
+        self.per_table.get(table).unwrap_or(&self.output)
     }
 }
 
@@ -180,6 +221,75 @@ pub struct JoinedPartnerSpec {
     /// Optional index name on the partner table whose projection identity is bound;
     /// when `None`, binds a canonical digest of the partner `TableDef`.
     pub right_index: Option<String>,
+    /// Join mode (`Inner`, `Left`, `Semi`, `Anti`).
+    pub mode: JoinedMode,
+    /// Ascending RTDB `OrderKey`s matching `right_index` (empty disables partner row caching
+    /// and operates in guard-only mode).
+    pub right_order: Vec<OrderKey>,
+    /// Maximum joined pairs returned per page (`1..=SIDE_LIMIT`; `0` disables partner caching).
+    pub pair_limit: usize,
+    /// Maximum cached partner rows per resident left join key (`0` disables partner caching).
+    pub max_partner_fanout_per_key: usize,
+    /// Maximum total cached partner rows across all resident left join keys (`0` disables partner caching).
+    pub max_total_partner_rows: usize,
+}
+
+impl JoinedPartnerSpec {
+    /// Construct a guard-only partner spec (zero partner row caching; matching partner
+    /// mutations force rebaseline while unrelated partner commits stay quiet).
+    pub fn guard_only(
+        predicate: Predicate,
+        left_key_column: JoinKeyColumn,
+        right_key_column: JoinKeyColumn,
+        right_index: Option<String>,
+    ) -> Self {
+        Self {
+            predicate,
+            left_key_column,
+            right_key_column,
+            right_index,
+            mode: JoinedMode::Inner,
+            right_order: Vec::new(),
+            pair_limit: 0,
+            max_partner_fanout_per_key: 0,
+            max_total_partner_rows: 0,
+        }
+    }
+
+    /// True iff this partner spec carries the ordering and bounds required for bounded
+    /// in-memory partner seeding and local partner repair.
+    pub fn supports_partner_repair(&self) -> bool {
+        !self.right_order.is_empty()
+            && self.right_order.iter().all(|key| !key.descending)
+            && !matches!(self.right_key_column, JoinKeyColumn::Place)
+            && self.pair_limit > 0
+            && self.max_partner_fanout_per_key > 0
+            && self.max_total_partner_rows > 0
+    }
+
+    /// Minimal projection fetched during `PartnerRows` seeding: `Projection::All` for
+    /// `Inner`/`Left` (which return full right partner rows), or minimal key/order/filter
+    /// columns for `Semi`/`Anti` (which store only zero-payload markers).
+    pub fn partner_seed_projection(&self) -> Projection {
+        match self.mode {
+            JoinedMode::Inner | JoinedMode::Left => Projection::All,
+            JoinedMode::Semi | JoinedMode::Anti => {
+                let mut cols = BTreeSet::new();
+                if let Some(filter) = self.predicate.row_filter() {
+                    collect_filter_fields(filter, &mut cols);
+                }
+                if let Some(field) = self.right_key_column.declared_field() {
+                    cols.insert(field.to_owned());
+                }
+                for key in &self.right_order {
+                    if let Column::Field(name) = &key.column {
+                        cols.insert(name.clone());
+                    }
+                }
+                Projection::Columns(cols)
+            }
+        }
+    }
 }
 
 /// Complete declarative specification of a native exact maintained ranked state.
@@ -222,7 +332,7 @@ impl RankedStateSpec {
         match self {
             Self::Spatial { leg, limit, lookahead, projection } => {
                 validate_window(*limit, *lookahead)?;
-                validate_projection(&projection.output)?;
+                validate_ranked_projection(projection)?;
                 validate_predicate(&leg.predicate)?;
                 SpatialRowScorer::new(&leg.area, &leg.column)
                     .map_err(|_| RefillReason::InvalidSeed)?;
@@ -230,12 +340,12 @@ impl RankedStateSpec {
             }
             Self::Vector { leg, limit, lookahead, projection } => {
                 validate_window(*limit, *lookahead)?;
-                validate_projection(&projection.output)?;
+                validate_ranked_projection(projection)?;
                 validate_vector_leg(leg)
             }
             Self::Text { leg, limit, lookahead, projection } => {
                 validate_window(*limit, *lookahead)?;
-                validate_projection(&projection.output)?;
+                validate_ranked_projection(projection)?;
                 validate_text_leg(leg)
             }
             Self::Fused { legs, limit, lookahead, projection, .. } => {
@@ -252,7 +362,7 @@ impl RankedStateSpec {
                 {
                     return Err(RefillReason::MemoryBound);
                 }
-                validate_projection(&projection.output)?;
+                validate_ranked_projection(projection)?;
                 if legs.iter().any(|leg| !leg.weight.0.is_finite() || leg.weight.0 < 0.0)
                     || legs.iter().all(|leg| leg.weight.0 == 0.0)
                 {
@@ -272,31 +382,59 @@ impl RankedStateSpec {
                 }
                 left.validate()?;
                 validate_predicate(&partner.predicate)?;
+                if partner.right_order.iter().any(|k| k.descending)
+                    || partner.pair_limit > SIDE_LIMIT
+                {
+                    return Err(RefillReason::InvalidSeed);
+                }
                 Ok(())
             }
         }
     }
 
-    pub fn output_projection(&self) -> &Projection {
+    pub fn ranked_projection(&self) -> &RankedProjection {
         match self {
             Self::Spatial { projection, .. }
             | Self::Vector { projection, .. }
             | Self::Text { projection, .. }
-            | Self::Fused { projection, .. } => &projection.output,
-            Self::Joined { left, .. } => left.output_projection(),
+            | Self::Fused { projection, .. } => projection,
+            Self::Joined { left, .. } => left.ranked_projection(),
         }
     }
 
-    /// Minimal projection fetched and retained for `leg_index`.
-    ///
-    /// For fused legs sharing one table, returns the per-table union of required columns
-    /// across all legs targeting that table so overlapping row images agree bit-for-bit
-    /// without widening to `Projection::All`.
-    pub fn effective_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
-        self.effective_projection_with_extra(leg_index, None)
+    pub fn output_projection(&self) -> &Projection {
+        &self.ranked_projection().output
     }
 
-    fn effective_projection_with_extra(
+    pub fn output_projection_for_table(&self, table: &TableName) -> &Projection {
+        self.ranked_projection().output_for_table(table)
+    }
+
+    /// Minimal projection fetched from Store during seeding/refill for `leg_index`
+    /// (`output(T) ∪ filter(leg) ∪ scoring(leg) ∪ ceilings(T) ∪ join_key(T)`).
+    pub fn fetch_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
+        self.fetch_projection_with_extra(leg_index, None)
+    }
+
+    /// Alias of [`Self::fetch_projection_for_leg`] retained for compatibility.
+    pub fn effective_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
+        self.fetch_projection_for_leg(leg_index)
+    }
+
+    /// Minimal projection retained in RAM after scoring and filtering for `leg_index`
+    /// (`output(T) ∪ ceilings(T) ∪ join_key(T)`). Drops scoring columns (vectors, text
+    /// bodies, geometries) and filter columns unless also needed by output, cross-leg
+    /// ceilings, or join keys.
+    pub fn retained_projection_for_leg(&self, leg_index: usize) -> Option<Projection> {
+        self.retained_projection_with_extra(leg_index, None)
+    }
+
+    /// Minimal retained projection for one table `T` across all legs targeting `T`.
+    pub fn retained_projection_for_table(&self, table: &TableName) -> Projection {
+        self.retained_projection_for_table_with_extra(table, None)
+    }
+
+    fn fetch_projection_with_extra(
         &self,
         leg_index: usize,
         extra_field: Option<&str>,
@@ -304,21 +442,21 @@ impl RankedStateSpec {
         match self {
             Self::Spatial { leg, projection, .. } if leg_index == 0 => {
                 Some(build_effective_projection(
-                    &projection.output,
+                    projection.output_for_table(&leg.predicate.table),
                     std::iter::once(&leg.predicate),
                     [leg.column.as_str()].into_iter().chain(extra_field),
                 ))
             }
             Self::Vector { leg, projection, .. } if leg_index == 0 => {
                 Some(build_effective_projection(
-                    &projection.output,
+                    projection.output_for_table(&leg.predicate.table),
                     std::iter::once(&leg.predicate),
                     [leg.column.as_str()].into_iter().chain(extra_field),
                 ))
             }
             Self::Text { leg, projection, .. } if leg_index == 0 => {
                 Some(build_effective_projection(
-                    &projection.output,
+                    projection.output_for_table(&leg.predicate.table),
                     std::iter::once(&leg.predicate),
                     [leg.column.as_str()].into_iter().chain(extra_field),
                 ))
@@ -337,12 +475,74 @@ impl RankedStateSpec {
                         FusedLegSpecKind::Text(t) => t.column.as_str(),
                     })
                     .chain(extra_field);
-                Some(build_effective_projection(&projection.output, predicates, columns))
+                Some(build_effective_projection(
+                    projection.output_for_table(target_table),
+                    predicates,
+                    columns,
+                ))
             }
             Self::Joined { left, partner } => {
-                left.effective_projection_with_extra(leg_index, partner.left_key_column.declared_field())
+                left.fetch_projection_with_extra(leg_index, partner.left_key_column.declared_field())
             }
             _ => None,
+        }
+    }
+
+    fn retained_projection_with_extra(
+        &self,
+        leg_index: usize,
+        extra_field: Option<&str>,
+    ) -> Option<Projection> {
+        match self {
+            Self::Spatial { leg, projection, .. } if leg_index == 0 => Some(
+                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
+            ),
+            Self::Vector { leg, projection, .. } if leg_index == 0 => Some(
+                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
+            ),
+            Self::Text { leg, projection, .. } if leg_index == 0 => Some(
+                build_retained_projection(projection.output_for_table(&leg.predicate.table), extra_field),
+            ),
+            Self::Fused { legs, .. } => {
+                let target_table = &legs.get(leg_index)?.predicate().table;
+                Some(self.retained_projection_for_table_with_extra(target_table, extra_field))
+            }
+            Self::Joined { left, partner } => {
+                left.retained_projection_with_extra(leg_index, partner.left_key_column.declared_field())
+            }
+            _ => None,
+        }
+    }
+
+    fn retained_projection_for_table_with_extra(
+        &self,
+        table: &TableName,
+        extra_field: Option<&str>,
+    ) -> Projection {
+        match self {
+            Self::Spatial { projection, .. }
+            | Self::Vector { projection, .. }
+            | Self::Text { projection, .. } => {
+                build_retained_projection(projection.output_for_table(table), extra_field)
+            }
+            Self::Fused { legs, projection, .. } => {
+                let ceiling_cols = legs.iter().filter_map(|leg| match &leg.kind {
+                    FusedLegSpecKind::Vector(v)
+                        if &v.predicate.table == table && v.within.is_some() =>
+                    {
+                        Some(v.column.as_str())
+                    }
+                    _ => None,
+                });
+                build_retained_projection(
+                    projection.output_for_table(table),
+                    ceiling_cols.chain(extra_field),
+                )
+            }
+            Self::Joined { left, partner } => left.retained_projection_for_table_with_extra(
+                table,
+                partner.left_key_column.declared_field(),
+            ),
         }
     }
 
@@ -381,6 +581,9 @@ pub enum RankedSeedReadKind {
     /// Partner table schema probe (`Shape::Describe`); feed result into
     /// [`RankedSeedSession::ingest_describe`].
     PartnerDescribe,
+    /// Bounded partner table equality-key probe (`Shape::Rows` ordered by `right_order`);
+    /// feed result into [`RankedSeedSession::ingest_partner_rows`].
+    PartnerRows,
 }
 
 /// Next step required to seed or refill a [`MaintainedRankedState`] at one held consistent cut.
@@ -401,7 +604,8 @@ enum SeedLegState {
     Spatial {
         leg: SpatialLegSpec,
         scorer: SpatialRowScorer,
-        projection: Projection,
+        fetch_projection: Projection,
+        retained_projection: Projection,
         limit: usize,
         lookahead: usize,
         page_limit: u32,
@@ -417,7 +621,9 @@ enum SeedLegState {
     Vector {
         leg: VectorLegSpec,
         query_f32: Vec<f32>,
-        projection: Projection,
+        fetch_projection: Projection,
+        retained_projection: Projection,
+        shared: bool,
         limit: usize,
         lookahead: usize,
         page_limit: u32,
@@ -426,7 +632,7 @@ enum SeedLegState {
         version: Option<RankedIndexVersion>,
         served: Option<VectorServed>,
         seen: BTreeSet<RankedRowKey>,
-        items: Vec<(RankedRowKey, F64, RankedEntry<Row>)>,
+        items: Vec<(RankedRowKey, F64, Arc<RankedEntry<Row>>)>,
         unseen_cutoff: Option<(F64, RankedRowKey)>,
         exhausted: bool,
         done: bool,
@@ -435,7 +641,9 @@ enum SeedLegState {
         leg: TextLegSpec,
         query: TextQuery,
         terms: Vec<TextTermSpec>,
-        projection: Projection,
+        fetch_projection: Projection,
+        retained_projection: Projection,
+        shared: bool,
         limit: usize,
         lookahead: usize,
         page_limit: u32,
@@ -445,7 +653,7 @@ enum SeedLegState {
         mode: Option<TextCorpusMode>,
         statistics: Option<TextStatistics>,
         seen: BTreeSet<RankedRowKey>,
-        items: Vec<(RankedRowKey, super::text_top_k::TextCandidate, RankedEntry<Row>)>,
+        items: Vec<(RankedRowKey, super::text_top_k::TextCandidate, Arc<RankedEntry<Row>>)>,
         unseen_cutoff: Option<(F64, RankedRowKey)>,
         exhausted: bool,
         done: bool,
@@ -453,6 +661,18 @@ enum SeedLegState {
     PartnerDescribe {
         partner: JoinedPartnerSpec,
         version: Option<RankedIndexVersion>,
+        done: bool,
+    },
+    PartnerRows {
+        partner: JoinedPartnerSpec,
+        after: Option<Keyset>,
+        pages_fetched: usize,
+        cached_keys: BTreeSet<Value>,
+        prev_keyset: Option<Keyset>,
+        partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<RankedEntry<Row>>>>>,
+        by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+        partner_retained_bytes: u64,
+        partner_complete: bool,
         done: bool,
     },
 }
@@ -463,7 +683,8 @@ impl SeedLegState {
             Self::Spatial { done, .. }
             | Self::Vector { done, .. }
             | Self::Text { done, .. }
-            | Self::PartnerDescribe { done, .. } => *done,
+            | Self::PartnerDescribe { done, .. }
+            | Self::PartnerRows { done, .. } => *done,
         }
     }
 
@@ -491,19 +712,41 @@ impl SeedLegState {
                 *version = None;
                 *done = false;
             }
+            Self::PartnerRows {
+                after,
+                pages_fetched,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                ..
+            } => {
+                *after = None;
+                *pages_fetched = 0;
+                cached_keys.clear();
+                *prev_keyset = None;
+                partners_by_key.clear();
+                by_row.clear();
+                *partner_retained_bytes = 0;
+                *partner_complete = false;
+                *done = false;
+            }
         }
     }
 
     fn next_read(&self) -> (RankedSeedReadKind, Query) {
         match self {
-            Self::Spatial { leg, projection, page_limit, after, .. } => (
+            Self::Spatial { leg, fetch_projection, page_limit, after, .. } => (
                 RankedSeedReadKind::RankedPage,
                 Query {
                     predicate: leg.predicate.clone(),
                     shape: Shape::Spatial {
                         index: leg.index.clone(),
                         area: leg.area.clone(),
-                        project: projection.clone(),
+                        project: fetch_projection.clone(),
                         limit: *page_limit,
                         after: after.clone(),
                     },
@@ -511,7 +754,7 @@ impl SeedLegState {
                     section_after: None,
                 },
             ),
-            Self::Vector { leg, projection, page_limit, after, .. } => (
+            Self::Vector { leg, fetch_projection, page_limit, after, .. } => (
                 RankedSeedReadKind::RankedPage,
                 Query {
                     predicate: leg.predicate.clone(),
@@ -519,7 +762,7 @@ impl SeedLegState {
                         index: leg.index.clone(),
                         vector: leg.query_vector.clone(),
                         near: Some(Nearness::Exact),
-                        project: projection.clone(),
+                        project: fetch_projection.clone(),
                         limit: *page_limit,
                         after: after.clone(),
                         within: leg.within,
@@ -528,14 +771,14 @@ impl SeedLegState {
                     section_after: None,
                 },
             ),
-            Self::Text { leg, projection, page_limit, after, .. } => (
+            Self::Text { leg, fetch_projection, page_limit, after, .. } => (
                 RankedSeedReadKind::RankedPage,
                 Query {
                     predicate: leg.predicate.clone(),
                     shape: Shape::Text {
                         index: leg.index.clone(),
                         query: leg.query_text.clone(),
-                        project: projection.clone(),
+                        project: fetch_projection.clone(),
                         limit: *page_limit,
                         after: after.clone(),
                     },
@@ -558,6 +801,30 @@ impl SeedLegState {
                     section_after: None,
                 },
             ),
+            Self::PartnerRows { partner, after, cached_keys, by_row, .. } => {
+                let predicate = build_partner_seed_predicate(partner, cached_keys)
+                    .expect("PartnerRows cached keys validated during describe");
+                let remaining = partner
+                    .max_total_partner_rows
+                    .saturating_sub(by_row.len())
+                    .saturating_add(1)
+                    .min(MAX_ANSWER_ROWS as usize);
+                let limit = u32::try_from(remaining).unwrap_or(MAX_ANSWER_ROWS);
+                (
+                    RankedSeedReadKind::PartnerRows,
+                    Query {
+                        predicate,
+                        shape: Shape::Rows {
+                            project: partner.partner_seed_projection(),
+                            order: partner.right_order.clone(),
+                            limit,
+                            after: after.clone(),
+                        },
+                        staged: Staged::default(),
+                        section_after: None,
+                    },
+                )
+            }
         }
     }
 }
@@ -568,6 +835,7 @@ pub struct RankedSeedSession {
     spec: RankedStateSpec,
     max_bytes: u64,
     retained_bytes: u64,
+    shared_rows: BTreeMap<(TableName, RankedRowKey), Arc<RankedEntry<Row>>>,
     legs: Vec<SeedLegState>,
 }
 
@@ -576,7 +844,7 @@ impl RankedSeedSession {
         spec.validate()?;
         let mut legs = Vec::new();
         build_seed_legs(&spec, None, &mut legs)?;
-        Ok(Self { spec, max_bytes, retained_bytes: 0, legs })
+        Ok(Self { spec, max_bytes, retained_bytes: 0, shared_rows: BTreeMap::new(), legs })
     }
 
     pub fn spec(&self) -> &RankedStateSpec {
@@ -635,6 +903,10 @@ impl RankedSeedSession {
                 let target = limit.saturating_add(*lookahead).saturating_add(1);
                 (target.saturating_sub(items.len()).max(1), items.len())
             }
+            SeedLegState::PartnerRows { partner, by_row, .. } => {
+                let target = partner.max_total_partner_rows.max(1);
+                (target.saturating_sub(by_row.len()).max(1), by_row.len())
+            }
         };
         if observed_items == 0 || self.retained_bytes == 0 {
             return INITIAL_SEED_PAGE_BYTES.min(cap);
@@ -644,6 +916,7 @@ impl RankedSeedSession {
             SeedLegState::Vector { items, .. } => items.len(),
             SeedLegState::Text { items, .. } => items.len(),
             SeedLegState::PartnerDescribe { .. } => 0,
+            SeedLegState::PartnerRows { by_row, .. } => by_row.len(),
         }).sum();
         if total_items == 0 {
             return INITIAL_SEED_PAGE_BYTES.min(cap);
@@ -665,7 +938,7 @@ impl RankedSeedSession {
             | RankedStateSpec::Text { .. } => 0u64,
             RankedStateSpec::Fused { legs, limit, .. } => {
                 let per_entry = u64::try_from(
-                    std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
+                    std::mem::size_of::<FusedTopEntry<Arc<RankedEntry<Row>>>>()
                         .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
                         .and_then(|n| n.checked_add(128))
                         .ok_or(RefillReason::MemoryBound)?,
@@ -680,7 +953,7 @@ impl RankedSeedSession {
                 let left_extra = match left.as_ref() {
                     RankedStateSpec::Fused { legs, limit, .. } => {
                         let per_entry = u64::try_from(
-                            std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
+                            std::mem::size_of::<FusedTopEntry<Arc<RankedEntry<Row>>>>()
                                 .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
                                 .and_then(|n| n.checked_add(128))
                                 .ok_or(RefillReason::MemoryBound)?,
@@ -716,7 +989,7 @@ impl RankedSeedSession {
                                 }
                             }
                         }
-                        SeedLegState::PartnerDescribe { .. } => {}
+                        SeedLegState::PartnerDescribe { .. } | SeedLegState::PartnerRows { .. } => {}
                     }
                 }
                 let mut key_bytes = 0u64;
@@ -727,7 +1000,24 @@ impl RankedSeedSession {
                         .ok_or(RefillReason::MemoryBound)?;
                     key_bytes = key_bytes.checked_add(b).ok_or(RefillReason::MemoryBound)?;
                 }
-                left_extra.checked_add(key_bytes).ok_or(RefillReason::MemoryBound)?
+                let output_extra = if partner.supports_partner_repair() {
+                    let per_slot = u64::try_from(
+                        std::mem::size_of::<(usize, Option<Arc<RankedEntry<Row>>>)>()
+                            .checked_add(64)
+                            .ok_or(RefillReason::MemoryBound)?,
+                    )
+                    .map_err(|_| RefillReason::MemoryBound)?;
+                    u64::try_from(partner.pair_limit)
+                        .map_err(|_| RefillReason::MemoryBound)?
+                        .checked_mul(per_slot)
+                        .ok_or(RefillReason::MemoryBound)?
+                } else {
+                    0u64
+                };
+                left_extra
+                    .checked_add(key_bytes)
+                    .and_then(|n| n.checked_add(output_extra))
+                    .ok_or(RefillReason::MemoryBound)?
             }
         };
         extra = extra.checked_add(64).ok_or(RefillReason::MemoryBound)?;
@@ -755,6 +1045,7 @@ impl RankedSeedSession {
         for leg in &mut self.legs {
             leg.clear();
         }
+        self.shared_rows.clear();
         self.retained_bytes = 0;
     }
 
@@ -764,49 +1055,57 @@ impl RankedSeedSession {
         leg_index: usize,
         described: &Described,
     ) -> Result<(), RefillReason> {
-        let Some(SeedLegState::PartnerDescribe { partner, done, .. }) =
-            self.legs.get(leg_index)
-        else {
+        if let Err(reason) = ingest_describe_inner(&self.spec, &mut self.legs, leg_index, described) {
             self.clear();
-            return Err(RefillReason::InvalidSeed);
-        };
-        if *done {
-            self.clear();
-            return Err(RefillReason::InvalidSeed);
+            return Err(reason);
         }
-        if described.def.table != partner.predicate.table
-            || described.def.valid_time
-            || described.def.expires
-        {
+        let meta_bytes = u64::try_from(std::mem::size_of::<RankedIndexVersion>()).map_err(|_| {
             self.clear();
-            return Err(RefillReason::IndexVersionChanged);
-        }
-        let Some(identity) = partner_schema_identity(described, partner.right_index.as_deref()) else {
-            self.clear();
-            return Err(RefillReason::IndexVersionChanged);
-        };
-        let meta_bytes = u64::try_from(std::mem::size_of::<RankedIndexVersion>())
-            .map_err(|_| RefillReason::MemoryBound)?;
-        let next_retained = match admit_bytes(self.retained_bytes, meta_bytes, self.max_bytes) {
-            Ok(next) => next,
+            RefillReason::MemoryBound
+        })?;
+        match admit_bytes(self.retained_bytes, meta_bytes, self.max_bytes) {
+            Ok(next) => {
+                self.retained_bytes = next;
+                Ok(())
+            }
             Err(reason) => {
                 self.clear();
-                return Err(reason);
+                Err(reason)
             }
+        }
+    }
+
+    /// Ingest one native RTDB `Shape::Rows` partner page (`RankedSeedReadKind::PartnerRows`)
+    /// at the held cut.
+    ///
+    /// * Soundness errors (custody/valid-time/expiry, predicate mismatch, key outside
+    ///   `cached_keys`, duplicate row, or out-of-order keyset) clear the session and fail closed.
+    /// * Bounded capacity overflow (`max_partner_fanout_per_key`, `max_total_partner_rows`,
+    ///   `MAX_SEED_PAGES`, or `max_bytes` during partner seeding) degrades cleanly to guard-only
+    ///   mode (`partner_complete = false`), releasing all buffered partner bytes from
+    ///   `self.retained_bytes` while preserving the completed left legs.
+    pub fn ingest_partner_rows(
+        &mut self,
+        leg_index: usize,
+        rows: Vec<AdapterRow>,
+        resume: Option<Keyset>,
+    ) -> Result<(), RefillReason> {
+        let Some(leg) = self.legs.get_mut(leg_index) else {
+            self.clear();
+            return Err(RefillReason::InvalidSeed);
         };
-        let Some(SeedLegState::PartnerDescribe { version, done, .. }) =
-            self.legs.get_mut(leg_index)
-        else {
-            unreachable!("validated PartnerDescribe leg above");
-        };
-        *version = Some(RankedIndexVersion {
-            table_generation: 0,
-            projection_identity: identity,
-            router_generation: None,
-        });
-        *done = true;
-        self.retained_bytes = next_retained;
-        Ok(())
+        let retained = self.retained_bytes;
+        let max_bytes = self.max_bytes;
+        match ingest_partner_rows_inner(leg, rows, resume, retained, max_bytes) {
+            Ok(next_retained) => {
+                self.retained_bytes = next_retained;
+                Ok(())
+            }
+            Err(reason) => {
+                self.clear();
+                Err(reason)
+            }
+        }
     }
 
     /// Ingest one native RTDB indexed ranked page (`Shape::Spatial`, exact `Shape::Vector`,
@@ -842,6 +1141,7 @@ impl RankedSeedSession {
             page.rows,
             page.resume,
             vector_served,
+            &mut self.shared_rows,
             retained,
             max_bytes,
         ) {
@@ -858,10 +1158,12 @@ impl RankedSeedSession {
 
     /// Finalize a completed seed session into a live [`MaintainedRankedState`] by moving
     /// all retained rows (zero per-leg row clones).
-    pub fn finish(self) -> Result<MaintainedRankedState, RefillReason> {
+    pub fn finish(mut self) -> Result<MaintainedRankedState, RefillReason> {
         if !matches!(self.next_step(), RankedSeedStep::Ready) {
             return Err(RefillReason::InvalidSeed);
         }
+        // Release session-level Arc handles so standalone legs unwrap without cloning.
+        self.shared_rows.clear();
         let max_bytes = self.max_bytes;
         let spec = self.spec;
         let mut legs = self.legs.into_iter();
@@ -872,7 +1174,7 @@ impl RankedSeedSession {
         if inner.checked_retained_bytes()? > max_bytes {
             return Err(RefillReason::MemoryBound);
         }
-        let fingerprint = compute_answer_fingerprint(&inner, spec.output_projection());
+        let fingerprint = compute_answer_fingerprint(&inner, spec.ranked_projection());
         Ok(MaintainedRankedState {
             spec,
             max_bytes,
@@ -987,6 +1289,18 @@ pub enum RankedSnapshot<R = Row> {
         left: Box<RankedSnapshot<R>>,
         left_complete: bool,
     },
+    Joined {
+        left: Box<RankedSnapshot<R>>,
+        /// Joined `(left_ordinal, right_entry)` pairs in exact left-rank, right-index order,
+        /// where `left_ordinal` indexes into the post-`require_all` left ranking hits.
+        pairs: Vec<(usize, Option<RankedEntry<R>>)>,
+        /// Number of settled left hits that produced no pair (`Inner`/`Semi` unmatched, `Anti` matched).
+        omitted: u64,
+        /// True iff additional pairs exist past `pair_limit` (caller must fall back to Store
+        /// to seal a real continuation rather than synthesizing one).
+        has_more: bool,
+        left_complete: bool,
+    },
 }
 
 struct FusedCeiling {
@@ -1000,13 +1314,13 @@ enum FusedLegRuntime {
     Vector {
         leg: VectorLegSpec,
         query_f32: Vec<f32>,
-        projection: Projection,
+        retained_projection: Projection,
     },
     Text {
         leg: TextLegSpec,
         query: TextQuery,
         terms: Vec<TextTermSpec>,
-        projection: Projection,
+        retained_projection: Projection,
     },
 }
 
@@ -1014,32 +1328,32 @@ enum RankedInner {
     Spatial {
         leg: SpatialLegSpec,
         scorer: SpatialRowScorer,
-        projection: Projection,
+        retained_projection: Projection,
         index_version: RankedIndexVersion,
         operator: MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>,
     },
     Vector {
         leg: VectorLegSpec,
         query_f32: Vec<f32>,
-        projection: Projection,
+        retained_projection: Projection,
         operator: MaintainedExactVectorTopK<RankedEntry<Row>>,
     },
     Text {
         leg: TextLegSpec,
         query: TextQuery,
         terms: Vec<TextTermSpec>,
-        projection: Projection,
+        retained_projection: Projection,
         operator: MaintainedExactTextTopK<RankedEntry<Row>>,
     },
     Fused {
         legs: Vec<FusedLegRuntime>,
         ceilings: Vec<FusedCeiling>,
-        operator: MaintainedExactFusedTopK<RankedEntry<Row>>,
+        operator: MaintainedExactFusedTopK<Arc<RankedEntry<Row>>>,
     },
     Joined {
         left: Box<RankedInner>,
         partner: JoinedPartnerSpec,
-        guard: MaintainedRankedJoinGuard,
+        join_state: MaintainedRankedJoinState<Arc<RankedEntry<Row>>>,
     },
 }
 
@@ -1049,10 +1363,12 @@ impl RankedInner {
             Self::Spatial { operator, .. } => Ok(operator.retained_bytes()),
             Self::Vector { operator, .. } => Ok(operator.retained_bytes()),
             Self::Text { operator, .. } => Ok(operator.retained_bytes()),
-            Self::Fused { operator, .. } => operator.retained_bytes_checked(ranked_entry_row_bytes),
-            Self::Joined { left, guard, .. } => left
+            Self::Fused { operator, .. } => {
+                operator.retained_bytes_dedup_checked(|entry| entry.held_bytes())
+            }
+            Self::Joined { left, join_state, .. } => left
                 .checked_retained_bytes()?
-                .checked_add(guard.retained_bytes_checked()?)
+                .checked_add(join_state.retained_bytes_dedup_checked(|entry| entry.held_bytes())?)
                 .ok_or(RefillReason::MemoryBound),
         }
     }
@@ -1087,7 +1403,9 @@ impl RankedInner {
             Self::Vector { operator, .. } => operator.is_poisoned(),
             Self::Text { operator, .. } => operator.is_poisoned(),
             Self::Fused { operator, .. } => operator.is_poisoned(),
-            Self::Joined { left, guard, .. } => left.is_poisoned() || guard.is_poisoned(),
+            Self::Joined { left, join_state, .. } => {
+                left.is_poisoned() || join_state.is_poisoned()
+            }
         }
     }
 
@@ -1097,74 +1415,176 @@ impl RankedInner {
             Self::Vector { operator, .. } => operator.invalidate_with(reason),
             Self::Text { operator, .. } => operator.invalidate_with(reason),
             Self::Fused { operator, .. } => operator.invalidate_with(reason),
-            Self::Joined { left, guard, .. } => {
+            Self::Joined { left, join_state, .. } => {
                 left.invalidate_with(reason);
-                guard.invalidate_with(reason);
+                join_state.invalidate_with(reason);
             }
         }
     }
 
-    fn snapshot_bytes_checked(&self) -> Result<u64, RefillReason> {
+    fn snapshot_bytes_checked(&self, projection: &RankedProjection) -> Result<u64, RefillReason> {
         match self {
-            Self::Spatial { operator, .. } => operator.snapshot_bytes_checked(ranked_entry_row_bytes),
-            Self::Vector { operator, .. } => operator.snapshot_bytes_checked(ranked_entry_row_bytes),
-            Self::Text { operator, .. } => operator.snapshot_bytes_checked(ranked_entry_row_bytes),
-            Self::Fused { operator, .. } => operator.snapshot_bytes_checked(ranked_entry_row_bytes),
-            Self::Joined { left, .. } => left.snapshot_bytes_checked(),
+            Self::Spatial { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                operator.snapshot_bytes_checked(|key, _, entry| {
+                    projected_entry_row_bytes(key, output, entry)
+                })
+            }
+            Self::Vector { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                operator.snapshot_bytes_checked(|key, _, entry| {
+                    projected_entry_row_bytes(key, output, entry)
+                })
+            }
+            Self::Text { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                operator.snapshot_bytes_checked(|key, _, entry| {
+                    projected_entry_row_bytes(key, output, entry)
+                })
+            }
+            Self::Fused { operator, .. } => {
+                let mut total = 0u64;
+                for entry in operator.pre_require_all_window() {
+                    let output = projection.output_for_table(&entry.table);
+                    let row_bytes = projected_entry_bytes(output, &entry.row);
+                    let meta_bytes = u64::try_from(
+                        std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
+                            .checked_add(entry.table.schema.len())
+                            .and_then(|n| n.checked_add(entry.table.name.len()))
+                            .and_then(|n| n.checked_add(entry.id.len()))
+                            .and_then(|n| n.checked_add(entry.place.len()))
+                            .and_then(|n| {
+                                n.checked_add(
+                                    entry
+                                        .ranks
+                                        .len()
+                                        .checked_mul(std::mem::size_of::<Option<u32>>())?,
+                                )
+                            })
+                            .ok_or(RefillReason::MemoryBound)?,
+                    )
+                    .map_err(|_| RefillReason::MemoryBound)?;
+                    total = total
+                        .checked_add(meta_bytes)
+                        .and_then(|n| n.checked_add(row_bytes))
+                        .ok_or(RefillReason::MemoryBound)?;
+                }
+                Ok(total)
+            }
+            Self::Joined { left, partner, join_state } => {
+                if join_state.is_partner_complete()
+                    && left.is_complete()
+                    && !left.truncated()
+                    && let Some(out) = join_state.current_output()
+                {
+                    let mut total = left.snapshot_bytes_checked(projection)?;
+                    let slot = u64::try_from(std::mem::size_of::<(usize, Option<RankedEntry<Row>>)>())
+                        .map_err(|_| RefillReason::MemoryBound)?;
+                    for (_, right_opt) in &out.pairs {
+                        let right_bytes = right_opt.as_ref().map_or(0, |r| r.held_bytes());
+                        total = total
+                            .checked_add(slot)
+                            .and_then(|n| n.checked_add(right_bytes))
+                            .ok_or(RefillReason::MemoryBound)?;
+                    }
+                    Ok(total)
+                } else {
+                    // Guard-only `JoinedLeft` callers still need the left join key column to run
+                    // native right-side Store probes (`ranked_join.rs`), so preserve it alongside
+                    // output columns in both snapshot bytes and snapshot materialization.
+                    let left_proj =
+                        projection_with_extra(projection, partner.left_key_column.declared_field());
+                    left.snapshot_bytes_checked(&left_proj)
+                }
+            }
         }
     }
 
-    fn snapshot_answer(&self, output: &Projection) -> RankedSnapshot<Row> {
-        let project = |entry: &RankedEntry<Row>| RankedEntry {
+    fn snapshot_answer(&self, projection: &RankedProjection) -> RankedSnapshot<Row> {
+        let project = |output: &Projection, entry: &RankedEntry<Row>| RankedEntry {
             row: output.copy(&entry.row),
             origin: entry.origin,
         };
         match self {
-            Self::Spatial { operator, .. } => RankedSnapshot::Spatial {
-                entries: operator
-                    .top_entries()
-                    .map(|(_, rank, entry)| (project(entry), rank.score))
-                    .collect(),
-                truncated: operator.truncated(),
-            },
-            Self::Vector { operator, .. } => RankedSnapshot::Vector {
-                entries: operator
-                    .top_entries()
-                    .map(|(_, score, entry)| (project(entry), *score))
-                    .collect(),
-                truncated: operator.truncated(),
-                served: operator.counter(),
-            },
-            Self::Text { operator, .. } => RankedSnapshot::Text {
-                entries: operator
-                    .top_entries()
-                    .map(|(_, score, entry)| (project(entry), *score))
-                    .collect(),
-                truncated: operator.truncated(),
-                mode: operator.mode(),
-                statistics: operator.statistics().clone(),
-            },
+            Self::Spatial { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                RankedSnapshot::Spatial {
+                    entries: operator
+                        .top_entries()
+                        .map(|(_, rank, entry)| (project(output, entry), rank.score))
+                        .collect(),
+                    truncated: operator.truncated(),
+                }
+            }
+            Self::Vector { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                RankedSnapshot::Vector {
+                    entries: operator
+                        .top_entries()
+                        .map(|(_, score, entry)| (project(output, entry), *score))
+                        .collect(),
+                    truncated: operator.truncated(),
+                    served: operator.counter(),
+                }
+            }
+            Self::Text { leg, operator, .. } => {
+                let output = projection.output_for_table(&leg.predicate.table);
+                RankedSnapshot::Text {
+                    entries: operator
+                        .top_entries()
+                        .map(|(_, score, entry)| (project(output, entry), *score))
+                        .collect(),
+                    truncated: operator.truncated(),
+                    mode: operator.mode(),
+                    statistics: operator.statistics().clone(),
+                }
+            }
             Self::Fused { operator, .. } => RankedSnapshot::Fused {
                 entries: operator
                     .pre_require_all_window()
                     .iter()
-                    .map(|entry| FusedTopEntry {
-                        table: entry.table.clone(),
-                        place: entry.place.clone(),
-                        id: entry.id.clone(),
-                        score: entry.score,
-                        ranks: entry.ranks.clone(),
-                        row: project(&entry.row),
+                    .map(|entry| {
+                        let output = projection.output_for_table(&entry.table);
+                        FusedTopEntry {
+                            table: entry.table.clone(),
+                            place: entry.place.clone(),
+                            id: entry.id.clone(),
+                            score: entry.score,
+                            ranks: entry.ranks.clone(),
+                            row: project(output, &entry.row),
+                        }
                     })
                     .collect(),
                 pre_require_all_truncated: operator.pre_require_all_truncated(),
                 leg_truncated: operator.leg_truncated().to_vec(),
                 leg_served: operator.leg_served().to_vec(),
             },
-            Self::Joined { left, guard, .. } => RankedSnapshot::JoinedLeft {
-                left: Box::new(left.snapshot_answer(output)),
-                left_complete: guard.is_left_complete(),
-            },
+            Self::Joined { left, partner, join_state } => {
+                if join_state.is_partner_complete()
+                    && left.is_complete()
+                    && !left.truncated()
+                    && let Some(out) = join_state.current_output()
+                {
+                    RankedSnapshot::Joined {
+                        left: Box::new(left.snapshot_answer(projection)),
+                        pairs: out
+                            .pairs
+                            .iter()
+                            .map(|(ord, r)| (*ord, r.as_ref().map(|arc| (**arc).clone())))
+                            .collect(),
+                        omitted: out.omitted,
+                        has_more: out.has_more,
+                        left_complete: true,
+                    }
+                } else {
+                    let left_proj =
+                        projection_with_extra(projection, partner.left_key_column.declared_field());
+                    RankedSnapshot::JoinedLeft {
+                        left: Box::new(left.snapshot_answer(&left_proj)),
+                        left_complete: join_state.is_left_complete(),
+                    }
+                }
+            }
         }
     }
 
@@ -1206,6 +1626,31 @@ impl RankedInner {
         keys
     }
 
+    /// Join keys of the visible left ranking hits in exact post-`require_all` rank order
+    /// (`0..left_matches.len()`), matching `ranked_join.rs` left ordinals 1-to-1.
+    fn left_visible_join_keys(&self, key_col: &JoinKeyColumn) -> Vec<Option<Value>> {
+        match self {
+            Self::Spatial { operator, .. } => operator
+                .top_entries()
+                .map(|(_, _, entry)| key_col.value(&entry.row))
+                .collect(),
+            Self::Vector { operator, .. } => operator
+                .top_entries()
+                .map(|(_, _, entry)| key_col.value(&entry.row))
+                .collect(),
+            Self::Text { operator, .. } => operator
+                .top_entries()
+                .map(|(_, _, entry)| key_col.value(&entry.row))
+                .collect(),
+            Self::Fused { operator, .. } => operator
+                .snapshot()
+                .iter()
+                .map(|entry| key_col.value(&entry.row.row))
+                .collect(),
+            Self::Joined { left, .. } => left.left_visible_join_keys(key_col),
+        }
+    }
+
     fn check_index_versions(&mut self, versions: &[RankedIndexVersion]) -> Result<(), RefillReason> {
         match self {
             Self::Spatial { index_version, operator, .. } => {
@@ -1233,16 +1678,16 @@ impl RankedInner {
                 operator.check_index_version(&versions[0])
             }
             Self::Fused { operator, .. } => operator.check_leg_versions(versions),
-            Self::Joined { left, guard, .. } => {
+            Self::Joined { left, join_state, .. } => {
                 let Some((right_version, left_versions)) = versions.split_last() else {
                     self.invalidate_with(RefillReason::IndexVersionChanged);
                     return Err(RefillReason::IndexVersionChanged);
                 };
                 if let Err(reason) = left.check_index_versions(left_versions) {
-                    guard.invalidate_with(reason);
+                    join_state.invalidate_with(reason);
                     return Err(reason);
                 }
-                if let Err(reason) = guard.check_right_version(right_version) {
+                if let Err(reason) = join_state.check_right_version(right_version) {
                     left.invalidate_with(reason);
                     return Err(reason);
                 }
@@ -1267,7 +1712,8 @@ impl RankedInner {
     }
 
     /// Apply one already-clear commit group's events. Returns `Ok(true)` iff the observable
-    /// ranked output changed, `Ok(false)` if quiet, or `Err(reason)` if refilling is required.
+    /// ranked output may have changed, `Ok(false)` if proven quiet, or `Err(reason)` if
+    /// refilling or rebaselining is required.
     fn step_group(&mut self, events: &[RankedChangeEvent], max_bytes: u64) -> Result<bool, RefillReason> {
         // Common structural/erasure/custody checks first across every event in the group.
         for event in events {
@@ -1293,7 +1739,7 @@ impl RankedInner {
         }
 
         match self {
-            Self::Spatial { leg, scorer, projection, operator, .. } => {
+            Self::Spatial { leg, scorer, retained_projection, operator, .. } => {
                 let mut changes = Vec::new();
                 for event in events {
                     match event {
@@ -1346,7 +1792,7 @@ impl RankedInner {
                                     match scorer.score_row(&after.row) {
                                         Ok(Some(rank)) => {
                                             let projected = RankedEntry {
-                                                row: projection.copy(&after.row),
+                                                row: retained_projection.copy(&after.row),
                                                 origin: after.origin,
                                             };
                                             changes.push(TopKChange::Upsert {
@@ -1402,8 +1848,8 @@ impl RankedInner {
                     TopKStep::NeedsRefill(reason) => Err(reason),
                 }
             }
-            Self::Vector { leg, query_f32, projection, operator } => {
-                let batch = match extract_vector_batch(leg, query_f32, projection, events) {
+            Self::Vector { leg, query_f32, retained_projection, operator } => {
+                let batch = match extract_vector_batch(leg, query_f32, retained_projection, events) {
                     Ok(batch) => batch,
                     Err(reason) => {
                         operator.invalidate_with(reason);
@@ -1419,8 +1865,8 @@ impl RankedInner {
                     ExactVectorStep::NeedsRefill(reason) => Err(reason),
                 }
             }
-            Self::Text { leg, query, terms, projection, operator } => {
-                let batch = match extract_text_batch(leg, query, terms, projection, events) {
+            Self::Text { leg, query, terms, retained_projection, operator } => {
+                let batch = match extract_text_batch(leg, query, terms, retained_projection, events) {
                     Ok(batch) => batch,
                     Err(reason) => {
                         operator.invalidate_with(reason);
@@ -1437,13 +1883,21 @@ impl RankedInner {
                 }
             }
             Self::Fused { legs, ceilings, operator } => {
+                // Share one Arc<RankedEntry<Row>> per (table, event_idx) across all same-table fused legs.
+                let mut shared_after: BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>> =
+                    BTreeMap::new();
                 let mut leg_batches = Vec::with_capacity(legs.len());
                 let mut any_non_empty = false;
                 for leg in legs.iter() {
                     match leg {
-                        FusedLegRuntime::Vector { leg, query_f32, projection } => {
-                            let batch = match extract_vector_batch(leg, query_f32, projection, events)
-                            {
+                        FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
+                            let batch = match extract_vector_batch_shared(
+                                leg,
+                                query_f32,
+                                retained_projection,
+                                events,
+                                &mut shared_after,
+                            ) {
                                 Ok(b) => b,
                                 Err(reason) => {
                                     operator.invalidate_with(reason);
@@ -1455,15 +1909,21 @@ impl RankedInner {
                             }
                             leg_batches.push(FusedLegChange::Vector(batch));
                         }
-                        FusedLegRuntime::Text { leg, query, terms, projection } => {
-                            let batch =
-                                match extract_text_batch(leg, query, terms, projection, events) {
-                                    Ok(b) => b,
-                                    Err(reason) => {
-                                        operator.invalidate_with(reason);
-                                        return Err(reason);
-                                    }
-                                };
+                        FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
+                            let batch = match extract_text_batch_shared(
+                                leg,
+                                query,
+                                terms,
+                                retained_projection,
+                                events,
+                                &mut shared_after,
+                            ) {
+                                Ok(b) => b,
+                                Err(reason) => {
+                                    operator.invalidate_with(reason);
+                                    return Err(reason);
+                                }
+                            };
                             if !batch.is_empty() {
                                 any_non_empty = true;
                             }
@@ -1474,11 +1934,13 @@ impl RankedInner {
                 if !any_non_empty {
                     return Ok(false);
                 }
-                match operator.apply_batch(leg_batches, ranked_entry_row_bytes, |table, entry| {
-                    check_fused_ceilings(ceilings, table, &entry.row)
-                }) {
+                match operator.apply_batch(
+                    leg_batches,
+                    arc_ranked_entry_row_bytes,
+                    |table, entry| check_fused_ceilings(ceilings, table, &entry.row),
+                ) {
                     FusedTopKStep::Quiet => {
-                        match operator.retained_bytes_checked(ranked_entry_row_bytes) {
+                        match operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()) {
                             Ok(bytes) if bytes <= max_bytes => Ok(false),
                             _ => {
                                 operator.invalidate_with(RefillReason::MemoryBound);
@@ -1487,7 +1949,7 @@ impl RankedInner {
                         }
                     }
                     FusedTopKStep::Changed { .. } => {
-                        match operator.retained_bytes_checked(ranked_entry_row_bytes) {
+                        match operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()) {
                             Ok(bytes) if bytes <= max_bytes => Ok(true),
                             _ => {
                                 operator.invalidate_with(RefillReason::MemoryBound);
@@ -1498,53 +1960,125 @@ impl RankedInner {
                     FusedTopKStep::NeedsRefill(reason) => Err(reason),
                 }
             }
-            Self::Joined { left, partner, guard } => {
-                // 1. Check partner mutations first so partner-only groups never slip past a quiet left leg.
-                let partner_changes = match extract_partner_batch(partner, events) {
+            Self::Joined { left, partner, join_state } => {
+                // 1. Step partner mutations first so partner-only groups never slip past a quiet left leg.
+                let partner_changes = match extract_partner_row_batch(partner, events) {
                     Ok(changes) => changes,
                     Err(reason) => {
                         left.invalidate_with(reason);
-                        guard.invalidate_with(reason);
+                        join_state.invalidate_with(reason);
                         return Err(reason);
                     }
                 };
-                if !partner_changes.is_empty()
-                    && let PartnerGuardStep::Rebaseline(reason) =
-                        guard.step_partner_changes(partner_changes)
-                {
-                    left.invalidate_with(reason);
-                    return Err(reason);
-                }
-
-                // 2. Step left ranked state; any observable left change requires native join recomputation.
-                match left.step_group(events, max_bytes) {
-                    Ok(false) => {
-                        // Refresh left keys in case lookahead changed without altering top-limit.
-                        let left_complete = left.is_complete();
-                        let left_keys = left.collect_resident_join_keys(&partner.left_key_column);
-                        guard.update_left_keys(left_complete, left_keys);
-                        let total = left.checked_retained_bytes().and_then(|l| {
-                            guard
-                                .retained_bytes_checked()
-                                .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
-                        });
-                        match total {
-                            Ok(bytes) if bytes <= max_bytes => Ok(false),
-                            _ => {
-                                left.invalidate_with(RefillReason::MemoryBound);
-                                guard.invalidate_with(RefillReason::MemoryBound);
-                                Err(RefillReason::MemoryBound)
-                            }
+                let partner_repaired = if !partner_changes.is_empty() {
+                    match join_state.step_partner_changes(partner_changes) {
+                        PartnerRepairStep::Quiet => false,
+                        PartnerRepairStep::Repaired => true,
+                        PartnerRepairStep::Rebaseline(reason) => {
+                            left.invalidate_with(reason);
+                            return Err(reason);
                         }
                     }
-                    Ok(true) => {
-                        left.invalidate_with(RefillReason::PartnerMutation);
-                        guard.invalidate_with(RefillReason::PartnerMutation);
-                        Err(RefillReason::PartnerMutation)
-                    }
+                } else {
+                    false
+                };
+
+                // 2. Step left ranked state.
+                let left_changed = match left.step_group(events, max_bytes) {
+                    Ok(changed) => changed,
                     Err(reason) => {
-                        guard.invalidate_with(reason);
-                        Err(reason)
+                        join_state.invalidate_with(reason);
+                        return Err(reason);
+                    }
+                };
+
+                if !join_state.is_partner_complete() {
+                    // Guard-only mode: any observable left change requires native recomputation;
+                    // quiet left refreshes resident keys (lookahead) and stays quiet.
+                    if left_changed {
+                        left.invalidate_with(RefillReason::PartnerMutation);
+                        join_state.invalidate_with(RefillReason::PartnerMutation);
+                        return Err(RefillReason::PartnerMutation);
+                    }
+                    let left_complete = left.is_complete();
+                    let left_keys = left.collect_resident_join_keys(&partner.left_key_column);
+                    join_state.update_guard_left_keys(left_complete, left_keys);
+                    let total = left.checked_retained_bytes().and_then(|l| {
+                        join_state
+                            .retained_bytes_dedup_checked(|entry| entry.held_bytes())
+                            .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
+                    });
+                    return match total {
+                        Ok(bytes) if bytes <= max_bytes => Ok(false),
+                        _ => {
+                            left.invalidate_with(RefillReason::MemoryBound);
+                            join_state.invalidate_with(RefillReason::MemoryBound);
+                            Err(RefillReason::MemoryBound)
+                        }
+                    };
+                }
+
+                // Full bounded local partner repair mode (`partner_complete == true`).
+                if !left_changed {
+                    if !partner_repaired {
+                        return Ok(false);
+                    }
+                    let left_visible = left.left_visible_join_keys(&partner.left_key_column);
+                    let output_changed = match join_state.recompute_output(&left_visible) {
+                        Ok(changed) => changed,
+                        Err(reason) => {
+                            left.invalidate_with(reason);
+                            join_state.invalidate_with(reason);
+                            return Err(reason);
+                        }
+                    };
+                    let total = left.checked_retained_bytes().and_then(|l| {
+                        join_state
+                            .retained_bytes_dedup_checked(|entry| entry.held_bytes())
+                            .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
+                    });
+                    return match total {
+                        Ok(bytes) if bytes <= max_bytes => Ok(output_changed),
+                        _ => {
+                            left.invalidate_with(RefillReason::MemoryBound);
+                            join_state.invalidate_with(RefillReason::MemoryBound);
+                            Err(RefillReason::MemoryBound)
+                        }
+                    };
+                }
+
+                // Left changed while partner_complete == true.
+                if !left.is_complete() || left.truncated() {
+                    left.invalidate_with(RefillReason::PartnerMutation);
+                    join_state.invalidate_with(RefillReason::PartnerMutation);
+                    return Err(RefillReason::PartnerMutation);
+                }
+                let left_visible = left.left_visible_join_keys(&partner.left_key_column);
+                let active_keys: BTreeSet<Value> = left_visible.iter().flatten().cloned().collect();
+                if active_keys.iter().any(|k| !join_state.left_keys().contains(k)) {
+                    // Left introduced a non-null join key whose partners are not cached locally ->
+                    // bounded refill at the new cut!
+                    left.invalidate_with(RefillReason::PartnerKeyUncached);
+                    join_state.invalidate_with(RefillReason::PartnerKeyUncached);
+                    return Err(RefillReason::PartnerKeyUncached);
+                }
+                join_state.prune_unused_left_keys(&active_keys);
+                if let Err(reason) = join_state.recompute_output(&left_visible) {
+                    left.invalidate_with(reason);
+                    join_state.invalidate_with(reason);
+                    return Err(reason);
+                }
+                let total = left.checked_retained_bytes().and_then(|l| {
+                    join_state
+                        .retained_bytes_dedup_checked(|entry| entry.held_bytes())
+                        .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
+                });
+                match total {
+                    Ok(bytes) if bytes <= max_bytes => Ok(true),
+                    _ => {
+                        left.invalidate_with(RefillReason::MemoryBound);
+                        join_state.invalidate_with(RefillReason::MemoryBound);
+                        Err(RefillReason::MemoryBound)
                     }
                 }
             }
@@ -1594,6 +2128,16 @@ impl MaintainedRankedState {
         !self.is_poisoned() && self.inner.truncated()
     }
 
+    /// True iff this is a `Joined` state holding a complete bounded partner index locally.
+    pub fn is_partner_complete(&self) -> bool {
+        !self.is_poisoned()
+            && matches!(
+                &self.inner,
+                RankedInner::Joined { left, join_state, .. }
+                    if join_state.is_partner_complete() && left.is_complete() && !left.truncated()
+            )
+    }
+
     /// O(1) cached digest of the observable top-`limit` answer (zero row cloning).
     pub fn answer_fingerprint(&self) -> RankedAnswerFingerprint {
         self.cached_fingerprint
@@ -1605,12 +2149,12 @@ impl MaintainedRankedState {
         if self.is_poisoned() {
             return Ok(0);
         }
-        self.inner.snapshot_bytes_checked()
+        self.inner.snapshot_bytes_checked(self.spec.ranked_projection())
     }
 
-    /// Materialise the current certified top-`limit` answer projected to `spec.output_projection()`.
+    /// Materialise the current certified top-`limit` answer projected to `spec.ranked_projection()`.
     pub fn snapshot_answer(&self) -> RankedSnapshot<Row> {
-        self.inner.snapshot_answer(self.spec.output_projection())
+        self.inner.snapshot_answer(self.spec.ranked_projection())
     }
 
     /// Verify all bound index versions (and absence of approximate router activation on exact legs).
@@ -1680,7 +2224,8 @@ impl MaintainedRankedState {
         if !any_step_changed {
             return RankedStateStep::Quiet;
         }
-        let next_fingerprint = compute_answer_fingerprint(&self.inner, self.spec.output_projection());
+        let next_fingerprint =
+            compute_answer_fingerprint(&self.inner, self.spec.ranked_projection());
         self.cached_fingerprint = next_fingerprint;
         if next_fingerprint == prev_fingerprint {
             RankedStateStep::Quiet
@@ -1692,12 +2237,311 @@ impl MaintainedRankedState {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+fn projection_with_extra(
+    projection: &RankedProjection,
+    extra_field: Option<&str>,
+) -> RankedProjection {
+    let Some(extra) = extra_field else {
+        return projection.clone();
+    };
+    let add_field = |proj: &Projection| match proj {
+        Projection::All => Projection::All,
+        Projection::Columns(cols) => {
+            let mut next = cols.clone();
+            next.insert(extra.to_owned());
+            Projection::Columns(next)
+        }
+    };
+    RankedProjection {
+        output: add_field(&projection.output),
+        per_table: projection
+            .per_table
+            .iter()
+            .map(|(table, proj)| (table.clone(), add_field(proj)))
+            .collect(),
+        include_origin: projection.include_origin,
+    }
+}
+
+fn build_partner_seed_predicate(
+    partner: &JoinedPartnerSpec,
+    keys: &BTreeSet<Value>,
+) -> Option<Predicate> {
+    if keys.is_empty() || keys.len() > MAX_FILTER_TERMS {
+        return None;
+    }
+    let key_column = match &partner.right_key_column {
+        JoinKeyColumn::Id => Column::Id,
+        JoinKeyColumn::Field(name) => Column::Field(name.clone()),
+        JoinKeyColumn::Place => return None,
+    };
+    let key_filter = Filter::In {
+        column: key_column,
+        values: keys.iter().cloned().collect(),
+    };
+    let mut predicate = partner.predicate.clone();
+    predicate.filter = Some(match predicate.filter {
+        Some(existing) => Filter::And(vec![existing, key_filter]),
+        None => key_filter,
+    });
+    Some(predicate)
+}
+
+fn ingest_describe_inner(
+    spec: &RankedStateSpec,
+    legs: &mut [SeedLegState],
+    leg_index: usize,
+    described: &Described,
+) -> Result<(), RefillReason> {
+    if leg_index >= legs.len() || legs[..leg_index].iter().any(|l| !l.is_done()) {
+        return Err(RefillReason::InvalidSeed);
+    }
+    let (preceding, tail) = legs.split_at_mut(leg_index);
+    let (describe_leg, after_describe) = tail.split_first_mut().ok_or(RefillReason::InvalidSeed)?;
+    let SeedLegState::PartnerDescribe { partner, version, done } = describe_leg else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    if *done {
+        return Err(RefillReason::InvalidSeed);
+    }
+    if described.def.table != partner.predicate.table
+        || described.def.valid_time
+        || described.def.expires
+    {
+        return Err(RefillReason::IndexVersionChanged);
+    }
+    if partner.supports_partner_repair()
+        && (check_order(&partner.right_order, &described.def).is_err()
+            || partner.partner_seed_projection().check(&described.def).is_err())
+    {
+        return Err(RefillReason::IndexVersionChanged);
+    }
+    let identity = partner_schema_identity(described, partner.right_index.as_deref())
+        .ok_or(RefillReason::IndexVersionChanged)?;
+    *version = Some(RankedIndexVersion {
+        table_generation: 0,
+        projection_identity: identity,
+        router_generation: None,
+    });
+    *done = true;
+
+    if let Some(SeedLegState::PartnerRows {
+        partner: rows_partner,
+        cached_keys,
+        partner_complete,
+        done: rows_done,
+        ..
+    }) = after_describe.first_mut()
+    {
+        match seed_left_join_eligibility(spec, preceding, &rows_partner.left_key_column) {
+            Some(keys) if keys.is_empty() => {
+                cached_keys.clear();
+                *partner_complete = true;
+                *rows_done = true;
+            }
+            Some(keys)
+                if build_partner_seed_predicate(rows_partner, &keys)
+                    .is_some_and(|pred| pred.check(&described.def).is_ok()) =>
+            {
+                *cached_keys = keys;
+                *partner_complete = false;
+                *rows_done = false;
+            }
+            _ => {
+                cached_keys.clear();
+                *partner_complete = false;
+                *rows_done = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ingest_partner_rows_inner(
+    leg: &mut SeedLegState,
+    rows: Vec<AdapterRow>,
+    resume: Option<Keyset>,
+    mut retained: u64,
+    max_bytes: u64,
+) -> Result<u64, RefillReason> {
+    let SeedLegState::PartnerRows {
+        partner,
+        after,
+        pages_fetched,
+        cached_keys,
+        prev_keyset,
+        partners_by_key,
+        by_row,
+        partner_retained_bytes,
+        partner_complete,
+        done,
+    } = leg
+    else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    if *done {
+        return Err(RefillReason::InvalidSeed);
+    }
+
+    let degrade = |after: &mut Option<Keyset>,
+                   cached_keys: &mut BTreeSet<Value>,
+                   prev_keyset: &mut Option<Keyset>,
+                   partners_by_key: &mut BTreeMap<
+                       Value,
+                       BTreeMap<Keyset, PartnerStored<Arc<RankedEntry<Row>>>>,
+                   >,
+                   by_row: &mut BTreeMap<RankedRowKey, (Value, Keyset)>,
+                   partner_retained_bytes: &mut u64,
+                   partner_complete: &mut bool,
+                   done: &mut bool,
+                   session_retained: u64| -> u64 {
+        let restored = session_retained.saturating_sub(*partner_retained_bytes);
+        *partner_retained_bytes = 0;
+        *after = None;
+        cached_keys.clear();
+        *prev_keyset = None;
+        partners_by_key.clear();
+        by_row.clear();
+        *partner_complete = false;
+        *done = true;
+        restored
+    };
+
+    if *pages_fetched >= MAX_SEED_PAGES {
+        return Ok(degrade(
+            after,
+            cached_keys,
+            prev_keyset,
+            partners_by_key,
+            by_row,
+            partner_retained_bytes,
+            partner_complete,
+            done,
+            retained,
+        ));
+    }
+    *pages_fetched += 1;
+
+    for (row, origin) in rows {
+        check_clear_row(&row)?;
+        if !partner.predicate.admits_place(&row.place) || !partner.predicate.matches(&row) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let join_key = partner.right_key_column.value(&row).ok_or(RefillReason::InvalidSeed)?;
+        if !cached_keys.contains(&join_key) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let row_key = (row.id.clone(), row.place.clone());
+        let keyset = Keyset::of_page(&partner.right_order, &row, true, false);
+        if prev_keyset
+            .as_ref()
+            .is_some_and(|prev| Keyset::compare(&partner.right_order, prev, &keyset).is_ge())
+        {
+            return Err(RefillReason::InvalidSeed);
+        }
+        if by_row.contains_key(&row_key) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let current_fanout = partners_by_key.get(&join_key).map_or(0, BTreeMap::len);
+        if by_row.len() >= partner.max_total_partner_rows
+            || current_fanout >= partner.max_partner_fanout_per_key
+        {
+            return Ok(degrade(
+                after,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                retained,
+            ));
+        }
+        let stored = match partner.mode {
+            JoinedMode::Inner | JoinedMode::Left => {
+                PartnerStored::Row(Arc::new(RankedEntry { row, origin }))
+            }
+            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
+        };
+        let Ok(added) = partner_seed_entry_bytes(&row_key, &join_key, &keyset, &stored) else {
+            return Ok(degrade(
+                after,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                retained,
+            ));
+        };
+        let Ok(next_retained) = admit_bytes(retained, added, max_bytes) else {
+            return Ok(degrade(
+                after,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                retained,
+            ));
+        };
+        let Some(next_partner) = partner_retained_bytes.checked_add(added) else {
+            return Ok(degrade(
+                after,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                retained,
+            ));
+        };
+        partners_by_key
+            .entry(join_key.clone())
+            .or_default()
+            .insert(keyset.clone(), stored);
+        by_row.insert(row_key, (join_key, keyset.clone()));
+        *prev_keyset = Some(keyset);
+        *partner_retained_bytes = next_partner;
+        retained = next_retained;
+    }
+
+    if let Some(cursor) = resume {
+        if by_row.len() >= partner.max_total_partner_rows {
+            return Ok(degrade(
+                after,
+                cached_keys,
+                prev_keyset,
+                partners_by_key,
+                by_row,
+                partner_retained_bytes,
+                partner_complete,
+                done,
+                retained,
+            ));
+        }
+        *after = Some(cursor);
+    } else {
+        *partner_complete = true;
+        *done = true;
+    }
+    Ok(retained)
+}
+
 fn ingest_ranked_page_inner(
     leg: &mut SeedLegState,
     meta: &crate::query::RankedPageMeta,
     rows: Vec<(AdapterRow, F64)>,
     resume: Option<RankedCursor>,
     vector_served: Option<VectorServed>,
+    shared_rows: &mut BTreeMap<(TableName, RankedRowKey), Arc<RankedEntry<Row>>>,
     mut retained: u64,
     max_bytes: u64,
 ) -> Result<u64, RefillReason> {
@@ -1705,7 +2549,7 @@ fn ingest_ranked_page_inner(
         SeedLegState::Spatial {
             leg,
             scorer,
-            projection,
+            retained_projection,
             limit,
             lookahead,
             after,
@@ -1756,7 +2600,7 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: projection.apply(row), origin };
+                let entry = RankedEntry { row: retained_projection.apply(row), origin };
                 let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &rank, &entry)?;
                 retained = admit_bytes(retained, size, max_bytes)?;
                 items.push((key, rank, entry));
@@ -1775,7 +2619,8 @@ fn ingest_ranked_page_inner(
         SeedLegState::Vector {
             leg,
             query_f32,
-            projection,
+            retained_projection,
+            shared,
             limit,
             lookahead,
             after,
@@ -1844,10 +2689,36 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: projection.apply(row), origin };
-                let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &page_score, &entry)?;
+                let entry = RankedEntry { row: retained_projection.apply(row), origin };
+                let (arc, size) = if *shared {
+                    let shared_key = (leg.predicate.table.clone(), key.clone());
+                    if let Some(existing) = shared_rows.get(&shared_key) {
+                        if existing.as_ref() != &entry {
+                            return Err(RefillReason::FusedRankShift);
+                        }
+                        let arc = Arc::clone(existing);
+                        let overhead =
+                            checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
+                        (arc, overhead)
+                    } else {
+                        let arc = Arc::new(entry);
+                        let full = checked_entry_bytes(
+                            &arc_ranked_entry_row_bytes,
+                            &key,
+                            &page_score,
+                            &arc,
+                        )?
+                        .checked_add(16)
+                        .ok_or(RefillReason::MemoryBound)?;
+                        shared_rows.insert(shared_key, Arc::clone(&arc));
+                        (arc, full)
+                    }
+                } else {
+                    let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &page_score, &entry)?;
+                    (Arc::new(entry), size)
+                };
                 retained = admit_bytes(retained, size, max_bytes)?;
-                items.push((key, page_score, entry));
+                items.push((key, page_score, arc));
                 prev_rk = Some(rk);
             }
             if !*done {
@@ -1864,7 +2735,8 @@ fn ingest_ranked_page_inner(
             leg,
             query,
             terms,
-            projection,
+            retained_projection,
+            shared,
             limit,
             lookahead,
             after,
@@ -1934,11 +2806,44 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: projection.apply(row), origin };
-                let size = text_seed_entry_bytes(&key, &page_score, &candidate, &entry)
-                    .ok_or(RefillReason::MemoryBound)?;
+                let entry = RankedEntry { row: retained_projection.apply(row), origin };
+                let (arc, size) = if *shared {
+                    let shared_key = (leg.predicate.table.clone(), key.clone());
+                    if let Some(existing) = shared_rows.get(&shared_key) {
+                        if existing.as_ref() != &entry {
+                            return Err(RefillReason::FusedRankShift);
+                        }
+                        let arc = Arc::clone(existing);
+                        let overhead = text_seed_entry_bytes_arc(
+                            &key,
+                            &page_score,
+                            &candidate,
+                            &arc,
+                            false,
+                        )
+                        .ok_or(RefillReason::MemoryBound)?;
+                        (arc, overhead)
+                    } else {
+                        let arc = Arc::new(entry);
+                        let full = text_seed_entry_bytes_arc(
+                            &key,
+                            &page_score,
+                            &candidate,
+                            &arc,
+                            true,
+                        )
+                        .and_then(|n| n.checked_add(16))
+                        .ok_or(RefillReason::MemoryBound)?;
+                        shared_rows.insert(shared_key, Arc::clone(&arc));
+                        (arc, full)
+                    }
+                } else {
+                    let size = text_seed_entry_bytes(&key, &page_score, &candidate, &entry)
+                        .ok_or(RefillReason::MemoryBound)?;
+                    (Arc::new(entry), size)
+                };
                 retained = admit_bytes(retained, size, max_bytes)?;
-                items.push((key, candidate, entry));
+                items.push((key, candidate, arc));
                 prev_rk = Some(rk);
             }
             if !*done {
@@ -1951,7 +2856,9 @@ fn ingest_ranked_page_inner(
             }
             Ok(retained)
         }
-        SeedLegState::PartnerDescribe { .. } => Err(RefillReason::InvalidSeed),
+        SeedLegState::PartnerDescribe { .. } | SeedLegState::PartnerRows { .. } => {
+            Err(RefillReason::InvalidSeed)
+        }
     }
 }
 
@@ -1971,6 +2878,14 @@ fn validate_window(limit: usize, lookahead: usize) -> Result<(), RefillReason> {
 fn validate_projection(projection: &Projection) -> Result<(), RefillReason> {
     if matches!(projection, Projection::Expiry) {
         return Err(RefillReason::InvalidSeed);
+    }
+    Ok(())
+}
+
+fn validate_ranked_projection(projection: &RankedProjection) -> Result<(), RefillReason> {
+    validate_projection(&projection.output)?;
+    for per_table in projection.per_table.values() {
+        validate_projection(per_table)?;
     }
     Ok(())
 }
@@ -2067,6 +2982,23 @@ fn build_effective_projection<'a>(
     }
 }
 
+fn build_retained_projection<'a>(
+    output: &Projection,
+    extra_columns: impl IntoIterator<Item = &'a str>,
+) -> Projection {
+    match output {
+        Projection::All => Projection::All,
+        Projection::Expiry => Projection::Expiry,
+        Projection::Columns(cols) => {
+            let mut needed = cols.clone();
+            for col in extra_columns {
+                needed.insert(col.to_owned());
+            }
+            Projection::Columns(needed)
+        }
+    }
+}
+
 fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32, RefillReason> {
     let need = limit
         .checked_add(lookahead)
@@ -2084,14 +3016,18 @@ fn build_seed_legs(
         RankedStateSpec::Spatial { leg, limit, lookahead, .. } => {
             let scorer = SpatialRowScorer::new(&leg.area, &leg.column)
                 .map_err(|_| RefillReason::InvalidSeed)?;
-            let projection = spec
-                .effective_projection_with_extra(0, extra_field)
+            let fetch_projection = spec
+                .fetch_projection_with_extra(0, extra_field)
+                .ok_or(RefillReason::InvalidSeed)?;
+            let retained_projection = spec
+                .retained_projection_with_extra(0, extra_field)
                 .ok_or(RefillReason::InvalidSeed)?;
             let page_limit = page_limit_for(*limit, *lookahead, MAX_ANSWER_ROWS as usize)?;
             out.push(SeedLegState::Spatial {
                 leg: leg.clone(),
                 scorer,
-                projection,
+                fetch_projection,
+                retained_projection,
                 limit: *limit,
                 lookahead: *lookahead,
                 page_limit,
@@ -2107,14 +3043,19 @@ fn build_seed_legs(
             Ok(())
         }
         RankedStateSpec::Vector { leg, limit, lookahead, .. } => {
-            let projection = spec
-                .effective_projection_with_extra(0, extra_field)
+            let fetch_projection = spec
+                .fetch_projection_with_extra(0, extra_field)
+                .ok_or(RefillReason::InvalidSeed)?;
+            let retained_projection = spec
+                .retained_projection_with_extra(0, extra_field)
                 .ok_or(RefillReason::InvalidSeed)?;
             let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
             out.push(SeedLegState::Vector {
                 query_f32: leg.query_vector.iter().map(|c| c.0).collect(),
                 leg: leg.clone(),
-                projection,
+                fetch_projection,
+                retained_projection,
+                shared: false,
                 limit: *limit,
                 lookahead: *lookahead,
                 page_limit,
@@ -2134,15 +3075,20 @@ fn build_seed_legs(
             let query = TextQuery::analyzed(leg.analyzer.0, &leg.query_text)
                 .map_err(|_| RefillReason::InvalidSeed)?;
             let terms = TextTermSpec::from_query(&query).ok_or(RefillReason::InvalidSeed)?;
-            let projection = spec
-                .effective_projection_with_extra(0, extra_field)
+            let fetch_projection = spec
+                .fetch_projection_with_extra(0, extra_field)
+                .ok_or(RefillReason::InvalidSeed)?;
+            let retained_projection = spec
+                .retained_projection_with_extra(0, extra_field)
                 .ok_or(RefillReason::InvalidSeed)?;
             let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
             out.push(SeedLegState::Text {
                 leg: leg.clone(),
                 query,
                 terms,
-                projection,
+                fetch_projection,
+                retained_projection,
+                shared: false,
                 limit: *limit,
                 lookahead: *lookahead,
                 page_limit,
@@ -2162,14 +3108,19 @@ fn build_seed_legs(
         RankedStateSpec::Fused { legs, lookahead, .. } => {
             let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
             for (idx, leg) in legs.iter().enumerate() {
-                let projection = spec
-                    .effective_projection_with_extra(idx, extra_field)
+                let fetch_projection = spec
+                    .fetch_projection_with_extra(idx, extra_field)
+                    .ok_or(RefillReason::InvalidSeed)?;
+                let retained_projection = spec
+                    .retained_projection_with_extra(idx, extra_field)
                     .ok_or(RefillReason::InvalidSeed)?;
                 match &leg.kind {
                     FusedLegSpecKind::Vector(v) => out.push(SeedLegState::Vector {
                         query_f32: v.query_vector.iter().map(|c| c.0).collect(),
                         leg: v.clone(),
-                        projection,
+                        fetch_projection,
+                        retained_projection,
+                        shared: true,
                         limit: RANKED_PAGE_LIMIT,
                         lookahead: *lookahead,
                         page_limit,
@@ -2192,7 +3143,9 @@ fn build_seed_legs(
                             leg: t.clone(),
                             query,
                             terms,
-                            projection,
+                            fetch_projection,
+                            retained_projection,
+                            shared: true,
                             limit: RANKED_PAGE_LIMIT,
                             lookahead: *lookahead,
                             page_limit,
@@ -2219,8 +3172,128 @@ fn build_seed_legs(
                 version: None,
                 done: false,
             });
+            if partner.supports_partner_repair() {
+                out.push(SeedLegState::PartnerRows {
+                    partner: partner.clone(),
+                    after: None,
+                    pages_fetched: 0,
+                    cached_keys: BTreeSet::new(),
+                    prev_keyset: None,
+                    partners_by_key: BTreeMap::new(),
+                    by_row: BTreeMap::new(),
+                    partner_retained_bytes: 0,
+                    partner_complete: false,
+                    done: false,
+                });
+            }
             Ok(())
         }
+    }
+}
+
+/// Inspect completed left seed legs to determine whether the left ranking is complete and
+/// untruncated; when eligible, returns the exact non-null join key set of visible left hits
+/// (post-`require_all` for `Fused`).
+fn seed_left_join_eligibility(
+    spec: &RankedStateSpec,
+    left_legs: &[SeedLegState],
+    key_col: &JoinKeyColumn,
+) -> Option<BTreeSet<Value>> {
+    let RankedStateSpec::Joined { left, .. } = spec else {
+        return None;
+    };
+    match (left.as_ref(), left_legs) {
+        (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { exhausted, limit, items, .. }]) => {
+            if !*exhausted || items.len() > *limit {
+                return None;
+            }
+            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+        }
+        (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { exhausted, limit, items, .. }]) => {
+            if !*exhausted || items.len() > *limit {
+                return None;
+            }
+            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+        }
+        (RankedStateSpec::Text { .. }, [SeedLegState::Text { exhausted, limit, items, .. }]) => {
+            if !*exhausted || items.len() > *limit {
+                return None;
+            }
+            Some(items.iter().filter_map(|(_, _, e)| key_col.value(&e.row)).collect())
+        }
+        (RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. }, seed_legs)
+            if seed_legs.len() == leg_specs.len() =>
+        {
+            let mut ceilings = Vec::new();
+            for leg_spec in leg_specs {
+                if let FusedLegSpecKind::Vector(v) = &leg_spec.kind
+                    && let Some(within) = v.within
+                {
+                    ceilings.push(FusedCeiling {
+                        table: v.predicate.table.clone(),
+                        column: v.column.clone(),
+                        query: v.query_vector.iter().map(|c| c.0).collect(),
+                        within,
+                    });
+                }
+            }
+            let mut candidates: BTreeMap<(TableName, Vec<u8>, Vec<u8>), (&Row, Vec<bool>)> =
+                BTreeMap::new();
+            for (leg_idx, (leg_spec, seed_leg)) in leg_specs.iter().zip(seed_legs).enumerate() {
+                let positive_weight = leg_spec.weight.0 > 0.0;
+                match seed_leg {
+                    SeedLegState::Vector { leg, exhausted, limit: leg_limit, items, .. } => {
+                        if !*exhausted || items.len() > *leg_limit {
+                            return None;
+                        }
+                        for ((id, place), _, entry) in items.iter().take(*leg_limit) {
+                            let slot = candidates
+                                .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
+                                .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
+                            if positive_weight {
+                                slot.1[leg_idx] = true;
+                            }
+                        }
+                    }
+                    SeedLegState::Text { leg, exhausted, limit: leg_limit, items, .. } => {
+                        if !*exhausted || items.len() > *leg_limit {
+                            return None;
+                        }
+                        for ((id, place), _, entry) in items.iter().take(*leg_limit) {
+                            let slot = candidates
+                                .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
+                                .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
+                            if positive_weight {
+                                slot.1[leg_idx] = true;
+                            }
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            let mut pre_require_all_count = 0usize;
+            let mut visible_keys = BTreeSet::new();
+            for ((table, _, _), (row, present)) in candidates {
+                if !check_fused_ceilings(&ceilings, &table, row).ok()? {
+                    continue;
+                }
+                if !present.iter().any(|&p| p) {
+                    continue;
+                }
+                pre_require_all_count += 1;
+                if pre_require_all_count > *limit {
+                    return None;
+                }
+                if *require_all && present.iter().any(|&p| !p) {
+                    continue;
+                }
+                if let Some(val) = key_col.value(row) {
+                    visible_keys.insert(val);
+                }
+            }
+            Some(visible_keys)
+        }
+        _ => None,
     }
 }
 
@@ -2234,7 +3307,7 @@ fn build_inner_from_seed(
             let Some(SeedLegState::Spatial {
                 leg,
                 scorer,
-                projection,
+                retained_projection,
                 limit,
                 lookahead,
                 version: Some(index_version),
@@ -2256,13 +3329,13 @@ fn build_inner_from_seed(
                 unseen_cutoff,
                 ranked_entry_row_bytes,
             )?;
-            Ok(RankedInner::Spatial { leg, scorer, projection, index_version, operator })
+            Ok(RankedInner::Spatial { leg, scorer, retained_projection, index_version, operator })
         }
         RankedStateSpec::Vector { .. } => {
             let Some(SeedLegState::Vector {
                 leg,
                 query_f32,
-                projection,
+                retained_projection,
                 limit,
                 lookahead,
                 version: Some(index_version),
@@ -2275,6 +3348,10 @@ fn build_inner_from_seed(
             else {
                 return Err(RefillReason::InvalidSeed);
             };
+            let unwrapped: Vec<(RankedRowKey, F64, RankedEntry<Row>)> = items
+                .into_iter()
+                .map(|(k, s, arc)| (k, s, Arc::unwrap_or_clone(arc)))
+                .collect();
             let counter = ExactVectorCounter::new(vec_served.examined, vec_served.beyond, leg.within);
             let operator = MaintainedExactVectorTopK::seed(
                 index_version,
@@ -2285,19 +3362,19 @@ fn build_inner_from_seed(
                 limit,
                 lookahead,
                 max_bytes,
-                items,
+                unwrapped,
                 exhausted,
                 unseen_cutoff,
                 ranked_entry_row_bytes,
             )?;
-            Ok(RankedInner::Vector { leg, query_f32, projection, operator })
+            Ok(RankedInner::Vector { leg, query_f32, retained_projection, operator })
         }
         RankedStateSpec::Text { .. } => {
             let Some(SeedLegState::Text {
                 leg,
                 query,
                 terms,
-                projection,
+                retained_projection,
                 limit,
                 lookahead,
                 version: Some(index_version),
@@ -2311,6 +3388,11 @@ fn build_inner_from_seed(
             else {
                 return Err(RefillReason::InvalidSeed);
             };
+            let unwrapped: Vec<(RankedRowKey, super::text_top_k::TextCandidate, RankedEntry<Row>)> =
+                items
+                    .into_iter()
+                    .map(|(k, cand, arc)| (k, cand, Arc::unwrap_or_clone(arc)))
+                    .collect();
             let operator = MaintainedExactTextTopK::seed(
                 index_version,
                 mode,
@@ -2319,12 +3401,12 @@ fn build_inner_from_seed(
                 limit,
                 lookahead,
                 max_bytes,
-                items,
+                unwrapped,
                 exhausted,
                 unseen_cutoff,
                 ranked_entry_row_bytes,
             )?;
-            Ok(RankedInner::Text { leg, query, terms, projection, operator })
+            Ok(RankedInner::Text { leg, query, terms, retained_projection, operator })
         }
         RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. } => {
             let mut runtime_legs = Vec::with_capacity(leg_specs.len());
@@ -2335,7 +3417,7 @@ fn build_inner_from_seed(
                     Some(SeedLegState::Vector {
                         leg,
                         query_f32,
-                        projection,
+                        retained_projection,
                         limit: leg_limit,
                         lookahead,
                         version: Some(index_version),
@@ -2368,7 +3450,7 @@ fn build_inner_from_seed(
                             items,
                             exhausted,
                             unseen_cutoff,
-                            ranked_entry_row_bytes,
+                            arc_ranked_entry_row_bytes,
                         )?;
                         fused_legs.push(FusedLeg {
                             table: leg.predicate.table.clone(),
@@ -2376,13 +3458,17 @@ fn build_inner_from_seed(
                             has_vector_ceiling,
                             kind: FusedLegKind::Vector(vec_op),
                         });
-                        runtime_legs.push(FusedLegRuntime::Vector { leg, query_f32, projection });
+                        runtime_legs.push(FusedLegRuntime::Vector {
+                            leg,
+                            query_f32,
+                            retained_projection,
+                        });
                     }
                     Some(SeedLegState::Text {
                         leg,
                         query,
                         terms,
-                        projection,
+                        retained_projection,
                         limit: leg_limit,
                         lookahead,
                         version: Some(index_version),
@@ -2404,7 +3490,7 @@ fn build_inner_from_seed(
                             items,
                             exhausted,
                             unseen_cutoff,
-                            ranked_entry_row_bytes,
+                            arc_ranked_entry_row_bytes,
                         )?;
                         fused_legs.push(FusedLeg {
                             table: leg.predicate.table.clone(),
@@ -2412,7 +3498,12 @@ fn build_inner_from_seed(
                             has_vector_ceiling: false,
                             kind: FusedLegKind::Text(text_op),
                         });
-                        runtime_legs.push(FusedLegRuntime::Text { leg, query, terms, projection });
+                        runtime_legs.push(FusedLegRuntime::Text {
+                            leg,
+                            query,
+                            terms,
+                            retained_projection,
+                        });
                     }
                     _ => return Err(RefillReason::InvalidSeed),
                 }
@@ -2430,15 +3521,60 @@ fn build_inner_from_seed(
             else {
                 return Err(RefillReason::InvalidSeed);
             };
-            let left_complete = left_inner.is_complete();
-            let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
-            let guard = MaintainedRankedJoinGuard::new(
-                partner.predicate.table.clone(),
-                right_version,
-                left_complete,
-                left_keys,
-            );
-            Ok(RankedInner::Joined { left: Box::new(left_inner), partner, guard })
+            let join_state = if partner.supports_partner_repair() {
+                let Some(SeedLegState::PartnerRows {
+                    cached_keys,
+                    partners_by_key,
+                    by_row,
+                    partner_complete,
+                    ..
+                }) = legs.next()
+                else {
+                    return Err(RefillReason::InvalidSeed);
+                };
+                if partner_complete && left_inner.is_complete() && !left_inner.truncated() {
+                    let left_visible = left_inner.left_visible_join_keys(&partner.left_key_column);
+                    MaintainedRankedJoinState::new_repaired(
+                        partner.predicate.table.clone(),
+                        right_version,
+                        partner.mode,
+                        partner.pair_limit,
+                        partner.max_partner_fanout_per_key,
+                        partner.max_total_partner_rows,
+                        &left_visible,
+                        cached_keys,
+                        partners_by_key,
+                        by_row,
+                    )?
+                } else {
+                    let left_complete = left_inner.is_complete();
+                    let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
+                    MaintainedRankedJoinState::new_guard_only(
+                        partner.predicate.table.clone(),
+                        right_version,
+                        partner.mode,
+                        partner.pair_limit,
+                        partner.max_partner_fanout_per_key,
+                        partner.max_total_partner_rows,
+                        left_complete,
+                        left_keys,
+                    )
+                }
+            } else {
+                let left_complete = left_inner.is_complete();
+                let left_keys = left_inner.collect_resident_join_keys(&partner.left_key_column);
+                MaintainedRankedJoinState::new_guard_only(
+                    partner.predicate.table.clone(),
+                    right_version,
+                    partner.mode,
+                    partner.pair_limit,
+                    partner.max_partner_fanout_per_key,
+                    partner.max_total_partner_rows,
+                    left_complete,
+                    left_keys,
+                )
+            };
+            Ok(RankedInner::Joined { left: Box::new(left_inner), partner, join_state })
         }
     }
 }
@@ -2484,6 +3620,29 @@ fn ranked_entry_row_bytes<S>(key: &RankedRowKey, _: &S, entry: &RankedEntry<Row>
     key_bytes.saturating_add(entry.held_bytes())
 }
 
+fn arc_ranked_entry_row_bytes<S>(
+    key: &RankedRowKey,
+    _: &S,
+    entry: &Arc<RankedEntry<Row>>,
+) -> u64 {
+    let key_bytes = (key.0.len().saturating_add(key.1.len())) as u64;
+    key_bytes.saturating_add(entry.held_bytes())
+}
+
+fn arc_overhead_only_bytes<S>(key: &RankedRowKey, _: &S, _: &Arc<RankedEntry<Row>>) -> u64 {
+    (key.0.len().saturating_add(key.1.len())) as u64
+}
+
+fn projected_entry_bytes(output: &Projection, entry: &RankedEntry<Row>) -> u64 {
+    (output.held_bytes(&entry.row) as u64)
+        .saturating_add(std::mem::size_of::<AdapterOrigin>() as u64)
+}
+
+fn projected_entry_row_bytes(key: &RankedRowKey, output: &Projection, entry: &RankedEntry<Row>) -> u64 {
+    let key_bytes = (key.0.len().saturating_add(key.1.len())) as u64;
+    key_bytes.saturating_add(projected_entry_bytes(output, entry))
+}
+
 fn text_seed_entry_bytes(
     key: &RankedRowKey,
     score: &F64,
@@ -2494,6 +3653,49 @@ fn text_seed_entry_bytes(
     let extra_struct = u64::try_from(stored_text_entry_extra_size::<RankedEntry<Row>>()).ok()?;
     let cand_bytes = text_candidate_overhead_bytes(candidate)?;
     base.checked_add(extra_struct)?.checked_add(cand_bytes)
+}
+
+fn text_seed_entry_bytes_arc(
+    key: &RankedRowKey,
+    score: &F64,
+    candidate: &super::text_top_k::TextCandidate,
+    entry: &Arc<RankedEntry<Row>>,
+    include_payload: bool,
+) -> Option<u64> {
+    let base = if include_payload {
+        checked_entry_bytes(&arc_ranked_entry_row_bytes, key, score, entry).ok()?
+    } else {
+        checked_entry_bytes(&arc_overhead_only_bytes, key, score, entry).ok()?
+    };
+    let extra_struct =
+        u64::try_from(stored_text_entry_extra_size::<Arc<RankedEntry<Row>>>()).ok()?;
+    let cand_bytes = text_candidate_overhead_bytes(candidate)?;
+    base.checked_add(extra_struct)?.checked_add(cand_bytes)
+}
+
+fn partner_seed_entry_bytes(
+    row_key: &RankedRowKey,
+    join_key: &Value,
+    keyset: &Keyset,
+    stored: &PartnerStored<Arc<RankedEntry<Row>>>,
+) -> Result<u64, RefillReason> {
+    let ks = keyset_held_bytes(keyset)?;
+    let jk = u64::try_from(join_key.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
+    let rk = u64::try_from(row_key.0.len().saturating_add(row_key.1.len()))
+        .map_err(|_| RefillReason::MemoryBound)?;
+    let payload = match stored {
+        PartnerStored::Row(arc) => arc.held_bytes().checked_add(16).ok_or(RefillReason::MemoryBound)?,
+        PartnerStored::Marker => 0,
+    };
+    // Account conservatively for partners_by_key + by_row + left_keys + current_output metadata.
+    payload
+        .checked_add(ks)
+        .and_then(|n| n.checked_add(ks))
+        .and_then(|n| n.checked_add(jk))
+        .and_then(|n| n.checked_add(jk))
+        .and_then(|n| n.checked_add(rk))
+        .and_then(|n| n.checked_add(256))
+        .ok_or(RefillReason::MemoryBound)
 }
 
 fn partner_schema_identity(described: &Described, right_index: Option<&str>) -> Option<[u8; 32]> {
@@ -2724,6 +3926,201 @@ fn extract_text_batch(
     Ok(changes)
 }
 
+fn extract_vector_batch_shared(
+    leg: &VectorLegSpec,
+    query_f32: &[f32],
+    retained_projection: &Projection,
+    events: &[RankedChangeEvent],
+    shared_after: &mut BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>>,
+) -> Result<Vec<ExactVectorChange<Arc<RankedEntry<Row>>>>, RefillReason> {
+    let mut changes = Vec::new();
+    for (event_idx, event) in events.iter().enumerate() {
+        match event {
+            RankedChangeEvent::Touched { table, place }
+                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
+            {
+                return Err(RefillReason::MissingPriorImage);
+            }
+            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
+                let after_in_places = leg.predicate.admits_place(&after.row.place);
+                let before_in_places: Vec<&Row> = before
+                    .iter()
+                    .filter(|prior| leg.predicate.admits_place(&prior.place))
+                    .collect();
+                if !after_in_places && before_in_places.is_empty() {
+                    continue;
+                }
+                if after_in_places {
+                    check_clear_row(&after.row)?;
+                }
+                for prior in &before_in_places {
+                    check_clear_row(prior)?;
+                }
+                if after_in_places {
+                    let after_state = eval_vector_row(leg, query_f32, &after.row);
+                    let prior_state = match before_in_places.as_slice() {
+                        [] => PriorRowState::Absent,
+                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
+                            PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
+                        }
+                        [prior] => {
+                            changes.push(ExactVectorChange::Delete {
+                                id: prior.id.clone(),
+                                place: prior.place.clone(),
+                                before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
+                            });
+                            PriorRowState::Absent
+                        }
+                        _ => PriorRowState::Unknown,
+                    };
+                    let projected = shared_after
+                        .entry((table.clone(), event_idx))
+                        .or_insert_with(|| {
+                            Arc::new(RankedEntry {
+                                row: retained_projection.copy(&after.row),
+                                origin: after.origin,
+                            })
+                        })
+                        .clone();
+                    changes.push(ExactVectorChange::Upsert {
+                        id: after.row.id.clone(),
+                        place: after.row.place.clone(),
+                        before: prior_state,
+                        after: after_state,
+                        row: projected,
+                    });
+                } else {
+                    for prior in before_in_places {
+                        changes.push(ExactVectorChange::Delete {
+                            id: prior.id.clone(),
+                            place: prior.place.clone(),
+                            before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
+                        });
+                    }
+                }
+            }
+            RankedChangeEvent::Delete { table, place, id, before }
+                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
+            {
+                for prior in before {
+                    check_clear_row(prior)?;
+                }
+                let prior_state = match before.as_slice() {
+                    [prior] if &prior.place == place && &prior.id == id => {
+                        PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
+                    }
+                    _ => PriorRowState::Unknown,
+                };
+                changes.push(ExactVectorChange::Delete {
+                    id: id.clone(),
+                    place: place.clone(),
+                    before: prior_state,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(changes)
+}
+
+fn extract_text_batch_shared(
+    leg: &TextLegSpec,
+    query: &TextQuery,
+    terms: &[TextTermSpec],
+    retained_projection: &Projection,
+    events: &[RankedChangeEvent],
+    shared_after: &mut BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>>,
+) -> Result<Vec<ExactTextChange<Arc<RankedEntry<Row>>>>, RefillReason> {
+    let mut changes = Vec::new();
+    for (event_idx, event) in events.iter().enumerate() {
+        match event {
+            RankedChangeEvent::Touched { table, place }
+                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
+            {
+                return Err(RefillReason::MissingPriorImage);
+            }
+            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
+                let after_in_places = leg.predicate.admits_place(&after.row.place);
+                let before_in_places: Vec<&Row> = before
+                    .iter()
+                    .filter(|prior| leg.predicate.admits_place(&prior.place))
+                    .collect();
+                if !after_in_places && before_in_places.is_empty() {
+                    continue;
+                }
+                if after_in_places {
+                    check_clear_row(&after.row)?;
+                }
+                for prior in &before_in_places {
+                    check_clear_row(prior)?;
+                }
+                if after_in_places {
+                    let after_analysis = eval_text_row(leg, query, terms, &after.row);
+                    let prior_state = match before_in_places.as_slice() {
+                        [] => PriorRowState::Absent,
+                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
+                            PriorRowState::Known(eval_text_row(leg, query, terms, prior))
+                        }
+                        [prior] => {
+                            changes.push(ExactTextChange::Delete {
+                                id: prior.id.clone(),
+                                place: prior.place.clone(),
+                                before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
+                            });
+                            PriorRowState::Absent
+                        }
+                        _ => PriorRowState::Unknown,
+                    };
+                    let projected = shared_after
+                        .entry((table.clone(), event_idx))
+                        .or_insert_with(|| {
+                            Arc::new(RankedEntry {
+                                row: retained_projection.copy(&after.row),
+                                origin: after.origin,
+                            })
+                        })
+                        .clone();
+                    changes.push(ExactTextChange::Upsert {
+                        id: after.row.id.clone(),
+                        place: after.row.place.clone(),
+                        before: prior_state,
+                        after: after_analysis,
+                        row: projected,
+                    });
+                } else {
+                    for prior in before_in_places {
+                        changes.push(ExactTextChange::Delete {
+                            id: prior.id.clone(),
+                            place: prior.place.clone(),
+                            before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
+                        });
+                    }
+                }
+            }
+            RankedChangeEvent::Delete { table, place, id, before }
+                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
+            {
+                for prior in before {
+                    check_clear_row(prior)?;
+                }
+                let prior_state = match before.as_slice() {
+                    [prior] if &prior.place == place && &prior.id == id => {
+                        PriorRowState::Known(eval_text_row(leg, query, terms, prior))
+                    }
+                    _ => PriorRowState::Unknown,
+                };
+                changes.push(ExactTextChange::Delete {
+                    id: id.clone(),
+                    place: place.clone(),
+                    before: prior_state,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(changes)
+}
+
 fn check_fused_ceilings(
     ceilings: &[FusedCeiling],
     table: &TableName,
@@ -2753,10 +4150,10 @@ fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Option<Value> {
     partner.right_key_column.value(row)
 }
 
-fn extract_partner_batch(
+fn extract_partner_row_batch(
     partner: &JoinedPartnerSpec,
     events: &[RankedChangeEvent],
-) -> Result<Vec<JoinedPartnerChange>, RefillReason> {
+) -> Result<Vec<JoinedPartnerRowChange<Arc<RankedEntry<Row>>>>, RefillReason> {
     let mut changes = Vec::new();
     for event in events {
         match event {
@@ -2783,27 +4180,40 @@ fn extract_partner_batch(
                     check_clear_row(prior)?;
                 }
                 if after_in_places {
-                    let after_key = eval_partner_key(partner, &after.row);
+                    let row_key = (after.row.id.clone(), after.row.place.clone());
+                    let after_payload = eval_partner_key(partner, &after.row).map(|join_key| {
+                        let keyset = Keyset::of_page(&partner.right_order, &after.row, true, false);
+                        let stored = match partner.mode {
+                            JoinedMode::Inner | JoinedMode::Left => {
+                                PartnerStored::Row(Arc::new(after.clone()))
+                            }
+                            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
+                        };
+                        (join_key, keyset, stored)
+                    });
                     let prior_state = match before_in_places.as_slice() {
                         [] => PriorRowState::Absent,
                         [prior] if prior.place == after.row.place && prior.id == after.row.id => {
                             PriorRowState::Known(eval_partner_key(partner, prior))
                         }
                         [prior] => {
-                            changes.push(JoinedPartnerChange::Delete {
+                            changes.push(JoinedPartnerRowChange::Delete {
+                                key: (prior.id.clone(), prior.place.clone()),
                                 before: PriorRowState::Known(eval_partner_key(partner, prior)),
                             });
                             PriorRowState::Absent
                         }
                         _ => PriorRowState::Unknown,
                     };
-                    changes.push(JoinedPartnerChange::Upsert {
+                    changes.push(JoinedPartnerRowChange::Upsert {
+                        key: row_key,
                         before: prior_state,
-                        after: after_key,
+                        after: after_payload,
                     });
                 } else {
                     for prior in before_in_places {
-                        changes.push(JoinedPartnerChange::Delete {
+                        changes.push(JoinedPartnerRowChange::Delete {
+                            key: (prior.id.clone(), prior.place.clone()),
                             before: PriorRowState::Known(eval_partner_key(partner, prior)),
                         });
                     }
@@ -2821,7 +4231,10 @@ fn extract_partner_batch(
                     }
                     _ => PriorRowState::Unknown,
                 };
-                changes.push(JoinedPartnerChange::Delete { before: prior_state });
+                changes.push(JoinedPartnerRowChange::Delete {
+                    key: (id.clone(), place.clone()),
+                    before: prior_state,
+                });
             }
             _ => {}
         }
@@ -2874,10 +4287,17 @@ fn hash_origin(hasher: &mut Sha256, origin: AdapterOrigin) {
     }
 }
 
-fn hash_entry(hasher: &mut Sha256, entry: &RankedEntry<Row>, output: &Projection) {
+fn hash_entry(
+    hasher: &mut Sha256,
+    entry: &RankedEntry<Row>,
+    output: &Projection,
+    include_origin: bool,
+) {
     hash_bytes(hasher, &entry.row.id);
     hash_bytes(hasher, &entry.row.place);
-    hash_origin(hasher, entry.origin);
+    if include_origin {
+        hash_origin(hasher, entry.origin);
+    }
     let kept_count = entry
         .row
         .columns
@@ -2905,37 +4325,73 @@ fn hash_vector_counter(hasher: &mut Sha256, counter: ExactVectorCounter) {
     }
 }
 
-fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, output: &Projection) {
-    match inner {
+fn hash_left_metadata(hasher: &mut Sha256, left: &RankedInner) {
+    match left {
         RankedInner::Spatial { operator, .. } => {
+            hasher.update([1u8, u8::from(operator.truncated())]);
+        }
+        RankedInner::Vector { operator, .. } => {
+            hasher.update([2u8, u8::from(operator.truncated())]);
+            hash_vector_counter(hasher, operator.counter());
+        }
+        RankedInner::Text { operator, .. } => {
+            hasher.update([3u8, u8::from(operator.truncated())]);
+        }
+        RankedInner::Fused { operator, .. } => {
+            hasher.update([4u8, u8::from(operator.pre_require_all_truncated())]);
+            hasher.update((operator.leg_truncated().len() as u64).to_be_bytes());
+            for &flag in operator.leg_truncated() {
+                hasher.update([u8::from(flag)]);
+            }
+            hasher.update((operator.leg_served().len() as u64).to_be_bytes());
+            for served in operator.leg_served() {
+                match served {
+                    Some(counter) => {
+                        hasher.update([1u8]);
+                        hash_vector_counter(hasher, *counter);
+                    }
+                    None => hasher.update([0u8]),
+                }
+            }
+        }
+        RankedInner::Joined { left, .. } => hash_left_metadata(hasher, left),
+    }
+}
+
+fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &RankedProjection) {
+    match inner {
+        RankedInner::Spatial { leg, operator, .. } => {
+            let output = projection.output_for_table(&leg.predicate.table);
             hasher.update([1u8, u8::from(operator.truncated())]);
             let mut count = 0u64;
             for (_, rank, entry) in operator.top_entries() {
                 count += 1;
                 hasher.update(canonical_f64_bits(rank.score.0).to_be_bytes());
                 hasher.update(rank.cell.to_be_bytes());
-                hash_entry(hasher, entry, output);
+                hash_entry(hasher, entry, output, projection.include_origin);
             }
             hasher.update(count.to_be_bytes());
         }
-        RankedInner::Vector { operator, .. } => {
+        RankedInner::Vector { leg, operator, .. } => {
+            let output = projection.output_for_table(&leg.predicate.table);
             hasher.update([2u8, u8::from(operator.truncated())]);
             hash_vector_counter(hasher, operator.counter());
             let mut count = 0u64;
             for (_, score, entry) in operator.top_entries() {
                 count += 1;
                 hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                hash_entry(hasher, entry, output);
+                hash_entry(hasher, entry, output, projection.include_origin);
             }
             hasher.update(count.to_be_bytes());
         }
-        RankedInner::Text { operator, .. } => {
+        RankedInner::Text { leg, operator, .. } => {
+            let output = projection.output_for_table(&leg.predicate.table);
             hasher.update([3u8, u8::from(operator.truncated())]);
             let mut count = 0u64;
             for (_, score, entry) in operator.top_entries() {
                 count += 1;
                 hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                hash_entry(hasher, entry, output);
+                hash_entry(hasher, entry, output, projection.include_origin);
             }
             hasher.update(count.to_be_bytes());
         }
@@ -2958,6 +4414,7 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, output: &Projecti
             let snap = operator.snapshot();
             hasher.update((snap.len() as u64).to_be_bytes());
             for entry in snap {
+                let output = projection.output_for_table(&entry.table);
                 hash_bytes(hasher, entry.table.schema.as_bytes());
                 hash_bytes(hasher, entry.table.name.as_bytes());
                 hasher.update(canonical_f64_bits(entry.score.0).to_be_bytes());
@@ -2971,19 +4428,125 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, output: &Projecti
                         None => hasher.update([0u8]),
                     }
                 }
-                hash_entry(hasher, &entry.row, output);
+                hash_entry(hasher, &entry.row, output, projection.include_origin);
             }
         }
-        RankedInner::Joined { left, guard, .. } => {
-            hasher.update([5u8, u8::from(guard.is_left_complete())]);
-            hash_inner_answer(hasher, left, output);
+        RankedInner::Joined { left, join_state, .. } => {
+            if join_state.is_partner_complete()
+                && left.is_complete()
+                && !left.truncated()
+                && let Some(out) = join_state.current_output()
+            {
+                hasher.update([6u8, u8::from(out.has_more)]);
+                hasher.update(out.omitted.to_be_bytes());
+                hash_left_metadata(hasher, left);
+                hasher.update((out.pairs.len() as u64).to_be_bytes());
+                // Collect lightweight borrowed views of left hits once so pair hashing is O(N).
+                match left.as_ref() {
+                    RankedInner::Spatial { leg, operator, .. } => {
+                        let output = projection.output_for_table(&leg.predicate.table);
+                        let hits: Vec<(Rank, &RankedEntry<Row>)> =
+                            operator.top_entries().map(|(_, r, e)| (*r, e)).collect();
+                        for (ordinal, right_opt) in &out.pairs {
+                            hasher.update((*ordinal as u64).to_be_bytes());
+                            if let Some((rank, entry)) = hits.get(*ordinal) {
+                                hasher.update(canonical_f64_bits(rank.score.0).to_be_bytes());
+                                hasher.update(rank.cell.to_be_bytes());
+                                hash_entry(hasher, entry, output, projection.include_origin);
+                            }
+                            match right_opt {
+                                Some(right) => {
+                                    hasher.update([1u8]);
+                                    hash_entry(hasher, right, &Projection::All, true);
+                                }
+                                None => hasher.update([0u8]),
+                            }
+                        }
+                    }
+                    RankedInner::Vector { leg, operator, .. } => {
+                        let output = projection.output_for_table(&leg.predicate.table);
+                        let hits: Vec<(F64, &RankedEntry<Row>)> =
+                            operator.top_entries().map(|(_, s, e)| (*s, e)).collect();
+                        for (ordinal, right_opt) in &out.pairs {
+                            hasher.update((*ordinal as u64).to_be_bytes());
+                            if let Some((score, entry)) = hits.get(*ordinal) {
+                                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
+                                hash_entry(hasher, entry, output, projection.include_origin);
+                            }
+                            match right_opt {
+                                Some(right) => {
+                                    hasher.update([1u8]);
+                                    hash_entry(hasher, right, &Projection::All, true);
+                                }
+                                None => hasher.update([0u8]),
+                            }
+                        }
+                    }
+                    RankedInner::Text { leg, operator, .. } => {
+                        let output = projection.output_for_table(&leg.predicate.table);
+                        let hits: Vec<(F64, &RankedEntry<Row>)> =
+                            operator.top_entries().map(|(_, s, e)| (*s, e)).collect();
+                        for (ordinal, right_opt) in &out.pairs {
+                            hasher.update((*ordinal as u64).to_be_bytes());
+                            if let Some((score, entry)) = hits.get(*ordinal) {
+                                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
+                                hash_entry(hasher, entry, output, projection.include_origin);
+                            }
+                            match right_opt {
+                                Some(right) => {
+                                    hasher.update([1u8]);
+                                    hash_entry(hasher, right, &Projection::All, true);
+                                }
+                                None => hasher.update([0u8]),
+                            }
+                        }
+                    }
+                    RankedInner::Fused { operator, .. } => {
+                        let hits = operator.snapshot();
+                        for (ordinal, right_opt) in &out.pairs {
+                            hasher.update((*ordinal as u64).to_be_bytes());
+                            if let Some(entry) = hits.get(*ordinal) {
+                                let output = projection.output_for_table(&entry.table);
+                                hash_bytes(hasher, entry.table.schema.as_bytes());
+                                hash_bytes(hasher, entry.table.name.as_bytes());
+                                hasher.update(canonical_f64_bits(entry.score.0).to_be_bytes());
+                                hasher.update((entry.ranks.len() as u64).to_be_bytes());
+                                for rank in &entry.ranks {
+                                    match rank {
+                                        Some(r) => {
+                                            hasher.update([1u8]);
+                                            hasher.update(r.to_be_bytes());
+                                        }
+                                        None => hasher.update([0u8]),
+                                    }
+                                }
+                                hash_entry(hasher, &entry.row, output, projection.include_origin);
+                            }
+                            match right_opt {
+                                Some(right) => {
+                                    hasher.update([1u8]);
+                                    hash_entry(hasher, right, &Projection::All, true);
+                                }
+                                None => hasher.update([0u8]),
+                            }
+                        }
+                    }
+                    RankedInner::Joined { .. } => unreachable!("nested Joined is rejected"),
+                }
+            } else {
+                hasher.update([5u8, u8::from(join_state.is_left_complete())]);
+                hash_inner_answer(hasher, left, projection);
+            }
         }
     }
 }
 
-fn compute_answer_fingerprint(inner: &RankedInner, output: &Projection) -> RankedAnswerFingerprint {
+fn compute_answer_fingerprint(
+    inner: &RankedInner,
+    projection: &RankedProjection,
+) -> RankedAnswerFingerprint {
     let mut hasher = Sha256::new_with_prefix(b"rtdb.maintained.ranked-answer-fingerprint.v1\0");
-    hash_inner_answer(&mut hasher, inner, output);
+    hash_inner_answer(&mut hasher, inner, projection);
     RankedAnswerFingerprint(hasher.finalize().into())
 }
 
@@ -3399,12 +4962,12 @@ mod tests {
             within: None,
             tracks_counters: true,
         };
-        let partner = JoinedPartnerSpec {
-            predicate: pred("heads", &["p1"], None),
-            left_key_column: JoinKeyColumn::Field("head_id".into()),
-            right_key_column: JoinKeyColumn::Id,
-            right_index: None,
-        };
+        let partner = JoinedPartnerSpec::guard_only(
+            pred("heads", &["p1"], None),
+            JoinKeyColumn::Field("head_id".into()),
+            JoinKeyColumn::Id,
+            None,
+        );
         let spec = RankedStateSpec::Joined {
             left: Box::new(RankedStateSpec::Vector {
                 leg: left_leg.clone(),
@@ -3742,7 +5305,7 @@ mod tests {
 
     #[test]
     fn ranked_seed_session_bounds_initial_tranches_and_clears_on_live_tighten() {
-        let p = pred("docs", &[b"p1"]);
+        let p = pred("docs", &["p1"], None);
         let spec = RankedStateSpec::Vector {
             leg: VectorLegSpec {
                 predicate: p.clone(),
@@ -3760,7 +5323,7 @@ mod tests {
         let mut sess = RankedSeedSession::new(spec, 64 * 1024 * 1024).unwrap();
         assert_eq!(sess.suggested_page_bytes(0, 64 * 1024 * 1024), INITIAL_SEED_PAGE_BYTES);
 
-        let a = vector_row(b"p1", b"a", [1.0, 0.0]);
+        let a = mk_row("a", "p1", [("emb", Value::Vector(vec![F32(1.0), F32(0.0)]))]);
         sess.ingest_ranked_page(
             0,
             RankedPage {
@@ -3788,5 +5351,707 @@ mod tests {
         // Tightening below already-retained bytes clears all buffered rows immediately.
         assert_eq!(sess.tighten_max_bytes(retained - 1), Err(RefillReason::MemoryBound));
         assert_eq!(sess.retained_bytes(), 0);
+    }
+
+    #[test]
+    fn three_tier_projection_drops_scoring_and_filter_columns_and_respects_include_origin() {
+        // Vector watch picking only `title` (include_origin = false) over a table with a
+        // 16 KiB embedding + filter column `tag` + unprojected `summary`.
+        let p = pred(
+            "docs",
+            &["p1"],
+            Some(Filter::Compare {
+                column: Column::Field("tag".into()),
+                op: Compare::Eq,
+                value: Value::Utf8("ok".into()),
+            }),
+        );
+        let leg = VectorLegSpec {
+            predicate: p.clone(),
+            index: "v_idx".into(),
+            column: "emb".into(),
+            query_vector: vec![F32(1.0); 512],
+            within: None,
+            tracks_counters: true,
+        };
+        let spec_no_origin = RankedStateSpec::Vector {
+            leg: leg.clone(),
+            limit: 4,
+            lookahead: 4,
+            projection: RankedProjection::columns_with_origin(
+                BTreeSet::from(["title".to_owned()]),
+                false,
+            ),
+        };
+        // Fetch projection includes output + filter + scoring; retained projection keeps ONLY output!
+        assert_eq!(
+            spec_no_origin.fetch_projection_for_leg(0).unwrap(),
+            Projection::Columns(BTreeSet::from([
+                "title".to_owned(),
+                "tag".to_owned(),
+                "emb".to_owned(),
+            ])),
+        );
+        assert_eq!(
+            spec_no_origin.retained_projection_for_leg(0).unwrap(),
+            Projection::Columns(BTreeSet::from(["title".to_owned()])),
+        );
+
+        let big_vec: Vec<F32> = vec![F32(1.0); 512]; // 2048 bytes of vector payload
+        let r1 = mk_row(
+            "d1",
+            "p1",
+            [
+                ("title", Value::Utf8("hello".into())),
+                ("tag", Value::Utf8("ok".into())),
+                ("summary", Value::Utf8("v1".into())),
+                ("emb", Value::Vector(big_vec.clone())),
+            ],
+        );
+        let served = VectorServed {
+            mode: Nearness::Exact,
+            exact: true,
+            bound: F64(2.0),
+            examined: 1,
+            beyond: 0,
+        };
+        let seed_page = RankedPage {
+            rows: vec![((r1.clone(), origin(1)), F64(0.0))],
+            resume: None,
+            footprint: ReadFootprint::from(&p),
+            meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        };
+
+        let mut sess = RankedSeedSession::new(spec_no_origin, 1 << 20).unwrap();
+        sess.ingest_ranked_page(0, seed_page.clone(), Some(served)).unwrap();
+        let mut state_no_origin = sess.finish().unwrap();
+        // Retained bytes MUST NOT retain the 2048-byte `emb` vector!
+        assert!(
+            state_no_origin.retained_bytes() < 1024,
+            "retained_bytes={} should have dropped 2048-byte embedding",
+            state_no_origin.retained_bytes(),
+        );
+
+        // Update unprojected `summary` ("v1" -> "v2") keeping `title`, `tag`, and `emb` equal:
+        // include_origin == false MUST stay Quiet!
+        let r1_v2 = mk_row(
+            "d1",
+            "p1",
+            [
+                ("title", Value::Utf8("hello".into())),
+                ("tag", Value::Utf8("ok".into())),
+                ("summary", Value::Utf8("v2".into())),
+                ("emb", Value::Vector(big_vec.clone())),
+            ],
+        );
+        assert_eq!(
+            state_no_origin.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("docs"),
+                after: RankedEntry { row: r1_v2.clone(), origin: origin(2) },
+                before: vec![r1.clone()],
+            }])),
+            RankedStateStep::Quiet,
+        );
+
+        // Same query with include_origin == true (e.g. `_pos` picked) MUST wake (Changed) on origin bump!
+        let spec_with_origin = RankedStateSpec::Vector {
+            leg,
+            limit: 4,
+            lookahead: 4,
+            projection: RankedProjection::columns_with_origin(
+                BTreeSet::from(["title".to_owned()]),
+                true,
+            ),
+        };
+        let mut sess2 = RankedSeedSession::new(spec_with_origin, 1 << 20).unwrap();
+        sess2.ingest_ranked_page(0, seed_page, Some(served)).unwrap();
+        let mut state_with_origin = sess2.finish().unwrap();
+        assert!(matches!(
+            state_with_origin.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("docs"),
+                after: RankedEntry { row: r1_v2, origin: origin(2) },
+                before: vec![r1],
+            }])),
+            RankedStateStep::Changed { .. },
+        ));
+    }
+
+    #[test]
+    fn multi_table_fused_per_table_projection_and_same_table_shared_arc_storage() {
+        let p_a = pred("articles", &["p1"], None);
+        let p_b = pred("notes", &["p1"], None);
+        let per_table = BTreeMap::from([
+            (table("articles"), Projection::Columns(BTreeSet::from(["headline".to_owned()]))),
+            (table("notes"), Projection::Columns(BTreeSet::from(["label".to_owned()]))),
+        ]);
+        let multi_spec = RankedStateSpec::Fused {
+            legs: vec![
+                FusedLegSpec {
+                    weight: F64(1.0),
+                    kind: FusedLegSpecKind::Vector(VectorLegSpec {
+                        predicate: p_a,
+                        index: "v_a".into(),
+                        column: "emb_a".into(),
+                        query_vector: vec![F32(1.0), F32(0.0)],
+                        within: None,
+                        tracks_counters: true,
+                    }),
+                },
+                FusedLegSpec {
+                    weight: F64(1.0),
+                    kind: FusedLegSpecKind::Text(TextLegSpec {
+                        predicate: p_b,
+                        index: "t_b".into(),
+                        column: "body_b".into(),
+                        analyzer: TextAnalyzer(rtdb_text::Analyzer::Simple),
+                        query_text: "fox".into(),
+                    }),
+                },
+            ],
+            limit: 4,
+            lookahead: 4,
+            require_all: false,
+            projection: RankedProjection::per_table(per_table, false),
+        };
+        // Table A requests ONLY table A's columns; Table B requests ONLY table B's columns!
+        assert_eq!(
+            multi_spec.fetch_projection_for_leg(0).unwrap(),
+            Projection::Columns(BTreeSet::from(["headline".to_owned(), "emb_a".to_owned()])),
+        );
+        assert_eq!(
+            multi_spec.fetch_projection_for_leg(1).unwrap(),
+            Projection::Columns(BTreeSet::from(["label".to_owned(), "body_b".to_owned()])),
+        );
+        assert_eq!(
+            multi_spec.retained_projection_for_leg(0).unwrap(),
+            Projection::Columns(BTreeSet::from(["headline".to_owned()])),
+        );
+        assert_eq!(
+            multi_spec.retained_projection_for_leg(1).unwrap(),
+            Projection::Columns(BTreeSet::from(["label".to_owned()])),
+        );
+
+        // Same-table fused watch shares one Arc<RankedEntry<Row>> and charges payload once.
+        let p_shared = pred("docs", &["p1"], None);
+        let shared_spec = RankedStateSpec::Fused {
+            legs: vec![
+                FusedLegSpec {
+                    weight: F64(1.0),
+                    kind: FusedLegSpecKind::Vector(VectorLegSpec {
+                        predicate: p_shared.clone(),
+                        index: "v_idx".into(),
+                        column: "emb".into(),
+                        query_vector: vec![F32(1.0), F32(0.0)],
+                        within: None,
+                        tracks_counters: true,
+                    }),
+                },
+                FusedLegSpec {
+                    weight: F64(1.0),
+                    kind: FusedLegSpecKind::Text(TextLegSpec {
+                        predicate: p_shared.clone(),
+                        index: "t_idx".into(),
+                        column: "body".into(),
+                        analyzer: TextAnalyzer(rtdb_text::Analyzer::Simple),
+                        query_text: "fox".into(),
+                    }),
+                },
+            ],
+            limit: 4,
+            lookahead: 4,
+            require_all: false,
+            projection: RankedProjection::columns_with_origin(
+                BTreeSet::from(["title".to_owned()]),
+                false,
+            ),
+        };
+        let wide_title = "T".repeat(4096);
+        let doc = mk_row(
+            "d1",
+            "p1",
+            [
+                ("title", Value::Utf8(wide_title)),
+                ("emb", Value::Vector(vec![F32(1.0), F32(0.0)])),
+                ("body", Value::Utf8("fox".into())),
+            ],
+        );
+        let tq = TextQuery::analyzed(rtdb_text::Analyzer::Simple, "fox").unwrap();
+        let terms = TextTermSpec::from_query(&tq).unwrap();
+        let stats = TextStatistics { documents: 1, length: 1, frequencies: vec![1] };
+        let t_score = score_text_candidate(
+            &stats,
+            &terms,
+            &analyze_text_row(&tq, &terms, "body", &doc, |_| true).into_candidate(&terms),
+        );
+        let mut sess = RankedSeedSession::new(shared_spec, 7_000).unwrap();
+        sess.ingest_ranked_page(
+            0,
+            RankedPage {
+                rows: vec![((doc.clone(), origin(1)), F64(0.0))],
+                resume: None,
+                footprint: ReadFootprint::from(&p_shared),
+                meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            },
+            Some(VectorServed {
+                mode: Nearness::Exact,
+                exact: true,
+                bound: F64(2.0),
+                examined: 1,
+                beyond: 0,
+            }),
+        )
+        .unwrap();
+        sess.ingest_ranked_page(
+            1,
+            RankedPage {
+                rows: vec![((doc, origin(1)), t_score)],
+                resume: None,
+                footprint: ReadFootprint::from(&p_shared),
+                meta: Some(RankedPageMeta {
+                    index_version: ver(1, 2),
+                    text_served: Some(TextServed {
+                        statistics: stats,
+                        mode: TextCorpusMode::Exact,
+                    }),
+                }),
+            },
+            None,
+        )
+        .unwrap();
+        // Fits comfortably under 7_000 bytes (would exceed 16 KiB if the 4 KiB title were charged 4x!).
+        let state = sess.finish().unwrap();
+        assert!(state.retained_bytes() < 7_000, "retained_bytes={}", state.retained_bytes());
+        assert!(state.snapshot_bytes_checked().unwrap() >= 4096);
+    }
+
+    #[test]
+    fn joined_bounded_partner_repair_end_to_end_quiet_repair_uncached_refill_and_seed_degrade() {
+        let left_leg = VectorLegSpec {
+            predicate: pred("chunks", &["p1"], None),
+            index: "emb_idx".into(),
+            column: "emb".into(),
+            query_vector: vec![F32(1.0), F32(0.0)],
+            within: None,
+            tracks_counters: true,
+        };
+        let right_order = vec![
+            OrderKey { column: Column::Field("head_key".into()), descending: false },
+            OrderKey { column: Column::Field("seq".into()), descending: false },
+        ];
+        let partner = JoinedPartnerSpec {
+            predicate: pred("heads", &["p1"], None),
+            left_key_column: JoinKeyColumn::Field("head_id".into()),
+            right_key_column: JoinKeyColumn::Field("head_key".into()),
+            right_index: Some("by_head_seq".into()),
+            mode: JoinedMode::Inner,
+            right_order: right_order.clone(),
+            pair_limit: 4,
+            max_partner_fanout_per_key: 2,
+            max_total_partner_rows: 8,
+        };
+        let spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: left_leg.clone(),
+                limit: 4,
+                lookahead: 4,
+                projection: RankedProjection::columns_with_origin(
+                    BTreeSet::from(["title".to_owned()]),
+                    false,
+                ),
+            }),
+            partner,
+        };
+        // Retained left projection keeps ONLY output `title` + join key `head_id` (drops `emb`!).
+        assert_eq!(
+            spec.retained_projection_for_leg(0).unwrap(),
+            Projection::Columns(BTreeSet::from(["title".to_owned(), "head_id".to_owned()])),
+        );
+
+        let partner_def = TableDef {
+            table: table("heads"),
+            columns: vec![
+                ColumnDef { name: "head_key".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "label".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ],
+            indexes: vec![IndexDef {
+                name: "by_head_seq".into(),
+                kind: IndexKind::Ordered { columns: vec!["head_key".into(), "seq".into()] },
+            }],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let described = Described {
+            def: partner_def,
+            uncovered_fields: BTreeSet::new(),
+            added: BTreeMap::new(),
+            staged: Vec::new(),
+        };
+
+        let left_row = mk_row(
+            "c1",
+            "p1",
+            [
+                ("title", Value::Utf8("chunk-1".into())),
+                ("head_id", Value::Utf8("h1".into())),
+                ("emb", Value::Vector(vec![F32(1.0), F32(0.0)])),
+            ],
+        );
+        let p_row1 = mk_row(
+            "p1",
+            "p1",
+            [
+                ("head_key", Value::Utf8("h1".into())),
+                ("seq", Value::Int64(20)),
+                ("label", Value::Utf8("second".into())),
+            ],
+        );
+        let p_row2 = mk_row(
+            "p2",
+            "p1",
+            [
+                ("head_key", Value::Utf8("h1".into())),
+                ("seq", Value::Int64(10)),
+                ("label", Value::Utf8("first".into())),
+            ],
+        );
+        let vec_served = VectorServed {
+            mode: Nearness::Exact,
+            exact: true,
+            bound: F64(2.0),
+            examined: 1,
+            beyond: 0,
+        };
+
+        let mut sess = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+        // Step 0: Left ranked page.
+        assert!(matches!(
+            sess.next_step(),
+            RankedSeedStep::Read { leg_index: 0, kind: RankedSeedReadKind::RankedPage, .. }
+        ));
+        sess.ingest_ranked_page(
+            0,
+            RankedPage {
+                rows: vec![((left_row.clone(), origin(1)), F64(0.0))],
+                resume: None,
+                footprint: ReadFootprint::from(&left_leg.predicate),
+                meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            },
+            Some(vec_served),
+        )
+        .unwrap();
+        // Step 1: PartnerDescribe.
+        assert!(matches!(
+            sess.next_step(),
+            RankedSeedStep::Read { leg_index: 1, kind: RankedSeedReadKind::PartnerDescribe, .. }
+        ));
+        sess.ingest_describe(1, &described).unwrap();
+        // Step 2: PartnerRows (ordered ascending: p_row2 seq=10 before p_row1 seq=20!).
+        assert!(matches!(
+            sess.next_step(),
+            RankedSeedStep::Read { leg_index: 2, kind: RankedSeedReadKind::PartnerRows, .. }
+        ));
+        sess.ingest_partner_rows(2, vec![(p_row2.clone(), origin(2)), (p_row1.clone(), origin(3))], None)
+            .unwrap();
+        assert_eq!(sess.next_step(), RankedSeedStep::Ready);
+
+        let mut state = sess.finish().unwrap();
+        assert!(state.is_partner_complete());
+        let RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =
+            state.snapshot_answer()
+        else {
+            panic!("expected RankedSnapshot::Joined");
+        };
+        assert!(left_complete && !has_more && omitted == 0);
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].1.as_ref().unwrap().row.id, b"p2");
+        assert_eq!(pairs[1].1.as_ref().unwrap().row.id, b"p1");
+        // Left output projection stripped both `emb` and `head_id`!
+        let RankedSnapshot::Vector { entries: left_entries, .. } = *left else { unreachable!() };
+        assert!(!left_entries[0].0.row.columns.contains_key("emb"));
+        assert!(!left_entries[0].0.row.columns.contains_key("head_id"));
+        assert_eq!(left_entries[0].0.row.columns.get("title"), Some(&Value::Utf8("chunk-1".into())));
+
+        // 1. Partner-only unrelated key stays Quiet!
+        let unrel = mk_row(
+            "u1",
+            "p1",
+            [
+                ("head_key", Value::Utf8("h999".into())),
+                ("seq", Value::Int64(1)),
+                ("label", Value::Utf8("other".into())),
+            ],
+        );
+        assert_eq!(
+            state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("heads"),
+                after: RankedEntry { row: unrel, origin: origin(4) },
+                before: Vec::new(),
+            }])),
+            RankedStateStep::Quiet,
+        );
+
+        // 2. Partner-only matching key update (`p_row1` seq 20 -> 5) repairs locally -> Changed!
+        let p_row1_fast = mk_row(
+            "p1",
+            "p1",
+            [
+                ("head_key", Value::Utf8("h1".into())),
+                ("seq", Value::Int64(5)),
+                ("label", Value::Utf8("promoted".into())),
+            ],
+        );
+        assert!(matches!(
+            state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("heads"),
+                after: RankedEntry { row: p_row1_fast.clone(), origin: origin(5) },
+                before: vec![p_row1.clone()],
+            }])),
+            RankedStateStep::Changed { .. },
+        ));
+        let RankedSnapshot::Joined { pairs, .. } = state.snapshot_answer() else { unreachable!() };
+        assert_eq!(pairs[0].1.as_ref().unwrap().row.id, b"p1");
+        assert_eq!(pairs[1].1.as_ref().unwrap().row.id, b"p2");
+
+        // 3. Left mutation reusing cached key "h1" repairs locally (ZERO refill)!
+        let left_row2 = mk_row(
+            "c2",
+            "p1",
+            [
+                ("title", Value::Utf8("chunk-2".into())),
+                ("head_id", Value::Utf8("h1".into())),
+                ("emb", Value::Vector(vec![F32(1.0), F32(0.1)])),
+            ],
+        );
+        assert!(matches!(
+            state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("chunks"),
+                after: RankedEntry { row: left_row2, origin: origin(6) },
+                before: Vec::new(),
+            }])),
+            RankedStateStep::Changed { .. },
+        ));
+        let RankedSnapshot::Joined { pairs, .. } = state.snapshot_answer() else { unreachable!() };
+        assert_eq!(pairs.len(), 4);
+
+        // 4. Left mutation introducing UNCACHED key "h2" triggers refillable PartnerKeyUncached!
+        let left_row3 = mk_row(
+            "c3",
+            "p1",
+            [
+                ("title", Value::Utf8("chunk-3".into())),
+                ("head_id", Value::Utf8("h2".into())),
+                ("emb", Value::Vector(vec![F32(1.0), F32(0.2)])),
+            ],
+        );
+        assert_eq!(
+            state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("chunks"),
+                after: RankedEntry { row: left_row3, origin: origin(7) },
+                before: Vec::new(),
+            }])),
+            RankedStateStep::NeedsRefill(RefillReason::PartnerKeyUncached),
+        );
+        assert!(RefillReason::PartnerKeyUncached.is_refillable());
+        assert!(!RefillReason::PartnerMutation.is_refillable());
+        assert!(!RefillReason::MissingPriorImage.is_refillable());
+        assert_eq!(state.retained_bytes(), 0);
+
+        // 5. Partner fanout overflow during PartnerRows seed degrades cleanly to guard-only JoinedLeft
+        //    and restores retained_bytes back to left-only!
+        let mut sess_ovf = RankedSeedSession::new(spec, 1 << 20).unwrap();
+        sess_ovf
+            .ingest_ranked_page(
+                0,
+                RankedPage {
+                    rows: vec![((left_row, origin(1)), F64(0.0))],
+                    resume: None,
+                    footprint: ReadFootprint::from(&left_leg.predicate),
+                    meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+                },
+                Some(vec_served),
+            )
+            .unwrap();
+        sess_ovf.ingest_describe(1, &described).unwrap();
+        let before_partner_rows_bytes = sess_ovf.retained_bytes();
+        assert!(sess_ovf.suggested_page_bytes(2, 1 << 20) > 0);
+        assert!(sess_ovf.estimated_finish_bytes().unwrap() > 0);
+        let p_row3 = mk_row(
+            "p3",
+            "p1",
+            [
+                ("head_key", Value::Utf8("h1".into())),
+                ("seq", Value::Int64(30)),
+                ("label", Value::Utf8("third-overflows-fanout-2".into())),
+            ],
+        );
+        sess_ovf
+            .ingest_partner_rows(
+                2,
+                vec![(p_row2, origin(2)), (p_row1, origin(3)), (p_row3, origin(4))],
+                None,
+            )
+            .unwrap();
+        assert_eq!(sess_ovf.retained_bytes(), before_partner_rows_bytes);
+        assert_eq!(sess_ovf.next_step(), RankedSeedStep::Ready);
+        let degraded = sess_ovf.finish().unwrap();
+        assert!(!degraded.is_partner_complete());
+        match degraded.snapshot_answer() {
+            RankedSnapshot::JoinedLeft { left, left_complete: true } => {
+                let RankedSnapshot::Vector { entries, .. } = *left else { unreachable!() };
+                // Guard-only JoinedLeft preserves `head_id` so the host can probe right-side Store
+                // rows while still dropping the scoring vector `emb`!
+                assert!(entries[0].0.row.columns.contains_key("title"));
+                assert!(entries[0].0.row.columns.contains_key("head_id"));
+                assert!(!entries[0].0.row.columns.contains_key("emb"));
+            }
+            other => panic!("expected JoinedLeft, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn partner_seed_f07_10_place_key_and_filter_term_limit_degrade_to_guard_only() {
+        let left_leg = VectorLegSpec {
+            predicate: pred("chunks", &["p1"], None),
+            index: "by_emb".to_owned(),
+            column: "emb".to_owned(),
+            query_vector: vec![F32(1.0), F32(0.0)],
+            within: None,
+            tracks_counters: true,
+        };
+        let partner_def = TableDef {
+            table: table("docs"),
+            columns: vec![
+                ColumnDef { name: "head_key".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+            ],
+            indexes: vec![],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let described = Described {
+            def: partner_def,
+            uncovered_fields: BTreeSet::new(),
+            added: BTreeMap::new(),
+            staged: Vec::new(),
+        };
+        let vec_served = VectorServed {
+            mode: Nearness::Exact,
+            exact: true,
+            bound: F64(2.0),
+            examined: 1,
+            beyond: 0,
+        };
+        let left_row = mk_row(
+            "c1",
+            "p1",
+            [
+                ("head_id", Value::Utf8("h1".into())),
+                ("emb", Value::Vector(vec![F32(1.0), F32(0.0)])),
+            ],
+        );
+
+        // 1. JoinKeyColumn::Place cannot be lowered to Filter::In -> guard-only without InvalidSeed.
+        let place_partner = JoinedPartnerSpec {
+            predicate: pred("docs", &["p1"], None),
+            left_key_column: JoinKeyColumn::Field("head_id".to_owned()),
+            right_key_column: JoinKeyColumn::Place,
+            right_index: None,
+            mode: JoinedMode::Inner,
+            right_order: vec![OrderKey { column: Column::Id, descending: false }],
+            pair_limit: 4,
+            max_partner_fanout_per_key: 4,
+            max_total_partner_rows: 16,
+        };
+        assert!(!place_partner.supports_partner_repair());
+        let place_spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: left_leg.clone(),
+                limit: 2,
+                lookahead: 1,
+                projection: RankedProjection::all(),
+            }),
+            partner: place_partner,
+        };
+        let mut sess_place = RankedSeedSession::new(place_spec, 1 << 20).unwrap();
+        sess_place
+            .ingest_ranked_page(
+                0,
+                RankedPage {
+                    rows: vec![((left_row.clone(), origin(1)), F64(0.0))],
+                    resume: None,
+                    footprint: ReadFootprint::from(&left_leg.predicate),
+                    meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+                },
+                Some(vec_served),
+            )
+            .unwrap();
+        sess_place.ingest_describe(1, &described).unwrap();
+        assert_eq!(sess_place.next_step(), RankedSeedStep::Ready);
+        let state_place = sess_place.finish().unwrap();
+        assert!(!state_place.is_partner_complete());
+
+        // 2. Partner predicate already near MAX_FILTER_TERMS so adding And + In would exceed
+        //    MAX_FILTER_TERMS -> ingest_describe degrades cleanly to guard-only without emitting
+        //    an invalid PartnerRows query.
+        let full_pred = pred(
+            "docs",
+            &["p1"],
+            Some(Filter::And(
+                (0..(MAX_FILTER_TERMS - 1))
+                    .map(|_| Filter::Compare {
+                        column: Column::Field("seq".into()),
+                        op: Compare::Ge,
+                        value: Value::Int64(0),
+                    })
+                    .collect(),
+            )),
+        );
+        let full_partner = JoinedPartnerSpec {
+            predicate: full_pred,
+            left_key_column: JoinKeyColumn::Field("head_id".to_owned()),
+            right_key_column: JoinKeyColumn::Field("head_key".to_owned()),
+            right_index: None,
+            mode: JoinedMode::Inner,
+            right_order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }],
+            pair_limit: 4,
+            max_partner_fanout_per_key: 4,
+            max_total_partner_rows: 16,
+        };
+        assert!(full_partner.supports_partner_repair());
+        let full_spec = RankedStateSpec::Joined {
+            left: Box::new(RankedStateSpec::Vector {
+                leg: left_leg.clone(),
+                limit: 2,
+                lookahead: 1,
+                projection: RankedProjection::all(),
+            }),
+            partner: full_partner,
+        };
+        let mut sess_full = RankedSeedSession::new(full_spec, 1 << 20).unwrap();
+        sess_full
+            .ingest_ranked_page(
+                0,
+                RankedPage {
+                    rows: vec![((left_row, origin(1)), F64(0.0))],
+                    resume: None,
+                    footprint: ReadFootprint::from(&left_leg.predicate),
+                    meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+                },
+                Some(vec_served),
+            )
+            .unwrap();
+        sess_full.ingest_describe(1, &described).unwrap();
+        assert_eq!(sess_full.next_step(), RankedSeedStep::Ready);
+        let state_full = sess_full.finish().unwrap();
+        assert!(!state_full.is_partner_complete());
+        assert!(matches!(
+            state_full.snapshot_answer(),
+            RankedSnapshot::JoinedLeft { left_complete: true, .. },
+        ));
     }
 }

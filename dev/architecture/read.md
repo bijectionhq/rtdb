@@ -1041,7 +1041,7 @@ A caller holds at most one window of 1024 `Tuples` per relationship, charged to 
 It differs from a condition on a relation's own read, which only removes partners, so under a left join the two answer differently.
 `join_chain::stages_for_steps` (shared by fresh physical orders, partitioned windows, and declared-order `MaintainedRelation`) stages safe leading conjuncts as soon as every relation they name is composed and strictly after any join step with a fallible left key or ON predicate.
 Starting at the first fallible conjunct, that conjunct and every subsequent conjunct wait at the final surviving-tuple stage in declared left-to-right order so errors, short-circuiting, left null extensions, and ON versus post-join semantics never depend on physical order.
-`JoinReduction::matching` tests the final stage on the last relationship's surviving pairs, before a group is admitted or charged.
+When driven directly outside `JoinTraversal`, `JoinReduction::matching` tests the final stage on the last relationship's surviving pairs before a group is admitted or charged; under `JoinTraversal`, the traversal evaluates `on_predicate` and the final staged predicate once before invoking `JoinConsumer` and rejects duplicate predicates on `JoinReduction`.
 An ungrouped join is the reduction by its output columns with one count, which is the bag of joined rows.
 `group_page::order_groups` pages either form, and every page folds the join again at the same cut.
 
@@ -1068,3 +1068,9 @@ Both sides of every join step stay indexed by join key so reverse lookups from c
 `DeltaJoin` tracks unkeyed (null-key) rows per side so invalid retractions refuse `InvalidMultiplicity` without emitting deltas, and `DeltaJoin::apply_batch` consolidates per-side deltas before applying left changes ahead of right changes so `ΔL ⋈ ΔR` fires exactly once.
 `MaintainedRelation::snapshot_groups` / `MaintainedTree::snapshot_groups` and `page` serve the live groups through `group_page::order_groups` so incremental output matches fresh snapshot folding at every cut.
 Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or arithmetic bounds refuses atomically and poisons the instance so callers discard and rebaseline cleanly.
+
+### Maintained exact ranked state and bounded joined partner repair
+
+`rtdb_typed::maintained::ranked_state::MaintainedRankedState` separates fetch, retained, and output projections per table across exact spatial, vector, text, fused, and joined ranked watches.
+Fetch projections include only output, filter, scoring, cross-leg vector ceiling, and join-key columns; retained storage drops scoring and filter columns immediately after scoring and filtering, shares one `Arc<RankedEntry<Row>>` per `(table, id, place)` across same-table fused legs with pointer-deduplicated byte accounting (`MaintainedExactFusedTopK::retained_bytes_dedup_checked`), and strips ceiling and join-key columns at snapshot while omitting commit origin from answer fingerprints when `_pos` is unpicked.
+`MaintainedRankedJoinState` maintains a bounded partner index keyed by `(join_key, right_keyset)` and `(id, place)` for complete untruncated left rankings across `Inner`, `Left`, `Semi`, and `Anti` modes (`Semi`/`Anti` store zero-payload markers), distinguishing proven quiet mutations, in-place local partner repair, bounded refill on uncached left join keys (`RefillReason::PartnerKeyUncached`), mandatory rebaseline (`PartnerMutation`, `MissingPriorImage`, `MemoryBound`, `IndexVersionChanged`), and honest guard-only fallback when partner fanout or pagination bounds are exceeded.

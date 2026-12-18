@@ -19,9 +19,13 @@
 //!   [`RefillReason::PartnerMutation`] whenever `!left_complete` or any mutated partner
 //!   join key intersects resident left candidates.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use crate::{
+    filter::Keyset,
     model::{F64, TableName, Value},
     query::{ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fusion_score},
 };
@@ -438,6 +442,92 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
     }
 }
 
+impl<T: Clone + PartialEq> MaintainedExactFusedTopK<Arc<T>> {
+    /// Checked total retained bytes across all component legs plus `current_window` and
+    /// `current_top`, charging each shared `Arc<T>` payload at most once by pointer identity
+    /// while still accounting for every leg's index/rank overhead and window metadata.
+    pub fn retained_bytes_dedup_checked<F>(&self, payload_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&T) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut seen_ptrs: BTreeSet<usize> = BTreeSet::new();
+        let mut total = 0u64;
+        for leg in &self.legs {
+            let mut leg_dup_payload = 0u64;
+            let mut leg_arc_blocks = 0u64;
+            match &leg.kind {
+                FusedLegKind::Vector(v) => {
+                    for (_, _, arc) in v.resident_entries() {
+                        let ptr = Arc::as_ptr(arc) as usize;
+                        if seen_ptrs.insert(ptr) {
+                            leg_arc_blocks = leg_arc_blocks
+                                .checked_add(16)
+                                .ok_or(RefillReason::MemoryBound)?;
+                        } else {
+                            leg_dup_payload = leg_dup_payload
+                                .checked_add(payload_bytes(arc.as_ref()))
+                                .ok_or(RefillReason::MemoryBound)?;
+                        }
+                    }
+                }
+                FusedLegKind::Text(t) => {
+                    for (_, _, arc) in t.resident_entries() {
+                        let ptr = Arc::as_ptr(arc) as usize;
+                        if seen_ptrs.insert(ptr) {
+                            leg_arc_blocks = leg_arc_blocks
+                                .checked_add(16)
+                                .ok_or(RefillReason::MemoryBound)?;
+                        } else {
+                            leg_dup_payload = leg_dup_payload
+                                .checked_add(payload_bytes(arc.as_ref()))
+                                .ok_or(RefillReason::MemoryBound)?;
+                        }
+                    }
+                }
+            }
+            let leg_net = leg.kind.retained_bytes().saturating_sub(leg_dup_payload);
+            total = total
+                .checked_add(leg_net)
+                .and_then(|n| n.checked_add(leg_arc_blocks))
+                .ok_or(RefillReason::MemoryBound)?;
+        }
+        for entries in [&self.current_window, &self.current_top] {
+            for entry in entries {
+                let meta_bytes = u64::try_from(
+                    std::mem::size_of::<FusedTopEntry<Arc<T>>>()
+                        .checked_add(entry.table.schema.len())
+                        .and_then(|n| n.checked_add(entry.table.name.len()))
+                        .and_then(|n| n.checked_add(entry.id.len()))
+                        .and_then(|n| n.checked_add(entry.place.len()))
+                        .and_then(|n| {
+                            n.checked_add(
+                                entry
+                                    .ranks
+                                    .len()
+                                    .checked_mul(std::mem::size_of::<Option<u32>>())?,
+                            )
+                        })
+                        .ok_or(RefillReason::MemoryBound)?,
+                )
+                .map_err(|_| RefillReason::MemoryBound)?;
+                total = total.checked_add(meta_bytes).ok_or(RefillReason::MemoryBound)?;
+                let ptr = Arc::as_ptr(&entry.row) as usize;
+                if seen_ptrs.insert(ptr) {
+                    let p = payload_bytes(entry.row.as_ref());
+                    total = total
+                        .checked_add(16)
+                        .and_then(|n| n.checked_add(p))
+                        .ok_or(RefillReason::MemoryBound)?;
+                }
+            }
+        }
+        Ok(total)
+    }
+}
+
 fn entries_bytes_checked<R, F>(
     entries: &[FusedTopEntry<R>],
     measure_bytes: &F,
@@ -695,6 +785,630 @@ impl MaintainedRankedJoinGuard {
 
         PartnerGuardStep::Quiet
     }
+}
+
+/// Default upper bound on cached partner rows per resident left join key.
+pub const DEFAULT_MAX_PARTNER_FANOUT_PER_KEY: usize = 64;
+/// Default upper bound on total cached partner rows across all resident left join keys.
+pub const DEFAULT_MAX_TOTAL_PARTNER_ROWS: usize = 512;
+
+/// Equality-join mode supported by bounded maintained ranked joins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum JoinedMode {
+    Inner,
+    Left,
+    Semi,
+    Anti,
+}
+
+/// Stored representation of one admitted partner row inside [`MaintainedRankedJoinState`].
+/// `Inner` and `Left` retain the partner row payload; `Semi` and `Anti` retain only a
+/// zero-payload marker because `pair["right"]` is always null.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PartnerStored<R> {
+    Row(R),
+    Marker,
+}
+
+/// One partner-table row mutation with full before/after evidence at the same admitted cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JoinedPartnerRowChange<R> {
+    Upsert {
+        key: RankedRowKey,
+        before: PriorRowState<Option<Value>>,
+        after: Option<(Value, Keyset, PartnerStored<R>)>,
+    },
+    Delete {
+        key: RankedRowKey,
+        before: PriorRowState<Option<Value>>,
+    },
+}
+
+/// Outcome of stepping [`MaintainedRankedJoinState`] over partner-table mutations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartnerRepairStep {
+    /// Partner mutations touched no cached left key.
+    Quiet,
+    /// Bounded local partner index updated in place; caller must recompute joined output.
+    Repaired,
+    /// Local repair cannot certify the joined output; caller must rebaseline natively.
+    Rebaseline(RefillReason),
+}
+
+/// Complete computed joined output over a complete, untruncated left ranking and bounded partner index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputedJoinOutput<R> {
+    pub pairs: Vec<(usize, Option<R>)>,
+    pub omitted: u64,
+    pub has_more: bool,
+}
+
+pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> {
+    let mut total =
+        u64::try_from(std::mem::size_of::<Keyset>()).map_err(|_| RefillReason::MemoryBound)?;
+    for value in &keyset.0 {
+        let bytes = u64::try_from(value.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
+        total = total.checked_add(bytes).ok_or(RefillReason::MemoryBound)?;
+    }
+    Ok(total)
+}
+
+/// Bounded partner index and local repair state machine for `Ranked::Joined`.
+///
+/// * When `partner_complete == true` (complete untruncated left ranking plus bounded partner
+///   index seeded within `max_partner_fanout_per_key` and `max_total_partner_rows`), applies
+///   partner mutations locally in exact right-index `Keyset` order and preserves multi-place
+///   row identity `(id, place)`.
+/// * When `partner_complete == false`, degrades cleanly to guard-only soundness semantics
+///   identical to [`MaintainedRankedJoinGuard`].
+pub struct MaintainedRankedJoinState<R> {
+    right_table: TableName,
+    right_version: RankedIndexVersion,
+    mode: JoinedMode,
+    pair_limit: usize,
+    max_partner_fanout_per_key: usize,
+    max_total_partner_rows: usize,
+    left_complete: bool,
+    partner_complete: bool,
+    left_keys: BTreeSet<Value>,
+    partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
+    by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+    current_output: Option<ComputedJoinOutput<R>>,
+    poisoned: Option<RefillReason>,
+}
+
+impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_guard_only(
+        right_table: TableName,
+        right_version: RankedIndexVersion,
+        mode: JoinedMode,
+        pair_limit: usize,
+        max_partner_fanout_per_key: usize,
+        max_total_partner_rows: usize,
+        left_complete: bool,
+        left_keys: BTreeSet<Value>,
+    ) -> Self {
+        Self {
+            right_table,
+            right_version,
+            mode,
+            pair_limit,
+            max_partner_fanout_per_key,
+            max_total_partner_rows,
+            left_complete,
+            partner_complete: false,
+            left_keys,
+            partners_by_key: BTreeMap::new(),
+            by_row: BTreeMap::new(),
+            current_output: None,
+            poisoned: None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_repaired(
+        right_table: TableName,
+        right_version: RankedIndexVersion,
+        mode: JoinedMode,
+        pair_limit: usize,
+        max_partner_fanout_per_key: usize,
+        max_total_partner_rows: usize,
+        left_visible_keys: &[Option<Value>],
+        left_keys: BTreeSet<Value>,
+        partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
+        by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+    ) -> Result<Self, RefillReason> {
+        if pair_limit == 0
+            || max_partner_fanout_per_key == 0
+            || max_total_partner_rows == 0
+            || by_row.len() > max_total_partner_rows
+        {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let mut bucket_total = 0usize;
+        for (k, bucket) in &partners_by_key {
+            if !left_keys.contains(k) || bucket.len() > max_partner_fanout_per_key {
+                return Err(RefillReason::InvalidSeed);
+            }
+            bucket_total = bucket_total
+                .checked_add(bucket.len())
+                .ok_or(RefillReason::InvalidSeed)?;
+        }
+        if bucket_total != by_row.len() {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let output = compute_joined_pairs(mode, pair_limit, left_visible_keys, &partners_by_key)?;
+        Ok(Self {
+            right_table,
+            right_version,
+            mode,
+            pair_limit,
+            max_partner_fanout_per_key,
+            max_total_partner_rows,
+            left_complete: true,
+            partner_complete: true,
+            left_keys,
+            partners_by_key,
+            by_row,
+            current_output: Some(output),
+            poisoned: None,
+        })
+    }
+
+    pub fn right_table(&self) -> &TableName { &self.right_table }
+
+    pub fn right_version(&self) -> &RankedIndexVersion { &self.right_version }
+
+    pub fn mode(&self) -> JoinedMode { self.mode }
+
+    pub fn is_left_complete(&self) -> bool { self.left_complete }
+
+    pub fn is_partner_complete(&self) -> bool { self.poisoned.is_none() && self.partner_complete }
+
+    pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
+
+    pub fn left_keys(&self) -> &BTreeSet<Value> { &self.left_keys }
+
+    pub fn partner_row_count(&self) -> usize { self.by_row.len() }
+
+    pub fn current_output(&self) -> Option<&ComputedJoinOutput<R>> {
+        if self.poisoned.is_some() {
+            None
+        } else {
+            self.current_output.as_ref()
+        }
+    }
+
+    pub fn check_right_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {
+        if self.poisoned.is_some() {
+            return Err(RefillReason::Poisoned);
+        }
+        if *current != self.right_version {
+            self.invalidate_with(RefillReason::IndexVersionChanged);
+            return Err(RefillReason::IndexVersionChanged);
+        }
+        Ok(())
+    }
+
+    pub fn invalidate_with(&mut self, reason: RefillReason) {
+        self.left_keys.clear();
+        self.partners_by_key.clear();
+        self.by_row.clear();
+        self.current_output = None;
+        self.left_complete = false;
+        self.partner_complete = false;
+        self.poisoned = Some(reason);
+    }
+
+    pub fn update_guard_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
+        if self.poisoned.is_none() && !self.partner_complete {
+            self.left_complete = left_complete;
+            self.left_keys = left_keys;
+        }
+    }
+
+    /// Drop cached keys and partner rows that are no longer referenced by any left hit.
+    pub fn prune_unused_left_keys(&mut self, active_keys: &BTreeSet<Value>) {
+        if self.poisoned.is_some() || !self.partner_complete {
+            return;
+        }
+        let mut removed_any = false;
+        self.left_keys.retain(|k| {
+            let keep = active_keys.contains(k);
+            if !keep {
+                self.partners_by_key.remove(k);
+                removed_any = true;
+            }
+            keep
+        });
+        if removed_any {
+            self.by_row.retain(|_, (k, _)| self.left_keys.contains(k));
+        }
+    }
+
+    /// Recompute `(pairs, omitted, has_more)` from the current left visible keys and cached partner index.
+    /// Returns `Ok(true)` iff the observable joined output changed, `Ok(false)` if proven unchanged.
+    pub fn recompute_output(&mut self, left_visible_keys: &[Option<Value>]) -> Result<bool, RefillReason> {
+        if self.poisoned.is_some() {
+            return Err(RefillReason::Poisoned);
+        }
+        if !self.left_complete || !self.partner_complete {
+            return Err(RefillReason::PartnerMutation);
+        }
+        let next =
+            compute_joined_pairs(self.mode, self.pair_limit, left_visible_keys, &self.partners_by_key)?;
+        let changed = self.current_output.as_ref() != Some(&next);
+        self.current_output = Some(next);
+        Ok(changed)
+    }
+
+    /// Apply partner-table changes from one commit group using full before/after evidence.
+    pub fn step_partner_changes(
+        &mut self,
+        changes: impl IntoIterator<Item = JoinedPartnerRowChange<R>>,
+    ) -> PartnerRepairStep {
+        if self.poisoned.is_some() {
+            return PartnerRepairStep::Rebaseline(RefillReason::Poisoned);
+        }
+
+        // Consolidate per-(id, place) changes within the commit group, preserving the earliest
+        // before-image and latest after-image so intra-commit insert+delete cancels cleanly.
+        let mut consolidated: BTreeMap<
+            RankedRowKey,
+            (PriorRowState<Option<Value>>, Option<(Value, Keyset, PartnerStored<R>)>),
+        > = BTreeMap::new();
+        for change in changes {
+            match change {
+                JoinedPartnerRowChange::Upsert { key, before, after } => {
+                    match consolidated.get_mut(&key) {
+                        Some((_, final_after)) => *final_after = after,
+                        None => {
+                            consolidated.insert(key, (before, after));
+                        }
+                    }
+                }
+                JoinedPartnerRowChange::Delete { key, before } => match consolidated.get_mut(&key) {
+                    Some((_, final_after)) => *final_after = None,
+                    None => {
+                        consolidated.insert(key, (before, None));
+                    }
+                },
+            }
+        }
+        if consolidated.is_empty() {
+            return PartnerRepairStep::Quiet;
+        }
+
+        if !self.left_complete {
+            self.invalidate_with(RefillReason::PartnerMutation);
+            return PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation);
+        }
+
+        if !self.partner_complete {
+            for (_, (before, after)) in consolidated {
+                match before {
+                    PriorRowState::Unknown => {
+                        self.invalidate_with(RefillReason::MissingPriorImage);
+                        return PartnerRepairStep::Rebaseline(RefillReason::MissingPriorImage);
+                    }
+                    PriorRowState::Known(Some(old_k)) if self.left_keys.contains(&old_k) => {
+                        self.invalidate_with(RefillReason::PartnerMutation);
+                        return PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation);
+                    }
+                    PriorRowState::Absent | PriorRowState::Known(_) => {}
+                }
+                if let Some((new_k, _, _)) = after
+                    && self.left_keys.contains(&new_k)
+                {
+                    self.invalidate_with(RefillReason::PartnerMutation);
+                    return PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation);
+                }
+            }
+            return PartnerRepairStep::Quiet;
+        }
+
+        // Phase 0: verify complete prior-image consistency before mutating any state.
+        for (row_key, (before, _)) in &consolidated {
+            match before {
+                PriorRowState::Unknown => {
+                    self.invalidate_with(RefillReason::MissingPriorImage);
+                    return PartnerRepairStep::Rebaseline(RefillReason::MissingPriorImage);
+                }
+                PriorRowState::Absent => {
+                    if self.by_row.contains_key(row_key) {
+                        self.invalidate_with(RefillReason::MissingPriorImage);
+                        return PartnerRepairStep::Rebaseline(RefillReason::MissingPriorImage);
+                    }
+                }
+                PriorRowState::Known(Some(old_k)) if self.left_keys.contains(old_k) => {
+                    match self.by_row.get(row_key) {
+                        Some((stored_k, _)) if stored_k == old_k => {}
+                        _ => {
+                            self.invalidate_with(RefillReason::MissingPriorImage);
+                            return PartnerRepairStep::Rebaseline(RefillReason::MissingPriorImage);
+                        }
+                    }
+                }
+                PriorRowState::Known(_) => {
+                    if self.by_row.contains_key(row_key) {
+                        self.invalidate_with(RefillReason::MissingPriorImage);
+                        return PartnerRepairStep::Rebaseline(RefillReason::MissingPriorImage);
+                    }
+                }
+            }
+        }
+
+        // Phase 1: remove all retracted/replaced cached partner rows first so in-commit
+        // replacements at the fanout/total ceiling free their slots before Phase 2.
+        let mut touched_cached = false;
+        for row_key in consolidated.keys() {
+            if let Some((old_k, old_ks)) = self.by_row.remove(row_key) {
+                touched_cached = true;
+                if let Some(bucket) = self.partners_by_key.get_mut(&old_k) {
+                    bucket.remove(&old_ks);
+                    if bucket.is_empty() {
+                        self.partners_by_key.remove(&old_k);
+                    }
+                }
+            }
+        }
+
+        // Phase 2: insert all post-commit matching partner rows within bounded fanout & total caps.
+        for (row_key, (_, after)) in consolidated {
+            let Some((new_k, new_ks, stored)) = after else {
+                continue;
+            };
+            if !self.left_keys.contains(&new_k) {
+                continue;
+            }
+            touched_cached = true;
+            if self.by_row.len() >= self.max_total_partner_rows {
+                self.invalidate_with(RefillReason::PartnerMutation);
+                return PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation);
+            }
+            let current_fanout = self.partners_by_key.get(&new_k).map_or(0, BTreeMap::len);
+            if current_fanout >= self.max_partner_fanout_per_key {
+                self.invalidate_with(RefillReason::PartnerMutation);
+                return PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation);
+            }
+            let bucket = self.partners_by_key.entry(new_k.clone()).or_default();
+            if bucket.insert(new_ks.clone(), stored).is_some() {
+                self.invalidate_with(RefillReason::InvalidSeed);
+                return PartnerRepairStep::Rebaseline(RefillReason::InvalidSeed);
+            }
+            self.by_row.insert(row_key, (new_k, new_ks));
+        }
+
+        if touched_cached {
+            PartnerRepairStep::Repaired
+        } else {
+            PartnerRepairStep::Quiet
+        }
+    }
+
+    pub fn retained_bytes_checked<F>(&self, row_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut total = 0u64;
+        for value in &self.left_keys {
+            let entry = u64::try_from(value.held_bytes())
+                .ok()
+                .and_then(|n| n.checked_add(32))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        }
+        for (k, bucket) in &self.partners_by_key {
+            let k_bytes = u64::try_from(k.held_bytes())
+                .ok()
+                .and_then(|n| n.checked_add(64))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(k_bytes).ok_or(RefillReason::MemoryBound)?;
+            for (ks, stored) in bucket {
+                let ks_bytes = keyset_held_bytes(ks)?;
+                let payload = match stored {
+                    PartnerStored::Row(r) => row_bytes(r),
+                    PartnerStored::Marker => 0,
+                };
+                total = total
+                    .checked_add(ks_bytes)
+                    .and_then(|n| n.checked_add(64))
+                    .and_then(|n| n.checked_add(payload))
+                    .ok_or(RefillReason::MemoryBound)?;
+            }
+        }
+        for ((id, place), (k, ks)) in &self.by_row {
+            let entry = u64::try_from(id.len())
+                .ok()
+                .and_then(|n| n.checked_add(u64::try_from(place.len()).ok()?))
+                .and_then(|n| n.checked_add(u64::try_from(k.held_bytes()).ok()?))
+                .and_then(|n| n.checked_add(keyset_held_bytes(ks).ok()?))
+                .and_then(|n| n.checked_add(64))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        }
+        if let Some(output) = &self.current_output {
+            let slot_size = u64::try_from(std::mem::size_of::<(usize, Option<R>)>())
+                .map_err(|_| RefillReason::MemoryBound)?;
+            for (_, right_opt) in &output.pairs {
+                let payload = right_opt.as_ref().map_or(0, &row_bytes);
+                total = total
+                    .checked_add(slot_size)
+                    .and_then(|n| n.checked_add(payload))
+                    .ok_or(RefillReason::MemoryBound)?;
+            }
+        }
+        Ok(total)
+    }
+}
+
+impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
+    /// Checked retained bytes charging each shared `Arc<T>` partner row payload at most once
+    /// across `partners_by_key` and `current_output` (even under many-to-one fan-in).
+    pub fn retained_bytes_dedup_checked<F>(&self, payload_bytes: F) -> Result<u64, RefillReason>
+    where
+        F: Fn(&T) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return Ok(0);
+        }
+        let mut seen_ptrs: BTreeSet<usize> = BTreeSet::new();
+        let mut total = 0u64;
+        for value in &self.left_keys {
+            let entry = u64::try_from(value.held_bytes())
+                .ok()
+                .and_then(|n| n.checked_add(32))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        }
+        for (k, bucket) in &self.partners_by_key {
+            let k_bytes = u64::try_from(k.held_bytes())
+                .ok()
+                .and_then(|n| n.checked_add(64))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(k_bytes).ok_or(RefillReason::MemoryBound)?;
+            for (ks, stored) in bucket {
+                let ks_bytes = keyset_held_bytes(ks)?;
+                total = total
+                    .checked_add(ks_bytes)
+                    .and_then(|n| n.checked_add(64))
+                    .ok_or(RefillReason::MemoryBound)?;
+                if let PartnerStored::Row(arc) = stored {
+                    let ptr = Arc::as_ptr(arc) as usize;
+                    if seen_ptrs.insert(ptr) {
+                        total = total
+                            .checked_add(16)
+                            .and_then(|n| n.checked_add(payload_bytes(arc.as_ref())))
+                            .ok_or(RefillReason::MemoryBound)?;
+                    }
+                }
+            }
+        }
+        for ((id, place), (k, ks)) in &self.by_row {
+            let entry = u64::try_from(id.len())
+                .ok()
+                .and_then(|n| n.checked_add(u64::try_from(place.len()).ok()?))
+                .and_then(|n| n.checked_add(u64::try_from(k.held_bytes()).ok()?))
+                .and_then(|n| n.checked_add(keyset_held_bytes(ks).ok()?))
+                .and_then(|n| n.checked_add(64))
+                .ok_or(RefillReason::MemoryBound)?;
+            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        }
+        if let Some(output) = &self.current_output {
+            let slot_size = u64::try_from(std::mem::size_of::<(usize, Option<Arc<T>>)>())
+                .map_err(|_| RefillReason::MemoryBound)?;
+            for (_, right_opt) in &output.pairs {
+                total = total.checked_add(slot_size).ok_or(RefillReason::MemoryBound)?;
+                if let Some(arc) = right_opt {
+                    let ptr = Arc::as_ptr(arc) as usize;
+                    if seen_ptrs.insert(ptr) {
+                        total = total
+                            .checked_add(16)
+                            .and_then(|n| n.checked_add(payload_bytes(arc.as_ref())))
+                            .ok_or(RefillReason::MemoryBound)?;
+                    }
+                }
+            }
+        }
+        Ok(total)
+    }
+}
+
+/// Deterministic joined output calculation matching `rtdb_typed::query::equijoin::page`
+/// and Bijection `ranked_join.rs` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
+pub fn compute_joined_pairs<R: Clone>(
+    mode: JoinedMode,
+    pair_limit: usize,
+    left_visible_keys: &[Option<Value>],
+    partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
+) -> Result<ComputedJoinOutput<R>, RefillReason> {
+    if pair_limit == 0 {
+        return Err(RefillReason::InvalidSeed);
+    }
+    let mut pairs: Vec<(usize, Option<R>)> = Vec::new();
+    let mut omitted: u64 = 0;
+    let mut has_more = false;
+
+    for (left_ordinal, key_opt) in left_visible_keys.iter().enumerate() {
+        let matches = key_opt.as_ref().and_then(|k| partners_by_key.get(k));
+        let has_matches = matches.is_some_and(|m| !m.is_empty());
+        match mode {
+            JoinedMode::Inner => {
+                if let Some(bucket) = matches
+                    && !bucket.is_empty()
+                {
+                    for stored in bucket.values() {
+                        if pairs.len() == pair_limit {
+                            has_more = true;
+                            break;
+                        }
+                        let PartnerStored::Row(row) = stored else {
+                            return Err(RefillReason::InvalidSeed);
+                        };
+                        pairs.push((left_ordinal, Some(row.clone())));
+                    }
+                    if has_more {
+                        break;
+                    }
+                } else {
+                    omitted = omitted.saturating_add(1);
+                }
+            }
+            JoinedMode::Left => {
+                if let Some(bucket) = matches
+                    && !bucket.is_empty()
+                {
+                    for stored in bucket.values() {
+                        if pairs.len() == pair_limit {
+                            has_more = true;
+                            break;
+                        }
+                        let PartnerStored::Row(row) = stored else {
+                            return Err(RefillReason::InvalidSeed);
+                        };
+                        pairs.push((left_ordinal, Some(row.clone())));
+                    }
+                    if has_more {
+                        break;
+                    }
+                } else {
+                    if pairs.len() == pair_limit {
+                        has_more = true;
+                        break;
+                    }
+                    pairs.push((left_ordinal, None));
+                }
+            }
+            JoinedMode::Semi => {
+                if has_matches {
+                    if pairs.len() == pair_limit {
+                        has_more = true;
+                        break;
+                    }
+                    pairs.push((left_ordinal, None));
+                } else {
+                    omitted = omitted.saturating_add(1);
+                }
+            }
+            JoinedMode::Anti => {
+                if !has_matches {
+                    if pairs.len() == pair_limit {
+                        has_more = true;
+                        break;
+                    }
+                    pairs.push((left_ordinal, None));
+                } else {
+                    omitted = omitted.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    Ok(ComputedJoinOutput { pairs, omitted, has_more })
 }
 
 #[cfg(test)]
@@ -1025,5 +1739,291 @@ mod tests {
         assert!(guard.retained_bytes_checked().unwrap() >= "wide-join-key".len() as u64);
         guard.invalidate_with(RefillReason::MemoryBound);
         assert_eq!(guard.retained_bytes_checked().unwrap(), 0);
+    }
+
+    #[test]
+    fn fused_shared_arc_dedup_bytes_charges_payload_once_across_legs_and_snapshots() {
+        let query_vec = vec![1.0f32, 0.0];
+        let query_text = Query::analyzed(Analyzer::Simple, "fox").unwrap();
+        let terms = TextTermSpec::from_query(&query_text).unwrap();
+
+        let mut wide_doc = mk_doc("a", "p1", "fox fox", Some(&[1.0, 0.0]));
+        wide_doc.columns.insert("payload".into(), Value::Utf8("P".repeat(4096)));
+        let shared_arc = Arc::new(wide_doc);
+        let payload_measure = |row: &Row| row.held_bytes() as u64;
+        let arc_row_bytes = |key: &RankedRowKey, _: &F64, row: &Arc<Row>| {
+            (key.0.len() + key.1.len()) as u64 + payload_measure(row.as_ref())
+        };
+
+        let vec_leg = MaintainedExactVectorTopK::seed(
+            version(1, 1),
+            query_vec,
+            None,
+            true,
+            ExactVectorCounter::new(1, 0, None),
+            MAX_FUSE_WINDOW as usize,
+            4,
+            1 << 20,
+            vec![((shared_arc.id.clone(), shared_arc.place.clone()), F64(0.0), Arc::clone(&shared_arc))],
+            true,
+            None,
+            arc_row_bytes,
+        )
+        .unwrap();
+        let analysis = analyze_text_row(&query_text, &terms, "body", &shared_arc, |_| true);
+        let stats = TextStatistics { documents: 1, length: 2, frequencies: vec![1] };
+        let text_leg = MaintainedExactTextTopK::seed(
+            version(1, 2),
+            TextCorpusMode::Exact,
+            terms,
+            stats,
+            MAX_FUSE_WINDOW as usize,
+            4,
+            1 << 20,
+            vec![(
+                (shared_arc.id.clone(), shared_arc.place.clone()),
+                analysis.into_candidate(&TextTermSpec::from_query(&query_text).unwrap()),
+                Arc::clone(&shared_arc),
+            )],
+            true,
+            None,
+            arc_row_bytes,
+        )
+        .unwrap();
+
+        let fused = MaintainedExactFusedTopK::new(
+            2,
+            false,
+            vec![
+                FusedLeg {
+                    table: docs_table(),
+                    weight: F64(1.0),
+                    has_vector_ceiling: false,
+                    kind: FusedLegKind::Vector(vec_leg),
+                },
+                FusedLeg {
+                    table: docs_table(),
+                    weight: F64(1.0),
+                    has_vector_ceiling: false,
+                    kind: FusedLegKind::Text(text_leg),
+                },
+            ],
+            |_, _| Ok(true),
+        )
+        .unwrap();
+
+        let naive = fused.retained_bytes_checked(arc_row_bytes).unwrap();
+        let dedup = fused.retained_bytes_dedup_checked(payload_measure).unwrap();
+        let one_payload = payload_measure(shared_arc.as_ref());
+        // Naive counts the 4 KiB payload 4 times (leg 0 + leg 1 + current_window + current_top);
+        // deduplicated charges the shared Arc payload strictly once!
+        assert!(dedup >= one_payload);
+        assert!(dedup < one_payload * 2, "dedup={dedup}, one_payload={one_payload}");
+        assert!(naive >= one_payload * 4, "naive={naive}, one_payload={one_payload}");
+    }
+
+    #[test]
+    fn bounded_join_state_local_repair_modes_tie_shift_multi_place_and_fanout() {
+        use crate::filter::{Column, OrderKey};
+
+        let partner_table = TableName::new("app", "partners").unwrap();
+        let order = vec![
+            OrderKey { column: Column::Field("k".into()), descending: false },
+            OrderKey { column: Column::Field("rank".into()), descending: false },
+        ];
+        let mk_partner = |id: &str, place: &str, k: &str, rank: i64| {
+            Row {
+                id: id.as_bytes().to_vec(),
+                place: place.as_bytes().to_vec(),
+                units: BTreeSet::new(),
+                valid: ValidTime::ALWAYS,
+                expires: None,
+                columns: BTreeMap::from([
+                    ("k".into(), Value::Utf8(k.into())),
+                    ("rank".into(), Value::Int64(rank)),
+                ]),
+            }
+        };
+
+        // 1. Inner join with pair_limit=2, fanout cap=2, multi-place duplicate IDs ("dup", "p1") & ("dup", "p2").
+        let r1 = mk_partner("dup", "p1", "k1", 20);
+        let r2 = mk_partner("dup", "p2", "k1", 10);
+        let ks1 = Keyset::of_page(&order, &r1, true, false);
+        let ks2 = Keyset::of_page(&order, &r2, true, false);
+        let k1 = Value::Utf8("k1".into());
+        let k2 = Value::Utf8("k2".into());
+        let left_visible = vec![Some(k1.clone()), Some(k2.clone())];
+        let left_keys = BTreeSet::from([k1.clone(), k2.clone()]);
+
+        let mut by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<Row>>>> = BTreeMap::new();
+        by_key.entry(k1.clone()).or_default().insert(ks1.clone(), PartnerStored::Row(Arc::new(r1.clone())));
+        by_key.entry(k1.clone()).or_default().insert(ks2.clone(), PartnerStored::Row(Arc::new(r2.clone())));
+        let by_row = BTreeMap::from([
+            ((b"dup".to_vec(), b"p1".to_vec()), (k1.clone(), ks1.clone())),
+            ((b"dup".to_vec(), b"p2".to_vec()), (k1.clone(), ks2.clone())),
+        ]);
+
+        let mut inner = MaintainedRankedJoinState::new_repaired(
+            partner_table.clone(),
+            version(1, 7),
+            JoinedMode::Inner,
+            2,
+            2,
+            8,
+            &left_visible,
+            left_keys.clone(),
+            by_key,
+            by_row,
+        )
+        .unwrap();
+        let out = inner.current_output().unwrap();
+        assert_eq!(out.pairs.len(), 2);
+        // Ascending rank order: r2 (rank=10, p2) precedes r1 (rank=20, p1); ordinal 1 (k2) has 0 matches -> omitted=1, has_more=false.
+        assert_eq!(out.pairs[0].1.as_ref().unwrap().place, b"p2");
+        assert_eq!(out.pairs[1].1.as_ref().unwrap().place, b"p1");
+        assert_eq!(out.omitted, 1);
+        assert!(!out.has_more);
+
+        // Unrelated partner key stays Quiet.
+        let r_unrel = mk_partner("u1", "p1", "k999", 1);
+        let ks_unrel = Keyset::of_page(&order, &r_unrel, true, false);
+        assert_eq!(
+            inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
+                key: (b"u1".to_vec(), b"p1".to_vec()),
+                before: PriorRowState::Absent,
+                after: Some((Value::Utf8("k999".into()), ks_unrel, PartnerStored::Row(Arc::new(r_unrel)))),
+            }]),
+            PartnerRepairStep::Quiet,
+        );
+
+        // Secondary sort column update on ("dup", "p1") from rank=20 -> rank=5 flips pair order cleanly!
+        let r1_fast = mk_partner("dup", "p1", "k1", 5);
+        let ks1_fast = Keyset::of_page(&order, &r1_fast, true, false);
+        assert_eq!(
+            inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
+                key: (b"dup".to_vec(), b"p1".to_vec()),
+                before: PriorRowState::Known(Some(k1.clone())),
+                after: Some((k1.clone(), ks1_fast, PartnerStored::Row(Arc::new(r1_fast)))),
+            }]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(inner.recompute_output(&left_visible).unwrap());
+        assert_eq!(inner.current_output().unwrap().pairs[0].1.as_ref().unwrap().place, b"p1");
+        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().place, b"p2");
+
+        // In-commit replacement at exact fanout cap (delete p2 + insert p3 on k1) succeeds cleanly!
+        let r3 = mk_partner("r3", "p1", "k1", 15);
+        let ks3 = Keyset::of_page(&order, &r3, true, false);
+        assert_eq!(
+            inner.step_partner_changes([
+                JoinedPartnerRowChange::Delete {
+                    key: (b"dup".to_vec(), b"p2".to_vec()),
+                    before: PriorRowState::Known(Some(k1.clone())),
+                },
+                JoinedPartnerRowChange::Upsert {
+                    key: (b"r3".to_vec(), b"p1".to_vec()),
+                    before: PriorRowState::Absent,
+                    after: Some((k1.clone(), ks3, PartnerStored::Row(Arc::new(r3)))),
+                },
+            ]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(inner.recompute_output(&left_visible).unwrap());
+        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().id, b"r3");
+
+        // Adding a 3rd row on k1 exceeds fanout cap=2 -> fails closed with PartnerMutation & zeroes state!
+        let r4 = mk_partner("r4", "p1", "k1", 30);
+        let ks4 = Keyset::of_page(&order, &r4, true, false);
+        assert_eq!(
+            inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
+                key: (b"r4".to_vec(), b"p1".to_vec()),
+                before: PriorRowState::Absent,
+                after: Some((k1.clone(), ks4, PartnerStored::Row(Arc::new(r4)))),
+            }]),
+            PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation),
+        );
+        assert!(inner.is_poisoned());
+        assert_eq!(inner.retained_bytes_dedup_checked(|r| r.held_bytes() as u64).unwrap(), 0);
+
+        // 2. Semi & Anti modes with zero-payload PartnerStored::Marker:
+        //    2 -> 1 stays Quiet; 1 -> 0 changes Semi (retracts) and Anti (revives)!
+        let mut semi_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<Row>>>> = BTreeMap::new();
+        semi_by_key.entry(k1.clone()).or_default().insert(ks1.clone(), PartnerStored::Marker);
+        semi_by_key.entry(k1.clone()).or_default().insert(ks2.clone(), PartnerStored::Marker);
+        let semi_by_row = BTreeMap::from([
+            ((b"dup".to_vec(), b"p1".to_vec()), (k1.clone(), ks1.clone())),
+            ((b"dup".to_vec(), b"p2".to_vec()), (k1.clone(), ks2.clone())),
+        ]);
+        let mut semi = MaintainedRankedJoinState::new_repaired(
+            partner_table.clone(),
+            version(1, 7),
+            JoinedMode::Semi,
+            4,
+            8,
+            32,
+            &left_visible,
+            left_keys.clone(),
+            semi_by_key.clone(),
+            semi_by_row.clone(),
+        )
+        .unwrap();
+        let mut anti = MaintainedRankedJoinState::new_repaired(
+            partner_table,
+            version(1, 7),
+            JoinedMode::Anti,
+            4,
+            8,
+            32,
+            &left_visible,
+            left_keys,
+            semi_by_key,
+            semi_by_row,
+        )
+        .unwrap();
+        assert_eq!(semi.current_output().unwrap().pairs, vec![(0, None)]);
+        assert_eq!(semi.current_output().unwrap().omitted, 1);
+        assert_eq!(anti.current_output().unwrap().pairs, vec![(1, None)]);
+        assert_eq!(anti.current_output().unwrap().omitted, 1);
+
+        // Delete 1 of 2 partners for k1: count 2 -> 1 => BOTH Semi and Anti output unchanged (Quiet)!
+        assert_eq!(
+            semi.step_partner_changes([JoinedPartnerRowChange::Delete {
+                key: (b"dup".to_vec(), b"p1".to_vec()),
+                before: PriorRowState::Known(Some(k1.clone())),
+            }]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(!semi.recompute_output(&left_visible).unwrap());
+        assert_eq!(
+            anti.step_partner_changes([JoinedPartnerRowChange::Delete {
+                key: (b"dup".to_vec(), b"p1".to_vec()),
+                before: PriorRowState::Known(Some(k1.clone())),
+            }]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(!anti.recompute_output(&left_visible).unwrap());
+
+        // Delete 2nd of 2 partners for k1: count 1 -> 0 => Semi retracts ordinal 0, Anti revives ordinal 0!
+        assert_eq!(
+            semi.step_partner_changes([JoinedPartnerRowChange::Delete {
+                key: (b"dup".to_vec(), b"p2".to_vec()),
+                before: PriorRowState::Known(Some(k1.clone())),
+            }]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(semi.recompute_output(&left_visible).unwrap());
+        assert!(semi.current_output().unwrap().pairs.is_empty());
+        assert_eq!(semi.current_output().unwrap().omitted, 2);
+
+        assert_eq!(
+            anti.step_partner_changes([JoinedPartnerRowChange::Delete {
+                key: (b"dup".to_vec(), b"p2".to_vec()),
+                before: PriorRowState::Known(Some(k1)),
+            }]),
+            PartnerRepairStep::Repaired,
+        );
+        assert!(anti.recompute_output(&left_visible).unwrap());
+        assert_eq!(anti.current_output().unwrap().pairs, vec![(0, None), (1, None)]);
+        assert_eq!(anti.current_output().unwrap().omitted, 0);
     }
 }

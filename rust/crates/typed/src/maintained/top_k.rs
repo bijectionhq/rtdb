@@ -56,6 +56,8 @@ pub enum RefillReason {
     FusedRankShift,
     /// A joined partner table mutation may admit or disqualify ranked hits.
     PartnerMutation,
+    /// A left ranked mutation introduced a non-null join key whose partner rows are not cached locally.
+    PartnerKeyUncached,
     /// An unseen row change lacked the prior row image needed to maintain exact counters or corpus statistics.
     MissingPriorImage,
     /// The initial seed had duplicate keys or an invalid cutoff ordering.
@@ -78,15 +80,24 @@ impl RefillReason {
             Self::RouterCalibrated => "router-calibrated",
             Self::FusedRankShift => "fused-rank-shift",
             Self::PartnerMutation => "partner-mutation",
+            Self::PartnerKeyUncached => "partner-key-uncached",
             Self::MissingPriorImage => "missing-prior-image",
             Self::InvalidSeed => "invalid-seed",
             Self::Poisoned => "poisoned",
         }
     }
 
-    /// Whether a caller may attempt native refill/rebaseline after this reason.
+    /// Whether a caller may attempt bounded in-place native refill after this reason
+    /// (as opposed to mandatory full rebaseline or invalidation).
     pub const fn is_refillable(self) -> bool {
-        !matches!(self, Self::InvalidSeed | Self::Poisoned)
+        matches!(
+            self,
+            Self::LookaheadExhausted
+                | Self::ScoreDropBelowCutoff
+                | Self::CorpusStatsDrifted
+                | Self::FusedRankShift
+                | Self::PartnerKeyUncached
+        )
     }
 }
 

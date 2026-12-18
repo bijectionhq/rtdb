@@ -14,8 +14,11 @@ use std::collections::BTreeMap;
 use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
 
 pub use fused_top_k::{
-    FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
-    JoinedPartnerChange, MaintainedExactFusedTopK, MaintainedRankedJoinGuard, PartnerGuardStep,
+    ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
+    FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep, JoinedMode,
+    JoinedPartnerChange, JoinedPartnerRowChange, MaintainedExactFusedTopK,
+    MaintainedRankedJoinGuard, MaintainedRankedJoinState, PartnerGuardStep, PartnerRepairStep,
+    PartnerStored, compute_joined_pairs,
 };
 pub use ranked_state::{
     FusedLegSpec, FusedLegSpecKind, JoinKeyColumn, JoinedPartnerSpec, MAX_SEED_PAGES,
