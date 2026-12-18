@@ -632,6 +632,7 @@ class ReclamationShellTests(ShellCase):
         for original, changed in (
             ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
             ("for (ring, generation) in floors {", "for (ring, generation) in floors.into_iter().take(1) {"),
+            ("floors.rotate_left(start);", ""),
             ("receipts.push((ring, generation, closure));", ""),
             ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
             ("!store.keys().confirm_swaps(ring, generation, &closure).await?", "false"),
@@ -644,7 +645,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
                                          "confirm_closure(&path(lineage, name), through.get(), closure)", ("confirm_closure(&other, 1, closure)",))
         for original, replacements in (
-            ("!evidence.settle_keyrings(self.storage.units()).await?", ("false",)),
+            ("!evidence.settle_keyrings(self.storage.units(), turn).await?", ("false",)),
             ("after_key_lease(self.time.witness_scope().await?)", ("after(now, L_KEY)",)),
         ):
             self.check_rejected_replacements(

@@ -40,13 +40,13 @@
     {
       "paths": ["rust/crates/cell/src/node_dues.rs"],
       "require": {
-        "successful live archive review retains the exact timer through later losses": "(?s)AfterErasePurpose::ReviewArchive => \\{.*?self\\.work\\.resume_archive\\(issuer, after\\.position\\)\\.await\\?.*?ArchiveVisit::Done => FireOutcome::Done,\\s*ArchiveVisit::Pending => FireOutcome::NotYet,\\s*ArchiveVisit::Reviewed => \\{.*?FireOutcome::Later \\{ at: now\\.saturating_add\\(ARCHIVE_REVIEW_MS\\) \\}"
+        "successful live archive review retains the exact timer through later losses": "(?s)AfterErasePurpose::ReviewArchive \\{ turn \\} => \\{.*?self\\.work\\.resume_archive\\(issuer, after\\.position, turn\\)\\.await\\?.*?ArchiveVisit::Done => FireOutcome::Done,\\s*ArchiveVisit::Pending => FireOutcome::NotYet,\\s*ArchiveVisit::Reviewed => \\{.*?FireOutcome::Later \\{ at: now\\.saturating_add\\(ARCHIVE_REVIEW_MS\\) \\}"
       }
     },
     {
       "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
       "require": {
-        "an early invitation completes publication before review": "(?s)async fn resume_archive\\(.*?marks\\.committed_entry\\(store, issuer, position\\).*?Ok\\(None\\) => return Ok\\(ArchiveVisit::Pending\\).*?marks\\.purge_archive\\(\\)\\.publish\\(issuer, position\\)\\.await\\?;\\s*Ok\\(if self\\.settle_archived\\(issuer, position\\)\\.await\\?"
+        "an early invitation completes publication before review": "(?s)async fn resume_archive\\(.*?marks\\.committed_entry\\(store, issuer, position\\).*?Ok\\(None\\) => return Ok\\(ArchiveVisit::Pending\\).*?let receipt = marks\\.purge_archive\\(\\)\\.publish\\(issuer, position\\)\\.await\\?;\\s*Ok\\(if self\\.settle_archived\\(&receipt, turn\\)\\.await\\?"
       }
     },
     {
@@ -62,13 +62,25 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "(?s)let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*if archived\\.is_some\\(\\) && !collector\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\}.*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\).*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "(?s)let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*if let Some\\(receipt\\) = &archived && !collector\\.settle_archived\\(receipt, 0\\)\\.await\\? \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\}.*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\).*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
       "require": {
-        "archived retries resume closure and review without another rebuild": "(?s)archive\\.read\\(issuer, position\\)\\.await\\?\\.is_some\\(\\).*?if !self\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*behind\\.push\\(\\(position, entry\\.erase_by\\)\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?if !self\\.settle_recovery\\(issuer, position\\)\\.await\\? \\{\\s*return Ok\\(false\\);.*?let lower = self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0;\\s*if !evidence\\.reader_leases_expired\\(lower\\).*?frames::lost_databases\\(.*?evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?for &member in &members.*?!evidence\\.frames_destroyed\\(member\\).*?dues\\.arm_frames\\(DestroyFrames \\{ issuer, position, member, due: Timestamp\\(0\\) \\}\\)\\.await\\?;.*?self\\.review_member_images\\(member, issuer, position\\)\\.await\\?;.*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*let current_lost = frames::lost_databases\\(store, issuer, current\\.covered\\.keys\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == evidence\\.keyrings_digest\\(\\) && current\\.recovery_settled\\(\\)\\s*&& current\\.reader_leases_expired\\(lower\\) && current\\.covered == evidence\\.covered && current_lost == lost\\s*&& members\\.iter\\(\\)\\.all\\(\\|member\\| current\\.frames_destroyed\\(\\*member\\) && current\\.images_retired\\(\\*member\\)\\)"
+        "archived retries resume closure and review without another rebuild": "(?s)let Some\\(receipt\\) = archive\\.read\\(issuer, position\\)\\.await\\?.*?if !self\\.settle_archived\\(&receipt, 0\\)\\.await\\? \\{\\s*behind\\.push\\(\\(position, entry\\.erase_by\\)\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?!evidence\\.audited_masks\\.contains\\(&mask\\).*?frames::lost_databases\\(.*?evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?!evidence\\.images_retired_for\\(member, digest\\).*?!evidence\\.frames_destroyed\\(member\\).*?let member = missing\\[\\(turn % missing\\.len\\(\\) as u64\\) as usize\\];.*?dues\\.arm_frames\\(DestroyFrames \\{ issuer, position, member, due: Timestamp\\(0\\) \\}\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.review_member_images\\(member, issuer, position\\)\\.await\\?;.*?futures::join!\\(offer, self\\.confirm_recovery\\(issuer, position, &evidence, turn\\)\\);.*?if !followed\\? \\{\\s*return Ok\\(false\\);.*?let lower = self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0;\\s*if !evidence\\.reader_leases_expired\\(lower\\).*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*let current_lost = frames::lost_databases\\(store, issuer, current\\.covered\\.keys\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == digest && current\\.recovery_settled\\(\\)\\s*&& current\\.recovery_in_step\\.get\\(&digest\\) == evidence\\.recovery_in_step\\.get\\(&digest\\)\\s*&& current\\.reader_leases_expired\\(lower\\) && current\\.covered == evidence\\.covered && current_lost == lost\\s*&& current\\.covered_from == evidence\\.covered_from && current\\.audited_masks\\.contains\\(&mask\\)\\s*&& current\\.audit_failed == evidence\\.audit_failed\\s*&& members\\.iter\\(\\)\\.all\\(\\|member\\| current\\.frames_destroyed\\(\\*member\\) && current\\.images_retired_for\\(\\*member, digest\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-due/src/due_queue.rs"],
+      "require": {
+        "only a new archive claim advances the turn in the generation replacement": "(?s)async fn retime_occurrence\\(.*?entry\\.generation == work\\.generation.*?if matches!\\(attempt, Attempt::Claim \\{ \\.\\. \\}\\) && work\\.marker\\.kind == DueKind::AfterErase && work\\.marker\\.id\\.ends_with\\(\"-a\"\\).*?work\\.marker\\.names_after_erase\\(.*?ReviewArchive \\{ turn \\} = &mut after\\.purpose.*?\\*turn = turn\\.wrapping_add\\(1\\);\\s*body\\.name = Some\\(serde_json::to_string\\(&after\\).*?self\\.replace_occurrence\\(&key, index, work, at, body\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-due/src/due_runner/firing.rs"],
+      "require": {
+        "a moved claim payload or stalled review keeps the item pending": "(?s)DueKind::AfterErase => \\{[^}]*?let Some\\(payload\\) = timers\\.marker_name\\(claimed\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};.*?AfterErasePurpose::ReviewArchive \\{ \\.\\. \\} \\| AfterErasePurpose::DestroyFrames \\{ \\.\\. \\}.*?self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\) => return Ok\\(FireOutcome::NotYet\\)"
       }
     },
     {

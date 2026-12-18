@@ -732,9 +732,9 @@ impl Collector {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             if let Some(archive) = self.storage.purge_archive()
-                && archive.read(issuer, position).await?.is_some()
+                && let Some(receipt) = archive.read(issuer, position).await?
             {
-                if !self.settle_archived(issuer, position).await? {
+                if !self.settle_archived(&receipt, 0).await? {
                     behind.push((position, entry.erase_by));
                 }
                 outcomes.insert(position, EraseOutcome::default());
@@ -1024,7 +1024,7 @@ impl Collector {
 
     /// Run one exact invitation without requiring a live head or scanning the retirement prefix.
     /// A missing ledger or mask alone never discharges work.
-    pub async fn resume_archive(&self, issuer: Uuid, position: u64) -> Result<ArchiveVisit> {
+    pub async fn resume_archive(&self, issuer: Uuid, position: u64, turn: u64) -> Result<ArchiveVisit> {
         let store = self.storage.store().as_ref();
         if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await? {
             return Ok(match disposed.lease_deadline.judge(self.time.witness_scope().await?) {
@@ -1041,42 +1041,61 @@ impl Collector {
             Ok(None) => return Ok(ArchiveVisit::Pending),
             Ok(Some(_)) => {}
         }
-        marks.purge_archive().publish(issuer, position).await?;
-        Ok(if self.settle_archived(issuer, position).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
+        let receipt = marks.purge_archive().publish(issuer, position).await?;
+        Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 
-    /// The immutable archive bars admission after registration. A sender that
-    /// observed absence can still be paused, even if the old reviews ended.
-    pub(in crate::passes) async fn settle_archived(&self, issuer: Uuid, position: u64) -> Result<bool> {
-        if !self.settle_recovery(issuer, position).await? {
-            return Ok(false);
-        }
+    /// The turn chooses work only. Every caller, including ordered retirement,
+    /// needs the same whole-cut barrier against the checked archive.
+    pub(in crate::passes) async fn settle_archived(
+        &self, receipt: &rtdb_erase_ledger::purge_archive::ArchivedPurge, turn: u64,
+    ) -> Result<bool> {
+        let issuer = Uuid::from_bytes(receipt.erased.basis.database_id());
+        let position = receipt.erased.basis.position();
         let store = self.storage.store().as_ref();
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let evidence = records.evidence(issuer, position).await?;
-        if !evidence.covered.contains_key(&issuer) || evidence.audited_masks.is_empty() {
+        let Some(mask) = receipt.evidence.family_mask_digest else { return Ok(false) };
+        if !evidence.covered.contains_key(&issuer) || !evidence.audited_masks.contains(&mask) {
+            return Ok(false);
+        }
+        let digest = evidence.keyrings_digest();
+        // Neither partial follow nor one stuck member should prevent offering
+        // the other work. Each member still checks its own evidence and leases.
+        let offer = async {
+            let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
+            let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
+            let missing: Vec<_> = members.iter().copied().filter(|&member| {
+                !evidence.images_retired_for(member, digest)
+                    || (self.follow_ups.is_some() && !evidence.frames_destroyed(member))
+            }).collect();
+            if !missing.is_empty() {
+                let member = missing[(turn % missing.len() as u64) as usize];
+                if let Some(dues) = &self.follow_ups {
+                    dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) }).await?;
+                } else {
+                    self.review_member_images(member, issuer, position).await?;
+                }
+            }
+            Ok::<_, Anomaly>((lost, members))
+        };
+        let (offered, followed) = futures::join!(offer, self.confirm_recovery(issuer, position, &evidence, turn));
+        let (lost, members) = offered?;
+        if !followed? {
             return Ok(false);
         }
         let lower = self.time.witness_scope().await?.lower().0;
         if !evidence.reader_leases_expired(lower) {
             return Ok(false);
         }
-        let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
-        let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
-        for &member in &members {
-            // A second declared loss can add a predecessor after every earlier follow-up finished.
-            if (!evidence.frames_destroyed(member) || !evidence.images_retired(member)) && let Some(dues) = &self.follow_ups {
-                dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) }).await?;
-            }
-            if !evidence.images_retired(member) {
-                self.review_member_images(member, issuer, position).await?;
-            }
-        }
         let current = records.evidence(issuer, position).await?;
         let current_lost = frames::lost_databases(store, issuer, current.covered.keys().copied()).await?;
-        Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled()
+        Ok(current.keyrings_digest() == digest && current.recovery_settled()
+            && current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest)
             && current.reader_leases_expired(lower) && current.covered == evidence.covered && current_lost == lost
-            && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired(*member)))
+            && current.covered_from == evidence.covered_from && current.audited_masks.contains(&mask)
+            && current.audit_failed == evidence.audit_failed
+            && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired_for(*member, digest)))
     }
 
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records
@@ -1091,12 +1110,21 @@ impl Collector {
     async fn settle_recovery(&self, issuer: Uuid, position: u64) -> Result<bool> {
         let domain = self.storage.domain_name();
         let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
+        self.confirm_recovery(issuer, position, &evidence, 0).await
+    }
+
+    /// A maintenance edit can advance the primary without changing the
+    /// registered floor or digest. Reuse the reader wait only after follow.
+    async fn confirm_recovery(
+        &self, issuer: Uuid, position: u64, evidence: &crate::progress::EraseEvidence, turn: u64,
+    ) -> Result<bool> {
+        if !evidence.settle_keyrings(self.storage.units(), turn).await? {
+            return Ok(false);
+        }
         if evidence.recovery_settled() {
             return Ok(true);
         }
-        if !evidence.settle_keyrings(self.storage.units()).await? {
-            return Ok(false);
-        }
+        let domain = self.storage.domain_name();
         self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
             keyrings: evidence.keyrings_digest(),
             lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),

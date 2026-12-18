@@ -28,7 +28,7 @@ async fn cas_env<T: Serialize>(
     store.cas(key, expected, encode_envelope(format, value)?).await
 }
 
-const DUE_FORMAT: u32 = 7;
+const DUE_FORMAT: u32 = 8;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
@@ -200,7 +200,7 @@ impl DueMarker {
     pub fn after_erase(pool: Pool, target: Db, after: &crate::due::AfterErase) -> Self {
         use crate::due::AfterErasePurpose;
         let (at, id) = match &after.purpose {
-            AfterErasePurpose::ReviewArchive => (0, format!("{target}.{:016x}-a", after.position)),
+            AfterErasePurpose::ReviewArchive { .. } => (0, format!("{target}.{:016x}-a", after.position)),
             AfterErasePurpose::RouterRetirement => (0, format!("{target}.{:016x}-r-u-0000000000000000", after.position)),
             AfterErasePurpose::RewriteCondemned { issuer, due, .. } => (
                 pacing_millis(due.0), format!("{target}.{:016x}-c-{}", after.position, issuer.simple()),
@@ -1374,7 +1374,20 @@ impl DueRegisters<'_> {
             let at = rearm_at.filter(|_| entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)).unwrap_or(at);
             let failures = attempt.failures(entry.body.failures);
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
-            let body = MarkerBody { failures, claim, ..entry.body.clone() };
+            let mut body = MarkerBody { failures, claim, ..entry.body.clone() };
+            // The winning CAS advances the visit before any slow work. Renewals,
+            // re-arms, moves and backoff carry that same turn with the occurrence.
+            if matches!(attempt, Attempt::Claim { .. }) && work.marker.kind == DueKind::AfterErase && work.marker.id.ends_with("-a") {
+                let invalid = || invalid_key(&work.key());
+                let mut after: crate::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
+                    .map_err(|_| invalid())?;
+                if !work.marker.names_after_erase(work.marker.db().ok_or_else(invalid)?, &after) {
+                    return Err(invalid());
+                }
+                let crate::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
+                *turn = turn.wrapping_add(1);
+                body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
+            }
             if let Some(successor) = self.replace_occurrence(&key, index, work, at, body).await? {
                 return Ok(Some(Retimed { work: successor, failures }));
             }
@@ -2159,7 +2172,7 @@ mod tests {
         let write = rtdb_store::register::WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap();
         assert_eq!(
             rtdb_store::register::encode_envelope_with_id(DUE_FORMAT, write, &claim).unwrap().as_slice(),
-            br#"{"format":6,"write":"00000000-0000-0000-0000-000000000001","value":{"node":"n","shard":"0011","rearmed":false}}"#,
+            br#"{"format":8,"write":"00000000-0000-0000-0000-000000000001","value":{"node":"n","shard":"0011","rearmed":false}}"#,
         );
         assert_ne!(
             encode_envelope(DUE_FORMAT, &claim).unwrap(),

@@ -42,12 +42,32 @@ A reader without a reporter observes settlement without publishing.
 The archive preserves a historical observation and bars further swap admission at that position.
 A successful review leaves one paced occurrence for this live archived cut until retirement or settled disposal.
 The next visit rereads late registrations and loss links even when no new progress record names the added predecessor.
-Missing frame or image evidence arms the existing DestroyFrames invitation for that member.
+Each winning ReviewArchive claim increments a wrapping 64-bit turn in the existing issuer and position payload.
+The claim CAS publishes the next turn before work begins, including when a later timeout, error or takeover strands that attempt.
+The next claim selects one member by turn modulo the freshly sorted missing frame or image set.
+The hosted collector arms its existing DestroyFrames invitation, whose own act joins both reviews.
+Collection without a reporter reviews one outstanding image directly.
+The caller joins this work with the regional barrier, so a failed ring cannot repeatedly suppress a member with the same turn.
+The turn also rotates the first ring in the close and confirmation walks.
+All maxima must close before confirmation, including on an unchanged digest.
+The prior witnessed wait remains applicable because an ordinary later revision preserves the floor and every earlier puncture.
+A new attempt changes the digest even on the same ring.
+A later follow does not reveal the outcome of an ambiguous send.
 The final review independently requires regional confirmation, reader expiry, frame destruction and image retirement.
 The shared subject index handles claims, backoff and moves, while the existing shard summaries and queue supply restart discovery.
 No restart pass lists receipts, issuers or ledgers.
 An exact visit reads one committed cut and reviews its current digest and covered and lost members, even behind a blocked retirement prefix or with removal disabled.
-Pending reviews keep their own invitation and request ordinary cleanup.
+A normal Pending answer keeps the invitation and requests ordinary cleanup.
+ReviewArchive and DestroyFrames each have one escalation ceiling of executor service before yielding pending.
+This is cooperative cancellation, so it assumes responsive polling and claim renewal I/O.
+A stable set of M missing members gets a full rotation within M claims, or at most 2M across wrap.
+Each member still needs its own successful service, while the complete cut must fit a final visit.
+With C retained cuts, there are C recurring obligations plus separate outstanding member and ordinary cleanup items.
+One hosted review folds the cut progress at most three times, traverses the covered loss graph at most twice and offers at most one member.
+With R distinct registered rings it holds up to R scoped closures for at most R closes followed by at most R confirmations.
+The progress size includes every outstanding swap registration and its target list.
+The graph cost includes enumerating each visited loss index and validating its children.
+The per-issuer timer register, provider calls, retries, ordered retirement, and each member's own log, root, claim and lease inventories are separate costs.
 Erase retries skip rebuilding that position and join the same closure and image review as collection.
 Ordered retirement independently stops at the first held candidate.
 Each retirement commits the issuer, erase cut, family mask and sorted closed-unit digests to a SHA-256 chain.

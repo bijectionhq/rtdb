@@ -1212,7 +1212,10 @@ mod erase_retirement {
     const SCOPE: [Uuid; 2] = [DATABASE, CHILD];
 
     fn retirement_fixture() -> (Fixture, EraseLedger, Arc<UnitStore>) {
-        let (mut cell, store) = fixture();
+        retirement_over(fixture())
+    }
+
+    fn retirement_over((mut cell, store): (Fixture, Arc<UnitStore>)) -> (Fixture, EraseLedger, Arc<UnitStore>) {
         let registers = rtdb_log::terminal_register::Registers::in_memory();
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let marks = MaskingMarks::new(registers, DOMAIN.into(), clock);
@@ -1283,7 +1286,8 @@ mod erase_retirement {
         use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
         use std::num::NonZeroU64;
 
-        let (cell, ledger, writer) = retirement_fixture();
+        let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
+        let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings.clone()));
         lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 4, &[[1; 32]], Default::default()).await;
         publish_erase(&ledger, &writer, 8, &[[2; 32]], Default::default()).await;
@@ -1295,7 +1299,7 @@ mod erase_retirement {
         archive.prepare(DATABASE, 8, historical.clone()).await.unwrap();
         assert!(archive.read(DATABASE, 8).await.unwrap().is_none());
         cell.world.lock().unwrap().set_time(EXPIRED);
-        assert_eq!(restart().resume_archive(DATABASE, 8).await.unwrap(), ArchiveVisit::Reviewed);
+        assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Reviewed);
         assert_eq!(archive.publish(DATABASE, 8).await.unwrap(), historical);
         assert_eq!(Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 1);
 
@@ -1312,22 +1316,29 @@ mod erase_retirement {
         };
         records.write(issuer, position, &intent).await.unwrap();
         keys.publish().await.unwrap();
-        assert_eq!(restart().resume_archive(issuer, position).await.unwrap(), ArchiveVisit::Pending);
+        assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Pending);
         let closed = progress.evidence(issuer, position).await.unwrap();
         assert_eq!(closed.attempts.len(), 1);
         assert!(!closed.images_retired(DATABASE));
         let until = closed.recovery_in_step[&closed.keyrings_digest()];
         cell.world.lock().unwrap().set_time(until + 1);
-        assert_eq!(restart().resume_archive(issuer, position).await.unwrap(), ArchiveVisit::Pending);
+        assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Pending);
         CollectionRecords::new(&cell.store).write_final_retirement(
             &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
         ).await.unwrap();
         for _ in 0..2 {
-            assert_eq!(restart().resume_archive(issuer, position).await.unwrap(), ArchiveVisit::Reviewed);
+            assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Reviewed);
         }
         let current = progress.evidence(issuer, position).await.unwrap();
         assert!(current.images_retired(DATABASE));
         assert_eq!(current.attempts, closed.attempts);
+        recovery.refuse_writes.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(keyrings.puncture_object(&object, seal).await.is_err());
+        assert_eq!(restart().resume_archive(issuer, position, 1).await.unwrap(), ArchiveVisit::Pending);
+        recovery.refuse_writes.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(restart().resume_archive(issuer, position, 2).await.unwrap(), ArchiveVisit::Reviewed);
+        let repaired = progress.evidence(issuer, position).await.unwrap();
+        assert_eq!(repaired.recovery_in_step, closed.recovery_in_step);
         assert_eq!(archive.read(issuer, position).await.unwrap(), Some(historical));
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
     }
@@ -1337,7 +1348,11 @@ mod erase_retirement {
         use crate::{ArchiveVisit, Collector, DestroyFrames, EraseFollowUpDues, RewriteCondemned};
 
         #[derive(Default)]
-        struct Frames(Mutex<Vec<DestroyFrames>>);
+        struct Frames {
+            offers: Mutex<Vec<DestroyFrames>>,
+            stalled: tokio::sync::Notify,
+            release: tokio::sync::Notify,
+        }
 
         #[async_trait::async_trait]
         impl EraseFollowUpDues for Frames {
@@ -1346,7 +1361,11 @@ mod erase_retirement {
             }
 
             async fn arm_frames(&self, work: DestroyFrames) -> rtdb_value::error::Result<()> {
-                self.0.lock().unwrap().push(work);
+                self.offers.lock().unwrap().push(work);
+                if work.member == Uuid::from_u128(77) {
+                    self.stalled.notify_one();
+                    self.release.notified().await;
+                }
                 Ok(())
             }
         }
@@ -1361,15 +1380,47 @@ mod erase_retirement {
         archive.prepare(DATABASE, 8, observed_receipt(&cell, 8).await).await.unwrap();
         lineage::record_loss(&cell.store, DATABASE, CHILD, 8, None).await.unwrap();
         cell.world.lock().unwrap().set_time(EXPIRED);
-        assert_eq!(restart().resume_archive(DATABASE, 8).await.unwrap(), ArchiveVisit::Reviewed);
-        assert!(frames.0.lock().unwrap().is_empty());
+        assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Reviewed);
+        assert!(frames.offers.lock().unwrap().is_empty());
 
         lineage::record_loss(&cell.store, CHILD, Uuid::from_u128(77), 9, None).await.unwrap();
-        assert_eq!(restart().resume_archive(DATABASE, 8).await.unwrap(), ArchiveVisit::Pending);
-        assert_eq!(*frames.0.lock().unwrap(), [DestroyFrames { issuer: DATABASE, position: 8, member: CHILD, due: Timestamp(0) }]);
-        let records = EraseProgressRecords::new(&writer, DOMAIN);
-        records.write(DATABASE, 8, &EraseProgress::Disposed { db: CHILD.into_bytes(), end: 9 }).await.unwrap();
-        assert_eq!(restart().resume_archive(DATABASE, 8).await.unwrap(), ArchiveVisit::Reviewed);
+        assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Pending);
+        assert_eq!(*frames.offers.lock().unwrap(), [DestroyFrames { issuer: DATABASE, position: 8, member: CHILD, due: Timestamp(0) }]);
+        let slow = Uuid::from_u128(77);
+        lineage::record_loss(&cell.store, slow, Uuid::from_u128(88), 10, None).await.unwrap();
+        for turn in [2, 4] {
+            let visit = restart();
+            tokio::select! {
+                result = visit.resume_archive(DATABASE, 8, turn) => panic!("stalled visit returned {result:?}"),
+                () = frames.stalled.notified() => {}
+            }
+            assert_eq!(restart().resume_archive(DATABASE, 8, turn + 1).await.unwrap(), ArchiveVisit::Pending);
+        }
+        assert_eq!(frames.offers.lock().unwrap().iter().map(|offer| offer.member).collect::<Vec<_>>(),
+            [CHILD, slow, CHILD, slow, CHILD]);
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
+        let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let records = EraseProgressRecords::new(&marking, DOMAIN);
+        let added = Uuid::from_u128(88);
+        let visit = restart();
+        let change = async {
+            frames.stalled.notified().await;
+            records.write(DATABASE, 8, &EraseProgress::Disposed { db: CHILD.into_bytes(), end: 9 }).await.unwrap();
+            records.write(DATABASE, 8, &EraseProgress::Disposed { db: slow.into_bytes(), end: 10 }).await.unwrap();
+            keys.publish().await.unwrap();
+            lineage::record_loss(&cell.store, added, Uuid::from_u128(99), 11, None).await.unwrap();
+            frames.release.notify_one();
+        };
+        let (answer, ()) = futures::join!(visit.resume_archive(DATABASE, 8, 6), change);
+        assert_eq!(answer.unwrap(), ArchiveVisit::Pending);
+        assert_eq!(restart().resume_archive(DATABASE, 8, 7).await.unwrap(), ArchiveVisit::Pending);
+        assert_eq!(frames.offers.lock().unwrap().last().unwrap().member, added);
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
+        let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        EraseProgressRecords::new(&marking, DOMAIN).write(DATABASE, 8,
+            &EraseProgress::Disposed { db: added.into_bytes(), end: 11 }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert_eq!(restart().resume_archive(DATABASE, 8, 8).await.unwrap(), ArchiveVisit::Reviewed);
     }
 
     #[tokio::test]
@@ -1417,7 +1468,7 @@ mod erase_retirement {
         ).await.unwrap();
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
-            .resume_archive(DATABASE, position).await.unwrap(), crate::ArchiveVisit::Done);
+            .resume_archive(DATABASE, position, 0).await.unwrap(), crate::ArchiveVisit::Done);
         assert!(progress.evidence(DATABASE, position).await.unwrap().images_retired(DATABASE));
         assert_eq!(archive.read(DATABASE, position).await.unwrap(), Some(historical));
     }

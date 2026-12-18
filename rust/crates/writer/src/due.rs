@@ -78,7 +78,7 @@ pub struct AfterErase {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AfterErasePurpose {
-    ReviewArchive,
+    ReviewArchive { turn: u64 },
     RouterRetirement,
     RewriteCondemned { issuer: Uuid, cell: String, due: Timestamp },
     /// The issuer's erase waits for `member`'s log frames at or before the erase to be destroyed.
@@ -88,7 +88,7 @@ pub enum AfterErasePurpose {
 
 impl AfterErase {
     pub fn review_archive(database: Uuid, position: u64) -> Self {
-        Self { position, database, purpose: AfterErasePurpose::ReviewArchive }
+        Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }
     }
 
     pub fn router_retirement(database: Uuid, position: u64) -> Self {
@@ -105,7 +105,7 @@ impl AfterErase {
 
     pub fn issuer(&self) -> Uuid {
         match self.purpose {
-            AfterErasePurpose::ReviewArchive
+            AfterErasePurpose::ReviewArchive { .. }
             | AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => self.database,
             AfterErasePurpose::RewriteCondemned { issuer, .. } => issuer,
         }
@@ -120,7 +120,7 @@ impl AfterErase {
 
 #[derive(Serialize, Deserialize)]
 enum OwedAfterErase {
-    ReviewArchive,
+    ReviewArchive { turn: u64 },
     RouterRetirement,
     RewriteCondemned,
     DestroyFrames,
@@ -162,7 +162,7 @@ struct RewriteCondemnedWire {
 impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
         let (owed, rewrite, frames) = match after.purpose {
-            AfterErasePurpose::ReviewArchive => (OwedAfterErase::ReviewArchive, None, None),
+            AfterErasePurpose::ReviewArchive { turn } => (OwedAfterErase::ReviewArchive { turn }, None, None),
             AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None, None),
             AfterErasePurpose::RewriteCondemned { issuer, cell, due } => (
                 OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }), None,
@@ -187,7 +187,9 @@ impl TryFrom<AfterEraseWire> for AfterErase {
             return Err("An erase follow-up requires the Home log");
         }
         match (owed, rewrite, frames) {
-            (OwedAfterErase::ReviewArchive, None, None) => Ok(Self::review_archive(database, position)),
+            (OwedAfterErase::ReviewArchive { turn }, None, None) => {
+                Ok(Self { database, position, purpose: AfterErasePurpose::ReviewArchive { turn } })
+            }
             (OwedAfterErase::RouterRetirement, None, None) => Ok(Self::router_retirement(database, position)),
             (OwedAfterErase::RewriteCondemned, Some(rewrite), None) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
                 Ok(Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)))
@@ -302,7 +304,7 @@ impl DuePurpose {
         matches!(
             self,
             Self::Erase { .. }
-                | Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive, .. })
+                | Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive { .. }, .. })
                 | Self::Collect { .. }
                 | Self::Unbound { .. }
                 | Self::Fork { .. }
@@ -335,7 +337,11 @@ impl DuePurpose {
             Self::Dispose { .. } => DueKey::Dispose,
             Self::Awake { .. } => DueKey::Awake,
             Self::Sweep { .. } => DueKey::Sweep,
-            Self::AfterErase(after) => DueKey::AfterErase(after.clone()),
+            Self::AfterErase(after) => DueKey::AfterErase(match after.purpose {
+                AfterErasePurpose::ReviewArchive { .. } => AfterErase::review_archive(after.database, after.position),
+                AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. }
+                | AfterErasePurpose::DestroyFrames { .. } => after.clone(),
+            }),
             Self::ScopeJob { due, .. } => DueKey::ScopeJob(*due),
         }
     }

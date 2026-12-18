@@ -373,6 +373,19 @@ theorem current_revision_covered {runs : Address → Run} {home : Nat} {targets 
   exact ⟨read, after, Nat.le_trans order completed,
     receipt.confirmed rfl (Nat.le_trans before after) refresh (Nat.le_trans completed later)⟩
 
+/-- A durable reader deadline from a prior visit may still apply, but
+a secondary behind the primary at this barrier rules out fresh confirmation.
+In particular KeyHome.confirmation_control supplies such slots at floor 15. -/
+theorem lag_at_barrier_refuses {runs : Address → Run} {home : Nat} {targets : List Target}
+    {barrier observed : Nat} {t : Target} (member : t ∈ targets)
+    (lag : ¬ Advances ((runs ⟨home, t.ring⟩).h barrier).primary
+      ((runs ⟨home, t.ring⟩).h observed).secondary) :
+    ¬ Confirmed runs home targets barrier observed := by
+  intro accepted
+  obtain ⟨read, after, _, follows, _⟩ :=
+    current_revision_covered accepted member (Nat.le_refl observed)
+  exact lag (((runs ⟨home, t.ring⟩).primary_advances after).trans follows)
+
 theorem regions_stay_closed {runs : Address → Run} {home : Nat} {targets : List Target}
     {barrier observed now : Nat} {t : Target}
     (confirmed : Confirmed runs home targets barrier observed) (member : t ∈ targets)

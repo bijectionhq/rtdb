@@ -28,6 +28,60 @@ theorem erasure_completes_within_scheduled_budget (phase : Nat → Phase) (time 
       rw [Nat.succ_mul] at budget
       exact ⟨settled, Nat.le_trans (Nat.le_of_lt later) afterWork, complete, by omega⟩
 
+/-- Project consecutive successful claim CASes, including abandoned claims.
+A clipped phase has one slot per outstanding member. Activation, expiry and
+the final whole-set check each need independent service in their one slot. -/
+def archiveWidth : Phase → Nat
+  | .clipped (n + 1) => n + 1
+  | .armed _ | .rotated _ | .clipped 0 | .complete => 1
+
+/-- On a stable suffix, at least one selectable slot per unfinished phase
+can be serviced throughout a rotation window. This need not be slot zero.
+Service includes any separate member fire and evidence publication.
+The timing premise charges the window even when a claim is abandoned. -/
+theorem archive_completes_with_rotating_claims
+    (phase : Nat → Phase) (time : Nat → Nat) (first budget : Nat)
+    (service : Nat → Nat → Bool)
+    (step : ∀ i, phase (i + 1) =
+      if service i (Archive.slot (first + i) (archiveWidth (phase i)))
+      then Archive.visit (phase i) else phase i)
+    (available : ∀ i, phase i ≠ .complete →
+      archiveWidth (phase i) ≤ 2^64 ∧
+      ∃ slot < archiveWidth (phase i), ∀ j, i ≤ j → j < i + 2 * archiveWidth (phase i) →
+        phase j = phase i → service j slot = true)
+    (paced : ∀ i j, i < j → j ≤ i + 2 * archiveWidth (phase i) → time j ≤ time i + budget)
+    (start : Nat) :
+    ∃ later, start ≤ later ∧ phase later = .complete ∧
+      time later ≤ time start + rank (phase start) * budget := by
+  have steps : ∀ i, tick (phase i) (phase (i+1)) := by
+    intro i
+    rw [step i]
+    split
+    · by_cases done : phase i = .complete
+      · exact Or.inl (by simp [done, Archive.visit])
+      · exact Or.inr (Archive.useful_decreases _ done)
+    · exact Or.inl rfl
+  refine erasure_completes_within_scheduled_budget phase time budget steps ?_ start
+  intro i pending
+  obtain ⟨fits, slot, inside, serves⟩ := available i pending
+  obtain ⟨delay, short, chosen⟩ := Archive.rotation_reaches (first + i) _ slot fits inside
+  by_cases earlier : ∃ j, i ≤ j ∧ j < i + delay ∧ Progress (phase j) (phase (j + 1))
+  · obtain ⟨j, after, before, progress⟩ := earlier
+    exact ⟨j+1, by omega, paced i _ (by omega) (by omega), by simpa using progress⟩
+  have same (d : Nat) (within : d ≤ delay) : phase (i + d) = phase i := by
+    induction d with
+    | zero => rfl
+    | succ d ih =>
+      rcases steps (i + d) with idle | progress
+      · exact idle.trans (ih (by omega))
+      · exact False.elim (earlier ⟨i+d, by omega, by omega, progress⟩)
+  have unchanged := same delay (Nat.le_refl _)
+  have success := serves (i + delay) (by omega) (by omega) unchanged
+  rw [Nat.add_assoc] at chosen
+  refine ⟨i + delay + 1, by omega, paced i _ (by omega) (by omega), ?_⟩
+  rw [Nat.add_sub_cancel, step (i + delay), unchanged, chosen, if_pos success]
+  exact Archive.useful_decreases _ pending
+
 /-- Bounded completion and evidenced settlement make covered material unrecoverable. -/
 theorem erasure_unrecoverable_by_physical_bound {params : Params} {env : Environment}
     {crashRestart storage objectStore deterministic : Prop}

@@ -180,9 +180,14 @@ impl EraseEvidence {
 
     /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.
     pub fn images_retired(&self, database: Uuid) -> bool {
+        self.images_retired_for(database, self.keyrings_digest())
+    }
+
+    /// Use one digest computed from this fold across a whole membership check.
+    pub(crate) fn images_retired_for(&self, database: Uuid, digest: [u8; 32]) -> bool {
         self.disposed.contains_key(database.as_bytes()) || self.retired_images
-            .get(&(*database.as_bytes(), self.keyrings_digest()))
-            .is_some_and(|lower| self.reader_leases_expired(*lower))
+            .get(&(*database.as_bytes(), digest))
+            .is_some_and(|lower| self.expired_for(digest, *lower))
     }
 
     /// A higher inclusive floor covers every earlier generation of this ring.
@@ -212,10 +217,15 @@ impl EraseEvidence {
     /// Every recorded ring comes from a SwapIntent. Preserve one followed receipt
     /// per maximum until all paths are fenced. Another writer may advance a live
     /// ring during this walk, so confirm it against the primary after the barrier.
-    pub(crate) async fn settle_keyrings(&self, store: &UnitStore) -> Result<bool> {
+    pub(crate) async fn settle_keyrings(&self, store: &UnitStore, turn: u64) -> Result<bool> {
         let floors = self.swap_floors(u64::MAX);
         if !floors.keys().eq(self.keyrings.iter()) {
             return Err(fault("Erase keyrings disagree with registered swap targets"));
+        }
+        let mut floors: Vec<_> = floors.into_iter().collect();
+        if !floors.is_empty() {
+            let start = (turn % floors.len() as u64) as usize;
+            floors.rotate_left(start);
         }
         let mut receipts = Vec::with_capacity(floors.len());
         for (ring, generation) in floors {
@@ -233,8 +243,12 @@ impl EraseEvidence {
     }
 
     pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
+        self.expired_for(self.keyrings_digest(), lower)
+    }
+
+    fn expired_for(&self, digest: [u8; 32], lower: i64) -> bool {
         if self.keyrings.is_empty() { return self.punctured == 0; }
-        self.recovery_in_step.get(&self.keyrings_digest()).is_some_and(|until| lower >= *until)
+        self.recovery_in_step.get(&digest).is_some_and(|until| lower >= *until)
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -755,16 +769,22 @@ mod tests {
         }).await.unwrap();
         keys.publish().await.unwrap();
         let read = EraseProgressRecords::new(&units, "test");
-        assert!(read.evidence(issuer, 1).await.unwrap().close_swaps(&units, u64::MAX).await.is_err());
+        assert!(seal.ring() < missing);
+        let first = read.evidence(issuer, 1).await.unwrap();
+        assert!(first.settle_keyrings(&units, 1).await.is_err());
+        let early = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
+        units.erase(seal.ring(), generation, &early).await.unwrap();
+        assert!(read.evidence(issuer, 1).await.unwrap().settle_keyrings(&units, 2).await.is_err());
         let edits = [ObjectErasure::puncture(object, seal, LeafPuncture::Whole)];
         assert!(units.erase(seal.ring(), generation, &edits).await.is_err());
+        assert!(read.evidence(issuer, 1).await.unwrap().close_swaps(&units, u64::MAX).await.is_err());
         let reopened = read.evidence(issuer, 1).await.unwrap();
         assert!(!reopened.reader_leases_expired(i64::MAX));
         units.keys().retire(missing).await.unwrap();
-        assert!(reopened.settle_keyrings(&units).await.unwrap());
+        assert!(reopened.settle_keyrings(&units, 1).await.unwrap());
         let mut changed = reopened;
         changed.keyrings.remove(&missing);
-        assert!(changed.settle_keyrings(&units).await.is_err());
+        assert!(changed.settle_keyrings(&units, 0).await.is_err());
         assert!(!read.evidence(issuer, 1).await.unwrap().recovery_settled());
     }
 

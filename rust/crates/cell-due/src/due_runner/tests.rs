@@ -605,7 +605,10 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let next = rtdb_cell_records::timing::wall_millis(restarted.wall.as_ref()) + 3_600_000;
     *exec.outcome.lock() = FireOutcome::Later { at: next };
     restarted.fire_work(&claim.work, false).await.unwrap();
-    let purpose = DuePurpose::AfterErase(archive);
+    let mut dispatched = archive.clone();
+    dispatched.purpose = crate::due::AfterErasePurpose::ReviewArchive { turn: 2 };
+    let purpose = DuePurpose::AfterErase(dispatched);
+    assert_eq!(purpose.key(), DuePurpose::AfterErase(archive.clone()).key());
     assert!(purpose.is_pool_level());
     assert_eq!(*exec.fired.lock(), [purpose]);
     let mut retained = Vec::new();
@@ -614,11 +617,53 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     }
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].marker.at, next);
+    let payload = timers.current_marker_name(&retained[0]).await.unwrap().unwrap();
+    assert_eq!(AfterErase::decode_invitation(&payload).unwrap().unwrap().purpose,
+        crate::due::AfterErasePurpose::ReviewArchive { turn: 2 });
     *exec.outcome.lock() = FireOutcome::Done;
     restarted.fire_work(&claim.work, false).await.unwrap();
     assert_eq!(exec.fired.lock().len(), 1);
     restarted.fire_work(&retained[0], false).await.unwrap();
     assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn() {
+    use crate::due::{AfterErase, AfterErasePurpose};
+    use crate::due_queue::Invitation;
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(97));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let timers = registers.timers();
+    let archive = AfterErase::review_archive(issuer.0, 8);
+    let member = AfterErase::destroy_frames(issuer.0, 8, Uuid::from_u128(98), rtdb_value::timestamp::Timestamp(0));
+    for after in [archive.clone(), member] {
+        let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
+        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+            .find(|work| work.marker == marker).unwrap();
+        let gate = exec.gate.acquire().await.unwrap();
+        tokio::time::timeout(runner.config.escalation_ceiling * 2, runner.fire_work(&work, false)).await.unwrap().unwrap();
+        drop(gate);
+        let held = timers.markers_of(&pool, marker.subject()).await.unwrap();
+        let waiting = held.iter().find(|item| item.id == marker.id).unwrap();
+        assert_eq!(timers.invitation(waiting).await.unwrap(), Invitation::Armed { claim: None });
+        let queued = timers.due(&pool, &waiting.prefix(), Millis::MAX, 8).await.unwrap().into_iter()
+            .find(|work| &work.marker == waiting).unwrap();
+        let claim = timers.retime(&queued, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+        let renewed = timers.retime(&claim.work, 110, Attempt::Renew).await.unwrap().unwrap();
+        let name = timers.current_marker_name(&renewed.work).await.unwrap().unwrap();
+        let current = AfterErase::decode_invitation(&name).unwrap().unwrap();
+        if after == archive {
+            assert_eq!(current.purpose, AfterErasePurpose::ReviewArchive { turn: 2 });
+        } else {
+            assert_eq!(current, after);
+        }
+        assert!(timers.retime(&queued, 120, Attempt::Wait).await.unwrap().is_none());
+    }
 }
 
 #[tokio::test]

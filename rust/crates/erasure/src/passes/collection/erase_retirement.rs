@@ -24,7 +24,7 @@ impl Reclamation<'_> {
         // Exact invitations review later cuts independently of this ordered prefix.
         'positions: for position in positions {
             let archived = archive.read(issuer, position).await?;
-            if archived.is_some() && !collector.settle_archived(issuer, position).await? {
+            if let Some(receipt) = &archived && !collector.settle_archived(receipt, 0).await? {
                 result.pending += 1;
                 break;
             }

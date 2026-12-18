@@ -42,7 +42,7 @@ pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;
     /// Resume one archived cut without waking a writer.
-    async fn resume_archive(&self, issuer: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit>;
+    async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit>;
     /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
@@ -294,13 +294,13 @@ impl PoolDueWork for NodePoolDueWork {
         self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)
     }
 
-    async fn resume_archive(&self, issuer: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit> {
+    async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
         let opener = self.databases.opener();
         let collection = self.databases.collection();
         let time = KeeperTime::new(&self.log.database(issuer.0));
         let collector = collection.erase_collector(&opener.parked_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
-        let visit = collector.resume_archive(issuer.0, position).await?;
+        let visit = collector.resume_archive(issuer.0, position, turn).await?;
         if visit == ArchiveVisit::Pending || (visit == ArchiveVisit::Reviewed && collection.erase_retirement_windows().is_some()) {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
@@ -387,8 +387,11 @@ impl PoolDueWork for NodePoolDueWork {
         let storage = self.databases.collection().erasure(opener);
         let log = self.log.database(member.0);
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
-        let frames = collector.review_frames(&log, issuer.0, position).await?;
-        let images = collector.review_images(&log, issuer.0, position).await?;
+        let (frames, images) = futures::join!(
+            collector.review_frames(&log, issuer.0, position),
+            collector.review_images(&log, issuer.0, position),
+        );
+        let (frames, images) = (frames?, images?);
         let reviews = [
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
@@ -669,9 +672,9 @@ impl NodeDueExecutor {
         use rtdb_cell_due::due::AfterErasePurpose;
         require_base_erase_follow_up(issuer, after)?;
         match after.purpose {
-            AfterErasePurpose::ReviewArchive => {
+            AfterErasePurpose::ReviewArchive { turn } => {
                 use rtdb_erasure::ArchiveVisit;
-                return Ok(match self.work.resume_archive(issuer, after.position).await? {
+                return Ok(match self.work.resume_archive(issuer, after.position, turn).await? {
                     ArchiveVisit::Done => FireOutcome::Done,
                     ArchiveVisit::Pending => FireOutcome::NotYet,
                     ArchiveVisit::Reviewed => {

@@ -295,8 +295,21 @@ impl DueRunner {
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
             DueKind::AfterErase => {
-                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                DuePurpose::AfterErase(after_erase_payload(marker, &payload)?)
+                // A renewal can move the claimed key during this read. Absence
+                // cannot discharge the occurrence now held under its successor.
+                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                use crate::due::AfterErasePurpose;
+                let after = after_erase_payload(marker, &payload)?;
+                if matches!(after.purpose, AfterErasePurpose::ReviewArchive { .. } | AfterErasePurpose::DestroyFrames { .. }) {
+                    // A renewable claim otherwise lets one stalled review monopolize
+                    // its shard. Cancellation leaves all unproved work outstanding.
+                    let review = DuePurpose::AfterErase(after);
+                    tokio::select! {
+                        result = self.fire_purpose(db()?, &review) => return result,
+                        () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),
+                    }
+                }
+                DuePurpose::AfterErase(after)
             }
             DueKind::ScopeJob => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };

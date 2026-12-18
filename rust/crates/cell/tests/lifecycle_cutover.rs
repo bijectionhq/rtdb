@@ -1078,8 +1078,8 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         }
         Ok(())
     }
-    async fn resume_archive(&self, db: Db, position: u64) -> Result<rtdb_erasure::ArchiveVisit> {
-        self.ops.lock().push(format!("archive:{db}:{position}"));
+    async fn resume_archive(&self, db: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
+        self.ops.lock().push(format!("archive:{db}:{position}:{turn}"));
         Ok(rtdb_erasure::ArchiveVisit::Reviewed)
     }
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
@@ -1230,7 +1230,7 @@ async fn a_reviewed_live_archive_keeps_its_exact_due_without_a_writer() {
     let purpose = DuePurpose::AfterErase(AfterErase::review_archive(db.0, 8));
     assert!(runner.fire_purpose(Db(Uuid::from_u128(706)), &purpose).await.is_err());
     assert!(matches!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Later { .. }));
-    assert_eq!(*work.ops.lock(), [format!("archive:{db}:8")]);
+    assert_eq!(*work.ops.lock(), [format!("archive:{db}:8:0")]);
     assert!(heads.wakes.lock().is_empty());
 }
 
