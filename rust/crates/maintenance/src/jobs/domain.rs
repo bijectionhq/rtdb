@@ -326,22 +326,17 @@ impl DomainJobs {
         self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await
     }
 
-    /// Earliest bounded retry horizon in `rtdb$receipts` that `root`'s folded `witnessed_lo` has not yet reached.
-    /// Returns `None` when `rtdb$receipts` has no bounded files or `witnessed_lo` already covers the earliest one.
-    pub async fn pending_receipt_witness(
-        &self, db_id: Uuid, root: JobRoot,
-    ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
+    /// None means the named planning root was unavailable. Only a loaded
+    /// catalog can establish that no bounded file remains.
+    pub async fn receipt_work(&self, db_id: Uuid, root: JobRoot) -> Result<Option<super::ReceiptWork>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        if catalog.table_catalog().entry(&receipts).is_none() { return Ok(None); }
-        let meta = self.open_head(&catalog)?;
-        let witnessed_lo = meta.as_ref().and_then(|head| head.witnessed_lo());
+        if catalog.table_catalog().entry(&receipts).is_none() {
+            return Ok(Some(super::ReceiptWork::default()));
+        }
+        let floor = self.open_head(&catalog)?.and_then(|head| head.witnessed_lo());
         let tries = catalog.tries(&receipts).await?;
-        let earliest = tries.files().iter()
-            .filter_map(|file| file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon))
-            .map(rtdb_value::timestamp::Timestamp)
-            .min();
-        Ok(earliest.filter(|horizon| witnessed_lo.is_none_or(|lo| lo < *horizon)))
+        Ok(Some(super::ReceiptWork::from_files(&tries, floor)))
     }
 
     /// The keeper-witnessed lower bound folded into `root`'s metadata, if any.

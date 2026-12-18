@@ -930,6 +930,18 @@ pub(crate) mod tests {
             make_file(4, None),
         ], true).await;
 
+        use crate::jobs::ReceiptWork;
+        assert_eq!(ReceiptWork::from_files(&tries, None),
+            ReceiptWork { rewrite_pending: false, next_witness: Some(Timestamp(50)) });
+        assert_eq!(ReceiptWork::from_files(&tries, Some(Timestamp(99))),
+            ReceiptWork { rewrite_pending: true, next_witness: Some(Timestamp(100)) });
+        assert_eq!(ReceiptWork::from_files(&tries, Some(Timestamp(100))),
+            ReceiptWork { rewrite_pending: true, next_witness: Some(Timestamp(200)) });
+        assert_eq!(ReceiptWork::from_files(&tries, Some(Timestamp(200))),
+            ReceiptWork { rewrite_pending: true, next_witness: None });
+        let perpetual = build_tries(vec![make_file(11, None)], false).await;
+        assert_eq!(ReceiptWork::from_files(&perpetual, Some(Timestamp(200))), ReceiptWork::default());
+
         assert!(plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(99)).unwrap().is_empty(),
             "tainted file waits for witness and untainted bounded files have horizons above floor");
 

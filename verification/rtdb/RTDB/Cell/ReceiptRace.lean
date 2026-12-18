@@ -1163,7 +1163,7 @@ def picked (t : ProbeTurn) := firstCover (probeNames t.names t.seen.afterName) t
 /-- A recurrent overlap of target selection and useful service is enough
 even with churn. Earlier hits can serve that same target. -/
 theorem changing_membership (turn : Nat → ProbeTurn) (target : Nat)
-    (overlap : ∀ start, ∃ i ≥ start, ∃ prior rest source a,
+    (overlap : ∀ start, ∃ i ≥ start, ∃ (prior rest : List Nat) (source : Nat) (a : Answer),
       target ∈ (turn i).targets.take 8 ∧
       probeNames (turn i).names (turn i).seen.afterName = prior ++ source :: rest ∧
       prior.length < min (turn i).returned 4 ∧
@@ -1227,3 +1227,152 @@ theorem recurring_reservations_miss (n : Nat) : failedRounds n = some 5 := by
   | succ n ih => rw [failedRounds, ih] <;> decide
 
 end RTDB.Cell.ReceiptRace.Clock
+
+namespace RTDB.Cell.ReceiptRace.Clock.Quiet
+
+/-- Each file contributes its surviving minimum, or none for perpetual-only.
+The catalog and floor are read from the same named root. -/
+structure Work where
+  reached : Bool
+  next : Option Int
+  deriving DecidableEq
+
+def empty : Work := ⟨false, none⟩
+
+def observe (floor : Option Int) (w : Work) : Option Int → Work
+  | none => w
+  | some h =>
+    if floor.any (fun lo => decide (h ≤ lo)) then { w with reached := true }
+    else { w with next := some (min (w.next.getD h) h) }
+
+def scan (floor : Option Int) (files : List (Option Int)) : Work :=
+  files.foldl (observe floor) empty
+
+theorem empty_scan (floor : Option Int) (files : List (Option Int)) (w : Work) :
+    files.foldl (observe floor) w = empty ↔ w = empty ∧ ∀ h, some h ∉ files := by
+  induction files generalizing w with
+  | nil => simp
+  | cons file files ih =>
+    rw [List.foldl_cons, ih]
+    cases file with
+    | none => simp [observe]
+    | some h =>
+      have present : ¬ (∀ k, some k ∉ some h :: files) := by
+        intro absent
+        exact absent h (by simp)
+      constructor
+      · rintro ⟨cleared, _⟩
+        unfold observe at cleared
+        split at cleared <;> simp [empty] at cleared
+      · intro clear
+        exact (present clear.2).elim
+
+theorem mixed_files (floor old next : Int) (due : old ≤ floor) (future : floor < next) :
+    scan (some floor) [some old, none, some next] = ⟨true, some next⟩ ∧
+    scan (some floor) [some next, some old] = ⟨true, some next⟩ := by
+  simp [scan, observe, Option.any, empty, due, Int.not_le.mpr future] <;> omega
+
+inductive Witness
+  | notDue | retrySoon | advanced
+  deriving DecidableEq
+
+inductive Progress
+  | done | soon | later (horizon : Int)
+  deriving DecidableEq
+
+/-- None denotes a named root that could not be opened.
+The writer without a published Home root contributes an empty file list. -/
+def progress (work : Option Work) (owed : Bool) (answer : Witness) : Progress :=
+  match work with
+  | none => .soon
+  | some w =>
+    if owed || w.reached then .soon
+    else match w.next with
+      | none => .done
+      | some h => if answer = .notDue then .later h else .soon
+
+theorem done_iff (work : Option Work) (owed : Bool) (answer : Witness) :
+    progress work owed answer = .done ↔ work = some empty ∧ owed = false := by
+  cases work with
+  | none => simp [progress]
+  | some w =>
+    obtain ⟨reached, next⟩ := w
+    cases reached <;> cases next <;> cases owed <;> cases answer <;> simp [progress, empty]
+
+theorem bounded_stays_due (floor : Option Int) (files : List (Option Int)) (h : Int)
+    (present : some h ∈ files) (owed : Bool) (answer : Witness) :
+    progress (some (scan floor files)) owed answer ≠ .done := by
+  intro done
+  have clear := Option.some.inj ((done_iff _ _ _).mp done).1
+  exact ((empty_scan floor files empty).mp clear).2 h present
+
+/-- The indexed generation, including each renewal, is the conditional
+settlement identity. Before settlement the claimed successor stays queued. -/
+structure Claim where
+  generation : Nat
+  rearmed : Bool
+  due : Int
+  deriving DecidableEq
+
+def finish (current : Claim) (held : Nat) (now delay : Int) (result : Progress) : Option Claim :=
+  if current.generation ≠ held then some current
+  else if current.rearmed then some ⟨held + 1, false, now⟩
+  else match result with
+    | .done => none
+    | .soon => some ⟨held + 1, false, now + delay⟩
+    | .later h => some ⟨held + 1, false, max ((max h 0 + 999) / 1000) (now + delay)⟩
+
+theorem retirement_requires_empty (current : Claim) (held : Nat) (now delay : Int)
+    (floor : Option Int) (files : List (Option Int)) (owed : Bool) (answer : Witness)
+    (retired : finish current held now delay (progress (some (scan floor files)) owed answer) = none) :
+    current.generation = held ∧ current.rearmed = false ∧ owed = false ∧
+      ∀ h, some h ∉ files := by
+  unfold finish at retired
+  split at retired
+  · contradiction
+  · rename_i same
+    split at retired
+    · contradiction
+    · rename_i quiet
+      cases result : progress (some (scan floor files)) owed answer with
+      | soon | later => simp [result] at retired
+      | done =>
+        have closed := (done_iff _ _ _).mp result
+        exact ⟨by omega, by simpa using quiet, closed.2,
+          ((empty_scan floor files empty).mp (Option.some.inj closed.1)).2⟩
+
+/-- Project to the eligible, untaken quiet files of a plan.
+If all four offered rewrites land and remove those minima, re-planning
+a fixed finite backlog without new files strictly decreases this count. -/
+theorem rewrite_progress (eligible : List Nat) (nonempty : eligible ≠ []) :
+    (eligible.take 4).length ≤ 4 ∧ (eligible.drop 4).length < eligible.length := by
+  cases eligible with
+  | nil => contradiction
+  | cons => simp only [List.length_take, List.length_drop, List.length_cons] <;> omega
+
+/-- A lost job, a competing plan or a missed wake need not reduce
+the backlog. Count only installed removals of the offered prefix.
+A rewritten file with another minimum is new work outside this bound. -/
+def passes : List Bool → List Nat → List Nat
+  | [], files => files
+  | installed :: rest, files =>
+    passes rest (if installed then files.drop 4 else files)
+
+theorem successful_passes (turns : List Bool) (eligible : List Nat) :
+    (passes turns eligible).length = eligible.length - 4 * (turns.filter id).length := by
+  induction turns generalizing eligible with
+  | nil => simp [passes]
+  | cons installed rest ih =>
+    cases installed <;> simp [passes, ih] <;> omega
+
+theorem finite_backlog (turns : List Bool) (eligible : List Nat)
+    (enough : eligible.length ≤ 4 * (turns.filter id).length) :
+    passes turns eligible = [] := by
+  have length := successful_passes turns eligible
+  cases result : passes turns eligible with
+  | nil => rfl
+  | cons =>
+    rw [result, List.length_cons] at length
+    omega
+
+end RTDB.Cell.ReceiptRace.Clock.Quiet

@@ -607,24 +607,32 @@ impl NodeServing {
         }
         let cancellation = seat.bind_maintenance()?;
         seat.writer().flush().await?;
-        let mut retry_witness = false;
-        if let Some(root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await?
-            && let Some(earliest) = self.jobs.domain_jobs().pending_receipt_witness(db.0, root).await?
-        {
-            retry_witness = matches!(
-                seat.advance_receipt_witness(earliest).await?,
-                rtdb_writer::writer::ReceiptWitness::RetrySoon,
-            );
-        }
+        // A new witness may be unavailable even while a prior folded floor
+        // permits compaction. Run that pass before asking for more time.
         let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
-        let next_receipt = if owed || retry_witness {
-            None
-        } else if let Some(after_root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await? {
-            self.jobs.domain_jobs().pending_receipt_witness(db.0, after_root).await?
-        } else {
-            None
+        let work = match seat.writer().job_root().await? {
+            Some(root) => self.jobs.domain_jobs().receipt_work(db.0, root).await?,
+            // No published Home catalog yet. Its first publication arms its own work.
+            None => Some(rtdb_maintenance::jobs::ReceiptWork::default()),
+        };
+        let progress = match work {
+            None => MaintenanceProgress::RetrySoon,
+            Some(work) => {
+                let more = owed || work.rewrite_pending;
+                match work.next_witness {
+                    Some(next) => match seat.advance_receipt_witness(next).await? {
+                        rtdb_writer::writer::ReceiptWitness::NotDue if !more =>
+                            MaintenanceProgress::RetryAt { at_micros: next.0 },
+                        rtdb_writer::writer::ReceiptWitness::NotDue
+                        | rtdb_writer::writer::ReceiptWitness::Advanced(_)
+                        | rtdb_writer::writer::ReceiptWitness::RetrySoon => MaintenanceProgress::RetrySoon,
+                    },
+                    None if more => MaintenanceProgress::RetrySoon,
+                    None => MaintenanceProgress::Done,
+                }
+            }
         };
         if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))
             .witness_scope()
@@ -635,14 +643,9 @@ impl NodeServing {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }
         if cancellation.is_cancelled() { return Err(not_held()); }
-        let _hold = hold;
-        if owed || retry_witness {
-            Ok(MaintenanceProgress::RetrySoon)
-        } else if let Some(next) = next_receipt {
-            Ok(MaintenanceProgress::RetryAt { at_micros: next.0 })
-        } else {
-            Ok(MaintenanceProgress::Done)
-        }
+        self.require_in_tenure(db, &hold).await?;
+        if cancellation.is_cancelled() { return Err(not_held()); }
+        Ok(progress)
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {

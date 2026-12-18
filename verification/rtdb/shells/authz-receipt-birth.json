@@ -1,6 +1,48 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/maintenance/src/jobs.rs"],
+      "require": {
+        "reached files cannot hide a later witness": "(?s)fn from_files.*?for file in tries\\.files\\(\\).*?summary\\.earliest_retry_horizon.*?if floor\\.is_some_and\\(\\|lo\\| horizon <= lo\\) \\{\\s+work\\.rewrite_pending = true;\\s+\\} else \\{\\s+work\\.next_witness = Some\\(work\\.next_witness\\.map_or\\(horizon, \\|prior\\| prior\\.min\\(horizon\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/maintenance/src/jobs/domain.rs"],
+      "require": {
+        "unavailable named roots cannot certify an empty receipt catalog": "(?s)pub async fn receipt_work.*?let Some\\(catalog\\) = self\\.root_catalog\\(db_id, root\\)\\.await\\? else \\{ return Ok\\(None\\); \\};.*?self\\.open_head\\(&catalog\\)\\?\\.and_then\\(\\|head\\| head\\.witnessed_lo\\(\\)\\).*?catalog\\.tries\\(&receipts\\)\\.await\\?.*?ReceiptWork::from_files\\(&tries, floor\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/maintenance/src/job.rs"],
+      "require": {
+        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor;.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?file\\.meta\\.level >= 1.*?!taken\\.contains.*?witness\\.is_some\\(\\) \\|\\| !file\\.tainted.*?retry_floor >= Timestamp\\(horizon\\).*?take\\(RECEIPT_RECLAMATION_REWRITES_PER_PLAN\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/agent/residency.rs"],
+      "require": {
+        "the seated pass rechecks the root and tenure before settling": "(?s)async fn maintain_held.*?let owed = self\\.jobs\\.pass\\(db\\.0, seat\\.writer\\(\\), &cancellation\\)\\.await\\?;.*?match seat\\.writer\\(\\)\\.job_root\\(\\)\\.await\\? .*?receipt_work\\(db\\.0, root\\)\\.await\\?.*?let progress = match work \\{\\s+None => MaintenanceProgress::RetrySoon,.*?let more = owed \\|\\| work\\.rewrite_pending;.*?match work\\.next_witness.*?seat\\.advance_receipt_witness\\(next\\)\\.await\\?.*?ReceiptWitness::NotDue if !more =>\\s+MaintenanceProgress::RetryAt \\{ at_micros: next\\.0 \\},.*?ReceiptWitness::Advanced\\(_\\)\\s+\\| rtdb_writer::writer::ReceiptWitness::RetrySoon => MaintenanceProgress::RetrySoon,.*?None if more => MaintenanceProgress::RetrySoon,\\s+None => MaintenanceProgress::Done,.*?self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s+if cancellation\\.is_cancelled\\(\\) \\{ return Err\\(not_held\\(\\)\\); \\}\\s+Ok\\(progress\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/agent/mover.rs"],
+      "require": {
+        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?MaintenanceProgress::RetryAt \\{ at_micros \\} => \\{\\s+let target = rtdb_cell_due::due_queue::pacing_millis\\(at_micros\\);\\s+let floor = now_millis\\.saturating_add\\(retry_delay_millis\\);\\s+FireOutcome::Later \\{ at: target\\.max\\(floor\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-due/src/due_runner/firing.rs"],
+      "require": {
+        "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?FireOutcome::Done \\| FireOutcome::Superseded => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, at\\.max\\(now\\), Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-due/src/due_queue.rs"],
+      "require": {
+        "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, Attempt::Succeeded\\).*?async fn clear_generation.*?entry\\.generation == generation.*?if clearing == Clearing::Settle && entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\| claim\\.rearmed\\).*?return Ok\\(Cleared::Rearmed\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/cell-records/src/timing.rs"],
       "require": {
         "offline evidence cannot enter ForkTime through the keeper producer": "(?s)pub fn from_witnessed.*?if !witnessed\\.is_online\\(\\).*?return Err.*?Self::from_verified"

@@ -479,6 +479,10 @@ Clock.covered_prefix, completed_miss and changing_membership distinguish complet
 Clock.recurring_reservations_miss repeats the five-window cancellation history.
 Clock.productive_birth projects an advancing answer on the observed ready generation under rank, while stalled_help preserves prior eligibility under a pending publication.
 Unknown helper delivery may have changed the projected row, so cleanup re-reads that row.
+Clock.Quiet.mixed_files, bounded_stays_due and retirement_requires_empty connect ReceiptWork::from_files and maintain_held to maintenance_fire_outcome and the generation and rearm guards of DueRegisters.
+Quiet.rewrite_progress counts the eligible prefix of plan_receipt_reclamation_jobs under actual successful replacement and no additions.
+The clock arithmetic for retiming abstracts saturating machine integers, and the retirement law needs only the presence of the successor.
+It assumes faithful file minima, writer tenure and successful store operations, with fair due delivery, writer publication, masking and upload leases needed for progress.
 The shell binding is authz-receipt-birth.json.
 
 RTDB.Read.Fresh.WireClock.unique_route and timed_reply_is_offline separate adapter-api evidence/clock_bounds.rs cut authentication from measured log/src/time.rs rounds.

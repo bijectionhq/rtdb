@@ -2362,6 +2362,23 @@ class ControlPlaneShellTests(ShellCase):
                 original, (replacement,),
             )
 
+    def test_quiet_receipt_maintenance_keeps_its_invitation(self):
+        for law, original, mutant in (
+            ("reached files cannot hide a later witness", "prior.min(horizon)", "prior.max(horizon)"),
+            ("unavailable named roots cannot certify an empty receipt catalog",
+             "Ok(Some(super::ReceiptWork::from_files(&tries, floor)))", "Ok(None)"),
+            ("quiet receipt rewriting uses the planning floor and four-file limit",
+             "retry_floor >= Timestamp(horizon)", "retry_floor > Timestamp(horizon)"),
+            ("the seated pass rechecks the root and tenure before settling",
+             "let more = owed || work.rewrite_pending;", "let more = owed;"),
+            ("future horizons rearm above the pacing floor", "at: target.max(floor)", "at: floor"),
+            ("the maintenance fire reserves before dispatch and settles its successor",
+             "timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
+            ("a simultaneous rearm survives successful settlement",
+             "if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)", "if false"),
+        ):
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
+
     def test_pending_decisions_precede_policy_changes(self):
         for law, original, mutant in (
             ("stalled help preserves uncertainty", "self.help_clock(cell)", "self.help_clock(other)"),
