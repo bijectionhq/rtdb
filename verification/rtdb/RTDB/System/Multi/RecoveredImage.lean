@@ -1,4 +1,5 @@
-import RTDB.System.Multi.Logkeeper
+import RTDB.System.Multi.HistoryA
+import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
 
 set_option autoImplicit false
@@ -106,59 +107,65 @@ structure Source (B V A : Type) where
   ledger : Ledger
   basis : StreamBasis
   openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)
-  events : Nat → Core.Framed V → Option (List (Retained.Event A))
-  command : Nat → Core.Framed V → Option Command
-  orders : Retained.Orders A
+  codec : Multi.Record.Codec V A Command
+  producer : Multi.Record.Producer V A
 
-def Source.lower (src : Source B V A) (f : Core.Framed V) : Option Change := do
-  let v ← src.basis.version f.pos
-  let cmd ← src.command v f
-  return ⟨v, cmd⟩
+abbrev Chunk (V A : Type) := List (Multi.Record.Item V A Command)
 
-structure Chunk (A : Type) where
-  events : List (Retained.Event A)
-  changes : List Change
+def events (xs : List (Chunk V A)) := (xs.flatten.map Multi.Record.Item.events).flatten
 
-def events (xs : List (Chunk A)) := xs.flatMap Chunk.events
+def applyChunk (db table : Nat) (ledger : Ledger) (prior : Option Material) (chunk : Chunk V A) :=
+  chunk.foldl (fun m item => do
+    let next ← change db table (← m) ⟨item.version, item.command.getD .unchanged⟩
+    return { next with owed := outstanding db item.version ledger next.owed }) prior
 
-def advance (src : Source B V A) (prior : Option Material) (chunk : Chunk A) :=
-  chunk.changes.foldl (fun m c => do
-    let next ← change src.db src.table (← m) c
-    return { next with owed := outstanding src.db c.version src.ledger next.owed }) prior
+def advance (src : Source B V A) := applyChunk (V := V) (A := A) src.db src.table src.ledger
 
-def materialize (src : Source B V A) (xs : List (Chunk A)) :=
+def materialize (src : Source B V A) (xs : List (Chunk V A)) :=
   xs.foldl (advance src) (some src.birth)
 
-/-- The two projections are decoded from the same opened, numbered frames.
-    The admission witness belongs to the original owner at this predecessor. -/
+/-- Only the historical derivation consults producer inputs. Each decoded item
+    carries the operations selected at that predecessor and its control effect. -/
 inductive Page (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
-    (xs : List (Chunk A)) (i : Nat) : Nat → Nat → Nat → Chunk A → Prop where
+    (xs : List (Chunk V A)) (i : Nat) : Nat → Nat → Nat → Chunk V A → Prop where
   | checked {j : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states j)) (later : i ≤ j)
-      {frames : List (Core.Framed V)} {groups : List (List (Retained.Event A))}
-      {changes : List Change}
+      {frames : List (Core.Framed V)} {items : Chunk V A}
       (read : pageFrames src.basis src.openFrame page.after page.records = some frames)
-      (decoded : frames.mapM (streamEvents src.basis src.events) = some groups)
-      (catalog : frames.mapM src.lower = some changes)
-      (legal : Retained.Serialized src.orders (Retained.project (events xs)) groups.flatten) :
-      Page line src xs i page.after j (page.after + page.records.length) ⟨groups.flatten, changes⟩
+      (decoded : frames.mapM (src.codec.read src.basis) = some items)
+      (legal : Multi.Record.Valid src.producer (Retained.project (events xs)) items) :
+      Page line src xs i page.after j (page.after + page.records.length) items
 
 inductive Run (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A) :
-    Nat → Nat → List (Chunk A) → Prop where
+    Nat → Nat → List (Chunk V A) → Prop where
   | birth : Run line src 0 0 []
-  | next {i n j k : Nat} {xs : List (Chunk A)} {chunk : Chunk A} (prior : Run line src i n xs)
+  | next {i n j k : Nat} {xs : List (Chunk V A)} {chunk : Chunk V A} (prior : Run line src i n xs)
       (page : Page line src xs i n j k chunk) : Run line src j k (xs ++ [chunk])
 
+section General
+
 variable {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
-  {i n : Nat} {xs : List (Chunk A)}
+  {i n : Nat} {xs : List (Chunk V A)}
 
 theorem Run.journal (run : Run line src i n xs) :
-    JournalPrefix line src.basis src.openFrame src.events src.orders i n (events xs) := by
+    JournalPrefix line src.basis src.openFrame src.codec.events src.producer.orders i n (events xs) := by
   induction run with
   | birth => exact .empty
   | next prior page ih =>
     cases page with
-    | checked response later read decoded _ legal =>
-      simpa [events] using JournalPrefix.extend response ih later read decoded legal
+    | checked response later read decoded legal =>
+      simpa [events, List.flatten_append] using JournalPrefix.extend response ih later read
+        (Multi.Record.decoded decoded) legal.serialized
+
+theorem Run.valid (run : Run line src i n xs) :
+    Multi.Record.Valid src.producer (Retained.project []) xs.flatten := by
+  induction run with
+  | birth => trivial
+  | next prior page ih =>
+    cases page with
+    | checked response later read decoded legal =>
+      simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil]
+      apply (Multi.Record.valid_append _ _ _ _).mpr
+      exact ⟨ih, legal⟩
 
 structure Image (A : Type) where
   material : Material
@@ -358,12 +365,34 @@ structure Header (D : Type) where
   catalog : D
   owed : List Closure
 
+/-- Projection of one database's register at one position. The first promoted
+    catalog wins the race. Other live catalogs remain pending. A lineage edge
+    can continue protecting an earlier winner after register retirement. -/
+structure Register (D : Type) where
+  live : List D
+  winner : Option D
+  pinned : List D
+
+def Register.protects (r : Register D) (d : D) : Prop :=
+  r.winner = some d ∨ d ∈ r.live ∨ d ∈ r.pinned
+
+def Register.add (r : Register D) (d : D) (publish : Bool) : Register D :=
+  { r with live := d :: r.live,
+    winner := if publish then r.winner.orElse (fun _ => some d) else r.winner }
+
+theorem Register.race (r : Register D) (a b : D) (won : r.winner = some a) (other : b ≠ a) :
+    (r.add b true).protects b ∧ (r.add b true).winner = some a ∧
+      (r.add b true).winner ≠ some b := by
+  simp [Register.add, Register.protects, won, Ne.symm other]
+
 structure Store (A D : Type) where
   digest : Pages A → D
   hash : Header D → D
   noRoot : D
   pages : D → Option (Pages A)
-  protectedAt : Nat → Nat → D → Prop
+  lookup : RootRef Nat D → Option (RootFetch Nat D (Header D))
+  policy : RootPolicy Nat D
+  register : Nat → Nat → Register D
   validHeader : Header D → Prop
   validPages : Pages A → Prop
 
@@ -380,7 +409,7 @@ def certify (store : Store A D) (db : Nat) (cp : _root_.Logkeeper.Ideal.Checkpoi
 
 /-- Registration protects the catalog, and the checkpoint selects one precise
     publication over it. Only a sealed park may raise the encoded marker. -/
-structure Published (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
+structure Protected (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
     (store : Store A D) (i n : Nat) (s : Image A) (ref : RootRef Nat D) where
   cp : _root_.Logkeeper.Ideal.Checkpoint D B
   verified : cp.Verified H d0 (states i)
@@ -394,7 +423,12 @@ structure Published (line : Log.Logkeeper.Timeline H d0 key states) (src : Sourc
   emitted : ref = certify store src.db cp s frontier mask ref.lastMasking
   canonical : store.validHeader (header store s cp.through frontier mask)
   encoded : store.validPages (writePages s)
-  registered : store.protectedAt src.db n (store.digest (writePages s))
+  registered : (store.register src.db n).protects (store.digest (writePages s))
+
+structure Published (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
+    (store : Store A D) (i n : Nat) (s : Image A) (ref : RootRef Nat D)
+    extends Protected line src store i n s ref where
+  won : (store.register src.db n).winner = some (store.digest (writePages s))
 
 variable {store : Store A D} {ref : RootRef Nat D} {s : Image A}
 
@@ -413,17 +447,36 @@ theorem Published.history (pub : Published line src store i n s ref) (inj : Chai
     about a decoded image, or access to a covered page of the log, is required. -/
 structure Opened (store : Store A D) (ref : RootRef Nat D) where
   fetched : RootFetch Nat D (Header D)
-  exactRef : ref.Matches store.hash store.noRoot fetched
+  found : store.lookup ref = some fetched
+  evidence : _root_.Logkeeper.Ideal.Evidence D
+  maskingBase : Nat
+  stored : RootWitness Nat D
+  loss : Option (List Nat)
+  checkedBasis : RootWitness.Completed store.policy store.hash store.noRoot
+    ⟨ref, evidence, maskingBase⟩ stored loss fetched
+  raised : fetched.bytes.mask ≤ ref.lastMasking
+  sealedRaise : fetched.bytes.mask < ref.lastMasking → ∃ seg, stored.evidence = .sealed seg
   pages : Pages A
   available : store.pages fetched.bytes.catalog = some pages
   checked : store.digest pages = fetched.bytes.catalog
   canonical : store.validHeader fetched.bytes
   decoded : store.validPages pages
 
+theorem Opened.exactRef (read : Opened store ref) :
+    ref.Matches store.hash store.noRoot read.fetched := read.checkedBasis.matched
+
+theorem Opened.no_swap (read : Opened store ref) (other : RootRef Nat D)
+    (changed : other.db ≠ ref.db ∨ other.lastMasking ≠ ref.lastMasking ∨ other.root ≠ ref.root) :
+    ¬ other.Matches store.hash store.noRoot read.fetched := by
+  intro alt
+  have same := RootRef.matches_unique alt read.exactRef
+  subst other
+  simp at changed
+
 def Opened.view (read : Opened store ref) : Material × Directory A :=
   decodePages read.pages read.fetched.bytes.owed
 
-theorem Published.opened (pub : Published line src store i n s ref)
+theorem Protected.opened (pub : Protected line src store i n s ref)
     (binding : Binding store) (read : Opened store ref) :
     read.view = (s.material, directory s.receipts) := by
   obtain ⟨_, _, digest, _, _, _⟩ := RootRef.matches_exact read.exactRef
@@ -435,22 +488,42 @@ theorem Published.opened (pub : Published line src store i n s ref)
   rw [pages, bytes]
   exact decoded_write s
 
+theorem Published.opened (pub : Published line src store i n s ref)
+    (binding : Binding store) (read : Opened store ref) :
+    read.view = (s.material, directory s.receipts) :=
+  pub.toProtected.opened binding read
+
+theorem Published.winner (pub : Published line src store i n s ref)
+    (binding : Binding store) (read : Opened store ref) :
+    (store.register src.db n).winner = some read.fetched.bytes.catalog := by
+  have digest := (RootRef.matches_exact read.exactRef).2.2.1
+  have emitted := congrArg (fun r : RootRef Nat D => r.root) pub.emitted
+  rw [binding.header read.canonical pub.canonical (digest.trans emitted)]
+  exact pub.won
+
+theorem Protected.pending (pub : Protected line src store i n s ref)
+    (binding : Binding store) (read : Opened store ref)
+    (lost : (store.register src.db n).winner ≠ some read.fetched.bytes.catalog) :
+    read.view = (s.material, directory s.receipts) ∧
+      ¬ Nonempty (Published line src store i n s ref) :=
+  ⟨pub.opened binding read, fun ⟨other⟩ => lost (other.winner binding read)⟩
+
 /-- The prefix in a root constructor is historical. Only its selected header
     and catalog pages are read now. Later pages start at its physical cut. -/
 inductive Placement (line : Log.Logkeeper.Timeline H d0 key states)
-    (src : Source B V A) (store : Store A D) : Nat → Nat → List (Chunk A) → Image A → Prop where
+    (src : Source B V A) (store : Store A D) : Nat → Nat → List (Chunk V A) → Image A → Prop where
   | birth : Placement line src store 0 0 [] ⟨src.birth, Retained.project []⟩
-  | root {i n : Nat} {xs : List (Chunk A)} {m : Material} {ref : RootRef Nat D}
+  | root {i n : Nat} {xs : List (Chunk V A)} {m : Material} {ref : RootRef Nat D}
       (prior : Run line src i n xs)
       (folded : materialize src xs = some m)
       (pub : Published line src store i n ⟨m, Retained.project (events xs)⟩ ref)
       (read : Opened store ref) : Placement line src store i n xs
         ⟨read.view.1, annotate read.view.2 (Retained.project (events xs))⟩
-  | next {i n j k : Nat} {xs : List (Chunk A)} {chunk : Chunk A} {prev : Image A} {m : Material}
+  | next {i n j k : Nat} {xs : List (Chunk V A)} {chunk : Chunk V A} {prev : Image A} {m : Material}
       (prior : Placement line src store i n xs prev)
       (page : Page line src xs i n j k chunk)
       (applied : advance src (some prev.material) chunk = some m) :
-      Placement line src store j k (xs ++ [chunk]) ⟨m, chunk.events.foldl Retained.step prev.receipts⟩
+      Placement line src store j k (xs ++ [chunk]) ⟨m, (chunk.map Multi.Record.Item.events).flatten.foldl Retained.step prev.receipts⟩
 
 theorem Placement.sound (p : Placement line src store i n xs s) (binding : Binding store) :
     Run line src i n xs ∧ materialize src xs = some s.material ∧
@@ -466,7 +539,7 @@ theorem Placement.sound (p : Placement line src store i n xs s) (binding : Bindi
     · unfold materialize at mat ⊢
       rw [List.foldl_append, mat]
       exact applied
-    · simp [rows, events, Retained.project, List.foldl_append]
+    · simp [rows, events, List.flatten_append, Retained.project, List.foldl_append]
 
 variable {a b : Image A}
 
@@ -484,7 +557,7 @@ theorem same_cut (left : Placement line src store i n xs a)
 
 theorem Placement.owner (p : Placement line src store i n xs s) (binding : Binding store)
     (k : Retained.Slot) :
-    Retained.Serialized src.orders (Retained.project []) (events xs) ∧
+    Retained.Serialized src.producer.orders (Retained.project []) (events xs) ∧
       (Retained.applications k (events xs)).length ≤ 1 := by
   have journal := (p.sound binding).1.journal
   exact ⟨journal.serialized, ordered_application journal.ordered k⟩
@@ -496,6 +569,11 @@ theorem Placement.writes {E : Type} (p : Placement line src store i n xs s)
       (fun pair => _root_.decide (pair.1.request.slot = tx.request.slot)) =
         Retained.mutations writes tx :=
   ordered_mutations (p.sound binding).1.journal.ordered writes member
+
+theorem Placement.selected (p : Placement line src store i n xs s) (binding : Binding store)
+    {tx : Retained.Tx A} {ops : List (Core.Op V)} (member : Multi.Record.Item.tx tx ops ∈ xs.flatten) :
+    Multi.Record.writesAt tx.request.slot xs.flatten = ops :=
+  (p.sound binding).1.valid.writes member
 
 theorem Placement.observe (p : Placement line src store i n xs s) (binding : Binding store)
     (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :
@@ -543,29 +621,39 @@ theorem Published.missing (pub : Published line src store i n s ref)
 /-- The suffix uses no annotations or payloads from before the chosen root.
     A bad catalog command yields none even if the directory could be read. -/
 def replay (source : Source B V A) (base : Material × Directory A)
-    (tail : List (Chunk A)) : Option (Material × Directory A) :=
+    (tail : List (Chunk V A)) : Option (Material × Directory A) :=
   (tail.foldl (advance source) (some base.1)).map fun m =>
     (m, (events tail).foldl Directory.step base.2)
 
-def full (source : Source B V A) (history : List (Chunk A)) :=
+def full (source : Source B V A) (history : List (Chunk V A)) :=
   replay source (source.birth, directory (Retained.project [])) history
 
-theorem Published.replay_from {m : Material}
+private theorem replay_eq {m : Material}
     (pub : Published line src store i n ⟨m, Retained.project (events xs)⟩ ref)
     (binding : Binding store) (read : Opened store ref)
-    (folded : materialize src xs = some m) (tail : List (Chunk A)) :
+    (folded : materialize src xs = some m) (tail : List (Chunk V A)) :
     replay src read.view tail = full src (xs ++ tail) := by
   rw [pub.opened binding read]
   unfold full replay
   unfold materialize at folded
   simp only [List.foldl_append, folded]
   rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
-  simp [events, Retained.project, List.foldl_append]
+  simp [events, List.flatten_append, Retained.project, List.foldl_append]
+
+/-- The suffix starts at the selected checkpoint, not a cursor supplied by the
+    caller. Its material commands and decisions come from that one response. -/
+theorem Published.replay_from {m : Material} {j k : Nat} {chunk : Chunk V A}
+    (pub : Published line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (page : Page line src xs i n j k chunk) :
+    Run line src j k (xs ++ [chunk]) ∧ replay src read.view [chunk] = full src (xs ++ [chunk]) :=
+  ⟨.next prior page, replay_eq pub binding read folded [chunk]⟩
 
 /-- At the same observed cut the historical run supplies ownership for every
     decision, including decisions whose old packet is no longer available.
     The two actual reads need only their respective pages and suffixes. -/
-theorem three_positions {j k u v : Nat} {middle tail : List (Chunk A)}
+theorem three_positions {j k u v : Nat} {middle tail : List (Chunk V A)}
     {m₁ m₂ : Material} {r₁ r₂ : RootRef Nat D}
     (run : Run line src k v (xs ++ middle ++ tail))
     (early : Published line src store i n ⟨m₁, Retained.project (events xs)⟩ r₁)
@@ -577,13 +665,287 @@ theorem three_positions {j k u v : Nat} {middle tail : List (Chunk A)}
     replay src read₁.view (middle ++ tail) = full src (xs ++ middle ++ tail) ∧
     replay src read₂.view tail = full src (xs ++ middle ++ tail) ∧
     CheckpointCovers H d0 (states i) n ∧ CheckpointCovers H d0 (states j) u ∧
-    Retained.Serialized src.orders (Retained.project []) (events xs) ∧
-    Retained.Serialized src.orders (Retained.project []) (events (xs ++ middle)) ∧
+    Retained.Serialized src.producer.orders (Retained.project []) (events xs) ∧
+    Retained.Serialized src.producer.orders (Retained.project []) (events (xs ++ middle)) ∧
     (Retained.applications slot (events (xs ++ middle ++ tail))).length ≤ 1 := by
-  refine ⟨?_, late.replay_from binding read₂ h₂ tail,
+  refine ⟨?_, replay_eq late binding read₂ h₂ tail,
     (early.history inj).2.2.2, (late.history inj).2.2.2,
     before.journal.serialized, after.journal.serialized, ordered_application run.journal.ordered slot⟩
-  simpa only [List.append_assoc] using early.replay_from binding read₁ h₁ (middle ++ tail)
+  simpa only [List.append_assoc] using replay_eq early binding read₁ h₁ (middle ++ tail)
+
+end General
+
+section AfterTrim
+
+noncomputable section
+
+abbrev Packet (V : Type) := Option (Core.Framed V)
+abbrev Token (V : Type) := List (Packet V)
+
+def emptyMaterial : Material := ⟨⟨{}, []⟩, [], []⟩
+
+private def noLedger : Ledger := ⟨fun _ => none, []⟩
+
+def sourceA (codec : Multi.Record.Codec V A Command) (producer : Multi.Record.Producer V A) :
+    Source (Packet V) V A :=
+  ⟨1, 1, emptyMaterial, noLedger, HistoryA.basis, HistoryA.openFrame, codec, producer⟩
+
+/-- The symbolic link at each point is indexed by the authenticated record
+    dictionary. The first entry starts a fresh stream on the imported basis. -/
+def linkedA (after : Nat) (frames : List (Core.Framed V)) : Bool :=
+  (frames.zipIdx after).all fun (f, prev) =>
+    f.stored.digest == HistoryA.digest (prev + 1) &&
+      (prev == 0 || f.header.prev == HistoryA.digest prev)
+
+/-- Operational input after checking the reference and the page. No writer
+    inputs, historical state, covered frames or chain preimages are arguments. -/
+def resumeA (codec : Multi.Record.Codec V A Command) (base : Material × Directory A)
+    (bytes : List (Packet V)) : Option (Material × Directory A) :=
+  match pageFrames HistoryA.basis HistoryA.openFrame 3 bytes with
+  | none => none
+  | some frames =>
+    if linkedA 3 frames then
+      match frames.mapM (codec.read HistoryA.basis) with
+      | none => none
+      | some items =>
+        (applyChunk 1 1 noLedger (some base.1) items).map fun m =>
+          (m, (events [items]).foldl Directory.step base.2)
+    else none
+
+def initialA (xs : Chunk V A) : Image A :=
+  ⟨emptyMaterial, Retained.project (events [xs])⟩
+
+/-- Two symbolic X-1 page identities in the issued-object universe. The rival
+    has a different catalog floor and no receipts. Header and page tags occupy
+    disjoint ranges. Neither identity encodes a covered frame. -/
+private def rivalA : Image A :=
+  ⟨⟨⟨{floor := 41}, []⟩, [], []⟩, Retained.project []⟩
+
+private def pageToken (p : Pages A) : Token V :=
+  if p.catalog.1.floor = 0 then [none] else [none, none]
+
+private def headerToken (h : Header (Token V)) : Token V := none :: none :: h.catalog
+
+private def issuedA (image : Image A) : Header (Token V) :=
+  ⟨3, 43, 0, pageToken (writePages image), image.material.owed⟩
+
+variable (row : Nat → Packet V)
+
+private def referenceA : RootRef Nat (Token V) :=
+  ⟨1, 3, (HistoryA.root row).chain, [none, none, none], 0⟩
+
+private def inventoryA : Register (Token V) :=
+  let staged : Register (Token V) := (Register.mk [] none []).add [none] false
+  let won := staged.add [none] true
+  won.add [none, none] true
+
+private def storeA (xs : Chunk V A) : Store A (Token V) where
+  digest := pageToken
+  hash := headerToken
+  noRoot := []
+  validPages p := p = writePages (initialA xs) ∨ p = writePages rivalA
+  validHeader h := h = issuedA (initialA xs) ∨ h = issuedA (rivalA (A := A))
+  pages key := match key with
+    | [none] => some (writePages (initialA xs))
+    | [none, none] => some (writePages rivalA)
+    | _ => none
+  lookup key :=
+    if key.db = 1 ∧ key.through = 3 ∧ key.root.length = 3 then
+      some ⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩
+    else none
+  policy := ⟨fun db e p d => db = 1 ∧ e.Installed HistoryA.hash [] (HistoryA.states row 0) p d, 3, 2⟩
+  register db through :=
+    if db = 1 ∧ through = 3 then inventoryA else ⟨[], none, []⟩
+
+private theorem bindingA (xs : Chunk V A) : Binding (storeA row xs) := by
+  constructor
+  · intro x y hx hy eq
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl
+    · rfl
+    · have h := congrArg List.length eq
+      exact False.elim ((by decide : (3 : Nat) ≠ 4) h)
+    · have h := congrArg List.length eq
+      exact False.elim ((by decide : (4 : Nat) ≠ 3) h)
+    · rfl
+  · intro x y hx hy eq
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl
+    · rfl
+    · have h := congrArg List.length eq
+      exact False.elim ((by decide : (1 : Nat) ≠ 2) h)
+    · have h := congrArg List.length eq
+      exact False.elim ((by decide : (2 : Nat) ≠ 1) h)
+    · rfl
+
+private def publishedA (codec : Multi.Record.Codec V A Command)
+    (producer : Multi.Record.Producer V A) (xs : Chunk V A) :
+    Published (HistoryA.line row) (sourceA codec producer) (storeA row xs) 0 3
+      (initialA xs) (referenceA row) where
+  cp := HistoryA.root row
+  verified := (HistoryA.«prefix» row).verified
+  through := rfl
+  frontier := 43
+  mapped := rfl
+  mask := 0
+  raised := Nat.le_refl _
+  bounded := Nat.zero_le _
+  park := fun h => False.elim (Nat.lt_irrefl 0 h)
+  emitted := rfl
+  canonical := Or.inl rfl
+  encoded := Or.inl rfl
+  registered := Or.inl rfl
+  won := rfl
+
+private def openedA (xs : Chunk V A) : Opened (storeA row xs) (referenceA row) where
+  fetched := ⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩
+  found := rfl
+  evidence := (HistoryA.root row).evidence
+  maskingBase := 0
+  stored := ⟨referenceA row, .committed 1 (HistoryA.batch3 row), 0⟩
+  loss := none
+  checkedBasis :=
+    ⟨⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩, by intro h; cases h, rfl,
+     ⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩,
+     True.intro, rfl, rfl, rfl, rfl, rfl⟩
+  raised := Nat.le_refl _
+  sealedRaise := fun h => False.elim (Nat.lt_irrefl 0 h)
+  pages := writePages (initialA xs)
+  available := rfl
+  checked := rfl
+  canonical := Or.inl rfl
+  decoded := Or.inl rfl
+
+private theorem plainA (codec : Multi.Record.Codec V A Command)
+    (producer : Multi.Record.Producer V A) (items : Chunk V A)
+    (plain : ∀ i ∈ items, i.command = none) :
+    advance (sourceA codec producer) (some emptyMaterial) items = some emptyMaterial := by
+  unfold advance applyChunk
+  induction items with
+  | nil => rfl
+  | cons item items ih =>
+    rw [List.foldl_cons, plain item List.mem_cons_self]
+    exact ih fun i h => plain i (List.mem_cons_of_mem item h)
+
+private theorem plainThree {items : Chunk V A}
+    (plain : items.map Multi.Record.Item.command = [none, none, none]) :
+    ∀ i ∈ items, i.command = none := by
+  intro i hi
+  have member : i.command ∈ items.map Multi.Record.Item.command := List.mem_map.mpr ⟨i, hi, rfl⟩
+  rw [plain] at member
+  simpa using member
+
+/-- Both sides of the comparison refer to one result of the operational read.
+    The installation and producer witnesses are propositions about its origin. -/
+structure Surviving (src : Source (Packet V) V A) (xs ys : Chunk V A) where
+  store : Store A (Token V)
+  binding : Binding store
+  ref : RootRef Nat (Token V)
+  publication : Published (HistoryA.line row) src store 0 3 (initialA xs) ref
+  selected : publication.cp = HistoryA.root row
+  linked : ∃ front, pageFrames HistoryA.basis HistoryA.openFrame 0 (HistoryA.«prefix» row).records =
+    some front ∧ linkedA 0 front = true
+  read : Opened store ref
+  prior : Run (HistoryA.line row) src 0 3 [xs]
+  folded : materialize src [xs] = some emptyMaterial
+  page : Page (HistoryA.line row) src [xs] 0 3 15 6 ys
+  unavailable : ∀ p ≤ 3, ¬ SegmentOpenable (HistoryA.states row 15) 1 p
+  available : ∀ p, 3 < p → p ≤ 6 → SegmentOpenable (HistoryA.states row 15) 1 p
+  rows : Directory A
+  live : resumeA src.codec read.view (HistoryA.suffix row).records = some (emptyMaterial, rows)
+  resumed : replay src read.view [ys] = some (emptyMaterial, rows)
+  agrees : replay src read.view [ys] = full src [xs,ys]
+  observe : ∀ q duration availableNow caughtUp, rows.observe q duration availableNow caughtUp =
+    Retained.observe (Retained.project (events [xs,ys])) q duration availableNow caughtUp
+
+structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop where
+  surviving : Nonempty (Surviving row src xs ys)
+  rooted : ∃ (store : Store A (Token V)) (s : Image A), Binding store ∧
+    Placement (HistoryA.line row) src store 0 3 [xs] s ∧ s.material = emptyMaterial ∧
+    s.receipts = Retained.project (events [xs])
+  placed : ∃ (store : Store A (Token V)) (s : Image A), Binding store ∧
+    Placement (HistoryA.line row) src store 15 6 [xs,ys] s ∧ s.material = emptyMaterial ∧
+    s.receipts = Retained.project (events [xs,ys])
+  journal : JournalPrefix (HistoryA.line row) src.basis src.openFrame src.codec.events
+    src.producer.orders 15 6 (events [xs,ys])
+
+variable {row} {codec : Multi.Record.Codec V A Command} {producer : Multi.Record.Producer V A}
+    {xs ys : Chunk V A}
+
+theorem RecoveredA.recovered {source : Source (Packet V) V A}
+    (h : RecoveredA row source xs ys) :
+    ∃ (base : Material × Directory A) (rows : Directory A),
+      replay source base [ys] = some (emptyMaterial, rows) ∧
+      ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
+        Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by
+  obtain ⟨w⟩ := h.surviving
+  exact ⟨w.read.view, w.rows, w.resumed, w.observe⟩
+
+theorem recoverA {front back : List (Core.Framed V)}
+    (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
+    (late : pageFrames HistoryA.basis HistoryA.openFrame 3 [row 4,row 5,row 6] = some back)
+    (decode₁ : front.mapM (codec.read HistoryA.basis) = some xs)
+    (decode₂ : back.mapM (codec.read HistoryA.basis) = some ys)
+    (valid₁ : Multi.Record.Valid producer (Retained.project []) xs)
+    (valid₂ : Multi.Record.Valid producer (Retained.project (events [xs])) ys)
+    (plain₁ : xs.map Multi.Record.Item.command = [none, none, none])
+    (plain₂ : ys.map Multi.Record.Item.command = [none, none, none])
+    (links₁ : linkedA 0 front = true) (links₂ : linkedA 3 back = true) :
+    RecoveredA row (sourceA codec producer) xs ys := by
+  let src := sourceA codec producer
+  let store := storeA row xs
+  let pub := publishedA row codec producer xs
+  let read := openedA row xs
+  have binding := bindingA row xs
+  have first : Page (HistoryA.line row) src [] 0 0 0 3 xs :=
+    .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decode₁ valid₁
+  have second : Page (HistoryA.line row) src [xs] 0 3 15 6 ys :=
+    .checked (j := 15) (HistoryA.suffix row) (Nat.zero_le _) late decode₂ valid₂
+  have prior : Run (HistoryA.line row) src 0 3 [xs] := .next (xs := []) .birth first
+  have folded : materialize src [xs] = some emptyMaterial :=
+    plainA codec producer xs (plainThree plain₁)
+  have tail := plainA codec producer ys (plainThree plain₂)
+  have opened : read.view = (emptyMaterial, directory (Retained.project (events [xs]))) :=
+    pub.opened binding read
+  have applied : advance src (some read.view.1) ys = some emptyMaterial := by
+    rw [opened]
+    exact tail
+  let before := Image.mk read.view.1 (annotate read.view.2 (Retained.project (events [xs])))
+  have root : Placement (HistoryA.line row) src store 0 3 [xs] before :=
+    .root prior folded pub read
+  let after := Image.mk emptyMaterial ((ys.map Multi.Record.Item.events).flatten.foldl Retained.step before.receipts)
+  have placed : Placement (HistoryA.line row) src store 15 6 [xs,ys] after :=
+    .next (xs := [xs]) root second applied
+  obtain ⟨run, agrees⟩ := Published.replay_from (xs := [xs]) pub binding read prior folded second
+  let rows := (events [ys]).foldl Directory.step read.view.2
+  have resumed : replay src read.view [ys] = some (emptyMaterial, rows) :=
+    congrArg (Option.map fun m => (m, rows)) applied
+  have live : resumeA codec read.view (HistoryA.suffix row).records = some (emptyMaterial, rows) := by
+    change resumeA codec read.view [row 4,row 5,row 6] = _
+    simp only [resumeA, late, links₂, if_true, decode₂]
+    exact resumed
+  have observed : ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
+      Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by
+    intro q duration available caughtUp
+    have answer := Published.resume (xs := [xs]) pub binding read (events [ys]) q duration available caughtUp
+    simpa [rows, events] using answer
+  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, second,
+    fun _ hi => HistoryA.trimmed row hi, fun _ lo hi => HistoryA.survives row lo hi,
+    rows, live, resumed, agrees, observed⟩⟩, ?_, ?_, run.journal⟩
+  · exact ⟨store, before, binding, root, congrArg Prod.fst opened, (root.sound binding).2.2⟩
+  · exact ⟨store, after, binding, placed, rfl, (placed.sound binding).2.2⟩
+
+open Multi.Record.ExampleA in
+theorem recovered_example :
+    RecoveredA Multi.Record.ExampleA.row
+      (sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer)
+      (front Command) (back Command) :=
+  recoverA (row := Multi.Record.ExampleA.row)
+    (codec := Multi.Record.ExampleA.codec Command) (producer := Multi.Record.ExampleA.producer)
+    (front := beforeFrames) (back := afterFrames) (xs := front Command) (ys := back Command)
+    early late (read_front Command) (read_back Command) (first Command) (second Command)
+    rfl rfl rfl rfl
+
+end
+end AfterTrim
 
 section Witnesses
 
@@ -646,5 +1008,7 @@ end Witnesses
 #print axioms Published.resume
 #print axioms Placement.sound
 #print axioms three_positions
+#print axioms recoverA
+#print axioms recovered_example
 
 end RTDB.System.Multi.RecoveredImage

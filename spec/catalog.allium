@@ -7,6 +7,13 @@
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
 -- Catalog pages and roots are named in the database's catalog space.
 -- A checkpoint may write immutable pages before its RootPublish commits.
+-- At each physical cut the additive register keeps the first promoted catalog while pending competitors remain protected from collection.
+-- A pending basis can supply replay state but cannot alone justify publication or a declared-loss selection.
+-- Fork pins retain their exact parent checkpoint even when a newer certification names the same catalog.
+-- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
+-- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
+-- Each numbered frame yields one interpretation for the receipt directory, selected operations and catalog changes.
+-- A historical admission establishes provenance without granting access to trimmed records or serving dependencies.
 -- A superseding boundary continues from that checkpoint image so a page name never denotes different bytes.
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
