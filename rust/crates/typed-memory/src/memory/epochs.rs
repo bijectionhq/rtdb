@@ -13,10 +13,11 @@ use rtdb_value::{
 
 impl State {
     /// The epochs the judged batch advances over this state, from what it writes under its tables' declarations: the
-    /// catalog and the whole of a table's domain when it defines or drops the table, erasure when it erases or writes a
-    /// row of the database's own tables that gate what an erase reaches, and the domain of every row it puts, deletes or
-    /// erases. Refuses a definition that declares a domain in another shape than the database holds it, or one domain
-    /// more than it admits.
+    /// catalog and the whole of a table's domain when it defines or drops the table, erasure when it erases, writes
+    /// legal hold storage, or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables
+    /// (creating a live binding or lineage attachment row advances no erasure epoch), and the domain of every row it
+    /// puts, deletes or erases. Refuses a definition that declares a domain in another shape than the database holds
+    /// it, or one domain more than it admits.
     pub(super) fn structural_change(&self, request: &Submit, outcome: &BatchOutcome) -> Result<StructuralMask, Refusal> {
         let BatchOutcome::Writes { branch, writes, erasures, .. } = outcome else { return Ok(StructuralMask::default()) };
         let mut mask = if erasures.is_empty() { StructuralMask::default() } else { StructuralMask::ERASURE_ONLY };
@@ -54,7 +55,10 @@ impl State {
                 }
                 Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } => {
                     let (table, key) = write.row_key().expect("a row write names its row");
-                    if table.is_legal_hold() || binding::is_system_table(table) {
+                    let advances_erasure = table.is_legal_hold()
+                        || (binding::is_system_table(table)
+                            && !matches!(write, Write::Put { table, row } if binding::is_live_system_row(table, row)));
+                    if advances_erasure {
                         mask = mask.union(&StructuralMask::ERASURE_ONLY);
                     }
                     let Some(domain) = held(table) else { continue };

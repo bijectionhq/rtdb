@@ -92,6 +92,32 @@ pub fn is_system_table(name: &TableName) -> bool {
     *name == table() || *name == attachment_table()
 }
 
+/// Whether `row` is a live binding or lineage attachment creation in `table`
+/// (the shape emitted by [`BindingRef::live_row`] and [`BindingRef::attachment_row`]).
+pub fn is_live_system_row(table: &TableName, row: &Row) -> bool {
+    if !is_system_table(table)
+        || row.valid != ValidTime::ALWAYS
+        || row.expires.is_some()
+        || row.place.is_empty()
+        || row.place.len() > crate::model::MAX_KEY_BYTES
+    {
+        return false;
+    }
+    let Ok(Some(unit)) = stored_unit(std::slice::from_ref(row), 0, None) else {
+        return false;
+    };
+    let Some(Value::Binary(subject)) = row.columns.get(SUBJECT) else { return false };
+    if subject.len() != 32 || !matches!(row.columns.get(ISSUED), Some(Value::Int64(_))) {
+        return false;
+    }
+    if *table == self::table() {
+        row.id == *subject
+    } else {
+        row.id == unit.anchor().digest().0
+            && matches!(row.columns.get(DESCENDANT), Some(Value::Binary(desc)) if desc.len() == 16)
+    }
+}
+
 pub fn system_definition(name: &TableName) -> Option<TableDef> {
     if *name == table() {
         Some(definition())

@@ -945,7 +945,8 @@ entity CensusFencedAppend {
 -- A table declares a dependency domain with its typed definition (TableDef.domain), fixed for the table's life: a redefinition that adds, changes or drops it is refused.
 -- A domain is whole, one epoch, or partitioned into 64 buckets; every table declaring one name declares it in one shape, and a database declares at most 64 names, refused rtdb.domain/invalid at the define.
 -- A record that defines or drops a table, or fixes a placement class, advances catalog, and every epoch of the domain the defined or dropped table declares.
--- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, and a record that writes a row of the database's own tables that change what an erase reaches: legal hold storage and the unit binding and lineage attachment tables.
+-- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, a write of legal hold storage, or a delete, erase or malformed put of the unit binding or lineage attachment tables.
+-- Creating a live unit binding or lineage attachment row does not advance erasure.
 -- A record that puts, deletes or erases a row of a table declaring a whole domain advances that domain.
 -- In a partitioned domain it advances the bucket of the row's key and the bucket of each partition column's value in the image a put writes: 64-bit FNV-1a over a tagged encoding, modulo 64 (rtdb_value::domain::DomainBucket).
 -- A put whose image carries no readable row key names no bucket, so it advances every bucket of the domain, never none.

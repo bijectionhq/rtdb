@@ -106,8 +106,9 @@ impl Effect {
 
 /// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`), derived from what it
 /// actually writes under the domains its tables declare (`rtdb_value::domain`): the catalog when it defines or drops a
-/// table or fixes a placement class, erasure when it erases or writes a row of the database's own tables that gate what
-/// an erase reaches (legal holds and unit bindings), the whole of a table's domain when it defines or drops a
+/// table or fixes a placement class, erasure when it erases, writes legal hold storage, or deletes, erases or writes a
+/// non-live row of the unit binding or lineage attachment tables (creating a live binding or lineage attachment row
+/// advances no erasure epoch), the whole of a table's domain when it defines or drops a
 /// table that declares one, and for each row it puts, deletes or erases in a table declaring a domain, that domain: the
 /// whole of a whole domain, and of a partitioned one the bucket of the row's key and of each partition column's value in
 /// the image a put writes. A put whose image carries no readable `_id` names no row bucket, so it advances every epoch of
@@ -138,7 +139,7 @@ pub fn structural_change<'d>(
             effect => effect.row_key().map(|(table, id)| (table, Some(id))),
         };
         let Some((table, id)) = written else { continue };
-        if gates_erasure(table) {
+        if gates_erasure(table, effect) {
             mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
         let Some(domain) = domain_of(table) else { continue };
@@ -154,11 +155,51 @@ pub fn structural_change<'d>(
     mask
 }
 
-/// Whether `table` is one of the database's own tables whose rows change what an erase reaches: legal hold storage, or
-/// the unit binding and lineage attachment tables.
-fn gates_erasure(table: &TableRef) -> bool {
-    crate::typed::hold_places::is_legal_hold_storage(table)
-        || rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::erase::binding::is_system_table(&name))
+/// Whether `effect` on `table` writes legal hold storage or changes non-live state of the unit binding or lineage
+/// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
+/// does not advance the erasure epoch.
+fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
+    if crate::typed::hold_places::is_legal_hold_storage(table) {
+        return true;
+    }
+    let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table) else {
+        return false;
+    };
+    rtdb_typed::erase::binding::is_system_table(&name) && !is_live_binding_put(&name, effect)
+}
+
+fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> bool {
+    use rtdb_typed::erase::binding::{self, BoundUnit};
+
+    let Effect::Put { valid, cells, .. } = effect else { return false };
+    if *valid != Interval::ALL || cells.get(rtdb_typed::model::EXPIRES).is_some() {
+        return false;
+    }
+    let Some(Value::Binary(key)) = cells.get("_id") else { return false };
+    let Some((place, id)) = rtdb_value::place::split_key(key) else { return false };
+    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES {
+        return false;
+    }
+    if !matches!(cells.get(rtdb_typed::model::PLACE), Some(Value::Binary(stored_place)) if stored_place.as_slice() == place) {
+        return false;
+    }
+    let Some(Value::Binary(unit_bytes)) = cells.get(binding::UNIT) else { return false };
+    let Some(unit) = BoundUnit::from_bytes(unit_bytes) else { return false };
+    if crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)) != vec![unit_bytes.clone()] {
+        return false;
+    }
+    let Some(Value::Binary(subject)) = cells.get(binding::SUBJECT) else { return false };
+    if subject.len() != 32 || !matches!(cells.get(binding::ISSUED), Some(Value::I64(_))) {
+        return false;
+    }
+    if *name == binding::table() {
+        id == subject.as_slice()
+    } else if *name == binding::attachment_table() {
+        id == unit.anchor().digest().0.as_slice()
+            && matches!(cells.get(binding::DESCENDANT), Some(Value::Binary(desc)) if desc.len() == 16)
+    } else {
+        false
+    }
 }
 
 /// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
@@ -254,5 +295,83 @@ mod tests {
         let defined = [(grants.clone(), BranchTable { domain: Some(decl.clone()), ..BranchTable::default() })];
         assert_eq!(structural_change(&defined, &[], &domain_of),
             StructuralMask::CATALOG_ONLY.union(&StructuralMask::domain(decl.name.clone(), DomainAdvance::EVERY_BUCKET)));
+    }
+
+    #[test]
+    fn live_unit_binding_creation_does_not_advance_erasure_epoch() {
+        use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+        use rtdb_value::{coord::DatabaseId, domain::DomainName};
+
+        let grants = TableRef::new("app", "grants");
+        let decl = DomainDecl { name: DomainName::new("grants").unwrap(), partition: None };
+        let domain_of = |table: &TableRef| (*table == grants).then_some(&decl);
+
+        let unit = BoundUnit::new_dated(7, 1_000, [3; 10]).unwrap();
+        let binding_ref = BindingRef {
+            place: b"tenant:1".to_vec(),
+            subject: [9; 32],
+            intent: BindingIntent::Propose(unit),
+        };
+        let lowered_put = |table: TableRef, row: &rtdb_typed::model::Row| {
+            let mut cells = crate::typed::cells::cells(row).unwrap();
+            cells.insert("_id".to_owned(), Value::Binary(row.key()));
+            Effect::Put { table, valid: Interval::ALL, cells }
+        };
+
+        let live_binding = lowered_put(binding::table().table_ref(), &binding_ref.live_row(unit, 42));
+        assert!(structural_change(&[], std::slice::from_ref(&live_binding), &domain_of).is_empty(),
+            "creating a live unit binding must not advance erasure");
+
+        let carrier = Effect::Put {
+            table: grants.clone(), valid: Interval::ALL,
+            cells: StructFields::from([("_id".to_owned(), Value::Binary(b"g1".to_vec()))]),
+        };
+        assert_eq!(structural_change(&[], &[live_binding.clone(), carrier], &domain_of),
+            StructuralMask::domain(decl.name.clone(), DomainAdvance::Whole),
+            "PutBound advances only its carrier table's domain");
+
+        let attach_ref = BindingRef {
+            intent: BindingIntent::Attach { unit, descendant: DatabaseId([2; 16]) },
+            ..binding_ref.clone()
+        };
+        let live_attachment = lowered_put(
+            binding::attachment_table().table_ref(),
+            &attach_ref.attachment_row(DatabaseId([2; 16]), 42),
+        );
+        assert!(structural_change(&[], &[live_attachment], &domain_of).is_empty(),
+            "creating a live lineage attachment must not advance erasure");
+
+        let Effect::Put { table: binding_table, cells: mut bad_cells, .. } = live_binding.clone() else { unreachable!() };
+        bad_cells.remove(binding::UNIT);
+        assert_eq!(
+            structural_change(&[], &[Effect::Put { table: binding_table.clone(), valid: Interval::ALL, cells: bad_cells }], &domain_of),
+            StructuralMask::ERASURE_ONLY,
+            "a malformed unit binding put still fails closed to ERASURE_ONLY"
+        );
+        let Effect::Put { cells: live_cells, .. } = live_binding else { unreachable!() };
+        let finite = Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp(10)).unwrap();
+        assert_eq!(
+            structural_change(&[], &[Effect::Put { table: binding_table.clone(), valid: finite, cells: live_cells }], &domain_of),
+            StructuralMask::ERASURE_ONLY,
+            "a non-ALWAYS unit binding put still fails closed to ERASURE_ONLY"
+        );
+
+        let hold_put = Effect::Put {
+            table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
+            valid: Interval::ALL,
+            cells: StructFields::from([("_id".to_owned(), Value::Binary(b"h1".to_vec()))]),
+        };
+        assert_eq!(structural_change(&[], &[hold_put], &domain_of), StructuralMask::ERASURE_ONLY);
+
+        let delete_binding = Effect::Delete {
+            table: binding_table.clone(),
+            id: EntityId::Binary(binding_ref.key()),
+            valid: Interval::ALL,
+            units: BTreeSet::new(),
+        };
+        assert_eq!(structural_change(&[], &[delete_binding], &domain_of), StructuralMask::ERASURE_ONLY);
+
+        let erase_binding = Effect::Erase { table: binding_table, id: EntityId::Binary(binding_ref.key()) };
+        assert_eq!(structural_change(&[], &[erase_binding], &domain_of), StructuralMask::ERASURE_ONLY);
     }
 }

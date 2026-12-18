@@ -7041,6 +7041,79 @@ mod structural_epochs {
     }
 
     #[test]
+    fn put_bound_live_unit_binding_creation_does_not_advance_erasure_epoch() {
+        use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        db.witness_time(Timestamp(0));
+        let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } };
+        apply(&mut db, 1, vec![
+            define("notes", Some(domain("notes", None))),
+            governed(binding::definition()),
+            governed(binding::attachment_definition()),
+        ]);
+        assert_eq!(db.structural_epochs().erasure, 0);
+        let notes_before = observe(&db, None, &[("notes", None)]).domains[0];
+
+        let place = b"tenant:1".to_vec();
+        let subject = [7; 32];
+        let unit = BoundUnit::new_dated(db.binding_cell(&place, &subject), 0, [1; 10]).unwrap();
+        let Mutation::Put { mut row, .. } = put_in("notes", 1, "bound") else { unreachable!() };
+        row.units.clear();
+        apply(&mut db, 2, vec![Mutation::PutBound {
+            table: TableName::new("app", "notes").unwrap(),
+            row,
+            bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) }],
+        }]);
+        assert_eq!(db.structural_epochs().erasure, 0,
+            "creating a live sys.unit_bindings row via PutBound must not advance erasure");
+        assert_eq!(observe(&db, None, &[("notes", None)]).domains[0], notes_before.map(|epoch| epoch + 1));
+
+        // Legal holds, non-live binding writes, and actual erasures still advance erasure immediately.
+        let dummy_submit = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
+            guards: Vec::new(), alternative: None, within: None, ops: Vec::new(),
+        };
+        let mask_for = |writes: Vec<Write>| db.state.structural_change(&dummy_submit, &BatchOutcome::Writes {
+            branch: Branch::Primary, writes, bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
+        }).unwrap();
+
+        let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
+        let live_row = binding_ref.live_row(unit, 2);
+        assert!(mask_for(vec![Write::Put { table: binding::table(), row: live_row.clone() }]).is_empty());
+
+        let mut bad_row = live_row.clone();
+        bad_row.columns.remove(binding::UNIT);
+        assert_eq!(mask_for(vec![Write::Put { table: binding::table(), row: bad_row }]),
+            rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+
+        let attach_ref = BindingRef {
+            intent: BindingIntent::Attach { unit, descendant: DatabaseId([2; 16]) },
+            ..binding_ref
+        };
+        assert!(mask_for(vec![Write::Put {
+            table: binding::attachment_table(),
+            row: attach_ref.attachment_row(DatabaseId([2; 16]), 2),
+        }]).is_empty());
+
+        assert_eq!(mask_for(vec![Write::Put {
+            table: rtdb_typed::model::legal_hold_definition().table,
+            row: live_row,
+        }]), rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+
+        assert_eq!(mask_for(vec![Write::Delete {
+            table: binding::table(),
+            key: rtdb_value::place::row_key(&place, &subject),
+            valid: rtdb_typed::submit::DeleteValidTime::All,
+            units: BTreeSet::new(),
+        }]), rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+
+        apply(&mut db, 3, vec![erase_unit(&unit.bytes())]);
+        assert_eq!(db.structural_epochs().erasure, 1, "actual erasure must advance erasure epoch");
+    }
+
+    #[test]
     fn a_domain_keeps_one_shape_and_a_database_bounds_its_domains() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![define("rules", Some(domain("control", None)))]);
