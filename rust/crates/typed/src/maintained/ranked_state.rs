@@ -157,6 +157,14 @@ impl JoinKeyColumn {
         (!value.is_null()).then_some(value)
     }
 
+    fn borrowed_bytes(&self, row: &Row) -> Result<u64, RefillReason> {
+        match self {
+            Self::Id => value_bytes(row.id.len()),
+            Self::Place => value_bytes(row.place.len()),
+            Self::Field(name) => Ok(row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64),
+        }
+    }
+
     fn declared_field(&self) -> Option<&str> {
         match self {
             Self::Field(name) => Some(name.as_str()),
@@ -690,21 +698,39 @@ impl SeedLegState {
 
     fn clear(&mut self) {
         match self {
-            Self::Spatial { seen, items, unseen_cutoff, done, .. } => {
+            Self::Spatial { seen, items, unseen_cutoff, done, after, version,
+                pages_fetched, exhausted, .. } => {
                 seen.clear();
-                items.clear();
+                *items = Vec::new();
+                *after = None;
+                *version = None;
+                *pages_fetched = 0;
+                *exhausted = false;
                 *unseen_cutoff = None;
                 *done = false;
             }
-            Self::Vector { seen, items, unseen_cutoff, done, .. } => {
+            Self::Vector { seen, items, unseen_cutoff, done, after, version,
+                pages_fetched, exhausted, served, .. } => {
                 seen.clear();
-                items.clear();
+                *items = Vec::new();
+                *after = None;
+                *version = None;
+                *pages_fetched = 0;
+                *exhausted = false;
+                *served = None;
                 *unseen_cutoff = None;
                 *done = false;
             }
-            Self::Text { seen, items, unseen_cutoff, done, .. } => {
+            Self::Text { seen, items, unseen_cutoff, done, after, version,
+                pages_fetched, exhausted, statistics, mode, .. } => {
                 seen.clear();
-                items.clear();
+                *items = Vec::new();
+                *after = None;
+                *version = None;
+                *pages_fetched = 0;
+                *exhausted = false;
+                *statistics = None;
+                *mode = None;
                 *unseen_cutoff = None;
                 *done = false;
             }
@@ -928,100 +954,145 @@ impl RankedSeedSession {
         estimated.clamp(INITIAL_DESCRIBE_PAGE_BYTES.min(cap), cap)
     }
 
-    /// Checked estimate of additional bytes [`Self::finish`] will allocate beyond
-    /// [`Self::retained_bytes`] (e.g., fused top-k window metadata and joined partner
-    /// guard keys) so callers can pre-reserve before calling `finish()`.
-    pub fn estimated_finish_bytes(&self) -> Result<u64, RefillReason> {
-        let mut extra = match &self.spec {
-            RankedStateSpec::Spatial { .. }
-            | RankedStateSpec::Vector { .. }
-            | RankedStateSpec::Text { .. } => 0u64,
-            RankedStateSpec::Fused { legs, limit, .. } => {
-                let per_entry = u64::try_from(
-                    std::mem::size_of::<FusedTopEntry<Arc<RankedEntry<Row>>>>()
-                        .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
-                        .and_then(|n| n.checked_add(128))
-                        .ok_or(RefillReason::MemoryBound)?,
-                )
-                .map_err(|_| RefillReason::MemoryBound)?;
-                // Account for `current_window` and `current_top` slot metadata (2 * limit).
-                let slots = u64::try_from(limit.checked_mul(2).ok_or(RefillReason::MemoryBound)?)
-                    .map_err(|_| RefillReason::MemoryBound)?;
-                slots.checked_mul(per_entry).ok_or(RefillReason::MemoryBound)?
-            }
-            RankedStateSpec::Joined { left, partner } => {
-                let left_extra = match left.as_ref() {
-                    RankedStateSpec::Fused { legs, limit, .. } => {
-                        let per_entry = u64::try_from(
-                            std::mem::size_of::<FusedTopEntry<Arc<RankedEntry<Row>>>>()
-                                .checked_add(legs.len().checked_mul(std::mem::size_of::<Option<u32>>()).ok_or(RefillReason::MemoryBound)?)
-                                .and_then(|n| n.checked_add(128))
-                                .ok_or(RefillReason::MemoryBound)?,
-                        )
-                        .map_err(|_| RefillReason::MemoryBound)?;
-                        let slots = u64::try_from(limit.checked_mul(2).ok_or(RefillReason::MemoryBound)?)
-                            .map_err(|_| RefillReason::MemoryBound)?;
-                        slots.checked_mul(per_entry).ok_or(RefillReason::MemoryBound)?
+    /// Dynamic buffers outside operator entries. Walk borrowed keys only, including
+    /// the seed-only interning index (never charge its Arc payload a second time).
+    pub fn buffered_bytes(&self) -> Result<u64, RefillReason> {
+        let mut bytes = self.retained_bytes;
+        for (table, key) in self.shared_rows.keys() {
+            bytes = sum_bytes(&[bytes, table.schema.len() as u64, table.name.len() as u64,
+                key_bytes(key)?, 128])?;
+        }
+        for leg in &self.legs {
+            match leg {
+                SeedLegState::PartnerDescribe { .. } => {}
+                SeedLegState::PartnerRows { cached_keys, prev_keyset, after, .. } => {
+                    for key in cached_keys {
+                        bytes = sum_bytes(&[bytes, key.held_bytes() as u64, 64])?;
                     }
-                    _ => 0u64,
-                };
-                let mut distinct_keys = BTreeSet::new();
-                for leg in &self.legs {
-                    match leg {
-                        SeedLegState::Spatial { items, .. } => {
-                            for (_, _, entry) in items {
-                                if let Some(v) = partner.left_key_column.value(&entry.row) {
-                                    distinct_keys.insert(v);
-                                }
-                            }
-                        }
-                        SeedLegState::Vector { items, .. } => {
-                            for (_, _, entry) in items {
-                                if let Some(v) = partner.left_key_column.value(&entry.row) {
-                                    distinct_keys.insert(v);
-                                }
-                            }
-                        }
-                        SeedLegState::Text { items, .. } => {
-                            for (_, _, entry) in items {
-                                if let Some(v) = partner.left_key_column.value(&entry.row) {
-                                    distinct_keys.insert(v);
-                                }
-                            }
-                        }
-                        SeedLegState::PartnerDescribe { .. } | SeedLegState::PartnerRows { .. } => {}
+                    for cursor in prev_keyset.iter().chain(after) {
+                        bytes = sum_bytes(&[bytes, keyset_held_bytes(cursor)?])?;
                     }
                 }
-                let mut key_bytes = 0u64;
-                for value in &distinct_keys {
-                    let b = u64::try_from(value.held_bytes())
-                        .map_err(|_| RefillReason::MemoryBound)?
-                        .checked_add(64)
-                        .ok_or(RefillReason::MemoryBound)?;
-                    key_bytes = key_bytes.checked_add(b).ok_or(RefillReason::MemoryBound)?;
+                SeedLegState::Spatial { seen, after, .. }
+                | SeedLegState::Text { seen, after, .. }
+                | SeedLegState::Vector { seen, after, .. } => {
+                    for key in seen {
+                        bytes = sum_bytes(&[bytes, key_bytes(key)?, 128])?;
+                    }
+                    if let Some(cursor) = after {
+                        bytes = sum_bytes(&[bytes, crate::query::checked_ranked_cursor_bytes(cursor)
+                            .ok_or(RefillReason::MemoryBound)?])?;
+                    }
                 }
-                let output_extra = if partner.supports_partner_repair() {
-                    let per_slot = u64::try_from(
-                        std::mem::size_of::<(usize, Option<Arc<RankedEntry<Row>>>)>()
-                            .checked_add(64)
-                            .ok_or(RefillReason::MemoryBound)?,
-                    )
-                    .map_err(|_| RefillReason::MemoryBound)?;
-                    u64::try_from(partner.pair_limit)
-                        .map_err(|_| RefillReason::MemoryBound)?
-                        .checked_mul(per_slot)
-                        .ok_or(RefillReason::MemoryBound)?
-                } else {
-                    0u64
-                };
-                left_extra
-                    .checked_add(key_bytes)
-                    .and_then(|n| n.checked_add(output_extra))
-                    .ok_or(RefillReason::MemoryBound)?
             }
+            if let SeedLegState::Text { statistics: Some(stats), .. } = leg {
+                bytes = sum_bytes(&[bytes, std::mem::size_of_val(stats.frequencies.as_slice()) as u64])?;
+            }
+            match leg {
+                SeedLegState::Spatial { unseen_cutoff: Some((_, key)), .. }
+                | SeedLegState::Text { unseen_cutoff: Some((_, key)), .. }
+                | SeedLegState::Vector { unseen_cutoff: Some((_, key)), .. } =>
+                    bytes = sum_bytes(&[bytes, key_bytes(key)?])?,
+                _ => {}
+            }
+        }
+        Ok(bytes)
+    }
+
+    /// The caller holds the page, including its row payload, cursor and metadata.
+    /// Reserve only additional keys, slots and scoring scratch before ingest.
+    pub fn ranked_growth_bytes(&self, index: usize, page: &RankedPage<AdapterRow>) -> Result<u64, RefillReason> {
+        let (predicate, terms) = match self.legs.get(index) {
+            Some(SeedLegState::Spatial { leg, .. }) => (&leg.predicate, 0),
+            Some(SeedLegState::Vector { leg, .. }) => (&leg.predicate, 0),
+            Some(SeedLegState::Text { leg, terms, .. }) => (&leg.predicate, terms.len()),
+            _ => return Err(RefillReason::InvalidSeed),
         };
-        extra = extra.checked_add(64).ok_or(RefillReason::MemoryBound)?;
-        Ok(extra)
+        let mut bytes = 0;
+        let mut scratch = 0;
+        for ((row, _), _) in &page.rows {
+            // Predicate evaluation borrows the row but may clone a field.
+            let table = &predicate.table;
+            if predicate.filter.is_some() {
+                for value in row.columns.values() {
+                    scratch = scratch.max(value.held_bytes() as u64);
+                }
+            }
+            // item, seen, rank comparison, previous rank and optional intern key
+            let key = sum_bytes(&[row.id.len() as u64, row.place.len() as u64])?;
+            bytes = sum_bytes(&[bytes, times(key, 5)?, table.schema.len() as u64,
+                table.name.len() as u64, 1024, times(terms as u64, 32)?])?;
+        }
+        sum_bytes(&[bytes, scratch])
+    }
+
+    /// Predicate construction, Store conversion and in-flight request copies.
+    pub fn read_scratch_bytes(&self) -> Result<u64, RefillReason> {
+        let mut bytes = 0;
+        match self.legs.iter().find(|leg| !leg.is_done()) {
+            Some(SeedLegState::PartnerRows { cached_keys, after, .. }) => {
+                for key in cached_keys {
+                    bytes = sum_bytes(&[bytes, key.held_bytes() as u64, 128])?;
+                }
+                if let Some(cursor) = after {
+                    bytes = sum_bytes(&[bytes, keyset_held_bytes(cursor)?])?;
+                }
+            }
+            Some(SeedLegState::Spatial { after: Some(cursor), .. })
+            | Some(SeedLegState::Vector { after: Some(cursor), .. })
+            | Some(SeedLegState::Text { after: Some(cursor), .. }) => {
+                bytes = crate::query::checked_ranked_cursor_bytes(cursor).ok_or(RefillReason::MemoryBound)?;
+            }
+            _ => {}
+        }
+        times(bytes, 4)
+    }
+
+    /// Bound eligibility, visible keys, operator construction and fused candidates
+    /// from borrowed rows. Building a distinct-key set here would itself need a grant.
+    pub fn estimated_finish_bytes(&self) -> Result<u64, RefillReason> {
+        let (left, partner) = match &self.spec {
+            RankedStateSpec::Joined { left, partner } => (left.as_ref(), Some(partner)),
+            spec => (spec, None),
+        };
+        let mut bytes = 64;
+        let mut add = |key: &RankedRowKey, row: &Row, table: &TableName| -> Result<(), RefillReason> {
+            let identity = sum_bytes(&[key_bytes(key)?, table.schema.len() as u64, table.name.len() as u64])?;
+            // Moved payload, overlapping seed vector and ordered operator nodes.
+            bytes = sum_bytes(&[bytes, times(identity, 3)?, 512])?;
+            if let RankedStateSpec::Fused { legs, .. } = left {
+                // candidate map, sorted candidates, current window and current top
+                let slot = sum_bytes(&[identity, 256, times(legs.len() as u64, 8)?])?;
+                bytes = sum_bytes(&[bytes, times(slot, 4)?])?;
+            }
+            if let Some(partner) = partner {
+                let key = partner.left_key_column.borrowed_bytes(row)?;
+                bytes = sum_bytes(&[bytes, times(sum_bytes(&[key, 128])?, 3)?])?;
+            }
+            Ok(())
+        };
+        for leg in &self.legs {
+            match leg {
+                SeedLegState::Spatial { leg, items, .. } => {
+                    for (key, _, entry) in items { add(key, &entry.row, &leg.predicate.table)?; }
+                }
+                SeedLegState::Vector { leg, items, .. } => {
+                    for (key, _, entry) in items { add(key, &entry.row, &leg.predicate.table)?; }
+                }
+                SeedLegState::Text { leg, items, .. } => {
+                    for (key, _, entry) in items { add(key, &entry.row, &leg.predicate.table)?; }
+                }
+                _ => {}
+            }
+        }
+        if let Some(partner) = partner.filter(|p| p.supports_partner_repair()) {
+            let rows = self.legs.iter().find_map(|leg| match leg {
+                SeedLegState::PartnerRows { by_row, .. } => Some(by_row.len()),
+                _ => None,
+            }).unwrap_or(0);
+            bytes = sum_bytes(&[bytes, times(rows as u64, 64)?, times(partner.pair_limit as u64, 64)?])?;
+        }
+        Ok(bytes)
     }
 
     /// Return the next native RTDB read required at the held cut, or [`RankedSeedStep::Ready`].
@@ -1084,11 +1155,15 @@ impl RankedSeedSession {
     ///   `MAX_SEED_PAGES`, or `max_bytes` during partner seeding) degrades cleanly to guard-only
     ///   mode (`partner_complete = false`), releasing all buffered partner bytes from
     ///   `self.retained_bytes` while preserving the completed left legs.
+    ///
+    /// The caller already owns the decoded page. Grant cumulative extra bytes
+    /// above that page and the prior session before even constructing a key.
     pub fn ingest_partner_rows(
         &mut self,
         leg_index: usize,
         rows: Vec<AdapterRow>,
         resume: Option<Keyset>,
+        grant: impl FnMut(u64) -> bool,
     ) -> Result<(), RefillReason> {
         let Some(leg) = self.legs.get_mut(leg_index) else {
             self.clear();
@@ -1096,7 +1171,7 @@ impl RankedSeedSession {
         };
         let retained = self.retained_bytes;
         let max_bytes = self.max_bytes;
-        match ingest_partner_rows_inner(leg, rows, resume, retained, max_bytes) {
+        match ingest_partner_rows_inner(leg, rows, resume, retained, max_bytes, grant) {
             Ok(next_retained) => {
                 self.retained_bytes = next_retained;
                 Ok(())
@@ -1171,7 +1246,8 @@ impl RankedSeedSession {
         if legs.next().is_some() {
             return Err(RefillReason::InvalidSeed);
         }
-        if inner.checked_retained_bytes()? > max_bytes {
+        let retained = inner.checked_retained_bytes()?;
+        if retained > max_bytes {
             return Err(RefillReason::MemoryBound);
         }
         let fingerprint = compute_answer_fingerprint(&inner, spec.ranked_projection());
@@ -1179,6 +1255,7 @@ impl RankedSeedSession {
             spec,
             max_bytes,
             inner,
+            retained,
             cached_fingerprint: fingerprint,
             poisoned: None,
         })
@@ -1371,10 +1448,6 @@ impl RankedInner {
                 .checked_add(join_state.retained_bytes_dedup_checked(|entry| entry.held_bytes())?)
                 .ok_or(RefillReason::MemoryBound),
         }
-    }
-
-    fn retained_bytes(&self) -> u64 {
-        self.checked_retained_bytes().unwrap_or(u64::MAX)
     }
 
     fn is_complete(&self) -> bool {
@@ -2073,6 +2146,7 @@ pub struct MaintainedRankedState {
     spec: RankedStateSpec,
     max_bytes: u64,
     inner: RankedInner,
+    retained: u64,
     cached_fingerprint: RankedAnswerFingerprint,
     poisoned: Option<RefillReason>,
 }
@@ -2090,8 +2164,92 @@ impl MaintainedRankedState {
         if self.poisoned.is_some() {
             0
         } else {
-            self.inner.retained_bytes()
+            self.retained
         }
+    }
+
+    /// Additional demand above the standing state and the already admitted
+    /// native event images. Share the partner cost model with seed admission.
+    pub fn repair_growth_bytes(&self, group: &RankedCommitGroup) -> Result<u64, RefillReason> {
+        let (left, partner, mut bytes) = match &self.inner {
+            RankedInner::Joined { left, partner, join_state } => {
+                let pointers = times(join_state.partner_row_count() as u64, 64)?;
+                let pairs = times(partner.pair_limit as u64, 64)?;
+                (left.as_ref(), Some(partner), sum_bytes(&[pointers, pairs])?)
+            }
+            inner => (inner, None, 0),
+        };
+        let (legs, terms) = match left {
+            RankedInner::Fused { legs, .. } => {
+                let mut terms = 0;
+                for leg in legs {
+                    if let FusedLegRuntime::Text { terms: words, .. } = leg {
+                        terms = sum_bytes(&[terms, words.len() as u64])?;
+                    }
+                }
+                (legs.len() as u64, terms)
+            }
+            RankedInner::Text { terms, .. } => (1, terms.len() as u64),
+            _ => (1, 0),
+        };
+        // Rebuilding ordered keys, fused windows and visible join keys can
+        // touch old residents. None of their Arc payloads is copied.
+        let resident = |table: &TableName, row: &Row| -> Result<u64, RefillReason> {
+            let key = sum_bytes(&[table.schema.len() as u64, table.name.len() as u64,
+                row.id.len() as u64, row.place.len() as u64])?;
+            let mut size = times(sum_bytes(&[key, 128])?, 2)?;
+            if legs > 1 {
+                size = sum_bytes(&[size, times(sum_bytes(&[key, 256, times(legs, 8)?])?, 4)?])?;
+            }
+            if let Some(p) = partner {
+                size = sum_bytes(&[size, times(sum_bytes(&[p.left_key_column.borrowed_bytes(row)?, 64])?, 2)?])?;
+            }
+            Ok(size)
+        };
+        match left {
+            RankedInner::Spatial { leg, operator, .. } => {
+                for (_, _, e) in operator.resident_entries() {
+                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
+                }
+            }
+            RankedInner::Vector { leg, operator, .. } => {
+                for (_, _, e) in operator.resident_entries() {
+                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
+                }
+            }
+            RankedInner::Text { leg, operator, .. } => {
+                for (_, _, e) in operator.resident_entries() {
+                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
+                }
+            }
+            RankedInner::Fused { operator, .. } => {
+                let mut total = Ok(bytes);
+                operator.visit_resident_rows(|table, e| {
+                    total = total.and_then(|n| sum_bytes(&[n, resident(table, &e.row)?]));
+                });
+                bytes = total?;
+            }
+            RankedInner::Joined { .. } => return Err(RefillReason::InvalidSeed),
+        }
+        for event in &group.events {
+            let (table, before, after) = match event {
+                RankedChangeEvent::Put { table, before, after } => (table, before, Some(&after.row)),
+                RankedChangeEvent::Delete { table, before, .. } => (table, before, None),
+                _ => continue,
+            };
+            for row in before.iter().chain(after) {
+                if let Some(p) = partner.filter(|p| &p.predicate.table == table) {
+                    let demand = partner_seed_entry_bytes(p, row)?;
+                    bytes = sum_bytes(&[bytes, demand.index, demand.payload, 512])?;
+                }
+                if left.watches_table(table) {
+                    let slots = sum_bytes(&[resident(table, row)?, 1024])?;
+                    bytes = sum_bytes(&[bytes, times(slots, legs)?, times(terms, 32)?,
+                        row.held_bytes() as u64])?;
+                }
+            }
+        }
+        Ok(bytes)
     }
 
     pub fn is_poisoned(&self) -> bool {
@@ -2203,6 +2361,15 @@ impl MaintainedRankedState {
             }
         }
 
+        // Deduplication allocates a pointer set. Do this under the group
+        // grant, including quiet repairs, never on a later budget lookup.
+        match self.inner.checked_retained_bytes() {
+            Ok(bytes) if bytes <= self.max_bytes => self.retained = bytes,
+            _ => {
+                self.invalidate_with(RefillReason::MemoryBound);
+                return RankedStateStep::NeedsRefill(RefillReason::MemoryBound);
+            }
+        }
         if !any_step_changed {
             return RankedStateStep::Quiet;
         }
@@ -2346,6 +2513,7 @@ fn ingest_partner_rows_inner(
     resume: Option<Keyset>,
     mut retained: u64,
     max_bytes: u64,
+    mut grant: impl FnMut(u64) -> bool,
 ) -> Result<u64, RefillReason> {
     let SeedLegState::PartnerRows {
         partner,
@@ -2405,8 +2573,23 @@ fn ingest_partner_rows_inner(
     }
     *pages_fetched += 1;
 
+    let mut index_bytes = 0;
+    let mut previous = 0;
     for (row, origin) in rows {
         check_clear_row(&row)?;
+        let demand = partner_seed_entry_bytes(partner, &row)?;
+        index_bytes = sum_bytes(&[index_bytes, demand.index])?;
+        // The old comparison key survives until replacement. Prior-page keys
+        // are already held. The row payload moves from the caller's page.
+        let predicate = if partner.predicate.filter.is_some() {
+            row.columns.values().map(|value| value.held_bytes() as u64).max().unwrap_or(0)
+        } else {
+            0
+        };
+        if !grant(sum_bytes(&[index_bytes, previous, demand.previous.max(predicate)])?) {
+            return Err(RefillReason::MemoryBound);
+        }
+        previous = demand.previous;
         if !partner.predicate.admits_place(&row.place) || !partner.predicate.matches(&row) {
             return Err(RefillReason::InvalidSeed);
         }
@@ -2441,25 +2624,12 @@ fn ingest_partner_rows_inner(
                 retained,
             ));
         }
-        let stored = match partner.mode {
-            JoinedMode::Inner | JoinedMode::Left => {
-                PartnerStored::Row(Arc::new(RankedEntry { row, origin }))
-            }
-            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
-        };
-        let Ok(added) = partner_seed_entry_bytes(&row_key, &join_key, &keyset, &stored) else {
-            return Ok(degrade(
-                after,
-                cached_keys,
-                prev_keyset,
-                partners_by_key,
-                by_row,
-                partner_retained_bytes,
-                partner_complete,
-                done,
-                retained,
-            ));
-        };
+        // A reused bucket drops its temporary lookup key on insertion.
+        let mut added = sum_bytes(&[demand.index, demand.payload])?;
+        if current_fanout != 0 {
+            added = added.checked_sub(demand.bucket).ok_or(RefillReason::MemoryBound)?;
+            index_bytes = index_bytes.checked_sub(demand.bucket).ok_or(RefillReason::MemoryBound)?;
+        }
         let Ok(next_retained) = admit_bytes(retained, added, max_bytes) else {
             return Ok(degrade(
                 after,
@@ -2485,6 +2655,12 @@ fn ingest_partner_rows_inner(
                 done,
                 retained,
             ));
+        };
+        let stored = match partner.mode {
+            JoinedMode::Inner | JoinedMode::Left => {
+                PartnerStored::Row(Arc::new(RankedEntry { row, origin }))
+            }
+            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
         };
         partners_by_key
             .entry(join_key.clone())
@@ -3656,29 +3832,50 @@ fn text_seed_entry_bytes_arc(
     base.checked_add(extra_struct)?.checked_add(cand_bytes)
 }
 
-fn partner_seed_entry_bytes(
-    row_key: &RankedRowKey,
-    join_key: &Value,
-    keyset: &Keyset,
-    stored: &PartnerStored<Arc<RankedEntry<Row>>>,
-) -> Result<u64, RefillReason> {
-    let ks = keyset_held_bytes(keyset)?;
-    let jk = u64::try_from(join_key.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
-    let rk = u64::try_from(row_key.0.len().saturating_add(row_key.1.len()))
-        .map_err(|_| RefillReason::MemoryBound)?;
-    let payload = match stored {
-        PartnerStored::Row(arc) => arc.held_bytes().checked_add(16).ok_or(RefillReason::MemoryBound)?,
-        PartnerStored::Marker => 0,
+fn sum_bytes(parts: &[u64]) -> Result<u64, RefillReason> {
+    parts.iter().try_fold(0u64, |total, part| total.checked_add(*part).ok_or(RefillReason::MemoryBound))
+}
+
+fn times(bytes: u64, count: u64) -> Result<u64, RefillReason> {
+    bytes.checked_mul(count).ok_or(RefillReason::MemoryBound)
+}
+
+fn key_bytes(key: &RankedRowKey) -> Result<u64, RefillReason> {
+    sum_bytes(&[key.0.len() as u64, key.1.len() as u64])
+}
+
+fn value_bytes(heap: usize) -> Result<u64, RefillReason> {
+    sum_bytes(&[std::mem::size_of::<Value>() as u64, heap as u64])
+}
+
+struct PartnerDemand {
+    index: u64,
+    bucket: u64,
+    previous: u64,
+    payload: u64,
+}
+
+fn partner_seed_entry_bytes(partner: &JoinedPartnerSpec, row: &Row) -> Result<PartnerDemand, RefillReason> {
+    // Keyset::of_page(order, row, true, false), including repeated order fields.
+    // check_clear_row excludes units before this point.
+    let mut ks = sum_bytes(&[std::mem::size_of::<Keyset>() as u64,
+        value_bytes(row.id.len())?, value_bytes(row.place.len())?])?;
+    for order in &partner.right_order {
+        let bytes = match &order.column {
+            Column::Id => value_bytes(row.id.len())?,
+            Column::Field(name) => row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64,
+            Column::Units | Column::ValidFrom | Column::ValidTo | Column::Expires => value_bytes(0)?,
+        };
+        ks = sum_bytes(&[ks, bytes])?;
+    }
+    let join = partner.right_key_column.borrowed_bytes(row)?;
+    let index = sum_bytes(&[ks, ks, join, join, row.id.len() as u64, row.place.len() as u64, 256])?;
+    let payload = match partner.mode {
+        JoinedMode::Inner | JoinedMode::Left =>
+            sum_bytes(&[row.held_bytes() as u64, std::mem::size_of::<AdapterOrigin>() as u64, 16])?,
+        JoinedMode::Semi | JoinedMode::Anti => 0,
     };
-    // Account conservatively for partners_by_key + by_row + left_keys + current_output metadata.
-    payload
-        .checked_add(ks)
-        .and_then(|n| n.checked_add(ks))
-        .and_then(|n| n.checked_add(jk))
-        .and_then(|n| n.checked_add(jk))
-        .and_then(|n| n.checked_add(rk))
-        .and_then(|n| n.checked_add(256))
-        .ok_or(RefillReason::MemoryBound)
+    Ok(PartnerDemand { index, bucket: sum_bytes(&[join, 64])?, previous: ks, payload })
 }
 
 fn partner_schema_identity(described: &Described, right_index: Option<&str>) -> Option<[u8; 32]> {
@@ -5732,7 +5929,7 @@ mod tests {
         prefix.ingest_describe(1, &described).unwrap();
         prefix.ingest_partner_rows(2, vec![
             (p_row2.clone(), origin(2)), (p_row1.clone(), origin(3)),
-        ], None).unwrap();
+        ], None, |_| true).unwrap();
         let mut prefix = prefix.finish().unwrap();
         assert!(prefix.is_partner_complete() && prefix.truncated());
         assert!(matches!(prefix.snapshot_answer(), RankedSnapshot::Joined { has_more: true, .. }));
@@ -5782,11 +5979,13 @@ mod tests {
             sess.next_step(),
             RankedSeedStep::Read { leg_index: 2, kind: RankedSeedReadKind::PartnerRows, .. }
         ));
-        sess.ingest_partner_rows(2, vec![(p_row2.clone(), origin(2)), (p_row1.clone(), origin(3))], None)
+        sess.ingest_partner_rows(2, vec![(p_row2.clone(), origin(2)), (p_row1.clone(), origin(3))], None, |_| true)
             .unwrap();
         assert_eq!(sess.next_step(), RankedSeedStep::Ready);
 
+        let peak = sess.buffered_bytes().unwrap() + sess.estimated_finish_bytes().unwrap();
         let mut state = sess.finish().unwrap();
+        assert!(state.retained_bytes() <= peak);
         assert!(state.is_partner_complete());
         let RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =
             state.snapshot_answer()
@@ -5888,6 +6087,48 @@ mod tests {
         assert!(!RefillReason::MissingPriorImage.is_refillable());
         assert_eq!(state.retained_bytes(), 0);
 
+        // A long indexed value expands into the two maps and comparison
+        // key. A refused second grant must discard the first row as well.
+        let long = "s".repeat(8192);
+        let mut seller = p_row1.clone();
+        seller.columns.insert("head_key".into(), Value::Utf8(long.clone()));
+        let RankedStateSpec::Joined { partner, .. } = &spec else { unreachable!() };
+        let full = partner_seed_entry_bytes(partner, &seller).unwrap();
+        let mut semi = partner.clone();
+        semi.mode = JoinedMode::Semi;
+        let marker = partner_seed_entry_bytes(&semi, &seller).unwrap();
+        assert_eq!(marker.payload, 0);
+        assert!(full.payload > long.len() as u64);
+        assert_eq!(marker.index, full.index);
+        assert!(full.index > seller.held_bytes() as u64 + 192);
+        assert_eq!(full.previous, keyset_held_bytes(
+            &Keyset::of_page(&partner.right_order, &seller, true, false)).unwrap());
+        assert_eq!(sum_bytes(&[u64::MAX, 1]), Err(RefillReason::MemoryBound));
+
+        let mut buyer = left_row.clone();
+        buyer.columns.insert("head_id".into(), Value::Utf8(long));
+        let mut refused = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+        refused.ingest_ranked_page(0, RankedPage {
+            rows: vec![((buyer, origin(1)), F64(0.0))],
+            resume: None,
+            footprint: ReadFootprint::from(&left_leg.predicate),
+            meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        }, Some(vec_served)).unwrap();
+        refused.ingest_describe(1, &described).unwrap();
+        assert!(refused.estimated_finish_bytes().unwrap() >= 8192);
+        let mut grants = Vec::new();
+        // Duplicate would be InvalidSeed if the second row passed admission.
+        let result = refused.ingest_partner_rows(2, vec![
+            (seller.clone(), origin(2)), (seller, origin(3)),
+        ], None, |peak| {
+            grants.push(peak);
+            grants.len() == 1
+        });
+        assert_eq!(result, Err(RefillReason::MemoryBound));
+        assert_eq!(grants, [full.index + full.previous, 2 * (full.index + full.previous)]);
+        assert_eq!(refused.buffered_bytes(), Ok(0));
+        assert!(refused.finish().is_err());
+
         // 5. Partner fanout overflow during PartnerRows seed degrades cleanly to guard-only JoinedLeft
         //    and restores retained_bytes back to left-only!
         let mut sess_ovf = RankedSeedSession::new(spec, 1 << 20).unwrap();
@@ -5921,6 +6162,7 @@ mod tests {
                 2,
                 vec![(p_row2, origin(2)), (p_row1, origin(3)), (p_row3, origin(4))],
                 None,
+                |_| true,
             )
             .unwrap();
         assert_eq!(sess_ovf.retained_bytes(), before_partner_rows_bytes);
