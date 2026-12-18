@@ -94,7 +94,19 @@ impl<'a> FeedReader<'a> {
                     let (lo, hi) = range.bounds();
                     !selected.meets(lo, hi)
                 }) { return Ok(false); }
-                bytes = bytes.saturating_add(4 * size_of::<CatalogTrie>() + 1024);
+                // Descriptor bodies and page patches are variable, even for a single cold run.
+                // Reserve before decoding the source and retaining the resolved trie.
+                let mut variable = entry.data_key.as_str().len().saturating_add(entry.meta_key.as_str().len());
+                if let Some(source) = &entry.source {
+                    variable = variable.saturating_add(source.descriptor.len());
+                }
+                if let Some(view) = &entry.page_view {
+                    for patch in view.pages().values() {
+                        variable = variable.saturating_add(128).saturating_add(patch.patch.as_str().len());
+                    }
+                }
+                bytes = bytes.saturating_add(4 * size_of::<CatalogTrie>() + 1024)
+                    .saturating_add(variable.saturating_mul(4));
                 grow(&mut scratch, bytes)?;
                 Ok(true)
             }, None,
@@ -397,7 +409,7 @@ mod tests {
             ("_id".into(), Value::Binary(Vec::new()).logical_type()), ("score".into(), Value::I64(0).logical_type()),
             ("notes".into(), Value::Binary(Vec::new()).logical_type()),
         ]);
-        let page = build_event_batch(&prior, Some(fields), None).unwrap();
+        let page = build_event_batch(&prior, Some(fields.clone()), None).unwrap();
         let data = write_file(&page.schema(), std::slice::from_ref(&page)).unwrap();
         let mut builder = MetadataBuilder::new(true, false, StatsSeed::from_subkey(&[1; 32]));
         builder.write_leaf(&page).unwrap();
@@ -421,7 +433,7 @@ mod tests {
         };
         let tries = TrieCatalog::default().with_live_tries(table.clone(), [run.to_catalog_trie(None).unwrap()]).unwrap();
         let closed = base.clone().with_snapshot(live.clone().with_trie_catalog(Arc::new(tries)));
-        let manifest = ColdManifest::new(vec![run]).unwrap();
+        let manifest = ColdManifest::new(vec![run.clone()]).unwrap();
         let mut archive = ColdArchiveRoot::default();
         let summary = put_cold_manifest(&store, ObjectKey::new("~objects/cold/products.rcm").unwrap(), &manifest).await.unwrap();
         archive.push_summary(summary).unwrap();
@@ -489,6 +501,61 @@ mod tests {
             assert_eq!(narrow.rows().len(), 2);
             assert_eq!((io.identity_rows(), io.history_rows()), (4, 4));
             assert!(io.history_event_bytes() < full_bytes / 4);
+        }
+
+        // A wide intervening page is outside both exact keys. Derive canonical addresses
+        // in distant physical buckets under this capture's actual lineage key.
+        let mut pages = Vec::new();
+        let mut branches = [None; 4];
+        let mut points = Vec::new();
+        let mut builder = MetadataBuilder::new(true, false, StatsSeed::from_subkey(&[1; 32]));
+        let iids = head.snapshot().iids(&table);
+        for (bucket, prefix) in [(0usize, b'a'), (1, b'm'), (3, b'z')] {
+            let (key, iid) = (0..4096u32).find_map(|suffix| {
+                let key = rtdb_value::place::row_key(b"home", &[&[prefix][..], &suffix.to_be_bytes()].concat());
+                let iid = iids.of(&EntityId::Binary(key.clone()));
+                (usize::from(iid.0[0] >> 6) == bucket).then_some((key, iid))
+            }).unwrap();
+            let mut event = prior[0].clone();
+            event.iid = iid;
+            event.position = Some(EventPosition { transaction: TxId(1), ordinal: pages.len() as u64 });
+            event.operation = StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(key.clone())), ("score".into(), Value::I64(9)),
+                ("notes".into(), Value::Binary(vec![prefix; 128 << 10])),
+            ]));
+            let page = build_event_batch(&[event], Some(fields.clone()), None).unwrap();
+            branches[bucket] = Some(builder.write_leaf(&page).unwrap());
+            pages.push(page);
+            if bucket != 1 { points.push((key.clone(), Some([key.as_slice(), &[0]].concat()))); }
+        }
+        builder.write_iid_branch(branches).unwrap();
+        let (metadata, _) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let data = write_file(&pages[0].schema(), &pages).unwrap();
+        let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let meta = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+        let (data_key, meta_key) = (object(3), object(4));
+        let data = store.put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
+        let meta = store.put_unit(&UnitName::new(meta_key.clone()).unwrap(), &ARROW_FILE, meta.into()).await.unwrap();
+        let manifest = ColdManifest::new(vec![ColdRunEntry {
+            data_key, meta_key, byte_len: data.length, meta_byte_len: Some(meta.length),
+            data_sha256: Some(data.sha256), meta_sha256: Some(meta.sha256), ..run
+        }]).unwrap();
+        let mut separated = ColdArchiveRoot::default();
+        let summary = put_cold_manifest(&store, ObjectKey::new("~objects/cold/separated.rcm").unwrap(), &manifest).await.unwrap();
+        separated.push_summary(summary).unwrap();
+        let separated = head.with_cold_archive(table.clone(), separated).unwrap();
+        let columns = BTreeSet::from(["score".to_owned()]);
+        let upper = rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap();
+        for (owner, start) in [(None, 0), (Some(upper), 1)] {
+            let (storage, io) = pool.observe_io();
+            let mut admission = Admission::typed_read(&memory).unwrap();
+            let answer = FeedReader::open(&separated, &storage, &table, &mut admission, Some(&columns)).await.unwrap()
+                .ranges(&points, owner).await.unwrap();
+            assert_eq!(answer.rows().len(), points.len() - start);
+            assert_eq!(answer.rows()[0].0, points[start].0);
+            assert_eq!((io.identity_rows(), io.history_rows()), (0, (points.len() - start) as u64));
+            assert_eq!((io.routed_files(), io.visited_pages()), (1, (points.len() - start) as u64));
+            assert!(io.history_event_bytes() < 128 << 10);
         }
 
         let storage = Arc::new(pool);

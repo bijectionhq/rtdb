@@ -1053,7 +1053,8 @@ Up to eight selected IIDs use indexed live probes and can exclude files with exi
 Only a singleton learns new point evidence.
 
 The reader reopens the captured catalog leaf for flushed tables and resolves the matching cold successors once, including inherited caps.
-Both passes use the same snapshot and cold descriptors. Nomination and payload can each visit a file.
+Both passes use the same snapshot and cold descriptors. The request reserves scratch for the descriptor bodies, object names and page patches before retaining selected runs.
+Nomination and payload can each visit a file.
 The payload walk routes the distinct IIDs together, including pages without put keys that can hold deletes or masks.
 Each nominated put must be accounted for at its original address. This consistency check cannot establish coverage of a missing source.
 Unavailable required files, missing table or routing metadata for retained files, mismatched manifests, contradictory addresses and exhausted admission abort the request.
