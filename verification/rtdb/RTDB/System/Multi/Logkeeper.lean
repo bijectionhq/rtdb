@@ -148,46 +148,304 @@ theorem replay_exact_retry (prior : State Core.Digest) (ticket : Ticket)
   exact ⟨once.1, once.2, fun other ne =>
     (retry_conflict_preserves_receipt replayed ticket retry other saved live ne).1⟩
 
-/-- Bind an interior slot to the exact original segment and group tip.
-The seal may have been produced by repair alone. Neither a checkpoint
-nor the numerical end alone supplies an authenticated response. -/
-theorem repaired_slot {W V D X : Type}
-    {H : D → Option (Core.Framed V) → D} {d0 : D} {key : W → Nat}
-    {states : Nat → Sys Nat W (Option (Core.Framed V)) X}
-    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
-    {i j S p tip : Nat} (le : i ≤ j) {seal : SealRec Nat}
-    (sealedAt : (states i).sealed S = some seal)
-    {g : Genesis Nat W} (gen : (states i).gen S = some g)
-    (localPos : g.base ≤ p) (inside : p ≤ tip) (covered : tip ≤ seal.E)
-    {sent : Nat → Option (Core.Framed V)}
-    (commitment : chainTo H d0 sent tip = chainTo H d0 ((states i).log S) tip)
-    {expected : Core.Framed V} (slot : sent p = some expected) :
-    history (states j) p = some expected ∧
-    ∀ (page : Log.Logkeeper.VerifiedPage H d0 (states j)) (index : Nat)
-      (inPage : index < page.records.length), page.after + index + 1 = p →
-      page.records[index] = some expected := by
-  have reached := (line.prefixAt i).rooted.syncTrace.reachable
-  have positive := Nat.le_trans (_root_.Logkeeper.Ideal.Export.gen_base_pos reached gen) localPos
-  have installed := line.repaired inj le sealedAt positive (Nat.le_trans inside covered)
-  have same := (agree_of_chainTo inj d0 commitment) p positive inside
-  have exactSlot := installed.2.1.trans (same.symm.trans slot)
-  refine ⟨exactSlot, ?_⟩
-  intro page index inPage atPos
-  have read := (Log.Logkeeper.page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
-    page index inPage).1
-  rw [atPos] at read
-  exact read.symm.trans exactSlot
+section Journal
+open _root_.Logkeeper.Composition
+open Core.Resolve
+variable {W M C B D X V A : Type}
+  {H : D → B → D} {d0 : D} {key : W → Nat}
+  {states : Nat → Sys Nat W B X}
+  {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+  {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
+  {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+  {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
-theorem repaired_five_and_discarded_five (body digest : Core.Digest) :
-    let ticket : Ticket := ⟨⟨"A", "transfer-5"⟩, 100⟩
-    let empty : State Core.Digest := fun _ => none
-    let kept := record empty ticket 30 body 5 digest []
-    answer kept ticket 90 body = .original 5 digest ∧
-      answer empty ticket 90 body = .execute ∧ answer kept ticket 100 body = .expired ∧
-      (∀ other, other ≠ body → answer kept ticket 90 other = .conflict) := by
-  let ticket : Ticket := ⟨⟨"A", "transfer-5"⟩, 100⟩
-  have result := replay_exact_retry (fun _ => none) ticket body digest 5 30 90 []
-    rfl (by decide) (by decide)
-  exact ⟨result.1, rfl, by simp [record, answer, Core.Resolve.Receipt.Record.expiresAt, ticket], result.2.2⟩
+/-- Aligned home stream. The decoder opens and validates one application
+    batch. A receipt at another position cannot be relabelled. -/
+def appliedTx (decode : Nat → B → Option (Core.Framed V × Retained.Tx A))
+    (p : Nat) (bytes : B) : Option (Core.Framed V × Retained.Tx A) :=
+  (decode p bytes).bind fun pair =>
+    if pair.1.pos = p ∧ pair.2.pos = p then some pair else none
+
+/-- The caller's recollection, if retained, is checked by the signed
+    packet. Both sides can fail to open. No original quorum is used. -/
+theorem repaired_slot (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    {pos : Nat} (lo : expected.atPos ≤ pos) (hi : pos ≤ expected.lastPos)
+    (decode : Nat → B → Option (Core.Framed V × Retained.Tx A)) :
+    ∃ h : pos - expected.atPos < inputs.length,
+      appliedTx decode pos (history (states j) pos) =
+        appliedTx decode pos (sealPayload pos (inputs[pos - expected.atPos]'h).message) := by
+  obtain ⟨_, h, bytes, _⟩ := (line.interval le).authenticated_position inj
+    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet lo hi
+  exact ⟨h, congrArg (appliedTx decode pos) bytes⟩
+
+/-- Observed and repaired traffic enter the identical decoder. -/
+theorem observed_slot (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (kept : (states j).lost expected.segment = none)
+    {pos : Nat} (lo : expected.atPos ≤ pos) (hi : pos ≤ expected.lastPos)
+    (decode : Nat → B → Option (Core.Framed V × Retained.Tx A)) :
+    ∃ h : pos - expected.atPos < inputs.length,
+      appliedTx decode pos (history (states j) pos) =
+        appliedTx decode pos (sealPayload pos (inputs[pos - expected.atPos]'h).message) := by
+  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj le collisionFree ev kept lo hi
+  exact ⟨h, congrArg (appliedTx decode pos) bytes⟩
+
+/-- Replaying one original decoded transaction through the actual owner
+    step. Supplying a slot without opening it cannot return a receipt. -/
+theorem applied_retry (decode : Nat → B → Option (Core.Framed V × Retained.Tx A))
+    (p : Nat) (bytes : B) (frame : Core.Framed V) (tx : Retained.Tx A)
+    (opened : appliedTx decode p bytes = some (frame, tx))
+    (prior : Retained.State A) (duration : Nat)
+    (fresh : Retained.admissible prior tx.request.slot)
+    (live : Retained.lapsed prior.floor tx.request.slot tx.time duration = false) :
+    frame.pos = p ∧ Retained.observe (Retained.step prior (.tx tx)) (.retry tx.request)
+      duration true true = .original p tx.decision := by
+  unfold appliedTx at opened
+  cases h : decode p bytes with
+  | none => simp [h] at opened
+  | some pair =>
+    rw [h] at opened
+    change (if pair.1.pos = p ∧ pair.2.pos = p then some pair else none) = some (frame, tx) at opened
+    split at opened
+    · rename_i valid
+      have eq := Option.some.inj opened
+      subst pair
+      exact ⟨valid.1, by rw [Retained.«exact» prior tx duration fresh live, show tx.pos = p from valid.2]⟩
+    · contradiction
+
+/-- Check each original at its own ordered predecessor, before step could
+    silently ignore a duplicate. This is separate from route authorization. -/
+def orderedEvents (s : Retained.State A) : List (Retained.Event A) → Prop
+  | [] => True
+  | e :: es =>
+    (match e with
+      | .tx tx => Retained.admissible s tx.request.slot
+      | _ => True) ∧ orderedEvents (Retained.step s e) es
+
+theorem ordered_append (s : Retained.State A) (xs ys : List (Retained.Event A)) :
+    orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys := by
+  induction xs generalizing s with
+  | nil => simp [orderedEvents]
+  | cons e xs ih => simp only [List.cons_append, orderedEvents, List.foldl_cons, ih, and_assoc]
+
+theorem ordered_distinct (s : Retained.State A) (x y : Retained.Tx A)
+    (middle tail : List (Retained.Event A))
+    (legal : orderedEvents s (.tx x :: (middle ++ .tx y :: tail))) :
+    y.request.slot ≠ x.request.slot := by
+  intro same
+  rw [orderedEvents] at legal
+  have fresh : Retained.admissible s x.request.slot := legal.1
+  have later := ((ordered_append _ _ _).mp legal.2).2
+  rw [orderedEvents] at later
+  let root := middle.foldl Retained.step (Retained.step s (.tx x))
+  have free : Retained.admissible root y.request.slot := later.1
+  have used : (root.rows y.request.slot).isSome = true := by
+    apply Retained.occupied_suffix
+    simp [Retained.step, fresh, same]
+  have empty := free.2
+  cases row : root.rows y.request.slot <;> simp [row] at used empty
+
+def openSlot (openFrame : Nat → B → Option (Core.Framed V))
+    (slot : B × Nat) : Option (Core.Framed V) :=
+  (openFrame slot.2 slot.1).bind fun f => if f.pos = slot.2 then some f else none
+
+def pageFrames (openFrame : Nat → B → Option (Core.Framed V))
+    (after : Nat) (records : List B) : Option (List (Core.Framed V)) :=
+  (records.zipIdx (after + 1)).mapM (openSlot openFrame)
+
+def positionedEvents (events : Core.Framed V → Option (List (Retained.Event A)))
+    (f : Core.Framed V) : Option (List (Retained.Event A)) :=
+  (events f).filter fun es => es.all fun e => match e with
+    | .tx tx => decide (tx.pos = f.pos)
+    | _ => true
+
+/-- Use the very same owner projection for the caller and the page.
+    This specialization handles a single transaction without other events. -/
+def transactionDecoder (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (p : Nat) (bytes : B) : Option (Core.Framed V × Retained.Tx A) := do
+  let f ← openSlot openFrame (bytes, p)
+  match ← positionedEvents events f with
+  | [.tx tx] => some (f, tx)
+  | _ => none
+
+private theorem mapped_member {α β : Type} (f : α → Option β)
+    {xs : List α} {ys : List β} {x : α} {y : β}
+    (read : xs.mapM f = some ys) (member : x ∈ xs) (opened : f x = some y) :
+    y ∈ ys := by
+  induction xs generalizing ys with
+  | nil => simp at member
+  | cons a xs ih =>
+    cases h : f a with
+    | none => simp [List.mapM_cons, h] at read
+    | some b =>
+      cases rest : xs.mapM f with
+      | none => simp [List.mapM_cons, h, rest] at read
+      | some bs =>
+        simp [List.mapM_cons, h, rest] at read
+        subst ys
+        rcases List.mem_cons.mp member with rfl | later
+        · exact List.mem_cons.mpr (.inl (Option.some.inj (opened.symm.trans h)))
+        · exact List.mem_cons.mpr (.inr (ih rest later))
+
+/-- The selected packet contributes the very transaction consumed by
+    installed_checkpoint, even if the physical page starts mid-packet. -/
+theorem repaired_page_event (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    (page : Log.Logkeeper.VerifiedPage H d0 (states j)) (k : Nat) (inside : k < page.records.length)
+    {p : Nat} (atPos : page.after + k + 1 = p)
+    (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    {frames : List (Core.Framed V)} {groups : List (List (Retained.Event A))}
+    (read : pageFrames openFrame page.after page.records = some frames)
+    (decoded : frames.mapM (positionedEvents events) = some groups)
+    {frame : Core.Framed V} {tx : Retained.Tx A}
+    (sent : transactionDecoder openFrame events p
+      (sealPayload p (inputs[p - expected.atPos]'(Log.Logkeeper.Timeline.packetExtent packet lo hi).2.2.2).message) = some (frame, tx)) :
+    frame ∈ frames ∧ Retained.Event.tx tx ∈ groups.flatten := by
+  obtain ⟨_, _, bytes, _⟩ := (line.interval le).authenticated_position inj
+    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet lo hi
+  have actual := (Log.Logkeeper.page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
+    page k inside).1
+  rw [atPos] at actual
+  rw [← bytes, actual] at sent
+  have member : (page.records[k], p) ∈ page.records.zipIdx (page.after + 1) := by
+    refine List.mem_iff_getElem.mpr ⟨k, by simpa using inside, ?_⟩
+    rw [List.getElem_zipIdx]
+    exact Prod.ext rfl (by omega)
+  cases opened : openSlot openFrame (page.records[k], p) with
+  | none => simp [transactionDecoder, opened] at sent
+  | some f =>
+    have inFrames := mapped_member (openSlot openFrame) read member opened
+    cases lowered : positionedEvents events f with
+    | none => simp [transactionDecoder, opened, lowered] at sent
+    | some es =>
+      have inGroups := mapped_member (positionedEvents events) decoded inFrames lowered
+      cases es with
+      | nil => simp [transactionDecoder, opened, lowered] at sent
+      | cons e rest =>
+        cases rest with
+        | cons => simp [transactionDecoder, opened, lowered] at sent
+        | nil =>
+          cases e <;> simp [transactionDecoder, opened, lowered] at sent
+          obtain ⟨rfl, rfl⟩ := sent
+          exact ⟨inFrames, List.mem_flatten.mpr ⟨_, inGroups, by simp⟩⟩
+
+variable {state : Sys Nat W B X}
+
+def replayPage (root : Retained.State A) (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state) : Option (Retained.State A) :=
+  (pageFrames openFrame page.after page.records).bind
+    (Retained.installed root (positionedEvents events))
+
+/-- The suffix and actual applied cut come from one response. Neither an
+    independently chosen list nor a larger checkpoint frontier is used. -/
+def appliedPage (root : Retained.State A) (through : Nat)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state) : Option (Nat × Retained.State A) :=
+  if through = page.after then
+    (replayPage root openFrame events page).map fun s => (page.after + page.records.length, s)
+  else none
+
+theorem page_checkpoint (xs : List (Retained.Event A))
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state)
+    {frames : List (Core.Framed V)} {groups : List (List (Retained.Event A))}
+    (read : pageFrames openFrame page.after page.records = some frames)
+    (decoded : frames.mapM (positionedEvents events) = some groups) :
+    appliedPage (Retained.project xs) page.after openFrame events page =
+      some (page.after + page.records.length, Retained.project (xs ++ groups.flatten)) := by
+  simp [appliedPage, replayPage, read, Retained.installed_checkpoint xs _ frames groups decoded]
+
+theorem unavailable_page (root : Retained.State A)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A)))
+    (page : Log.Logkeeper.VerifiedPage H d0 state)
+    (missing : pageFrames openFrame page.after page.records = none) :
+    appliedPage root page.after openFrame events page = none := by
+  simp [appliedPage, replayPage, missing]
+
+/-- A checkpoint can summarize this derivation when the old pages are
+    no longer fetchable. The derivation is historical, not read authority.
+    Each index is an actual response on the same timeline. -/
+inductive JournalPrefix (line : Log.Logkeeper.Timeline H d0 key states)
+    (openFrame : Nat → B → Option (Core.Framed V))
+    (events : Core.Framed V → Option (List (Retained.Event A))) :
+    Nat → Nat → List (Retained.Event A) → Prop where
+  | empty : JournalPrefix line openFrame events 0 0 []
+  | extend {i j : Nat} {xs : List (Retained.Event A)}
+      (page : Log.Logkeeper.VerifiedPage H d0 (states j))
+      (prior : JournalPrefix line openFrame events i page.after xs)
+      (later : i ≤ j)
+      {frames : List (Core.Framed V)} {groups : List (List (Retained.Event A))}
+      (read : pageFrames openFrame page.after page.records = some frames)
+      (decoded : frames.mapM (positionedEvents events) = some groups)
+      (legal : orderedEvents (Retained.project xs) groups.flatten) :
+      JournalPrefix line openFrame events j (page.after + page.records.length) (xs ++ groups.flatten)
+
+theorem JournalPrefix.ordered {line : Log.Logkeeper.Timeline H d0 key states}
+    {openFrame : Nat → B → Option (Core.Framed V)}
+    {events : Core.Framed V → Option (List (Retained.Event A))}
+    {i cut : Nat} {xs : List (Retained.Event A)}
+    (run : JournalPrefix line openFrame events i cut xs) :
+    orderedEvents (Retained.project []) xs := by
+  induction run with
+  | empty => exact True.intro
+  | extend page prior later read decoded legal ih =>
+    exact (ordered_append _ _ _).mpr ⟨ih, legal⟩
+
+/-- Reopen at a derived checkpoint, extend at its exact successor and
+    recover the same receipt state as uninterrupted replay. -/
+theorem rooted_page {line : Log.Logkeeper.Timeline H d0 key states}
+    {i j : Nat} {xs : List (Retained.Event A)}
+    {openFrame : Nat → B → Option (Core.Framed V)}
+    {events : Core.Framed V → Option (List (Retained.Event A))}
+    (page : Log.Logkeeper.VerifiedPage H d0 (states j))
+    (prior : JournalPrefix line openFrame events i page.after xs) (later : i ≤ j)
+    {frames : List (Core.Framed V)} {groups : List (List (Retained.Event A))}
+    (read : pageFrames openFrame page.after page.records = some frames)
+    (decoded : frames.mapM (positionedEvents events) = some groups)
+    (legal : orderedEvents (Retained.project xs) groups.flatten) :
+    JournalPrefix line openFrame events j (page.after + page.records.length) (xs ++ groups.flatten) ∧
+    appliedPage (Retained.project xs) page.after openFrame events page =
+      some (page.after + page.records.length, Retained.project (xs ++ groups.flatten)) :=
+  ⟨.extend page prior later read decoded legal, page_checkpoint xs openFrame events page read decoded⟩
+
+private def historyRequest (ticket : UInt8) : Retained.Request :=
+  ⟨⟨some 1, none, none, false, [ticket], none⟩, [42, ticket], none, none, none, [], none, none⟩
+
+private def historyTx (ticket : UInt8) (p : Nat) : Retained.Event Nat :=
+  .tx ⟨historyRequest ticket, p, 30, .applied p, []⟩
+
+/-- These histories represent the aligned stream after successful opening.
+    The second branch has an independently ordered decision at seven.
+    A root can retain a recorded refusal without an applied payload. -/
+theorem repaired_five_and_discarded_five :
+    let first := [historyTx 1 1, historyTx 2 2, historyTx 3 3]
+    let repaired := first ++ [historyTx 4 4, historyTx 5 5, historyTx 6 6]
+    let later := first ++ [historyTx 5 7]
+    let lookup := fun (es : List (Retained.Event Nat)) k => Retained.observe (Retained.project es) (.retry (historyRequest k)) 100 true true
+    lookup first 2 = .original 2 (.applied 2) ∧
+    lookup first 5 = .miss ∧ lookup repaired 5 = .original 5 (.applied 5) ∧
+    lookup later 5 = .original 7 (.applied 7) ∧
+    lookup (first ++ [.tx ⟨historyRequest 5, 5, 30, .sourcesRetired, []⟩]) 5 =
+      .original 5 .sourcesRetired := by
+  decide
+
+end Journal
 
 end RTDB.System.Multi

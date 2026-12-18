@@ -1346,7 +1346,12 @@ guarantee BoundedResources {
             (r.envelope != null and (r.declared_cost > r.envelope.declared or r.envelope.supplied < r.envelope.declared)))
 }
 
--- System.Multi.Logkeeper.repaired_slot binds replay to the originating segment and group chain.
+-- System.Multi.repaired_slot and observed_slot bind the same partial decoder to the signed packet and its indexed history.
+-- Independent replay uses the verified stored commitment vector and an actual page, without the original sender or acknowledgment.
+-- Each aligned home page begins immediately after the retained cut and advances only by the number of opened records.
+-- JournalPrefix extends the same ordered owner projection from genesis or an already justified checkpoint.
+-- The serial leader establishes admission at each original transaction, including after a fence that excluded an earlier packet.
+-- A later independent decision for the same key cannot establish inclusion of that packet.
 -- For an intact first receipt the retry key selects the row and request digest selects original or conflict.
 -- The original result contains the frame digest, distinct from the request digest.
 -- No receipt is constructed from an unavailable page or a private suffix beyond the installed end.

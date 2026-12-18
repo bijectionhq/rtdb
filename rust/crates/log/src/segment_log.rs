@@ -3174,6 +3174,18 @@ mod tests {
     }
 
     #[test]
+    fn raw_and_compressed_payloads_decode_to_the_same_positioned_entry() {
+        let record = vec![42; APPEND_BYTES];
+        let raw = encode_entry(7, &[], &record).unwrap();
+        let compressed = PreparedPlain::new(WriterEpoch(7), &record, Vec::new()).unwrap();
+        assert!(compressed.bytes().len() < raw.len());
+        let decoded = unframe_payload(compressed.bytes()).unwrap();
+        assert_eq!(decoded, unframe_payload(&raw).unwrap());
+        assert_eq!(decoded.record, record);
+        assert!(unframe_payload(&compressed.bytes()[..compressed.bytes().len() - 1]).is_err());
+    }
+
+    #[test]
     fn compressed_log_record_requires_a_bounded_exact_expanded_length() {
         let record = vec![42; APPEND_BYTES];
         let mut frame = pack_record(&record).unwrap();

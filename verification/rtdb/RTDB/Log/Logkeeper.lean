@@ -517,4 +517,78 @@ theorem logkeeper_view_sound [DecidableEq K]
   ⟨page_records injective reachable response pageRetained,
     (linearizableHead injective reachable started answered headRetained).covers⟩
 
+section Packet
+open _root_.Logkeeper.Composition
+variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+  {sealPayload : Nat → M → R} {authentic : W → Nat → BatchSeal D → Prop}
+  {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+  {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
+
+/-- Endpoints belong to the signed group, not the submitting call. The
+    physical offset is relative to the group, not relative to genesis. -/
+theorem Timeline.packetExtent {i : Nat}
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    g.base ≤ expected.atPos ∧ expected.atPos + inputs.length = expected.lastPos + 1 ∧
+    expected.lastPos ≤ sr.E ∧ p - expected.atPos < inputs.length := by
+  have base := packet.accepted.1.1
+  have first := packet.first
+  have last := packet.last
+  have size := packet.size
+  have cut := packet.inCut
+  omega
+
+/-- A verified writer observation on this very prefix. Retain the lost
+    exclusion here, without fabricating a reader or a sync deadline. -/
+theorem Timeline.observedPosition (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (kept : (states j).lost expected.segment = none)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    ev.gen.base ≤ p ∧ expected.lastPos = expected.atPos + inputs.length - 1 ∧
+    ∃ h : p - expected.atPos < inputs.length,
+      history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+  obtain ⟨_, _, ⟨h, bytes⟩, survives, _⟩ :=
+    ev.interior_record_and_commitment inj collisionFree lo hi
+  exact ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h,
+    (survives _ (line.interval le).steps kept).trans bytes⟩
+
+/-- Independent replay has no sender vector. A page is an actual read,
+    separate from existence of a checkpoint. Pass the certified commitment
+    to the partial opener even when opening will fail. -/
+theorem Timeline.openPagePosition (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {S : Nat} {commits : List C}
+    (hs : (states i).sealed S = some sr) (hg : (states i).gen S = some g)
+    (covered : batch.last ≤ sr.E) (accepted : batch.Accepted H d0 g.base ((states i).log S))
+    (signed : authentic g.writer S batch)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (size : commits.length = batch.last - batch.previousLast)
+    (limit : batch.last - batch.previousLast ≤ 4096)
+    (root : _root_.Logkeeper.Plain.merkle plainHash
+      ((_root_.Logkeeper.Plain.atPositions (batch.previousLast + 1) commits).map
+        (fun e => plainHash (.leaf e.1 e.2))) = batch.plainRoot)
+    (page : VerifiedPage H d0 (states j)) (k : Nat) (inside : k < page.records.length)
+    (lo : batch.previousLast + 1 ≤ page.after + k + 1)
+    (hi : page.after + k + 1 ≤ batch.last)
+    (openAt : Nat → Nat → R → C → Option M) :
+    let p := page.after + k + 1
+    let n := p - (batch.previousLast + 1)
+    ∃ (h : n < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
+      _root_.Logkeeper.Plain.Path.Verifies plainHash authentic ⟨g.writer, S, g.base⟩
+        batch p (commits[n]'h) path ∧
+      openAt S p page.records[k] (commits[n]'h) =
+        openAt S p ((states i).log S p) (commits[n]'h) := by
+  obtain ⟨h, path, verified, _, same⟩ := (line.interval le).replay_position inj
+    (line.prefixAt i).rooted.syncTrace.reachable hs hg covered accepted signed collisionFree
+    size limit root lo hi openAt
+  rw [(page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable page k inside).1] at same
+  exact ⟨h, path, verified, same⟩
+
+end Packet
+
 end RTDB.Log.Logkeeper

@@ -979,6 +979,8 @@ mod tests {
             let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
             let prepared = authority.prepare(writes, 0).await.unwrap_or_else(|_| panic!("prepare append"));
             let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
+            let five_digest = prepared.frame_digests[1];
+            let five_at = Lsn(start.0 + 1);
             let expectation = logkeeper_contract::AppendExpectation::for_records(
                 origin.id, start, &packet, prepared.witness_ceiling,
             ).unwrap();
@@ -1001,8 +1003,11 @@ mod tests {
             match recovered {
                 logkeeper_contract::AppendRecovery::Included(batch) => {
                     assert!(installed);
-                    assert_eq!(batch.commits[1], packet[1].plain_commit);
-                    assert!(batch.path(Lsn(start.0 + 1)).is_some());
+                    let verifier = cell.logs.verifier();
+                    assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
+                        packet[1].plain_commit);
+                    assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
+                    assert_eq!(db_b.state().frame_digests(five_at, five_at), Some(five_digest.as_slice()));
                 }
                 logkeeper_contract::AppendRecovery::Excluded { through } => {
                     assert!(!installed);
@@ -1012,23 +1017,41 @@ mod tests {
             }
             assert!(db_a.writes().recover_writer().await.is_err());
             assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
-            for (offset, request) in second.iter().enumerate() {
+            let mut five_position = None;
+            for index in [0, 2, 1] {
+                let request = &second[index];
                 let status = db_b.writes().tx_status(&request.key).await;
                 assert_eq!(status.is_ok(), installed);
+                let before = db_b.state().head;
                 let receipt = db_b.apply_transaction(request).await.unwrap();
                 assert_eq!(receipt.replayed, installed);
-                assert_eq!(receipt.basis.position(), two + 2 + offset as u64);
+                if installed {
+                    assert_eq!(receipt.basis, status.unwrap().basis);
+                    assert_eq!(receipt.basis.position(), two + 2 + index as u64);
+                    assert_eq!(db_b.state().head, before);
+                } else {
+                    assert!(db_b.state().head > before);
+                    assert_eq!(receipt.basis.position(), db_b.state().stream.version(db_b.state().head).unwrap().0);
+                }
+                if index == 1 {
+                    five_position = Some(receipt.basis.position());
+                }
+            }
+            let five_position = five_position.unwrap();
+            if !installed {
+                assert!(five_position > two + 4);
+                assert_ne!(db_b.state().frame_digests(five_at, five_at), Some(five_digest.as_slice()));
             }
             let conflict = db_b.apply_transaction(&put(5, 5, "changed")).await.unwrap_err();
             assert_eq!(conflict.code.name, "rtdb/idempotency-key");
             db_b.flush_writer().flush().await.unwrap();
             let mut reader = cell.reader(DATABASE).await;
-            assert_eq!(reader.writes().tx_status(&second[1].key).await.unwrap().basis.position(), two + 3);
+            assert_eq!(reader.writes().tx_status(&second[1].key).await.unwrap().basis.position(), five_position);
             let mut returned = cell.writer(DATABASE, 1).await;
             assert!(returned.authority().unwrap().epoch.0 > epoch_b.epoch.0);
             let replay = returned.apply_transaction(&second[1]).await.unwrap();
             assert!(replay.replayed);
-            assert_eq!(replay.basis.position(), two + 3);
+            assert_eq!(replay.basis.position(), five_position);
         }
     }
 
