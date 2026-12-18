@@ -438,7 +438,22 @@ impl RootRegister {
         (next, winner)
     }
 
+    fn validate(&self) -> Result<()> {
+        let live: BTreeSet<_> = self.live.iter().copied().collect();
+        let pending: BTreeSet<_> = self.pending.iter().copied().collect();
+        let mut positions = BTreeSet::new();
+        if live.len() != self.live.len() || pending.len() != self.pending.len()
+            || !pending.is_subset(&live)
+            || !live.difference(&pending).all(|root| positions.insert(root.0))
+        {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY,
+                "The root inventory repeats an identity, omits a pending root or publishes competing catalogs"));
+        }
+        Ok(())
+    }
+
     fn encode(&self) -> Result<Bytes> {
+        self.validate()?;
         let bytes = serde_json::to_vec(&RootRegisterEnvelope {
             format: COLLECTION_FORMAT,
             register: self.clone(),
@@ -462,6 +477,7 @@ impl RootRegister {
         }
         let envelope: RootRegisterEnvelope = serde_json::from_slice(bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
+        envelope.register.validate()?;
         Ok(envelope.register)
     }
 }
@@ -3071,6 +3087,26 @@ mod tests {
         assert_eq!(current.pending, [pending, replacement]);
         records.register_writer_roots(db, 2, Some(WriterRoot::Covered(replacement)), None, &required).await.unwrap();
         assert_eq!(records.read_root_register(db).await.unwrap().unwrap().live, [replacement]);
+    }
+
+    #[tokio::test]
+    async fn a_malformed_inventory_cannot_nominate_a_winner_or_supply_a_cas_predecessor() {
+        let db = Uuid::from_u128(1);
+        let (a, b) = ((11, [1; 32]), (11, [2; 32]));
+        for (live, pending) in [
+            (vec![a, b], vec![]), (vec![a], vec![b]), (vec![a, a], vec![]), (vec![a, b], vec![b, b]),
+        ] {
+            let store = rtdb_unit_store::memory::units();
+            let records = CollectionRecords::new(&store);
+            let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+            let bytes = Bytes::from(serde_json::to_vec(&RootRegisterEnvelope {
+                format: COLLECTION_FORMAT, register: RootRegister { epoch: 3, live, pending, first_split_scan: None },
+            }).unwrap());
+            let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
+            assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
+            assert_eq!(records.add_root(db, 3, b, RootAddition::Promote).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
+            assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
+        }
     }
 
     #[tokio::test]

@@ -169,7 +169,7 @@ impl ChildBasis {
     }
 
     async fn registered(&self, store: &UnitStore) -> Result<RegisteredRetainedRoot> {
-        RegisteredRetainedRoot::require(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await?.at_checkpoint(&self.parent)
+        RegisteredRetainedRoot::require_published(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await?.at_checkpoint(&self.parent)
     }
 
     pub(super) fn cut(&self) -> ForkCut {

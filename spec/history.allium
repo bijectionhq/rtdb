@@ -33,6 +33,7 @@
 -- Every hot replacement selects retained winners from the exact register version it conditionally replaces, again after each conflict.
 -- The writer supplies the applied floor predecessor, the seat floor predecessor and the retained segment boundaries, never their previously observed digests.
 -- A simultaneous writerless recovery may publish under the same epoch.
+-- Every decoded register and every replacement has distinct live identities, distinct pending identities contained in live, and at most one nonpending catalog per position.
 -- At the same position the first published identity stays published and a different proposed identity stays pending.
 -- Pending attempts on a retained boundary survive same-epoch edits, while takeover fences their publishers and keeps the opened withheld image and current staging attempt.
 -- A newer epoch refuses the old writer and releases its first-split scan hold.
@@ -94,6 +95,8 @@
 -- A registered Home image and its catalog publication share the same physical position.
 -- The birth opens the logical frontier through the registered image that its predecessor checkpoint names.
 -- A byte-identical settled fork or declared-loss birth reuses the lineage version published before its root.
+-- A new fork or direct loss birth checks publication or an admitted edge before opening the checkpoint and again after installing any borrowed reference.
+-- A pending sibling and a scan hold protect files but neither supplies birth authority.
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.

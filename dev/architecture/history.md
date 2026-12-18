@@ -49,6 +49,9 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 The live writer supplies the set of retained physical boundaries to the collection ledger.
 Each conditional register edit selects winners and pending boundary uploads from its own tagged input, since a writerless recovery may operate under the same epoch.
 A losing or uncertain publication stays withheld on the seat until a replacement succeeds.
+The register codec refuses duplicate identities, pending entries outside the live set and conflicting winners before any observation or conditional replacement.
+A fork checks publication or an admitted edge when projecting the selected checkpoint, at fresh birth admission and after taking a borrowed reference.
+A pending upload remains visible to collection even when a sibling wins.
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
 A cold restore verifies the catalog of the checked predecessor head against the inventory and promotes the newly sealed root after storing its checkpoint object.

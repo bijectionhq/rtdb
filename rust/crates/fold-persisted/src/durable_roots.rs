@@ -1484,7 +1484,7 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
     match root {
         ColdRoot::Fork(fork) => match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork, basis).await,
-            _ => retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await.map(|_| ()),
+            _ => retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await.map(|_| ()),
         },
         ColdRoot::Imported(imported) => registered_imported_loss(store, imported).await,
         ColdRoot::Empty { .. } | ColdRoot::Root(_) => Ok(()),
@@ -1532,7 +1532,7 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     }
 
     let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
-    let registered = retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+    let registered = retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await?;
     let basis = registered.open_checkpoint_basis(store, parent).await?;
     let frontier = basis.cut().version();
     if basis.into_coverage().decode()?.owed() != fork.owed.as_slice() {
@@ -2036,6 +2036,42 @@ pub(crate) mod tests {
         }
 
         #[tokio::test]
+        async fn a_losing_boundary_upload_stays_protected_without_authorizing_birth() {
+            use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
+            use crate::durable_roots::retained::RegisteredRetainedRoot;
+
+            let [db, child] = [1, 2].map(Uuid::from_u128);
+            let (store, _, writer) = seven_records(db).await;
+            let records = CollectionRecords::new(&store);
+            for digest in [3, 4] {
+                let root = root_at(7, digest);
+                records.add_root(db, 1, (7, root.root_publish.root), RootAddition::Stage).await.unwrap().unwrap();
+                publication::put_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+            }
+            let winner = (7, [3; 32]);
+            for digest in [3, 4] {
+                assert_eq!(records.add_root(db, 1, (7, [digest; 32]), RootAddition::Promote).await.unwrap(), Some(winner));
+            }
+            let held = RegisteredRetainedRoot::require(&store, db, Lsn(7), [4; 32]).await.unwrap();
+            let (image, _) = held.image(&store).await.unwrap();
+            let RootBasis::Checkpoint(parent) = image.basis else { panic!("owned checkpoint") };
+            let fork = ForkRoot {
+                parent: db, at: 7, root: [4; 32], cut: ForkCut::Head, depth: 1,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120),
+                filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            };
+            let basis = RootBasis::Fork { parent, cap: Lsn(7) };
+            for cut in [ForkCut::Head, ForkCut::DeclaredLoss { lost: db, inherited: None }] {
+                let root = ColdRoot::Fork(ForkRoot { cut, ..fork.clone() });
+                let birth = ColdImage::of(&root, basis.clone()).unwrap();
+                assert_eq!(put_birth_root(&store, child, &birth, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+                assert!(birth_object(&store, child).await.unwrap().is_none());
+            }
+            assert_eq!(point_of(&store, db).await, Some(winner));
+            assert!(records.registered_root(db, 7, [4; 32]).await.unwrap());
+        }
+
+        #[tokio::test]
         async fn a_filtered_birth_keeps_exact_parent_evidence_after_collection() {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
@@ -2067,6 +2103,34 @@ pub(crate) mod tests {
             twin.root_publish.writer_history_floor = 1;
             fork.filtered.as_mut().unwrap().parent_root = ColdRoot::Root(twin).encode().unwrap();
             assert!(ColdImage::of(&ColdRoot::Fork(fork), basis).is_err());
+        }
+
+        #[tokio::test]
+        async fn a_birth_cannot_take_debt_from_a_different_checkpoint_of_the_same_catalog() {
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let [db, child] = [1, 2].map(Uuid::from_u128);
+            let (store, _, writer) = seven_records(db).await;
+            let mut first = root_at(7, 3);
+            first.owed = vec![owed(3, 1, 9)];
+            let request = certified(writer.as_ref(), &first);
+            publication::put_root(&store, db, 1, &first, request.clone()).await.unwrap();
+            let later = root_at(7, 3);
+            publication::put_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
+            CollectionRecords::new(&store).write_root_register(db, 2, [(7, [3; 32])], None).await.unwrap();
+            let mut fork = ForkRoot {
+                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120),
+                filtered: None, shared: None, owed: later.owed, custody_edep: None, witnessed_floor: None,
+            };
+            let basis = RootBasis::Fork { parent: Box::new(request), cap: Lsn(7) };
+            let wrong = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
+            assert!(put_birth_root(&store, child, &wrong, None).await.is_err());
+            assert!(birth_object(&store, child).await.unwrap().is_none());
+            fork.owed = first.owed.clone();
+            let exact = ColdImage::of(&ColdRoot::Fork(fork), basis).unwrap();
+            put_birth_root(&store, child, &exact, None).await.unwrap();
+            assert_eq!(birth_object(&store, child).await.unwrap().unwrap().decode().unwrap().owed(), first.owed);
         }
 
         #[tokio::test]
