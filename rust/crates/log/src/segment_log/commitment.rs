@@ -211,15 +211,15 @@ impl crate::DatabaseLog {
                 Ok(None)
             }
             Err(Refusal::Punctured) => {
-                if base.0 > 0
-                    && base.0 <= end.0
+                let non_empty = logkeeper_contract::is_non_empty_segment(base.0, end.0);
+                if non_empty
                     && crate::database_scope::key_punctured_for(self.segment_keys.as_ref(), current.db(), *id)
                         .await
                         .map_err(crate::log_anomaly)?
                 {
                     return Ok(None);
                 }
-                let evidence = if base.0 > 0 && base.0 <= end.0 {
+                let evidence = if non_empty {
                     HistoryLossEvidence::UncoveredTombstone { segment: *id }
                 } else {
                     HistoryLossEvidence::BrokenEmptyPredecessor { segment: *id }

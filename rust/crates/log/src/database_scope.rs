@@ -1343,7 +1343,7 @@ impl DatabaseLog {
 }
 
 fn is_non_empty_extent(base: Lsn, end: Lsn) -> bool {
-    base.0 > 0 && base.0 <= end.0
+    logkeeper_contract::is_non_empty_segment(base.0, end.0)
 }
 
 pub(crate) async fn key_punctured_for(

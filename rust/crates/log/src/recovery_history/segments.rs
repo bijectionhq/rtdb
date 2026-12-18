@@ -3,7 +3,8 @@ use std::sync::Arc;
 use bytes::{BufMut, Bytes, BytesMut};
 use logkeeper::KeeperPort;
 use logkeeper_contract::{
-    DbRef, Digest32, IdentityVerifier, Lsn, Predecessor, Refusal, SegmentId, SegmentRef, chain_base, chain_step,
+    DbRef, Digest32, IdentityVerifier, Lsn, MemberReadKind, MemberReadTally, Predecessor, ReadOutcome, Refusal,
+    SegmentId, SegmentRef, chain_base, chain_step,
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use rtdb_blob::ObjectKey;
@@ -104,10 +105,7 @@ impl SegmentShipper {
         let mut next = first;
         while next <= last {
             let mut page = None;
-            let mut out_of_scope = 0usize;
-            let mut punctured = 0usize;
-            let mut not_found = 0usize;
-            let mut min_trimmed: Option<Lsn> = None;
+            let mut tally = MemberReadTally::new(quorum);
             let max = (last.0 - next.0 + 1) as u32;
             for member in segment.members() {
                 let request = SegRequest::Read { segment: segment.id, from: next, max };
@@ -123,26 +121,30 @@ impl SegmentShipper {
                     Ok(SegReply::Refused(SegRefusal::PlainRootMismatch { .. })) => {
                         return Err(crate::log_error(Refusal::Corrupted));
                     }
-                    Ok(SegReply::Refused(SegRefusal::NotInScope)) => out_of_scope += 1,
-                    Ok(SegReply::Refused(SegRefusal::Fenced | SegRefusal::Expired)) => punctured += 1,
-                    Ok(SegReply::Refused(SegRefusal::Trimmed { base })) => {
-                        min_trimmed = Some(min_trimmed.map_or(base, |prev| prev.min(base)));
+                    Ok(SegReply::Refused(SegRefusal::NotInScope)) => {
+                        tally.observe(next.0, MemberReadKind::NotInScope);
                     }
-                    Ok(SegReply::Refused(SegRefusal::NotFound)) => not_found += 1,
-                    _ => {}
+                    Ok(SegReply::Refused(SegRefusal::Fenced | SegRefusal::Expired)) => {
+                        tally.observe(next.0, MemberReadKind::Tombstoned);
+                    }
+                    Ok(SegReply::Refused(SegRefusal::Trimmed { base })) => {
+                        tally.observe(next.0, MemberReadKind::Trimmed(base.0));
+                    }
+                    Ok(SegReply::Refused(SegRefusal::NotFound)) => {
+                        tally.observe(next.0, MemberReadKind::NotFound);
+                    }
+                    _ => tally.observe(next.0, MemberReadKind::Unavailable),
                 }
             }
             let Some(records) = page else {
-                let refusal = if out_of_scope >= quorum {
-                    Refusal::NotInScope
-                } else if punctured >= quorum {
-                    Refusal::Punctured
-                } else if let Some(base) = min_trimmed {
-                    Refusal::Trimmed { base }
-                } else if not_found >= quorum {
-                    Refusal::NotFound
-                } else {
-                    Refusal::Unreachable
+                let refusal = match tally.resolve() {
+                    ReadOutcome::NotInScope => Refusal::NotInScope,
+                    ReadOutcome::Tombstoned => Refusal::Punctured,
+                    ReadOutcome::Trimmed { base } => Refusal::Trimmed { base: Lsn(base) },
+                    ReadOutcome::Corrupted => Refusal::Corrupted,
+                    ReadOutcome::Missing => Refusal::NotFound,
+                    ReadOutcome::Busy => Refusal::Busy,
+                    ReadOutcome::Held | ReadOutcome::Unavailable => Refusal::Unreachable,
                 };
                 return Err(crate::log_error(refusal));
             };
