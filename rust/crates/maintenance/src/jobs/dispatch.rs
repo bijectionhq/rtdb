@@ -49,8 +49,7 @@ impl JobDispatcher {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let workers = self.workers.workers(self.jobs.domain()).await?;
         if workers.is_empty() {
-            let built = self.jobs.build(request, cancellation).await?;
-            return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
+            return self.jobs.build_reply(request, cancellation).await.map(Some);
         }
         dispatch_remote(self.workers.as_ref(), workers, request, cancellation).await
     }
@@ -126,6 +125,16 @@ impl JobDispatcher {
             replan |= !requests.is_empty();
             self.publish_requests(db_writer, requests, cancellation).await?;
         }
+        if cancellation.is_cancelled() { return Ok(true); }
+        if let Some(root) = db_writer.job_root().await? {
+            let offloads = self.jobs.cold_offload_requests(db_id, root).await.unwrap_or_else(|error| {
+                replan = true;
+                tracing::warn!(code = %error.code.name, "Could not plan cold manifest offload");
+                Vec::new()
+            });
+            replan |= !offloads.is_empty();
+            self.publish_requests(db_writer, offloads, cancellation).await?;
+        }
         Ok(replan)
     }
 
@@ -159,6 +168,10 @@ impl JobDispatcher {
                 }
                 decided => decided.map(Some),
             },
+            Ok(Some(JobReply::ColdOffloaded(offload))) => match db_writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+                decided => decided.map(Some),
+            },
             Ok(Some(JobReply::NotOffered) | None) => Ok(None),
             Err(error) => {
                 if let JobKind::Compaction { table, output } = &request.job
@@ -182,9 +195,14 @@ impl DomainJobs {
     ) -> Result<Vec<Decision>> {
         let writer = &writer;
         run_requests(requests, cancellation, move |request, token| async move {
-            let Some(record) = self.build(&request, &token).await? else { return Ok(None) };
+            let reply = self.build_reply(&request, &token).await?;
             if token.is_cancelled() { return Ok(None); }
-            match writer.publish_job(&request.root, record, request.ledger).await {
+            let published = match reply {
+                JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger).await,
+                JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger).await,
+                JobReply::NotOffered => return Ok(None),
+            };
+            match published {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
                 decided => decided.map(Some),
             }
@@ -364,6 +382,45 @@ mod tests {
         let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid) };
         assert!(dispatch_remote(&invalid, candidates, &request, &CancellationToken::new()).await.is_err());
         assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
+    }
+
+    #[tokio::test]
+    async fn cold_offload_requests_serialize_per_table_with_compaction_jobs() {
+        use rtdb_value::{id::TableRef, timestamp::Timestamp};
+
+        let root = JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1);
+        let ledger = rtdb_fold_core::erasure::LedgerMark::empty();
+        let table_a = TableRef::new("public", "alpha");
+        let table_b = TableRef::new("public", "beta");
+        let requests = vec![
+            JobRequest {
+                database_id: [1; 16], root, ledger: ledger.clone(),
+                job: JobKind::Compaction { table: table_a.clone(), output: "l01-r20260101-b01".into() },
+            },
+            JobRequest::cold_offload([1; 16], root, ledger.clone(), table_a),
+            JobRequest::cold_offload([1; 16], root, ledger, table_b),
+        ];
+        let gate = tokio::sync::Semaphore::new(0);
+        let started = std::sync::Mutex::new(Vec::new());
+        let cancellation = CancellationToken::new();
+        let (gate, started) = (&gate, &started);
+        let mut dispatch = Box::pin(run_requests(requests, &cancellation, move |request, _| async move {
+            let label = match &request.job {
+                JobKind::Compaction { table, .. } => format!("compact:{}", table.table),
+                JobKind::ColdOffload { table } => format!("offload:{}", table.table),
+                _ => unreachable!(),
+            };
+            started.lock().unwrap().push(label.clone());
+            if label == "compact:alpha" {
+                gate.acquire().await.unwrap().forget();
+            }
+            Ok(Some(Decision::Applied))
+        }));
+        assert!(futures::poll!(dispatch.as_mut()).is_pending());
+        assert_eq!(&*started.lock().unwrap(), &["compact:alpha", "offload:beta"]);
+        gate.add_permits(1);
+        assert_eq!(dispatch.await.unwrap(), vec![Decision::Applied; 3]);
+        assert_eq!(&*started.lock().unwrap(), &["compact:alpha", "offload:beta", "offload:alpha"]);
     }
 
 }

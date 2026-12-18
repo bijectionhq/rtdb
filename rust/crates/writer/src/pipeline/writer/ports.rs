@@ -1127,15 +1127,24 @@ impl WriterHandle {
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
         let upload_expires = request.root.upload_expires;
-        let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
-        match self.publish_maintenance(request, upload_expires).await {
+        let Some((request, cold_offload)) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
+        match self.publish_maintenance_with_cold_offload(request, cold_offload, upload_expires).await {
             Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
             decided => decided.map(Some),
         }
     }
 
     async fn publish_maintenance(&self, request: PublicationRequest, upload_expires: u64) -> Result<Decision> {
-        let decision = self.offer_publication(request, |mut prepared, reply| {
+        self.publish_maintenance_with_cold_offload(request, None, upload_expires).await
+    }
+
+    async fn publish_maintenance_with_cold_offload(
+        &self,
+        request: PublicationRequest,
+        cold_offload: Option<super::super::flush::ColdOffloadCommit>,
+        upload_expires: u64,
+    ) -> Result<Decision> {
+        let decision = self.offer_publication_with_cold_offload(request, cold_offload, |mut prepared, reply| {
             prepared.checkpoint_on_submitter();
             prepared.with_upload_expires(upload_expires);
             Submission::Publication(prepared, reply)
@@ -1323,6 +1332,23 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
         &self, root: &JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<Decision> {
         self.publish_maintenance(PublicationRequest::prepare(record, planned)?, root.upload_expires).await
+    }
+
+    async fn publish_cold_offload(
+        &self,
+        root: &JobRoot,
+        offload: rtdb_maintenance::jobs::ColdOffloadRecord,
+        planned: rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<Decision> {
+        let commit = super::super::flush::ColdOffloadCommit {
+            table: offload.table,
+            summary: offload.summary,
+        };
+        self.publish_maintenance_with_cold_offload(
+            PublicationRequest::prepare(offload.publication, planned)?,
+            Some(commit),
+            root.upload_expires,
+        ).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {

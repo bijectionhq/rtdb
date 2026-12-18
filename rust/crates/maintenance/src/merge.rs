@@ -31,11 +31,13 @@ pub struct MergeConfig {
     pub temporary_directory: PathBuf,
     /// Upper bound on temporary work per job. `u64::MAX` leaves it to the filesystem.
     pub temporary_byte_limit: u64,
-    /// Optional cold-tier Parquet graduation policy; `None` keeps all outputs in Arrow IPC.
+    /// Optional cold-tier Parquet graduation policy; defaults to `Some(ColdTierPolicy::default())`
+    /// and graduates aged historical runs once `cold_promotion_now` is populated from keeper-witnessed time.
+    /// `None` keeps all outputs in Arrow IPC.
     pub cold_tier: Option<crate::compact::cold_tier::ColdTierPolicy>,
     /// Workload profile governing cold Parquet Row Group size (`16,384` indexed vs `65,536` archive).
     pub cold_table_profile: crate::compact::cold_tier::ColdTableProfile,
-    /// Optional reference timestamp used to evaluate whether historical `r<date>` outputs have aged past `warm_window`.
+    /// Optional keeper-witnessed reference timestamp used to evaluate whether historical `r<date>` outputs have aged past `warm_window`.
     pub cold_promotion_now: Option<Timestamp>,
 }
 
@@ -46,7 +48,7 @@ impl Default for MergeConfig {
             recency_partition: RecencyPartition::Week,
             temporary_directory: std::env::temp_dir(),
             temporary_byte_limit: u64::MAX,
-            cold_tier: None,
+            cold_tier: Some(crate::compact::cold_tier::ColdTierPolicy::default()),
             cold_table_profile: crate::compact::cold_tier::ColdTableProfile::Indexed,
             cold_promotion_now: None,
         }
@@ -54,6 +56,23 @@ impl Default for MergeConfig {
 }
 
 impl MergeConfig {
+    /// Configures the cold-tier Parquet graduation policy (`None` keeps all outputs in Arrow IPC).
+    pub fn with_cold_tier(mut self, policy: Option<crate::compact::cold_tier::ColdTierPolicy>) -> Self {
+        self.cold_tier = policy;
+        self
+    }
+
+    /// Configures the cold Parquet Row Group profile (`Indexed` vs `Archive`).
+    pub fn with_cold_table_profile(mut self, profile: crate::compact::cold_tier::ColdTableProfile) -> Self {
+        self.cold_table_profile = profile;
+        self
+    }
+
+    /// Configures the keeper-witnessed reference timestamp for cold-tier graduation.
+    pub fn with_cold_promotion_now(mut self, now: Option<Timestamp>) -> Self {
+        self.cold_promotion_now = now;
+        self
+    }
     /// Resolves the physical output format and Row Group size for a normalized merge output.
     pub fn target_for_output(
         &self,

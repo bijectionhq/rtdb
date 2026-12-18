@@ -252,11 +252,35 @@ impl ColdTierPolicy {
     }
 }
 
-fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
+/// Conservative timestamp ceiling for a historical `r<date>` partition.
+pub fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
     if date.year() < 0 {
         return None;
     }
     date.epoch_day().checked_mul(86_400_000_000).map(Timestamp)
+}
+
+/// Selects the cold Parquet Row Group profile for `table` from the head's live table definition:
+/// - Tables declaring accelerated or staged side indexes use [`ColdTableProfile::Indexed`] (`16,384` rows).
+/// - Unindexed tables with [`rtdb_fold_persisted::meta::HistoryAccess::Archive`] use
+///   [`ColdTableProfile::Archive`] (`65,536` rows).
+/// - Other tables default to [`ColdTableProfile::Indexed`] (`16,384` rows) for selective `_iid` lookups.
+pub fn table_cold_profile(
+    meta: &rtdb_fold_persisted::history::DbHead,
+    table: &TableRef,
+) -> ColdTableProfile {
+    if meta.declares_accelerators(table)
+        || meta.table(table).is_some_and(|def| !def.staged_side_indexes.is_empty())
+    {
+        ColdTableProfile::Indexed
+    } else if meta
+        .table(table)
+        .is_some_and(|def| def.history == rtdb_fold_persisted::meta::HistoryAccess::Archive)
+    {
+        ColdTableProfile::Archive
+    } else {
+        ColdTableProfile::Indexed
+    }
 }
 
 /// Stable 32-byte erasure compartment identity (a single erasure unit digest, e.g., tenant/place unit).
@@ -1062,5 +1086,44 @@ mod tests {
         let remaining_archive = after_retire.cold_archive(&table).unwrap();
         assert_eq!(remaining_archive.len(), 1);
         assert_eq!(remaining_archive.manifests[0].manifest_key, manifest_b_key);
+    }
+
+    #[test]
+    fn table_cold_profile_selects_indexed_for_accelerated_tables_and_archive_for_unindexed_archives() {
+        use rtdb_fold_persisted::history::DbHead;
+        use rtdb_fold_persisted::meta::{BranchTable, HistoryAccess, IndexDefinition};
+
+        let archive = TableRef::new("public", "series_archive");
+        let indexed_archive = TableRef::new("public", "indexed_archive");
+        let plain = TableRef::new("public", "plain");
+
+        let idx = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
+        let meta = DbHead::genesis([3; 16])
+            .define(archive.clone(), BranchTable { history: HistoryAccess::Archive, ..BranchTable::default() }, Timestamp::MIN)
+            .unwrap()
+            .define(
+                indexed_archive.clone(),
+                BranchTable {
+                    history: HistoryAccess::Archive,
+                    indexes: BTreeMap::from([(idx.name.clone(), idx)]),
+                    ..BranchTable::default()
+                },
+                Timestamp::MIN,
+            )
+            .unwrap()
+            .define(plain.clone(), BranchTable::default(), Timestamp::MIN)
+            .unwrap();
+
+        assert_eq!(table_cold_profile(&meta, &archive), ColdTableProfile::Archive);
+        assert_eq!(table_cold_profile(&meta, &indexed_archive), ColdTableProfile::Indexed);
+        assert_eq!(table_cold_profile(&meta, &plain), ColdTableProfile::Indexed);
+        assert_eq!(
+            ColdTierPolicy::default().row_group_rows(table_cold_profile(&meta, &archive)),
+            ARCHIVE_COLD_ROW_GROUP_ROWS
+        );
+        assert_eq!(
+            ColdTierPolicy::default().row_group_rows(table_cold_profile(&meta, &indexed_archive)),
+            INDEXED_COLD_ROW_GROUP_ROWS
+        );
     }
 }

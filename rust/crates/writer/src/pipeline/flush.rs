@@ -731,6 +731,14 @@ enum CheckpointOwner {
     Submitter,
 }
 
+/// Compact cold-manifest summary committed atomically onto `DbHead` / `HeadState` alongside the
+/// catalog `PublishRecord` that retires the offloaded hot runs from `BoundedCatalog`.
+#[derive(Clone)]
+pub(super) struct ColdOffloadCommit {
+    pub(super) table: TableRef,
+    pub(super) summary: rtdb_catalog::ColdManifestSummary,
+}
+
 pub(super) struct PreparedPublication {
     checkpoint: CheckpointOwner,
     request: PublicationRequest,
@@ -746,11 +754,21 @@ pub(super) struct PreparedPublication {
     sections: rtdb_history::Entry,
     planned: rtdb_fold_core::erasure::LedgerMark,
     upload_expires: u64,
+    cold_offload: Option<ColdOffloadCommit>,
 }
 
 impl PublicationBasis {
     pub(super) async fn prepare(
         self, request: PublicationRequest, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+    ) -> Result<PreparedPublication> {
+        self.prepare_with_cold_offload(request, None, buffers).await
+    }
+
+    pub(super) async fn prepare_with_cold_offload(
+        self,
+        request: PublicationRequest,
+        cold_offload: Option<ColdOffloadCommit>,
+        buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
     ) -> Result<PreparedPublication> {
         let catalog = self.head.catalog();
         let erase_basis = request.record().is_derived().then(|| {
@@ -796,12 +814,33 @@ impl PublicationBasis {
             None
         });
         let pages = resident.catalog().publication_pages(&record);
-        let keys = published_keys(&record)?;
+        let mut keys = published_keys(&record)?;
+        if let Some(offload) = &cold_offload {
+            offload.summary.validate()?;
+            let published_table = resident.catalog().published_table(&record).map_err(|refusal| {
+                Anomaly::from_code(
+                    rtdb_catalog::errors::COLD_MANIFEST,
+                    format!("Cold offload publication names no registered table: {:?}", refusal.0),
+                )
+            })?;
+            if *published_table != offload.table {
+                return Err(Anomaly::from_code(
+                    rtdb_catalog::errors::COLD_MANIFEST,
+                    format!(
+                        "Cold offload target table {} disagrees with publication table {}",
+                        offload.table, published_table,
+                    ),
+                ));
+            }
+            if !keys.contains(&offload.summary.manifest_key) {
+                keys.push(offload.summary.manifest_key.clone());
+            }
+        }
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
         Ok(PreparedPublication {
             checkpoint: CheckpointOwner::Writer,
             request, epoch: self.epoch, predecessor, dependency, horizon: self.horizon, decision,
-            erase_basis, pages, rewrite, keys, sections, planned, upload_expires: 0,
+            erase_basis, pages, rewrite, keys, sections, planned, upload_expires: 0, cold_offload,
         })
     }
 }
@@ -947,9 +986,10 @@ impl FlushWriter<'_> {
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
     /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
-        let Some(request) = prepare_job(request, reply)? else { return Ok(None) };
+        let Some((request, cold_offload)) = prepare_job(request, reply)? else { return Ok(None) };
         self.database.refresh().await?;
-        let prepared = self.database.flush_read().publication_basis()?.prepare(request, &self.database.buffers).await?;
+        let prepared = self.database.flush_read().publication_basis()?
+            .prepare_with_cold_offload(request, cold_offload, &self.database.buffers).await?;
         let decision = match self.publish_derived(prepared).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
             decided => decided?,
@@ -1480,7 +1520,7 @@ impl FlushWriter<'_> {
         let compaction_horizon = self.database.flush_read().compaction_horizon();
         let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
-        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
+        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, cold_offload, .. } = prepared;
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact && compaction_horizon == horizon {
@@ -1499,6 +1539,16 @@ impl FlushWriter<'_> {
                     "The derived job upload lease is too close to expiry to publish; re-plan at a fresh root",
                 ));
             }
+            let next_cold_archive = if let Some(offload) = &cold_offload {
+                let mut archive = self.database.state().transactions.head()
+                    .cold_archive(&offload.table)
+                    .cloned()
+                    .unwrap_or_default();
+                archive.push_summary(offload.summary.clone())?;
+                Some((offload.table.clone(), archive))
+            } else {
+                None
+            };
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
@@ -1507,6 +1557,15 @@ impl FlushWriter<'_> {
             CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
+            if let Some((table, archive)) = next_cold_archive {
+                self.database.seat.phase.ready_mut().ok_or_else(no_writer)?
+                    .transactions
+                    .fold_control(|meta| meta.with_cold_archive(table.clone(), archive.clone()))?;
+                if let Some(writer) = self.database.seat.phase.serving_mut() {
+                    writer.pipeline.fold_control(|meta| meta.with_cold_archive(table.clone(), archive.clone()))?;
+                }
+                self.database.publish_exact_mirror();
+            }
             self.database.erasure_work().masked_under(&planned);
             if matches!(checkpoint, CheckpointOwner::Writer)
                 && let Err(error) = self.publish_catalog(writer_epoch).await
@@ -2620,9 +2679,19 @@ pub(crate) fn cut_in_progress() -> Anomaly {
     Anomaly::from_code(crate::errors::CUT_IN_PROGRESS, "The catalog waits for the flush cut in progress to be published")
 }
 
-pub(super) fn prepare_job(request: &JobRequest, reply: JobReply) -> Result<Option<PublicationRequest>> {
+pub(super) fn prepare_job(
+    request: &JobRequest,
+    reply: JobReply,
+) -> Result<Option<(PublicationRequest, Option<ColdOffloadCommit>)>> {
     match reply {
-        JobReply::Built(record) => PublicationRequest::prepare(record, request.ledger.clone()).map(Some),
+        JobReply::Built(record) => Ok(Some((PublicationRequest::prepare(record, request.ledger.clone())?, None))),
+        JobReply::ColdOffloaded(offload) => {
+            let commit = ColdOffloadCommit {
+                table: offload.table,
+                summary: offload.summary,
+            };
+            Ok(Some((PublicationRequest::prepare(offload.publication, request.ledger.clone())?, Some(commit))))
+        }
         JobReply::NotOffered => Ok(None),
     }
 }
@@ -2728,6 +2797,64 @@ mod publication_tests {
         let compacted = pipeline.job_root().await.unwrap().unwrap();
         assert!(compacted.through > through);
         registered(&compacted).await;
+    }
+
+    #[tokio::test]
+    async fn live_job_pass_graduates_aged_runs_to_cold_parquet_and_offloads_cold_manifest_onto_head() {
+        const DAY: i64 = 86_400_000_000;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+        // Keep history long enough that aged historical versions survive past the 14-day warm window.
+        pipeline.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+
+        cell.at(10 * DAY);
+        pipeline.transact(put(1, 1, "v1")).await.unwrap();
+        cell.at(11 * DAY);
+        pipeline.transact(put(2, 1, "v2")).await.unwrap();
+        assert!(pipeline.flush().await.unwrap().is_some());
+
+        cell.at(40 * DAY);
+        pipeline.transact(put(3, 2, "fresh")).await.unwrap();
+        cell.at(40 * DAY + 120_000_000);
+        assert!(pipeline.flush().await.unwrap().is_some());
+
+        let token = tokio_util::sync::CancellationToken::new();
+        let dispatcher = rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(&cell.jobs), Arc::new(Local));
+        for _ in 0..3 {
+            if !dispatcher.pass(DATABASE, &pipeline, &token).await.unwrap() {
+                break;
+            }
+        }
+
+        let head = pipeline.applied_head().await.unwrap();
+        let archive = head.cold_archive(&table()).expect("aged cold Parquet run offloaded onto HeadState / DbHead");
+        assert_eq!(archive.len(), 1);
+        assert_eq!(archive.manifests[0].run_count, 1);
+
+        let hot_tries = head.catalog().tries(&table()).await.unwrap();
+        assert!(
+            hot_tries.files().iter().all(|file| file.meta.class != rtdb_format::trie::FileClass::Historical),
+            "offloaded historical run must leave the hot catalog",
+        );
+
+        let memory = MemoryBudget::new(8 << 20);
+        let manifest = rtdb_catalog::read_cold_manifest(&cell.store, &archive.manifests[0].manifest_key, &memory)
+            .await
+            .unwrap();
+        assert_eq!(manifest.entries.len(), 1);
+        let cold_bytes = cell.store
+            .read_object(&manifest.entries[0].data_key, rtdb_store::ObjectRead::Whole)
+            .await
+            .unwrap();
+        assert_eq!(rtdb_format::DataFormat::from_magic(&cold_bytes), Some(rtdb_format::DataFormat::Parquet));
+
+        let after_root = pipeline.job_root().await.unwrap().unwrap();
+        assert!(
+            cell.jobs.cold_offload_requests(DATABASE, after_root).await.unwrap().is_empty(),
+            "offloaded cold runs are never scheduled for offload again",
+        );
     }
 }
 

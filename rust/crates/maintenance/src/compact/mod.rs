@@ -1,5 +1,5 @@
 pub mod cold_tier;
-mod decision_step;
+pub(crate) mod decision_step;
 pub(super) mod horizon_step;
 pub(super) mod key;
 pub(super) mod route;

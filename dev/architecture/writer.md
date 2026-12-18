@@ -485,3 +485,9 @@ An unavailable prefix blocks an effect-bearing advance, while a bare consume can
 The domain opener creates a passive reader over the original database log and confirms a fresh read before exposing the directory.
 The reader keeps the confirmed log position, witnessed lower time and receipt lookup on the same applied state.
 It refuses incomplete ownership coverage and projects a recorded answer under the caller's current labels.
+
+### Cold-manifest offload publication
+
+`WriterHandle` and `FlushWriter` accept `JobReply::ColdOffloaded` and implement `JobWriter::publish_cold_offload` through the same guarded `PublicationBasis` and `publish_derived` pipeline used for compaction publications.
+During preparation, `PublicationBasis::prepare_with_cold_offload` validates the `ColdManifestSummary`, verifies that its target table matches the `PublishRecord`, and adds the immutable `ColdManifest` object key to the log-tail collection claims.
+Once the catalog decision is `Applied` and the `CatalogPublish` removing the offloaded hot runs appends to the log, `publish_derived` atomically folds `DbHead::with_cold_archive` onto both `Committed` and `SpeculativeHead`, refreshes the exact mirror, and lets the subsequent catalog checkpoint persist both the shrunk `BoundedCatalog` and `ColdArchiveIndex` into `RootPublish`.

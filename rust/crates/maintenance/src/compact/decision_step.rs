@@ -175,6 +175,21 @@ pub fn disposition_is_cold_candidate(
     }
 }
 
+/// Whether a live historical (`r<date>`) warm Arrow IPC file at `level >= 1` whose conservative
+/// recency bound is `max_recency` has aged strictly past `warm_window_micros` relative to `now`
+/// and needs a cold-graduation rewrite into cold Parquet.
+#[cfg(not(verus_keep_ghost))]
+pub fn needs_cold_graduation(
+    is_historical: bool,
+    level: u32,
+    max_recency: i64,
+    now: i64,
+    warm_window_micros: i64,
+    is_warm_arrow: bool,
+) -> bool {
+    is_historical && level >= 1 && is_warm_arrow && cold_eligible(max_recency, now, warm_window_micros)
+}
+
 #[cfg(test)]
 mod differential;
 

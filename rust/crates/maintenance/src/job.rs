@@ -11,6 +11,8 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, 
 
 use rtdb_fold_core::erasure::LineageErasures;
 
+use crate::compact::cold_tier::{ColdTierPolicy, partition_ceiling};
+use crate::compact::decision_step::needs_cold_graduation;
 use crate::unit_purge::UnitHits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +167,25 @@ impl CompactionJob {
             && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
     }
 
+    /// Whether this job rewrites one aged warm historical (`r<date>`) Arrow IPC file alone
+    /// to graduate it into cold Parquet.
+    pub fn is_cold_graduation_rewrite(&self) -> bool {
+        self.absorbs_erase.is_none()
+            && self.purge.is_none()
+            && self.horizon.is_none()
+            && !self.certifies_pruning
+            && self.retry_floor.is_none()
+            && !self.is_mask_rewrite()
+            && !self.is_cap_rewrite()
+            && matches!(
+                self.inputs.as_slice(),
+                [input] if input.meta.class == FileClass::Historical
+                    && input.meta.level >= 1
+                    && input.trie.key.recency().is_some()
+                    && input.trie.run_index.is_some()
+            )
+    }
+
     /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
     pub fn rank(&self, indexed: bool) -> JobRank {
         if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
@@ -172,6 +193,7 @@ impl CompactionJob {
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
+        else if self.is_cold_graduation_rewrite() { JobRank::ColdGraduation }
         else { JobRank::Compaction }
     }
     pub fn table(&self) -> &TableRef { &self.table }
@@ -219,6 +241,9 @@ pub enum JobRank {
     /// A rewrite of one quiet `rtdb$receipts` file whose earliest bounded retry horizon the folded witnessed bound
     /// reached, below ordinary compaction and horizon pruning and withheld when closed-unit removal is behind.
     ReceiptReclamation,
+    /// A rewrite of one aged warm historical (`r<date>`) Arrow IPC file to graduate it to cold Parquet,
+    /// below ordinary compaction, horizon pruning, and receipt reclamation, and withheld when closed-unit removal is behind.
+    ColdGraduation,
     /// A cap rewrite of a table no accelerator answers for.
     Materialize,
 }
@@ -269,12 +294,26 @@ pub async fn available_jobs_purging(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
 ) -> Result<Vec<CompactionJob>> {
-    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, catalog.tables()).await
+    available_jobs_purging_with_cold(
+        catalog, codec, mask, horizon, hits, exclusive, Some((ColdTierPolicy::default(), None)),
+    ).await
 }
 
+/// [`available_jobs_purging`], with explicit cold-tier graduation policy and optional keeper-witnessed
+/// reference time override (`None` reads `DbHead::witnessed_lo()` from the catalog root).
+pub async fn available_jobs_purging_with_cold(
+    catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
+    mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
+    cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
+) -> Result<Vec<CompactionJob>> {
+    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, catalog.tables()).await
+}
+
+#[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 pub(crate) async fn plan_catalog_tables<'a>(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
+    cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
     tables: impl Iterator<Item = &'a TableRef>,
 ) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
@@ -327,6 +366,14 @@ pub(crate) async fn plan_catalog_tables<'a>(
             for job in &mut jobs[planned..] {
                 job.retry_floor = retry_floor;
             }
+        }
+        if let Some((policy, explicit_now)) = cold
+            && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
+        {
+            let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
+            jobs.extend(plan_cold_graduation_jobs(
+                &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now,
+            )?);
         }
     }
     Ok(offer(jobs, &indexed, exclusive))
@@ -521,6 +568,77 @@ pub fn plan_receipt_reclamation_jobs(
                 horizon: None,
                 certifies_pruning: false,
                 retry_floor: Some(retry_floor),
+                mask: mask.cloned(),
+                purge: None,
+            })
+        })
+        .collect()
+}
+
+/// The most aged warm historical (`r<date>`) Arrow IPC files graduated to cold Parquet per plan.
+pub const COLD_GRADUATION_REWRITES_PER_PLAN: usize = 4;
+
+/// Pure planner for graduating aged warm historical (`r<date>`) Arrow IPC files above level 0 into cold Parquet.
+///
+/// Warm Arrow IPC compaction outputs carry a `run_index`, whereas cold Parquet outputs clear `run_index`,
+/// so once a file graduates to cold Parquet it is never offered for graduation again.
+#[expect(clippy::too_many_arguments, reason = "pure planner inputs mirror plan_receipt_reclamation_jobs")]
+pub fn plan_cold_graduation_jobs(
+    tries: &TableTries,
+    base: Version,
+    witness: Option<Version>,
+    mask: Option<&Arc<LineageErasures>>,
+    taken: &BTreeSet<ObjectName>,
+    fold: Option<&DbHead>,
+    policy: ColdTierPolicy,
+    now: Timestamp,
+) -> Result<Vec<CompactionJob>> {
+    let warm_micros = policy.warm_window_micros()?;
+    tries.files().iter()
+        .filter(|file| {
+            file.meta.class == FileClass::Historical
+                && file.meta.level >= 1
+                && file.descriptor.run_index.is_some()
+                && !taken.contains(&file.meta.object.name)
+                && (witness.is_some() || !file.tainted)
+        })
+        .filter_map(|file| {
+            let input = match CompactionInput::from_file(file, tries.table(), fold) {
+                Ok(input) => input,
+                Err(error) => return Some(Err(error)),
+            };
+            let ceiling = input.trie.key.recency().and_then(partition_ceiling)?;
+            if !needs_cold_graduation(
+                file.meta.class == FileClass::Historical,
+                file.meta.level,
+                ceiling.0,
+                now.0,
+                warm_micros,
+                file.descriptor.run_index.is_some(),
+            ) {
+                return None;
+            }
+            Some(Ok((file, input)))
+        })
+        .take(COLD_GRADUATION_REWRITES_PER_PLAN)
+        .map(|entry| {
+            let (file, input) = entry?;
+            let meta = &file.meta;
+            let epoch = input.trie.key.epoch().checked_add(1)
+                .filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            let output = input.trie.key.clone().with_epoch(epoch);
+            Ok(CompactionJob {
+                table: tries.table().clone(),
+                base,
+                part: meta.part.clone(),
+                output,
+                recency_mode: RecencyMode::Preserve,
+                inputs: vec![input],
+                absorbs_erase: if file.tainted { witness } else { None },
+                horizon: None,
+                certifies_pruning: false,
+                retry_floor: None,
                 mask: mask.cloned(),
                 purge: None,
             })
@@ -827,5 +945,80 @@ pub(crate) mod tests {
         // Exclusive closed-unit removal withholds receipt reclamation jobs.
         let offered = offer(vec![at_100[0].clone(), purging("plain", 7, 300)], &BTreeSet::new(), true);
         assert_eq!(order(&offered), [7]);
+    }
+
+    #[tokio::test]
+    async fn aged_warm_historical_files_plan_cold_graduation_once_and_stop_once_parquet() {
+        use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
+        use rtdb_fold_persisted::catalog::PageCache;
+        use rtdb_format::run_index::RunIndexRef;
+        use rtdb_value::{calendar::CivilDate, coord::SpaceId, object::PhysicalObjectName};
+
+        const DAY: i64 = 86_400_000_000;
+        let table = TableRef::new("public", "events");
+        let old_day = CivilDate::from_epoch_day(10).unwrap();
+        let warm_day = CivilDate::from_epoch_day(95).unwrap();
+        let now = Timestamp(100 * DAY);
+
+        let make_file = |seq: u64, recency: Option<CivilDate>, warm_arrow: bool| {
+            let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+            let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
+            let metadata = PhysicalObjectName { sequence: seq + 10_000, ..producer }.history_name();
+            let object = |name: ObjectName| Some(publication::PhysicalObject {
+                name: Some(name.into()), length: Some(128), sha256: Some(vec![seq as u8; 32]), ..Default::default()
+            });
+            publication::File {
+                data: object(name),
+                metadata: object(metadata),
+                trie_key: Some(TrieKey::new(1, recency, Vec::new(), Version(seq)).unwrap().to_string()),
+                run_index: warm_arrow.then(|| RunIndexRef { prefix_length: 64 }.into()),
+                ..Default::default()
+            }
+        };
+
+        let store = rtdb_unit_store::memory::writer();
+        let mut catalog = BoundedCatalog::empty(
+            SpaceId([2; 32]),
+            TableCatalog::default().with_entries_for([table.clone()]).unwrap(),
+            store,
+            rtdb_keys::memory::object_name_key(),
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        );
+        let oid = catalog.table_catalog().entry(&table).unwrap().oid;
+        let files = vec![
+            make_file(1, None, true),            // current rc -> never graduates
+            make_file(2, Some(warm_day), true),  // warm r<date> inside 14-day window -> stays warm
+            make_file(3, Some(old_day), true),   // aged warm Arrow r<date> -> graduates
+            make_file(4, Some(old_day), false),  // already cold Parquet (run_index = None) -> skipped
+        ];
+        for (index, file) in files.into_iter().enumerate() {
+            let flushed = Version(index as u64);
+            let publication = Publication {
+                table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
+                tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
+                drop_markers_below: None, absorbs_erase: None, horizon: None,
+            };
+            let record = PublishRecord::new(&publication, vec![file]).unwrap();
+            catalog = catalog.step(Version(index as u64 + 1), &CatalogEvent::Publish(record)).unwrap();
+        }
+
+        let tries = catalog.tries(&table).await.unwrap();
+        let policy = ColdTierPolicy::default();
+        let planned = plan_cold_graduation_jobs(
+            &tries, Version(10), None, None, &BTreeSet::new(), None, policy, now,
+        ).unwrap();
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].inputs[0].meta.object.name.seq, 3);
+        assert!(planned[0].is_cold_graduation_rewrite());
+        assert_eq!(planned[0].rank(false), JobRank::ColdGraduation);
+        assert_eq!(planned[0].output.epoch(), 1);
+        assert_eq!(planned[0].recency_mode(), RecencyMode::Preserve);
+
+        // Cold graduation ranks below ordinary compaction and is withheld under exclusive erasure removal.
+        let compaction = job("events", (11..15).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
+        let offered = offer(vec![planned[0].clone(), compaction], &BTreeSet::new(), false);
+        assert_eq!(order(&offered), [11, 3]);
+        let exclusive = offer(vec![planned[0].clone(), purging("events", 7, 300)], &BTreeSet::new(), true);
+        assert_eq!(order(&exclusive), [7]);
     }
 }
