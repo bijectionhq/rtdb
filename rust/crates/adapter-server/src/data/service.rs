@@ -2518,11 +2518,24 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_publish_delete_before_images() {
-        let reply = verbs::capabilities();
-        let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
-        assert!(decoded.features.iter().any(|name| name == "typed.delete-before-image"));
-        assert!(decoded.features.iter().any(|name| name == "typed.change-projection"));
+    fn change_transition_requirements_reach_the_writer_on_direct_and_owner_routes() {
+        let required = "typed.delete-before-image,typed.change-projection,typed.change-transition";
+        for owner in [false, true] {
+            let reply = advertised_capabilities(owner, false, false);
+            let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+            let mut metadata = MetadataMap::new();
+            metadata.append(REQUIRE_FEATURES, required.parse().unwrap());
+            if owner {
+                metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+            }
+            let forwarded = relayed(&metadata, ());
+            for name in required.split(',') {
+                assert_eq!(decoded.features.iter().filter(|feature| feature.as_str() == name).count(), 1);
+                assert!(forwarded.metadata().get_all(REQUIRE_FEATURES).iter()
+                    .any(|value| value.to_str().unwrap().split(',').any(|feature| feature == name)));
+            }
+            require_features(forwarded.metadata(), owner, false, false).unwrap();
+        }
     }
 
     #[test]
