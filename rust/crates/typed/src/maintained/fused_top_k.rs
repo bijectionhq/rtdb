@@ -33,7 +33,7 @@ use crate::{
 use super::{
     text_top_k::{ExactTextChange, ExactTextStep, MaintainedExactTextTopK},
     top_k::{
-        ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason,
+        ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, ranked_index_bytes,
     },
     vector_top_k::{ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK},
 };
@@ -456,6 +456,13 @@ impl<T: Clone + PartialEq> MaintainedExactFusedTopK<Arc<T>> {
         let mut seen_ptrs: BTreeSet<usize> = BTreeSet::new();
         let mut total = 0u64;
         for leg in &self.legs {
+            let index = match &leg.kind {
+                FusedLegKind::Vector(v) => ranked_index_bytes(v.resident_entries(), v.cutoff())?,
+                FusedLegKind::Text(t) => ranked_index_bytes(t.resident_entries(), t.cutoff())?
+                    .checked_add(std::mem::size_of_val(t.statistics().frequencies.as_slice()) as u64)
+                    .ok_or(RefillReason::MemoryBound)?,
+            };
+            total = total.checked_add(index).ok_or(RefillReason::MemoryBound)?;
             let mut leg_dup_payload = 0u64;
             let mut leg_arc_blocks = 0u64;
             match &leg.kind {

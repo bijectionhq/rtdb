@@ -822,6 +822,24 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     }
 }
 
+/// The ordered entry charge covers one identity. The reverse index owns
+/// another copy, and a moving cutoff can outlive its evicted entry.
+pub(crate) fn ranked_index_bytes<'a, S: 'a, R: 'a>(
+    entries: impl Iterator<Item = (&'a RankedRowKey, &'a S, &'a R)>,
+    cutoff: Option<(&S, &'a RankedRowKey)>,
+) -> Result<u64, RefillReason> {
+    let keys = entries.map(|(key, _, _)| key);
+    let mut total = 0u64;
+    for (id, place) in keys.chain(cutoff.map(|(_, key)| key)) {
+        total = total.checked_add(std::mem::size_of::<(RankedRowKey, S)>() as u64)
+            .and_then(|n| n.checked_add(id.len() as u64))
+            .and_then(|n| n.checked_add(place.len() as u64))
+            .and_then(|n| n.checked_add(64))
+            .ok_or(RefillReason::MemoryBound)?;
+    }
+    Ok(total)
+}
+
 pub(crate) fn checked_entry_bytes<S, K, R>(
     measure: &impl Fn(&K, &S, &R) -> u64,
     key: &K,

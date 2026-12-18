@@ -48,7 +48,7 @@ use super::{
     top_k::{
         ExactVectorCounter, MAX_MAINTAINED_TOP_K, MaintainedTopK, PriorRowState,
         RankedIndexVersion, RankedKey, RankedRowKey, RefillReason, TopKChange, TopKOrder, TopKStep,
-        checked_entry_bytes,
+        checked_entry_bytes, ranked_index_bytes,
     },
     vector_top_k::{
         ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
@@ -334,7 +334,114 @@ pub enum RankedStateSpec {
     },
 }
 
+fn column_bytes(column: &Column) -> u64 {
+    match column {
+        Column::Field(name) => name.len() as u64,
+        _ => 0,
+    }
+}
+
+fn order_bytes(order: &[OrderKey]) -> Result<u64, RefillReason> {
+    order.iter().try_fold(0, |n, key| sum_bytes(&[n, column_bytes(&key.column), 64]))
+}
+
+fn filter_bytes(filter: &Filter) -> Result<u64, RefillReason> {
+    let extra = match filter {
+        Filter::Compare { column, value, .. } | Filter::Contains { column, value }
+        | Filter::Prefix { column, prefix: value } =>
+            sum_bytes(&[column_bytes(column), value.held_bytes() as u64])?,
+        Filter::IsNull(column) => column_bytes(column),
+        Filter::In { column, values } => values.iter().try_fold(column_bytes(column),
+            |n, v| sum_bytes(&[n, v.held_bytes() as u64]))?,
+        Filter::Keyset { order, key, .. } => sum_bytes(&[order_bytes(order)?, keyset_held_bytes(key)?])?,
+        Filter::And(filters) | Filter::Or(filters) => filters.iter().try_fold(0,
+            |n, f| sum_bytes(&[n, filter_bytes(f)?]))?,
+        Filter::Not(inner) => filter_bytes(inner)?,
+        Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => return Err(RefillReason::InvalidSeed),
+    };
+    sum_bytes(&[std::mem::size_of::<Filter>() as u64, extra])
+}
+
+fn predicate_bytes(predicate: &Predicate) -> Result<u64, RefillReason> {
+    let mut bytes = sum_bytes(&[predicate.table.name.len() as u64, predicate.table.schema.len() as u64,
+        predicate.filter.as_ref().map(filter_bytes).transpose()?.unwrap_or(0)])?;
+    for place in predicate.places.iter().chain(&predicate.families) {
+        bytes = sum_bytes(&[bytes, place.len() as u64, 96])?;
+    }
+    Ok(bytes)
+}
+
+fn projection_bytes(projection: &Projection) -> Result<u64, RefillReason> {
+    match projection {
+        Projection::Columns(names) => names.iter().try_fold(0, |n, name| sum_bytes(&[n, name.len() as u64, 96])),
+        Projection::All | Projection::Expiry => Ok(0),
+    }
+}
+
+fn partner_bytes(partner: &JoinedPartnerSpec) -> Result<u64, RefillReason> {
+    sum_bytes(&[predicate_bytes(&partner.predicate)?, order_bytes(&partner.right_order)?,
+        partner.left_key_column.declared_field().map_or(0, str::len) as u64,
+        partner.right_key_column.declared_field().map_or(0, str::len) as u64,
+        partner.right_index.as_ref().map_or(0, String::len) as u64])
+}
+
+fn spatial_bytes(leg: &SpatialLegSpec) -> Result<u64, RefillReason> {
+    let geometry = match &leg.area {
+        SpatialArea::Intersects { wkb, .. } => wkb.len() as u64,
+        _ => 0,
+    };
+    sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64, geometry])
+}
+
+fn vector_bytes(leg: &VectorLegSpec) -> Result<u64, RefillReason> {
+    sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64,
+        std::mem::size_of_val(leg.query_vector.as_slice()) as u64])
+}
+
+fn text_bytes(leg: &TextLegSpec) -> Result<u64, RefillReason> {
+    sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64,
+        leg.query_text.len() as u64])
+}
+
 impl RankedStateSpec {
+    /// Borrowed preflight before cloning the spec or validating/building any
+    /// seed leg. Include the compiled scorer, derived projections and query
+    /// operands that survive into the live operator.
+    pub fn operator_bytes(&self) -> Result<u64, RefillReason> {
+        let (operands, count, projection) = match self {
+            Self::Spatial { leg, projection, .. } => (spatial_bytes(leg)?, 1, projection),
+            Self::Vector { leg, projection, .. } => (vector_bytes(leg)?, 1, projection),
+            Self::Text { leg, projection, .. } => (text_bytes(leg)?, 1, projection),
+            Self::Fused { legs, projection, .. } => {
+                let mut bytes = 0;
+                for leg in legs {
+                    let size = match &leg.kind {
+                        FusedLegSpecKind::Vector(v) => vector_bytes(v)?,
+                        FusedLegSpecKind::Text(t) => text_bytes(t)?,
+                    };
+                    bytes = sum_bytes(&[bytes, size])?;
+                }
+                (bytes, legs.len() as u64, projection)
+            }
+            Self::Joined { left, partner } => {
+                return sum_bytes(&[left.operator_bytes()?, times(partner_bytes(partner)?, 4)?, 2048]);
+            }
+        };
+        let mut columns = projection_bytes(&projection.output)?;
+        for (table, projection) in &projection.per_table {
+            columns = sum_bytes(&[columns, table.name.len() as u64, table.schema.len() as u64,
+                projection_bytes(projection)?, 128])?;
+        }
+        // Spec, runtime leg, scorer and retained host plan. Each fused leg
+        // may carry a separate projection even when payloads are interned.
+        sum_bytes(&[times(operands, 4)?, times(sum_bytes(&[columns, 512])?, times(count, 4)?)?])
+    }
+
+    pub fn seed_setup_bytes(&self) -> Result<u64, RefillReason> {
+        // Validation and fetch projections coexist with the retained operands.
+        times(self.operator_bytes()?, 2)
+    }
+
     /// Validate limits, projections, predicates, vector/spatial/text parameters, and nesting.
     pub fn validate(&self) -> Result<(), RefillReason> {
         match self {
@@ -1028,7 +1135,18 @@ impl RankedSeedSession {
 
     /// Predicate construction, Store conversion and in-flight request copies.
     pub fn read_scratch_bytes(&self) -> Result<u64, RefillReason> {
-        let mut bytes = 0;
+        let Some(next) = self.legs.iter().find(|leg| !leg.is_done()) else { return Ok(0) };
+        let mut bytes = match next {
+            SeedLegState::Spatial { leg, fetch_projection, .. } =>
+                sum_bytes(&[spatial_bytes(leg)?, projection_bytes(fetch_projection)?])?,
+            SeedLegState::Vector { leg, fetch_projection, .. } =>
+                sum_bytes(&[vector_bytes(leg)?, projection_bytes(fetch_projection)?])?,
+            SeedLegState::Text { leg, fetch_projection, .. } =>
+                sum_bytes(&[text_bytes(leg)?, projection_bytes(fetch_projection)?])?,
+            SeedLegState::PartnerDescribe { partner, .. } =>
+                sum_bytes(&[partner.predicate.table.name.len() as u64, partner.predicate.table.schema.len() as u64])?,
+            SeedLegState::PartnerRows { partner, .. } => times(partner_bytes(partner)?, 2)?,
+        };
         match self.legs.iter().find(|leg| !leg.is_done()) {
             Some(SeedLegState::PartnerRows { cached_keys, after, .. }) => {
                 for key in cached_keys {
@@ -1041,11 +1159,11 @@ impl RankedSeedSession {
             Some(SeedLegState::Spatial { after: Some(cursor), .. })
             | Some(SeedLegState::Vector { after: Some(cursor), .. })
             | Some(SeedLegState::Text { after: Some(cursor), .. }) => {
-                bytes = crate::query::checked_ranked_cursor_bytes(cursor).ok_or(RefillReason::MemoryBound)?;
+                bytes = sum_bytes(&[bytes, crate::query::checked_ranked_cursor_bytes(cursor).ok_or(RefillReason::MemoryBound)?])?;
             }
             _ => {}
         }
-        times(bytes, 4)
+        times(sum_bytes(&[bytes, 512])?, 4)
     }
 
     /// Bound eligibility, visible keys, operator construction and fused candidates
@@ -1437,9 +1555,19 @@ enum RankedInner {
 impl RankedInner {
     fn checked_retained_bytes(&self) -> Result<u64, RefillReason> {
         match self {
-            Self::Spatial { operator, .. } => Ok(operator.retained_bytes()),
-            Self::Vector { operator, .. } => Ok(operator.retained_bytes()),
-            Self::Text { operator, .. } => Ok(operator.retained_bytes()),
+            Self::Spatial { operator, .. } => sum_bytes(&[
+                operator.retained_bytes(),
+                ranked_index_bytes(operator.resident_entries(), operator.cutoff())?,
+            ]),
+            Self::Vector { operator, .. } => sum_bytes(&[
+                operator.retained_bytes(),
+                ranked_index_bytes(operator.resident_entries(), operator.cutoff())?,
+            ]),
+            Self::Text { operator, .. } => sum_bytes(&[
+                operator.retained_bytes(),
+                ranked_index_bytes(operator.resident_entries(), operator.cutoff())?,
+                std::mem::size_of_val(operator.statistics().frequencies.as_slice()) as u64,
+            ]),
             Self::Fused { operator, .. } => {
                 operator.retained_bytes_dedup_checked(|entry| entry.held_bytes())
             }
@@ -2192,12 +2320,24 @@ impl MaintainedRankedState {
             RankedInner::Text { terms, .. } => (1, terms.len() as u64),
             _ => (1, 0),
         };
+        let touches_left = group.events.iter().any(|event| match event {
+            RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. } =>
+                left.watches_table(table),
+            _ => false,
+        });
         // Rebuilding ordered keys, fused windows and visible join keys can
         // touch old residents. None of their Arc payloads is copied.
         let resident = |table: &TableName, row: &Row| -> Result<u64, RefillReason> {
             let key = sum_bytes(&[table.schema.len() as u64, table.name.len() as u64,
                 row.id.len() as u64, row.place.len() as u64])?;
             let mut size = times(sum_bytes(&[key, 128])?, 2)?;
+            if touches_left {
+                // apply_consolidated overlaps previous and next snapshots with
+                // negative and positive deltas. Only fused entries use Arc.
+                let payload = if legs > 1 { 0 } else { row.held_bytes() as u64 };
+                let snapshot = sum_bytes(&[key, payload, 128, times(terms, 16)?])?;
+                size = sum_bytes(&[size, times(snapshot, 4)?])?;
+            }
             if legs > 1 {
                 size = sum_bytes(&[size, times(sum_bytes(&[key, 256, times(legs, 8)?])?, 4)?])?;
             }
@@ -4874,6 +5014,13 @@ mod tests {
             lookahead: 2,
             projection: RankedProjection::columns(BTreeSet::from(["name".to_owned()])),
         };
+        let setup = spec.seed_setup_bytes().unwrap();
+        let mut wide = spec.clone();
+        let RankedStateSpec::Spatial { leg: wide_leg, .. } = &mut wide else { unreachable!() };
+        wide_leg.predicate.places.insert(vec![7; 8192]);
+        assert!(wide.seed_setup_bytes().unwrap() >= setup + 8192);
+        let wide_session = RankedSeedSession::new(wide, 1 << 20).unwrap();
+        assert!(wide_session.read_scratch_bytes().unwrap() >= 4 * 8192);
         let mut session = RankedSeedSession::new(spec, 1 << 20).unwrap();
         let RankedSeedStep::Read { leg_index, kind, query, .. } = session.next_step() else {
             panic!("expected spatial read");
@@ -4911,6 +5058,16 @@ mod tests {
         };
         session.ingest_ranked_page(0, page, None).unwrap();
         let mut state = session.finish().unwrap();
+        let RankedInner::Spatial { operator, .. } = &state.inner else { unreachable!() };
+        assert_eq!(state.retained_bytes(), operator.retained_bytes()
+            + ranked_index_bytes(operator.resident_entries(), operator.cutoff()).unwrap());
+        assert!(state.retained_bytes() > operator.retained_bytes());
+        let change = clear_page(vec![RankedChangeEvent::Delete {
+            table: table("places"), id: r1.id.clone(), place: r1.place.clone(),
+            before: vec![r1.clone()],
+        }]);
+        let payloads: u64 = operator.resident_entries().map(|(_, _, e)| e.row.held_bytes() as u64).sum();
+        assert!(state.repair_growth_bytes(&change.groups[0]).unwrap() >= 4 * payloads);
         // Output projection strips `loc` and `blob` while preserving `origin` (`_pos`).
         let RankedSnapshot::Spatial { entries, truncated } = state.snapshot_answer() else {
             panic!("expected Spatial snapshot");

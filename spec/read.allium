@@ -1788,10 +1788,12 @@ entity ReadWithEpoch {
 -- A sparse ranked join may consume windows past the retained left prefix, so an incomplete or truncated left cannot certify quiet left edits or partner absence.
 -- A full partner cache retires keys absent at the new cut before applying additions against its inclusive per-key and total bounds.
 -- A joined prefix with more pairs reports truncation, and neither a prefix nor a left-only witness certifies equality across a refill.
+-- Borrowed session setup and per-read sizing precede spec and request cloning, including first-page places, filters, projections, geometry, vector and text operands.
 -- A shared ranked watch reserves its page before reading and admits overlapping conversion buffers, transient keys, seed indexes and finalization workspace before construction.
 -- Partner ingestion requests a checked cumulative grant above the decoded page and existing buffers before extracting each key, including both ordered map entries and overlapping comparison keys.
 -- A moved payload consumes its page credit once, a marker keeps no payload and only distinct fused allocations count toward retained bytes.
 -- Refused grants clear the seed or invalidate the live repair before delivery, and successful transfers only release excess after transient buffers drop.
+-- Standing ranked state includes reverse-index identities, cutoff keys and text statistics, and live repair admits concurrent previous and next snapshots and deltas with shared fused payloads counted once.
 -- Live repairs admit converted images before copying and incremental operator demand before mutation, including quiet groups.
 -- Ranked join watches subscribe to both ranked tables and the joined partner table, maintaining a bounded partner index ordered by right index keyset and keyed by multi-place row identity when the left ranking is complete and untruncated.
 -- Partner mutations outside resident left keys or leaving joined pairs, omitted counts, and pagination unchanged stay quiet; eligible matching partner mutations and left mutations over cached join keys repair locally; left mutations introducing uncached join keys trigger bounded refill; and missing before-images, fanout or total-row overflow, incomplete left coverage, or memory bounds fail closed to mandatory rebaseline or honest guard-only fallback without synthesizing continuations.
