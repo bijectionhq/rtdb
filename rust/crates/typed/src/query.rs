@@ -51,7 +51,7 @@ use ranked::RankOrder;
 
 use super::{
     filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order},
-    model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
+    model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, TableName, Value},
 };
 
 /// Which declared columns a row answer carries. System columns always come back.
@@ -65,21 +65,23 @@ pub enum Projection {
 }
 
 impl Projection {
-    /// Fusion projects after merging complete component images. A field
-    /// absent from one table is omitted on its hits, never synthesized.
-    pub(crate) fn check_fused(&self, tables: &[&TableDef]) -> Result<(), String> {
-        match self {
-            Self::All => Ok(()),
-            Self::Expiry => Err("A fused page cannot read expired rows".into()),
-            Self::Columns(columns) => {
-                for column in columns {
-                    if !tables.iter().any(|table| table.column(column).is_some()) {
-                        return Err(format!("No fusion component declares column {column}"));
-                    }
-                }
-                Ok(())
-            },
+    /// One merged hit serves all components of its physical table.
+    /// Full images dominate only within that table. Expiry is never valid in fusion.
+    pub fn fused_by_table<'a>(
+        legs: impl IntoIterator<Item = (&'a TableName, &'a Self)>,
+    ) -> BTreeMap<TableName, Self> {
+        let mut sources = BTreeMap::new();
+        for (table, project) in legs {
+            let combined = sources.entry(table.clone()).or_insert_with(|| Self::Columns(BTreeSet::new()));
+            match (&mut *combined, project) {
+                (_, Self::Expiry) => *combined = Self::Expiry,
+                (Self::Expiry, _) => {},
+                (_, Self::All) => *combined = Self::All,
+                (Self::All, Self::Columns(_)) => {},
+                (Self::Columns(fields), Self::Columns(more)) => fields.extend(more.iter().cloned()),
+            }
         }
+        sources
     }
 
     pub(crate) fn check(&self, def: &TableDef) -> Result<(), String> {
@@ -148,7 +150,7 @@ pub enum Shape {
     },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
-    Fuse { components: Vec<FuseComponent>, project: Projection, limit: u32, after: Option<RankedCursor> },
+    Fuse { components: Vec<FuseComponent>, limit: u32, after: Option<RankedCursor> },
     Describe,
     /// A page of row identities in the member unit index's key order.
     UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
@@ -891,17 +893,21 @@ mod tests {
     }
 
     #[test]
-    fn fused_columns_may_belong_to_different_tables() {
+    fn fusion_checks_columns_against_their_own_table() {
         let mut products = def();
         let mut sellers = def();
         sellers.table = TableName::new("app", "sellers").unwrap();
         products.columns.remove(0);
         sellers.columns.pop();
-        let both = Projection::Columns(["n".into(), "body".into()].into());
-        assert!(both.check_fused(&[&products, &sellers]).is_ok());
-        assert!(both.check_fused(&[&products]).is_err());
-        assert!(both.check(&sellers).is_err());
-        assert!(Projection::Expiry.check_fused(&[&products, &sellers]).is_err());
+        let body = Projection::Columns(["body".into()].into());
+        assert!(body.check(&products).is_ok());
+        assert!(body.check(&sellers).is_err());
+        let projects = Projection::fused_by_table([
+            (&products.table, &body), (&sellers.table, &Projection::All),
+            (&sellers.table, &Projection::Columns(["n".into()].into())),
+        ]);
+        assert_eq!(projects[&products.table], body);
+        assert_eq!(projects[&sellers.table], Projection::All);
     }
 
     #[test]

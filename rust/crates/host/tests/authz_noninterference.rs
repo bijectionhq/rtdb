@@ -850,6 +850,9 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
             components: ["report", "extra"].map(|probe| data::query::fuse::Component {
                 table: Some(table(TYPED_GOVERNED)),
                 places: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
+                project: Some(data::Projection {
+                    projection: Some(data::projection::Projection::All(data::Empty {})),
+                }),
                 rank: Some(data::query::fuse::component::Rank::Text(text(probe))),
                 weight: 1.0,
                 ..Default::default()

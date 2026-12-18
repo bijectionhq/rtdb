@@ -1237,7 +1237,7 @@ impl Fixture {
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
         Vector {
             name: "C4 vector, fused and spatial answers stay within their selected place",
-            features: &["typed.vector-route"],
+            features: &["typed.fuse-source-projection", "typed.vector-route"],
             setup: vec![self.batch(
                 1,
                 vec![
@@ -1286,17 +1286,18 @@ impl Fixture {
                         Shape::Fuse {
                             components: vec![
                                 FuseComponent {
+                                    project: project.clone(),
                                     predicate: predicate(&def, HERE),
                                     rank: FuseRank::Text { index: "by_body".into(), query: "fox".into() },
                                     weight: F64(1.0), staged: Default::default(),
                                 },
                                 FuseComponent {
+                                    project: project.clone(),
                                     predicate: predicate(&def, HERE),
                                     rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None, within: None },
                                     weight: F64(1.0), staged: Default::default(),
                                 },
                             ],
-                            project,
                             limit: 32,
                             after: None,
                         },

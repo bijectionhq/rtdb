@@ -861,9 +861,21 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                     Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
                         FuseRank::Vector { index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
                             near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64) },
-                    _ => return Err(invalid("fusion components use the fusion projection, cut and depth")),
+                    _ => return Err(invalid("fusion probes leave projection, cut and depth unset")),
+                };
+                let project = match component.project.as_ref().and_then(|p| p.projection.as_ref()) {
+                    Some(proto::projection::Projection::All(_)) => Projection::All,
+                    Some(proto::projection::Projection::Columns(columns)) => {
+                        let fields: BTreeSet<_> = columns.names.iter().cloned().collect();
+                        if fields.len() != columns.names.len() {
+                            return Err(invalid("duplicate fusion projection column"));
+                        }
+                        Projection::Columns(fields)
+                    },
+                    _ => return Err(invalid("each fusion component needs an explicit live projection")),
                 };
                 Ok(FuseComponent {
+                    project,
                     predicate: Predicate {
                         table: table(component.table.as_ref())?,
                         places: component.places.iter().map(|place| place.to_vec()).collect(),
@@ -876,7 +888,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                 })
             }).collect::<Result<Vec<_>, Status>>()?;
             Shape::Fuse {
-                components, project: projection(fuse.project.as_ref()), limit: fuse.limit,
+                components, limit: fuse.limit,
                 after: fuse.after.as_ref().map(ranked_cursor).transpose()?,
             }
         }

@@ -45,6 +45,8 @@ impl FuseRank {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FuseComponent {
     pub predicate: Predicate,
+    /// Output required on hits of this table, after merging full windows.
+    pub project: Projection,
     pub rank: FuseRank,
     pub weight: F64,
     pub staged: Staged,
@@ -115,6 +117,9 @@ impl Query {
             return Err("A fused page holds at most 128 hits".into());
         }
         for component in components {
+            if component.project.admits_expired() {
+                return Err("A fused page cannot read expired rows".into());
+            }
             if let FuseRank::Vector { within, .. } = &component.rank {
                 super::check_within(*within)?;
             }
@@ -156,19 +161,20 @@ impl Query {
         }).collect()
     }
 
-    pub(crate) fn fuse_rank<R: Clone + Eq>(
+    #[cfg(test)]
+    fn fuse_rank<R: Clone + Eq>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
         answers: impl IntoIterator<Item = Answer<(Row, R)>>,
     ) -> Result<Answer<(Row, R)>> {
-        self.fuse_rank_bounded(cut, generation, column, answers, None)
+        self.fuse_rank_bounded(cut, generation, column, answers, None, |_, _| Ok(()))
     }
 
     pub(crate) fn fuse_rank_bounded<R: Clone + Eq>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
         answers: impl IntoIterator<Item = Answer<(Row, R)>>,
-        max_page_bytes: Option<u64>,
+        max_page_bytes: Option<u64>, mut admit_missing: impl FnMut(&TableName, &str) -> Result<()>,
     ) -> Result<Answer<(Row, R)>> {
-        let Shape::Fuse { components, project, limit, after } = &self.shape else { unreachable!() };
+        let Shape::Fuse { components, limit, after } = &self.shape else { unreachable!() };
         let ceilings = Self::fuse_ceilings(components, column)?;
         let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
             .filter(|(bounded, ..)| *bounded == table)
@@ -217,6 +223,10 @@ impl Query {
             let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
             Some((key, image, score, ranks))
         }).collect();
+        // The digest includes the per-component demands. Feed already projected
+        // images to the window so its byte cutoff uses the actual source.
+        let projects = Projection::fused_by_table(components.iter().map(|leg| (&leg.predicate.table, &leg.project)));
+        let project = &Projection::All;
         let mut window = match generation {
             Some(generation) => {
                 let ranks: Vec<_> = candidates.iter().map(|(key, _, score, ranks)| (key, score, ranks)).collect();
@@ -226,6 +236,18 @@ impl Query {
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         }.with_max_page_bytes(max_page_bytes);
         for ((table, ..), (row, extra), score, ranks) in candidates {
+            let projection = &projects[&table];
+            let mut row = projection.apply(row);
+            if let Projection::Columns(names) = projection {
+                // A missing nullable storage cell is a selected null. A missing
+                // transport cell, by contrast, must never prove a null predicate.
+                for name in names {
+                    if !row.columns.contains_key(name) {
+                        admit_missing(&table, name)?;
+                        row.columns.insert(name.clone(), Value::Null);
+                    }
+                }
+            }
             window.add_fused(&table, row, (table.clone(), extra, ranks), score);
         }
         let mut final_footprint: ReadFootprint = (&self.predicate).into();
@@ -269,17 +291,19 @@ mod tests {
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let text = FuseComponent {
+            project: Projection::All,
             predicate: predicate.clone(), rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
             weight: F64(1.0), staged: Staged::default(),
         };
         let vector = FuseComponent {
+            project: Projection::All,
             predicate: predicate.clone(),
             rank: FuseRank::Vector { index: "near".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), within: Some(F64(1.0)) },
             weight: F64(1.0), staged: Staged::default(),
         };
         let query = Query {
             predicate: predicate.clone(),
-            shape: Shape::Fuse { components: vec![text, vector], project: Projection::All, limit: 8, after: None },
+            shape: Shape::Fuse { components: vec![text, vector], limit: 8, after: None },
             staged: Staged::default(), section_after: None,
         };
         let row = |id: &[u8], stored: Option<[f32; 2]>| Row {
@@ -321,6 +345,7 @@ mod tests {
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let components = [1.0, 0.0].into_iter().map(|weight| FuseComponent {
+            project: Projection::Columns(Default::default()),
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
             weight: F64(weight),
@@ -329,7 +354,7 @@ mod tests {
         let mut query = Query {
             predicate: predicate.clone(),
             shape: Shape::Fuse {
-                components, project: Projection::Columns(Default::default()), limit: 4, after: None,
+                components, limit: 4, after: None,
             },
             staged: Staged::default(),
             section_after: None,
@@ -368,6 +393,7 @@ mod tests {
 
     fn component(predicate: &Predicate, weight: f64) -> FuseComponent {
         FuseComponent {
+            project: Projection::All,
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
             weight: F64(weight), staged: Staged::default(),
@@ -377,7 +403,7 @@ mod tests {
     fn fused(components: Vec<FuseComponent>, limit: u32) -> Query {
         Query {
             predicate: components[0].predicate.clone(),
-            shape: Shape::Fuse { components, project: Projection::All, limit, after: None },
+            shape: Shape::Fuse { components, limit, after: None },
             staged: Staged::default(), section_after: None,
         }
     }
@@ -444,6 +470,43 @@ mod tests {
     }
 
     #[test]
+    fn fusion_unions_repeated_legs_only_within_their_physical_table() {
+        let docs = predicate("docs");
+        let other = predicate("other");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let inputs = || [&docs, &other, &docs].map(|selection| {
+            let mut image = row("same");
+            image.columns = [
+                ("region".into(), Value::Utf8("west".into())),
+                ("title".into(), Value::Utf8("lamp".into())),
+                ("notes".into(), Value::Utf8("x".repeat(8192))),
+            ].into();
+            Answer::Ranked(RankedPage {
+                rows: vec![((image, ()), F64(1.0))], resume: None, footprint: selection.into(), meta: None,
+            })
+        });
+        let mut query = fused(vec![component(&docs, 1.0), component(&other, 2.0), component(&docs, 1.0)], 2);
+        let full = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components[0].project = Projection::Columns(["region".into()].into());
+        components[1].project = Projection::Columns(["title".into()].into());
+        components[2].project = Projection::Columns(["title".into(), "seller".into()].into());
+        let picked = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        assert_eq!(picked.rows.len(), 2);
+        for ((hit, score), (expected, wide_score)) in picked.rows.iter().zip(&full.rows) {
+            assert_eq!((&hit.table, &hit.ranks, score), (&expected.table, &expected.ranks, wide_score));
+            assert_eq!(hit.row.0.columns["title"], expected.row.0.columns["title"]);
+            assert!(!hit.row.0.columns.contains_key("notes"));
+        }
+        let first = &picked.rows[0].0;
+        assert_eq!(first.table, docs.table);
+        assert_eq!(first.ranks, [Some(1), None, Some(1)]);
+        assert_eq!(first.row.0.columns["region"], Value::Utf8("west".into()));
+        assert_eq!(first.row.0.columns["seller"], Value::Null);
+        assert_eq!(picked.rows[1].0.row.0.columns.len(), 1);
+    }
+
+    #[test]
     fn fused_ties_order_by_table_and_page_until_the_windows_are_exhausted() {
         let (first, second) = (predicate("alpha"), predicate("beta"));
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
@@ -464,6 +527,12 @@ mod tests {
         assert_eq!(tail.rows[0].0.ranks, [Some(1), None]);
         assert_eq!(tail.rows[0].1, head.rows[0].1);
         assert!(tail.resume.is_none());
+
+        let mut changed_pick = query.clone();
+        let Shape::Fuse { components, .. } = &mut changed_pick.shape else { unreachable!() };
+        components[1].project = Projection::Columns(Default::default());
+        let error = changed_pick.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap_err();
+        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
 
         let changed = || [window(&second, &["same", "other"]), window(&first, &["same"])];
         let error = query.fuse_rank(cut, Some([1; 32]), unranked, changed()).unwrap_err();
@@ -503,6 +572,7 @@ mod tests {
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let components: Vec<_> = (1..=3).map(|number| FuseComponent {
+            project: Projection::All,
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: format!("index{number}"), query: "fox".into() },
             weight: F64(if number == 3 { 0.0 } else { 1.0 }),
@@ -510,7 +580,7 @@ mod tests {
         }).collect();
         let mut query = Query {
             predicate: predicate.clone(),
-            shape: Shape::Fuse { components, project: Projection::All, limit: 4, after: None },
+            shape: Shape::Fuse { components, limit: 4, after: None },
             staged: Staged::default(), section_after: None,
         };
         let sections: Vec<_> = (1..=3).map(|number| SectionKey {

@@ -1550,6 +1550,7 @@ fn notes_fusion(
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank, Projection, Shape}};
     let predicate = notes_rows(1, false, None).predicate;
     let component = |rank| FuseComponent {
+        project: Projection::All,
         predicate: predicate.clone(), rank, weight: F64(1.0), staged: Default::default(),
     };
     Shape::Fuse {
@@ -1557,7 +1558,7 @@ fn notes_fusion(
             component(FuseRank::Text { index: text_index.into(), query: "fox".into() }),
             component(FuseRank::Vector { index: vector_index.into(), vector, near, within: None }),
         ],
-        project: Projection::All, limit: 1, after: None,
+        limit: 1, after: None,
     }
 }
 

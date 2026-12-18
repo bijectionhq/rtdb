@@ -434,7 +434,7 @@ pub fn query_to_wire(
             limit: *limit,
             after: after.as_ref().map(ranked_cursor_to_wire),
         }),
-        Shape::Fuse { components, project, limit, after } => {
+        Shape::Fuse { components, limit, after } => {
             use q::fuse::{Component, component::Rank};
             use rtdb_typed::query::FuseRank;
             query.check_fuse().map_err(tonic::Status::invalid_argument)?;
@@ -451,9 +451,9 @@ pub fn query_to_wire(
                     }),
                 };
                 Ok(Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
-                    rank: Some(rank), weight: component.weight.0, staged: staged_to_wire(&component.staged)? })
+                    project: projected(&component.project), rank: Some(rank), weight: component.weight.0, staged: staged_to_wire(&component.staged)? })
             }).collect::<Result<Vec<_>, Status>>()?;
-            q::Shape::Fuse(q::Fuse { components, project: projected(project), limit: *limit,
+            q::Shape::Fuse(q::Fuse { components, limit: *limit,
                 after: after.as_ref().map(ranked_cursor_to_wire) })
         }
         Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } => {

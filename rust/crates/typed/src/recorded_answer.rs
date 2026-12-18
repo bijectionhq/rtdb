@@ -865,12 +865,13 @@ mod tests {
             units: BTreeSet::new(), columns: [("body".into(), Value::Utf8("fox".into()))].into(),
         }], Vec::new()).unwrap();
         let component = FuseComponent {
+            project: Projection::All,
             predicate: predicate.clone(), rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
             weight: F64(1.0), staged,
         };
         let query = Query {
             predicate,
-            shape: Shape::Fuse { components: vec![component.clone(), component], project: Projection::All, limit: 4, after: None },
+            shape: Shape::Fuse { components: vec![component.clone(), component], limit: 4, after: None },
             staged: Staged::default(), section_after: None,
         };
         let observation = |system_time| {

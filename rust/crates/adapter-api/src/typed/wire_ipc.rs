@@ -205,6 +205,25 @@ fn encode_dynamic_column(name: &str, values: &[&Value]) -> Result<(Field, ArrayR
     Ok((field, Arc::new(builder.finish())))
 }
 
+/// Arrow validity records presence for sparse images. If a column carries
+/// explicit nulls, encode those as present TypedValue::Null cells.
+fn encode_sparse_column(name: &str, values: &[Option<&Value>]) -> Result<(Field, ArrayRef), Status> {
+    if !values.iter().any(|value| matches!(value, Some(Value::Null))) {
+        let values: Vec<_> = values.iter().map(|value| value.unwrap_or(&Value::Null)).collect();
+        return encode_dynamic_column(name, &values);
+    }
+    let field = Field::new(name, DataType::Binary, true)
+        .with_metadata([(rows::TYPED_KEY.to_owned(), WIRE_VALUE_TAG.to_owned())].into());
+    let mut builder = BinaryBuilder::with_capacity(values.len(), values.len() * 16);
+    for value in values {
+        match value {
+            Some(value) => builder.append_value(super::value_to_wire(value).encode_to_vec()),
+            None => builder.append_null(),
+        }
+    }
+    Ok((field, Arc::new(builder.finish())))
+}
+
 enum DynamicColumnDecoder {
     AllNull,
     WireValue,
@@ -451,13 +470,9 @@ pub(super) fn encode_fused_hits(
         .map_err(|_| invalid("an origin database is not sixteen bytes"))?,
     ));
 
-    let null = Value::Null;
     for name in data_names {
-        let values: Vec<&Value> = hits
-            .iter()
-            .map(|(h, _)| h.row.0.columns.get(name).unwrap_or(&null))
-            .collect();
-        let (field, col) = encode_dynamic_column(name, &values)?;
+        let values: Vec<_> = hits.iter().map(|(h, _)| h.row.0.columns.get(name)).collect();
+        let (field, col) = encode_sparse_column(name, &values)?;
         fields.push(field);
         columns.push(col);
     }
@@ -596,11 +611,11 @@ pub(super) fn decode_fused_hits<D>(
 
             let mut columns = BTreeMap::new();
             for (idx, col_name, decoder) in &data_cols {
-                let value = decoder.decode_at(batch.column(*idx).as_ref(), row)?;
-                if !value.is_null() {
-                    if columns.insert(col_name.clone(), value).is_some() {
-                        return Err(invalid("duplicate typed row column"));
-                    }
+                let array = batch.column(*idx);
+                if array.is_null(row) { continue; }
+                let value = decoder.decode_at(array.as_ref(), row)?;
+                if columns.insert(col_name.clone(), value).is_some() {
+                    return Err(invalid("duplicate typed row column"));
                 }
             }
 
@@ -692,13 +707,9 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
         entries.iter().map(|(_, row)| row.and_then(|r| r.expires)),
     ));
 
-    let null = Value::Null;
     for name in data_names {
-        let values: Vec<&Value> = entries
-            .iter()
-            .map(|(_, row)| row.and_then(|r| r.columns.get(name)).unwrap_or(&null))
-            .collect();
-        let (field, col) = encode_dynamic_column(name, &values)?;
+        let values: Vec<_> = entries.iter().map(|(_, row)| row.and_then(|r| r.columns.get(name))).collect();
+        let (field, col) = encode_sparse_column(name, &values)?;
         fields.push(field);
         columns.push(col);
     }
@@ -780,11 +791,11 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
 
             let mut columns = BTreeMap::new();
             for (idx, col_name, decoder) in &data_cols {
-                let value = decoder.decode_at(batch.column(*idx).as_ref(), row)?;
-                if !value.is_null() {
-                    if columns.insert(col_name.clone(), value).is_some() {
-                        return Err(invalid("duplicate typed row column"));
-                    }
+                let array = batch.column(*idx);
+                if array.is_null(row) { continue; }
+                let value = decoder.decode_at(array.as_ref(), row)?;
+                if columns.insert(col_name.clone(), value).is_some() {
+                    return Err(invalid("duplicate typed row column"));
                 }
             }
             additions.push(Row {

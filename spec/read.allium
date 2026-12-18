@@ -578,6 +578,12 @@ entity TypedRead {
     -- Fuse takes 2 to 32 text or vector windows at one cut, with each table's read authority, predicate and staged overlay.
     -- Overlapping windows must admit the same full row image and origin for each table, place, row ID and valid-time start.
     -- Different images refuse FusionImageConflict before projecting columns, including an overlap with a zero-weight window.
+    -- Data capability typed.fuse-source-projection requires a live projection on each component, validated against its own table.
+    -- After image agreement and vector ceilings, each hit carries the union from its schema-qualified table alone.
+    -- A full projection dominates within that table, and the cursor binds every component projection.
+    -- A projected nullable storage absence returns explicit null, a missing required field refuses and an unselected field stays absent.
+    -- Fused and staged Arrow cells preserve explicit null independently of omission.
+    -- The page byte limit charges each hit at the projection of its source.
     -- Each row receives the sum of its component weights divided by 60 plus its one-based ranks.
     -- The sum uses a fixed order of contributions independent of the order of the windows.
     -- Weights are finite and nonnegative, with at least one positive weight, and a zero-weight window contributes no rows.

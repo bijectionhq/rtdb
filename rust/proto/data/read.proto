@@ -258,11 +258,13 @@ message Query {
       repeated bytes families = 7;
       ValidSelect valid = 8;
       Staged staged = 9;
+      // Required. Hits carry the union for this physical table only.
+      Projection project = 10;
     }
     // Each component ranks its own top 128 whatever the limit, so every page cuts one ranking.
     // A component's ranking leaves its limit, projection and cursor unset.
     repeated Component components = 1;
-    Projection project = 2;
+    reserved 2;
     uint32 limit = 3;
     RankedCursor after = 4;
   }

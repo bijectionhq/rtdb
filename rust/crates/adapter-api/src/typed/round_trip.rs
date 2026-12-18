@@ -366,18 +366,19 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::Fuse {
             components: vec![
                 FuseComponent {
+                    project: project.clone(),
                     predicate: selection_predicate(),
                     rank: FuseRank::Text { index: "terms".into(), query: "raven".into() },
                     weight: F64(1.0), staged: Default::default(),
                 },
                 FuseComponent {
+                    project: Projection::Columns(["title".into()].into()),
                     predicate: Predicate { table: TableName::new("app", "embeddings").unwrap(), ..selection_predicate() },
                     rank: FuseRank::Vector { index: "embeddings".into(), vector: vec![F32(1.0)],
                         near: Some(Nearness::Approximate { recall: F64(0.75) }), within: None },
                     weight: F64(0.75), staged: Default::default(),
                 },
             ],
-            project,
             limit: 3,
             after: Some(fused_cursor(&selection_predicate().table)),
         },
@@ -391,6 +392,11 @@ fn codec_round_trips_every_typed_query_shape() {
             predicate: selection_predicate(), shape, section_after: None, staged,
         };
         let encoded = protobuf(query_to_wire(&request, section_after).unwrap());
+        let mut malformed = encoded.clone();
+        if let Some(proto::query::Shape::Fuse(fuse)) = &mut malformed.shape {
+            fuse.components[1].project = None;
+            assert!(query(&malformed).is_err());
+        }
         assert_eq!(
             query(&encoded).unwrap(),
             DecodedQuery {
@@ -895,6 +901,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     let footprint_b = ReadFootprint { table: table_b.clone(), ..footprint_a.clone() };
     let mut row_b = row();
     row_b.id = b"id-b".to_vec();
+    row_b.columns.insert("private_region".into(), Value::Null);
     // Same column name "name" with a DIFFERENT type across tables exercises dynamic wire_value column encoding!
     row_b.columns.insert("name".into(), Value::Int64(777));
     let fused_reply = DecodedAnswer {
@@ -940,8 +947,10 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     assert_eq!(answer(&def, &wire_fused).unwrap(), fused_reply);
 
     // 3. Query.Staged streams via arrow_ipc (additions + retractions) and preserves legacy fallback.
+    let mut staged_row = row();
+    staged_row.columns.insert("region".into(), Value::Null);
     let staged_overlay = Staged::new(
-        vec![row()],
+        vec![staged_row.clone()],
         vec![(b"place".to_vec(), b"retracted-id".to_vec())],
     )
     .unwrap();
@@ -961,7 +970,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     // Legacy Query.Staged protobuf fallback still decodes identically.
     let mut legacy_q = wire_q.clone();
     legacy_q.staged = Some(proto::query::Staged {
-        additions: vec![encode::typed_row_to_wire(&row())],
+        additions: vec![encode::typed_row_to_wire(&staged_row)],
         retractions: vec![proto::query::staged::Key {
             id: Bytes::from_static(b"retracted-id"),
             place: Bytes::from_static(b"place"),

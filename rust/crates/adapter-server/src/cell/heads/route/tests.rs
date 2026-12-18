@@ -1925,6 +1925,9 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         places: vec![Bytes::from_static(b"home")],
         weight: 1.0,
+        project: Some(proto::Projection {
+            projection: Some(proto::projection::Projection::All(proto::Empty {})),
+        }),
         rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), ..Default::default() })),
         ..Default::default()
     };

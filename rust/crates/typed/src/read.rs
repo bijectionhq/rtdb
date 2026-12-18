@@ -788,6 +788,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
         }),
     };
     let component = |predicate, weight| FuseComponent {
+        project: Projection::All,
         predicate, rank: FuseRank::Text { index: "search".into(), query: "term".into() },
         weight: F64(weight), staged: Default::default(),
     };
@@ -795,7 +796,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
         predicate: unindexed.clone(),
         shape: Shape::Fuse {
             components: vec![component(unindexed, 1.0), component(indexed, 0.0)],
-            project: Projection::All, limit: 4, after: None,
+            limit: 4, after: None,
         },
         staged: Default::default(), section_after: None,
     }];
@@ -855,14 +856,14 @@ async fn evaluate_pages<S: SectionSource>(
     }
     let mut expanded = Vec::new();
     for query in queries {
-        if let Shape::Fuse { components, project, after, .. } = &query.shape {
+        if let Shape::Fuse { components, after, .. } = &query.shape {
             query.check_fuse().map_err(invalid_predicate)?;
             if let Some(after) = after { after.check_cut(cut.basis)?; }
-            let tables = components.iter().map(|component| {
+            for component in components {
                 let table = &component.predicate.table;
-                definitions.get(table).map(|defined| &defined.def).ok_or_else(|| unknown_table(table))
-            }).collect::<Result<Vec<_>>>()?;
-            project.check_fused(&tables).map_err(invalid_predicate)?;
+                let defined = definitions.get(table).ok_or_else(|| unknown_table(table))?;
+                component.project.check(&defined.def).map_err(invalid_predicate)?;
+            }
             expanded.extend(query.fuse_queries().expect("fusion has components"));
         } else {
             expanded.push(query.clone());
@@ -922,7 +923,7 @@ async fn evaluate_pages<S: SectionSource>(
         let fused_result = query.fuse_rank_bounded(
             cut, Some(generation.finalize().into()), column,
             inputs.iter().map(|input| input.answer.clone()),
-            max_page_bytes,
+            max_page_bytes, |table, name| admit_fused_null(&definitions[table].def, name, admission),
         );
         admission.release(first);
         fused.answer = fused_result?;
@@ -2994,6 +2995,13 @@ async fn text_answer<S: SectionSource>(
     text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work, max_page_bytes).await
 }
 
+fn admit_fused_null(def: &TableDef, name: &str, budget: &mut impl Admission) -> Result<()> {
+    if !def.column(name).is_some_and(|field| field.nullable) {
+        return Err(invalid_predicate("A fused image lacks a required field"));
+    }
+    budget.charge(workspace::field_bytes(name, &TypedValue::Null) as u64)
+}
+
 /// The stored vector column a vector projection of `def` ranks.
 fn vector_column(def: &TableDef, index: &str) -> Option<String> {
     match def.index(index).map(|index| &index.kind) {
@@ -3022,9 +3030,9 @@ pub async fn replay_ranked<S: RankedPageSource>(
                     _ => unreachable!("fusion uses text and vector ranks"),
                 });
             }
-            query.fuse_rank(cut, None, |table: &TableName, index: &str| {
+            query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
                 (*table == defined.def.table).then(|| vector_column(&defined.def, index)).flatten()
-            }, answers)
+            }, answers, None, |_, name| admit_fused_null(&defined.def, name, budget))
         }
         _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
     }
