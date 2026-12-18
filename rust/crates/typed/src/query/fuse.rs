@@ -18,6 +18,12 @@ pub const MAX_FUSE_COMPONENTS: usize = 32;
 pub const MAX_FUSE_WINDOW: u32 = super::ranked::MAX_RANKED_HITS as u32;
 const RANK_OFFSET: f64 = 60.0;
 
+/// Every component occupies a report slot, including text legs with no vector service.
+pub fn checked_fused_report_bytes(served: &[Option<super::VectorServed>], truncated: &[bool]) -> Option<u64> {
+    let bytes = std::mem::size_of_val(served).checked_add(std::mem::size_of_val(truncated))?;
+    u64::try_from(bytes).ok()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FuseRank {
     Text { index: String, query: String },
@@ -230,11 +236,8 @@ impl Query {
         final_footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
         let side_bytes = footprints.iter()
             .try_fold(0u64, |acc, fp| acc.checked_add(super::checked_footprint_bytes(fp)?))
-            .unwrap_or(u64::MAX)
-            .saturating_add(
-                (served.len() * std::mem::size_of::<Option<super::VectorServed>>()
-                    + truncated.len() * std::mem::size_of::<bool>()) as u64,
-            );
+            .and_then(|bytes| bytes.checked_add(checked_fused_report_bytes(&served, &truncated)?))
+            .unwrap_or(u64::MAX);
         let RankedPage { rows, resume, footprint, .. } = window.finish_bounded(None, Some(final_footprint), None, side_bytes)?;
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
             (FusedHit { table, row: (row, extra), ranks }, score)
@@ -250,6 +253,12 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    #[test]
+    fn even_an_empty_fused_page_charges_all_report_slots_and_flags() {
+        let slot = std::mem::size_of::<Option<crate::query::VectorServed>>() as u64;
+        assert_eq!(checked_fused_report_bytes(&[None, None], &[false, false]), Some(2 * slot + 2));
+    }
 
     fn unranked(_: &TableName, _: &str) -> Option<String> { None }
 

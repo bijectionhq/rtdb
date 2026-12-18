@@ -3766,8 +3766,10 @@ fn check_materialized_answer_bytes(answer: &Answer<AdapterRow>, max_page_bytes: 
             }
             total
         }
-        Answer::Fused { page, footprints, .. } => {
-            let mut total = crate::query::checked_footprint_bytes(&page.footprint).ok_or_else(exceeded)?;
+        Answer::Fused { page, footprints, served, truncated } => {
+            let mut total = crate::query::checked_footprint_bytes(&page.footprint)
+                .and_then(|bytes| bytes.checked_add(crate::query::checked_fused_report_bytes(served, truncated)?))
+                .ok_or_else(exceeded)?;
             if let Some(cursor) = &page.resume {
                 total = total.checked_add(crate::query::checked_ranked_cursor_bytes(cursor).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
             }
