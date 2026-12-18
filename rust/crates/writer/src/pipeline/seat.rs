@@ -1421,8 +1421,9 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer_a = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let mut originals = Vec::new();
     for id in 1..=5 {
-        writer_a.transact(put(id)).await.unwrap();
+        originals.push((id, writer_a.transact(put(id)).await.unwrap()));
     }
 
     // Phase 1: Target B hydrates cold root and tails the live segment while Writer A serves writes.
@@ -1433,7 +1434,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     // Writer A keeps serving undisturbed during Phase 1 (2 delta batches).
     for id in 6..=7 {
-        writer_a.transact(put(id)).await.unwrap();
+        originals.push((id, writer_a.transact(put(id)).await.unwrap()));
     }
     let parked_cut = writer_a.watch_applied().position();
     let delta = parked_cut.0 - prewarmed_through.0;
@@ -1460,8 +1461,19 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     );
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced.version().0));
 
-    // Successor immediately commits new writes on its fenced epoch.
+    let mut cold = cell.reader(DATABASE).await;
     let writer_b = crate::WriterHandle::new(target_b);
+    for (id, original) in originals {
+        let status = cold.writes().tx_status(&original.key).await.unwrap();
+        assert_eq!(writer_b.tx_status(&original.key).await.unwrap(), status);
+        let retry = writer_b.transact(put(id)).await.unwrap();
+        assert!(retry.replayed);
+        for observed in [status, retry] {
+            assert_eq!(observed.basis, original.basis);
+            assert_eq!(observed.system_time, original.system_time);
+            assert_eq!(observed.outcome, original.outcome);
+        }
+    }
     writer_b.transact(put(8)).await.unwrap();
     assert!(writer_b.watch_applied().position() > head_after_open);
 }
