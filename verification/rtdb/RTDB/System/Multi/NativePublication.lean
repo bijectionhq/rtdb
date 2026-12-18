@@ -311,6 +311,54 @@ theorem no_substitute (other : D) (different : other ≠ catalog) :
   rw [won]
   exact fun eq => different (Option.some.inj eq.symm)
 
+/-- X-1 for an opaque native payload. Fix one authenticated section
+    decoder for all observations of a stream. Its result binds physical
+    through, database frontier and the exact catalog in the applied frame.
+    It has no access to the register or the caller's candidate. -/
+def Names (decodeRoot : R → Option (Nat × Nat × D)) : Prop :=
+  decodeRoot (row 11) = some (3, 43, catalog)
+
+/-- Writer-side projection from the committed control. The digest is
+    obtained before computing a winner. No covered history is needed by
+    a subsequent reader of the resulting register. -/
+def fromRecord (decodeRoot : R → Option (Nat × Nat × D)) : Option (Register D) :=
+  match decodeRoot (history (published row) 11) with
+  | some (3, 43, digest) => some (register row digest)
+  | _ => none
+
+theorem bound (decodeRoot : R → Option (Nat × Nat × D))
+    (names : Names row catalog decodeRoot) :
+    fromRecord row decodeRoot = some (register row catalog) ∧
+    (register row catalog).winner = some catalog := by
+  refine ⟨?_, won row catalog⟩
+  unfold Names at names
+  unfold fromRecord
+  rw [(applied row catalog).original, names] <;> rfl
+
+theorem only_catalog (decodeRoot : R → Option (Nat × Nat × D))
+    (names : Names row catalog decodeRoot) (other : D) (different : other ≠ catalog) :
+    ¬ Names row other decodeRoot ∧
+    (fromRecord row decodeRoot).bind Register.winner ≠ some other := by
+  refine ⟨?_, ?_⟩
+  · intro alternative
+    unfold Names at names alternative
+    exact different (congrArg (fun p : Nat × Nat × D => p.2.2)
+      (Option.some.inj (alternative.symm.trans names)))
+  · rw [(bound row catalog decodeRoot names).1]
+    exact no_substitute row catalog other different
+
+theorem missing_control (decodeRoot : R → Option (Nat × Nat × D))
+    (missing : decodeRoot (row 11) = none) : fromRecord row decodeRoot = none := by
+  have original : history (published row) 11 = row 11 := rfl
+  unfold fromRecord
+  rw [original, missing] <;> rfl
+
+theorem wrong_cut (decodeRoot : R → Option (Nat × Nat × D))
+    (confused : decodeRoot (row 11) = some (11, 51, catalog)) :
+    fromRecord row decodeRoot = none := by
+  unfold fromRecord
+  rw [(applied row catalog).original, confused] <;> rfl
+
 theorem confirmation (jobs : List Job) :
     let outcome := record row catalog (.afterSwap jobs)
     outcome.media = .landed (prepare row catalog) (applied row catalog) ∧
