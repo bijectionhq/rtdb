@@ -1450,7 +1450,14 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
     {
         return Err(retained::unregistered());
     }
-    if &(ImportedRoot { lost: Some(lost), custody_edep: successor.custody_edep, ..inherited }) != successor {
+    if successor.witnessed_floor < inherited.witnessed_floor
+        || &(ImportedRoot {
+            lost: Some(lost),
+            custody_edep: successor.custody_edep,
+            witnessed_floor: successor.witnessed_floor,
+            ..inherited
+        }) != successor
+    {
         return Err(retained::unregistered());
     }
     Ok(())
@@ -1490,6 +1497,10 @@ async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoo
     inherited.cut = inherited.loss_cut(lost);
     inherited.birth_time = fork.birth_time;
     inherited.custody_edep = fork.custody_edep;
+    if fork.witnessed_floor < inherited.witnessed_floor {
+        return Err(retained::unregistered());
+    }
+    inherited.witnessed_floor = fork.witnessed_floor;
     if &inherited != fork {
         return Err(retained::unregistered());
     }
@@ -1520,11 +1531,13 @@ pub async fn put_unflushed_loss_successor(
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
+            fork.witnessed_floor = fork.witnessed_floor.max(Some(witnessed.lower()));
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork }), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
             let custody_edep = imported.custody_edep.max(custody_edep);
-            ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), custody_edep, ..imported }), RootBasis::Empty)?
+            let witnessed_floor = imported.witnessed_floor.max(Some(witnessed.lower()));
+            ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), custody_edep, witnessed_floor, ..imported }), RootBasis::Empty)?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
@@ -1894,7 +1907,7 @@ mod tests {
             let fork = ForkRoot {
                 parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
-                owed: Vec::new(), custody_edep: None,
+                owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
             let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
@@ -2065,6 +2078,78 @@ mod tests {
             records.write_root_register(db, 1, [(4, [3; 32]), (7, [9; 32])], None).await.unwrap();
             assert_eq!(of(&overtaken.root_publish).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
             assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
+        }
+
+        #[tokio::test]
+        async fn an_unflushed_loss_successor_raises_witnessed_floor_monotonically_for_fork_and_imported_roots() {
+            use crate::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, ImportedRoot, RootBasis, publication, put_birth_root, put_unflushed_loss_successor};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+            use rtdb_value::timestamp::Timestamp;
+
+            let [parent, lost_fork, fork_succ, fork_high, fork_high_succ, fork_lowered] =
+                [10, 11, 12, 13, 14, 15].map(Uuid::from_u128);
+            let [imp_succ, imp_high, imp_high_succ, imp_lowered] =
+                [20, 21, 22, 23].map(Uuid::from_u128);
+            let (store, log, writer) = seven_records(parent).await;
+            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
+            assert!(witnessed.lower() > Timestamp(10));
+
+            let root = root_at(7, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
+            let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
+
+            let base_fork = ForkRoot {
+                parent, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10),
+                filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
+                witnessed_floor: Some(Timestamp(10)),
+            };
+            let lost_fork_birth = ColdImage::of(&ColdRoot::Fork(base_fork.clone()), basis.clone()).unwrap();
+            put_birth_root(store.as_ref(), lost_fork, &lost_fork_birth, None).await.unwrap();
+            let (succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed, None).await.unwrap();
+            let ColdRoot::Fork(succ_fork) = succ_cold.decode().unwrap() else { unreachable!() };
+            assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower()));
+
+            let lowered_fork = ColdImage::of(&ColdRoot::Fork(ForkRoot {
+                cut: base_fork.loss_cut(lost_fork), witnessed_floor: Some(Timestamp(5)), ..base_fork.clone()
+            }), basis.clone()).unwrap();
+            assert_eq!(
+                put_birth_root(store.as_ref(), fork_lowered, &lowered_fork, Some(witnessed)).await.unwrap_err().code,
+                crate::errors::BASIS_RETIRED,
+            );
+
+            let higher = Timestamp(witnessed.lower().0.saturating_add(10_000_000));
+            let high_fork_birth = ColdImage::of(&ColdRoot::Fork(ForkRoot {
+                witnessed_floor: Some(higher), ..base_fork
+            }), basis).unwrap();
+            put_birth_root(store.as_ref(), fork_high, &high_fork_birth, None).await.unwrap();
+            let (high_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), fork_high, fork_high_succ, witnessed, None).await.unwrap();
+            let ColdRoot::Fork(high_succ_fork) = high_succ_cold.decode().unwrap() else { unreachable!() };
+            assert_eq!(high_succ_fork.witnessed_floor, Some(higher));
+
+            let low_imported = ImportedRoot { witnessed_floor: Some(Timestamp(10)), ..imported() };
+            let low_imp_birth = ColdImage::of(&ColdRoot::Imported(low_imported.clone()), RootBasis::Empty).unwrap();
+            put_birth_root(store.as_ref(), REPLACEMENT, &low_imp_birth, None).await.unwrap();
+            let (imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed, None).await.unwrap();
+            let ColdRoot::Imported(succ_imp) = imp_succ_cold.decode().unwrap() else { unreachable!() };
+            assert_eq!(succ_imp.witnessed_floor, Some(witnessed.lower()));
+
+            let lowered_imp = ColdImage::of(&ColdRoot::Imported(ImportedRoot {
+                lost: Some(REPLACEMENT), witnessed_floor: Some(Timestamp(5)), ..low_imported
+            }), RootBasis::Empty).unwrap();
+            assert_eq!(
+                put_birth_root(store.as_ref(), imp_lowered, &lowered_imp, Some(witnessed)).await.unwrap_err().code,
+                crate::errors::BASIS_RETIRED,
+            );
+
+            let high_imp = ImportedRoot { owner: imp_high, witnessed_floor: Some(higher), ..imported() };
+            let high_imp_birth = ColdImage::of(&ColdRoot::Imported(high_imp), RootBasis::Empty).unwrap();
+            put_birth_root(store.as_ref(), imp_high, &high_imp_birth, None).await.unwrap();
+            let (high_imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed, None).await.unwrap();
+            let ColdRoot::Imported(high_succ_imp) = high_imp_succ_cold.decode().unwrap() else { unreachable!() };
+            assert_eq!(high_succ_imp.witnessed_floor, Some(higher));
         }
     }
 
