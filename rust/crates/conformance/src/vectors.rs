@@ -48,6 +48,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.literal_destinations());
     vectors.push(f.indexed_destinations());
     vectors.push(f.delete_before_image());
+    vectors.push(f.change_transition());
     vectors.push(f.unit_id_minimum());
     vectors.push(f.generation_admission());
     vectors.push(f.primary_and_speculative_rows());
@@ -1069,6 +1070,53 @@ impl Fixture {
         }
     }
 
+    fn change_transition(&self) -> Vector {
+        use rtdb_typed::{changes::ChangeAction, interest::ChangeProjection};
+
+        let mut def = self.def("change_transition");
+        def.columns.push(column("title", ColumnType::Utf8, true, None));
+        let write = |place: &[u8], body| Mutation::Put { table: def.table.clone(), row: row(place, 1, body) };
+        let read = |after, through, prior, put| {
+            let image = || Row {
+                id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+                expires: None, columns: [("title".into(), Value::Null), ("body".into(), Value::Utf8("lamp".into()))].into(),
+            };
+            Check {
+                operation: Operation::Changes {
+                    after, through,
+                    selection: Selection {
+                        table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(),
+                        filter: Some(Filter::Compare {
+                            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()),
+                        }),
+                        projection: ChangeProjection::Columns(["body".into(), "title".into()].into()),
+                    },
+                },
+                expected: Expected::ChangeImages(vec![Change {
+                    matched: Some(u32::from(prior)), place: HERE.to_vec(), id: vec![1],
+                    before: if prior { vec![image()] } else { Vec::new() },
+                    action: if put { ChangeAction::Put(image()) } else { ChangeAction::Delete },
+                }]),
+            }
+        };
+        Vector {
+            name: "change evidence follows selection entry, replacement and exit at one place",
+            features: &["typed.change-transition", "typed.change-projection"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "defined"),
+                applied(self.batch(2, vec![write(THERE, "lamp"), write(HERE, "lamp")]), "insert"),
+                applied(self.batch(3, vec![write(HERE, "chair")]), "exit"),
+                applied(self.batch(4, vec![write(HERE, "lamp")]), "entry"),
+                applied(self.batch(5, vec![write(HERE, "lamp")]), "overwrite"),
+                read("defined", "insert", false, true),
+                read("insert", "exit", true, false),
+                read("exit", "entry", false, true),
+                read("entry", "overwrite", true, true),
+            ],
+        }
+    }
+
     fn delete_before_image(&self) -> Vector {
         let def = self.def("delete_before_image");
         let delete = |place: &[u8]| Mutation::Delete {
@@ -1099,6 +1147,7 @@ impl Fixture {
                         },
                     },
                     expected: Expected::ChangeImages(vec![Change {
+                        matched: None,
                         place: HERE.to_vec(),
                         id: vec![1],
                         before: vec![Row {
@@ -2119,6 +2168,7 @@ impl Fixture {
                 applied(self.batch(2, vec![put(&def, erased)]), "put"),
                 applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "deleted"),
                 changes(Expected::ChangeImages(vec![Change {
+                    matched: None,
                     place: HERE.to_vec(), id: vec![1],
                     before: vec![Row {
                         id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
@@ -2128,6 +2178,7 @@ impl Fixture {
                 }])),
                 applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
+                    matched: None,
                     place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
                 }])),
             ],
@@ -2148,7 +2199,7 @@ impl Fixture {
             id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("removed".into()))]),
         };
-        let change = |before, action| Change { place: HERE.to_vec(), id: vec![1], before, action };
+        let change = |before, action| Change { matched: None, place: HERE.to_vec(), id: vec![1], before, action };
         let changes = |after, through, images| Check {
             operation: Operation::Changes { after, through, selection: selection.clone() }, expected: Expected::ChangeImages(images),
         };

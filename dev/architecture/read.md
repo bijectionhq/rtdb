@@ -991,6 +991,30 @@ The decoder concatenates streams in encounter order within each table and binds 
 Full images retain sparse null semantics and stay separate from projections even when every column was requested.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.
+
+`typed.change-transition` adds optional `RowEvent.transition` on Changes and SealedChanges and the corresponding `ReceiptedChange.transition` in memory.
+A present transition binds one ordinary point edit to the normalized selection including table, filter, places, families, projection and valid selector, the database and writer position, receipt key, interest, address and exact selected images.
+Embedded delivery uses interest zero and the big-endian ordinal.
+The native [binding](../../rust/crates/typed/src/changes/transition.rs) streams ordered cells into a digest without copying the payload.
+The digest detects swapped references within an authenticated delivery, including a different prior at the same address.
+The writer seal covers its cut and does not sign this per-reader projection.
+Consumers compare against their actual registration and authenticated route, require ordered whole coverage from their own cursor and independently enforce custody and release.
+The adapter decoder checks structural shape and callers use `InterestChange::check_transition` against their selection and group.
+A consumer that needs the independently opened writer row, including its sparse representation or local origin, must still establish those facts.
+
+The [hosted range reader](../../rust/crates/database/src/feeds/adapter_changes.rs) uses retained history at the admitted floor and the immediately older edit at this address.
+A point tombstone ends earlier coverage.
+The [embedded reader](../../rust/crates/typed-memory/src/memory.rs) keeps the replaced image at write time and checks the retained mask again at selection.
+Both require visibility over the table under the effective admission and inspect the original images for custody and lifetime before using the projected result.
+Restricted row-label access gets no transition even for an apparent insertion, since revealing which receipts were redacted would disclose private history.
+At a complete ordinary put, `matched = 0` means no match immediately before the edit in this selection only.
+A genuine insertion and a predicate entry can both have this result.
+An update, predicate exit or deletion with a selected predecessor binds one prior.
+A text corpus selection includes nonwinning documents before the output predicate.
+Neither a split commit nor its resumed suffix, coalescing, a repair, a masked slice, an expiring or unit-bearing image, a valid-time table or an ambiguous image encoding establishes this evidence.
+A missing transition leaves the previous match unknown even for a full image.
+Refuse advancement or obtain a new baseline when maintenance depends on that distinction.
+
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
 A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.

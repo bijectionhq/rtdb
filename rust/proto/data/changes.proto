@@ -297,6 +297,9 @@ message RowEvent {
   // If a replaced image is masked, the admitted delete instead uses erased_address.
   repeated uint32 before = 11;
   ChangeWriterReceipt writer_receipt = 12;
+  // Only for complete, uncoalesced point transitions with clear retained history.
+  // Absence never establishes insertion, even when before is empty.
+  ChangeTransition transition = 15;
   oneof event {
     // The row's index across this page's streams for its table.
     uint32 put = 5;
@@ -312,6 +315,15 @@ message RowEvent {
     // and writer receipt alone: place, id and before are empty.
     Empty erased_address = 14;
   }
+}
+
+// typed.change-transition binds this registration's selection, writer receipt,
+// address and delivered images. Only valid within its authenticated page and scope.
+message ChangeTransition {
+  // 32 bytes, rtdb_typed::changes::transition_binding.
+  bytes binding = 1;
+  // Exactly before.size(), zero for no match in this selection, one for a matched prior.
+  uint32 matched = 2;
 }
 
 // Writer position of a delivered change, independent of interest and images.

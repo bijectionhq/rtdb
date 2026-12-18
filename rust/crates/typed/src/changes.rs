@@ -8,6 +8,8 @@ use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use rtdb_index::derive::{cover, uncovered};
 use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
+mod transition;
+pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
 mod declared_key;
@@ -172,6 +174,7 @@ pub fn range_completeness(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiptedChange {
     pub receipt: ChangeReceipt,
+    pub transition: Option<ChangeTransition>,
     pub change: RowChange,
 }
 
@@ -553,6 +556,9 @@ mod tests {
         let delete = select(&def).unwrap().unwrap();
         assert_eq!(delete.action, ChangeAction::Delete);
         assert_eq!(delete.before[0].columns["title"], Value::Null);
+        assert_ne!(transition_image(&delete.before[0]), transition_image(&before));
+        assert!(!change.clear_point(&def, &selection.projection));
+        assert!(delete.transition(&selection, ValidSelect::All, Cut::new([1; 16], 1), 0, &[1; 8]).is_none());
         assert_eq!(delete.before[0].valid, before.valid);
         assert_eq!(delete.before[0].expires, before.expires);
         assert!(delete.before[0].units.is_empty());
@@ -586,6 +592,7 @@ mod tests {
         let change = RowChange {
             table, place: b"shop".to_vec(), id: vec![1], before: vec![row("old")], action: ChangeAction::Put(row("new")),
         };
+        assert!(!change.clear_point(&def, &selection.projection));
         let mut select = change.shared_selection(true, 0, &def, false);
         let first = select(&selection, ValidSelect::All).unwrap().unwrap();
         let second = select(&selection, ValidSelect::All).unwrap().unwrap();

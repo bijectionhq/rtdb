@@ -83,7 +83,7 @@ impl Runner for Memory {
         let Changes::Page { groups, .. } = held.changes else { return Err("unexpected restore in a pinned feed".into()) };
         Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
             let change = event.change;
-            Change { place: change.place, id: change.id, before: change.before, action: change.action }
+            Change { matched: event.transition.map(|value| value.matched), place: change.place, id: change.id, before: change.before, action: change.action }
         }).collect())
     }
 
@@ -321,7 +321,13 @@ impl Runner for Memory {
             .flat_map(|group| group.events)
             .map(|event| {
                 let change = event.change;
-                Ok(Change { place: change.place, id: change.id, before: change.before, action: change.action })
+                if event.transition.is_some() && event.transition != change.transition(
+                    selection, rtdb_typed::filter::ValidSelect::All, event.receipt.commit, 0,
+                    &event.receipt.ordinal.get().to_be_bytes(),
+                ) {
+                    return Err("misbound embedded change transition".into());
+                }
+                Ok(Change { matched: event.transition.map(|value| value.matched), place: change.place, id: change.id, before: change.before, action: change.action })
             })
             .collect()
     }
@@ -350,7 +356,7 @@ impl Runner for Memory {
                         for event in group.events {
                             let change = event.change;
                             observed.events.push((group.at.0, Change {
-                                place: change.place, id: change.id, before: change.before, action: change.action,
+                                matched: event.transition.map(|value| value.matched), place: change.place, id: change.id, before: change.before, action: change.action,
                             }));
                         }
                     }

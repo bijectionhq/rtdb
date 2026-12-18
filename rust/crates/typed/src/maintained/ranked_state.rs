@@ -1397,15 +1397,16 @@ pub enum RankedChangeEvent {
     Put {
         table: TableName,
         after: RankedEntry<Row>,
-        /// Readable prior row image(s) from `FeedProjection::Full` (empty on brand-new insert,
-        /// one prior row on update or cross-place move, >1 on ambiguous multi-slice).
+        /// Empty asserts no previous match in the leg's admitted coverage, including predicate entry.
+        /// Resolve unknown history before constructing this event or deliver Touched to force refill.
+        /// Text coverage includes nonwinning corpus members before output filtering.
         before: Vec<Row>,
     },
     Delete {
         table: TableName,
         place: Vec<u8>,
         id: Vec<u8>,
-        /// Readable prior row image(s) from `FeedProjection::Full` (empty or mismatched signals
+        /// Readable selected prior images (empty or mismatched signals
         /// a before-image gap and forces [`RefillReason::MissingPriorImage`]).
         before: Vec<Row>,
     },

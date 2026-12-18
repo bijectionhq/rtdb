@@ -151,6 +151,13 @@ impl Adapter {
     ) -> Result<InterestEvents> {
         use wire::{changes_command::Command, changes_reply::Outcome};
         use rtdb_typed::interest::ChangeProjection;
+        let registration = match &target {
+            wire::interest::Target::Selection(selection) => match typed::change_selection(selection)? {
+                typed::ChangeSelection::Rows(rows) => Some(rows),
+                typed::ChangeSelection::Indexed(_) => None,
+            },
+            _ => None,
+        };
         let projection = match &target {
             wire::interest::Target::Selection(selection) => typed::change_projection(selection)?,
             wire::interest::Target::KeyedRows(rows) if rows.ids_only => ChangeProjection::Ids,
@@ -203,12 +210,19 @@ impl Adapter {
                             if event.interest != 1 {
                                 return Err("unexpected changes interest".into());
                             }
+                            let matched = match &registration {
+                                Some(selection) => event.check_transition(
+                                    selection, rtdb_value::coord::Cut::new(self.target.id, group.at.0),
+                                )?.map(|value| value.matched),
+                                None if event.transition.is_none() => None,
+                                None => return Err("unexpected change transition".into()),
+                            };
                             let change = match event.change {
                                 typed::changes::HostedChange::Row(change) => Change {
-                                    place: change.place, id: change.id, before: change.before, action: change.action,
+                                    matched, place: change.place, id: change.id, before: change.before, action: change.action,
                                 },
                                 typed::changes::HostedChange::ErasedAddress { .. } => Change {
-                                    place: Vec::new(), id: Vec::new(), before: Vec::new(),
+                                    matched, place: Vec::new(), id: Vec::new(), before: Vec::new(),
                                     action: rtdb_typed::changes::ChangeAction::ErasedAddress,
                                 },
                                 other => return Err(format!("unexpected change {other:?}").into()),

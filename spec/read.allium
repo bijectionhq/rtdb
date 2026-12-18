@@ -1084,6 +1084,18 @@ entity TypedChangeFeed {
     -- A readable projected image contains every requested name, including explicit null for a selected nullable null.
     -- It omits every other declared name and refuses a missing required value.
     -- A missing prior image on a delete gives no evidence that the prior row was absent.
+    -- typed.change-transition is optional per ordinary point edit under a table-complete reader scope.
+    -- Only a retained, unmasked local writer edit with one whole-address history and clear atemporal images qualifies.
+    -- Before filtering, the prior must be fully readable or the retained history must establish absence at that address.
+    -- Neither a matching delivery nor a filtered-out row establishes that history by itself.
+    -- A transition binds the database, commit, event key, interest, normalized selection and projection, address and ordered selected cells on both sides.
+    -- It carries exactly the selected predecessor count, zero or one.
+    -- Zero is possible only on a put with no previous match in this selection, including predicate entry.
+    -- A selected update, exit or removal binds one matching predecessor.
+    -- An absent transition gives no absence evidence.
+    -- No transition on partial or resumed groups, latest-row coalescing, repairs, redactions, keys only, valid-time fragments or hidden custody.
+    -- The choice cannot distinguish a redaction from absence for a reader with restricted row access.
+    -- Use requires authenticated registration and independent coverage, release and erasure checks over the complete ordered suffix.
     -- Projection retains place, id, valid interval, expiry, writer receipt, schema and erase markers and group order.
     -- Embedded limits charge selected images and hosted limits charge the encoded groups and selected streams.
     -- Hosted interests share each projected slice of the same admitted touch and demand before encoding.

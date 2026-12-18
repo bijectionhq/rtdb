@@ -352,6 +352,7 @@ pub struct CensusPage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Change {
+    pub matched: Option<u32>,
     pub place: Vec<u8>,
     pub id: Vec<u8>,
     pub before: Vec<Row>,

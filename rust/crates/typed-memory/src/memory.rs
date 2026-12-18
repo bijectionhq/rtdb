@@ -327,6 +327,18 @@ struct Entry {
     feed: Vec<StoredChange>,
 }
 
+impl Entry {
+    // sort_feed places every edit to the same address together, including invisible ones.
+    fn sole_edit(&self, ordinal: NonZeroU64, row: &RowChange) -> bool {
+        let index = ordinal.get() as usize - 1;
+        let same = |other: &StoredChange| {
+            let other = &other.change;
+            other.table == row.table && other.place == row.place && other.id == row.id
+        };
+        !(index > 0 && same(&self.feed[index - 1]) || self.feed.get(index + 1).is_some_and(same))
+    }
+}
+
 /// The addresses whose versions an erase removed at one entry: each version's storage key and valid slice, by table.
 /// The embedded host purges an issued erase's payloads at its commit and a family member's on settling, so an
 /// `Unchanged` guard has the address and valid slice as evidence and nothing else, as the persisted host has of a
@@ -455,7 +467,8 @@ fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
 
 #[derive(Clone, Copy)]
 enum FeedSelection<'a> {
-    Unkeyed(&'a Selection),
+    Ordinary(&'a Selection),
+    Derived(&'a Selection),
     Keyed(&'a KeyedSelection, KeyedAfter<'a>),
 }
 
@@ -777,7 +790,7 @@ impl MemoryDatabase {
                 "An indexed place set is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
-        self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
+        self.read_change_page(cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)
     }
 
     /// The original receipts in a key hash range of one logical place.
@@ -825,7 +838,7 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A latest-rows interest requires a table without valid time"));
         }
-        let mut page = self.changes(cursor, through, limits, selection, scope)?;
+        let mut page = self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)?;
         if let Changes::Page { groups, .. } = &mut page {
             retain_latest_rows(groups, |event| event.change.coalescing_key());
         }
@@ -836,7 +849,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
     ) -> Result<Changes> {
-        self.read_change_page(cursor, through, limits, selection.map(FeedSelection::Unkeyed), valid, scope)
+        self.read_change_page(cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
 
     fn read_change_page(
@@ -877,7 +890,7 @@ impl MemoryDatabase {
         };
         type Candidates<'a> = Box<dyn Iterator<Item = (FeedPosition, Timestamp, &'a StoredChange)> + 'a>;
         let (rows, candidates): (&Selection, Candidates<'_>) = match selection {
-            FeedSelection::Unkeyed(rows) => (rows, Box::new(self.history.range((start, Included(through))).flat_map(|(&at, entry)| {
+            FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => (rows, Box::new(self.history.range((start, Included(through))).flat_map(|(&at, entry)| {
                 let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
                 entry.feed.iter().enumerate().skip(skip).map(move |(index, event)| {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
@@ -904,6 +917,21 @@ impl MemoryDatabase {
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else { continue };
+            let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
+            let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
+            let transition = if matches!(selection, FeedSelection::Ordinary(_))
+                && (at != after || cursor.ordinal().is_none())
+                && scope.for_table(stored.visibility.is_some()) == RowAccess::All
+                && !stored.removal.masks_image && !stored.removal.masked && stored.removal.units.is_empty()
+                && self.state.tables.get(&rows.table).is_some_and(|table| {
+                    table.defined_at.0 < at && stored.change.clear_point(&table.def.def, &rows.projection)
+                })
+                && self.history[&at].sole_edit(ordinal, &stored.change)
+            {
+                change.transition(rows, valid, receipt.commit, 0, &ordinal.get().to_be_bytes())
+            } else {
+                None
+            };
             let charge = change_bytes(&change);
             let new_group = groups.last().is_none_or(|group| group.at.0 != at);
             if event_count >= event_limit
@@ -923,15 +951,16 @@ impl MemoryDatabase {
             if new_group {
                 groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
             }
-            let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
-            let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
-            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change });
+            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change, transition });
             event_count += 1;
             bytes += charge;
         }
         let through = next.version().0;
+        if next.ordinal().is_some() && let Some(partial) = groups.last_mut() {
+            for event in &mut partial.events { event.transition = None; }
+        }
         let range_completeness = match selection {
-            FeedSelection::Unkeyed(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
+            FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
             FeedSelection::Keyed(_, _) => Vec::new(),
         };
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
@@ -1258,7 +1287,8 @@ impl Event {
 fn change_bytes(change: &RowChange) -> usize {
     let address = change.table.schema.len().saturating_add(change.table.name.len())
         .saturating_add(change.place.len()).saturating_add(change.id.len());
-    let mut bytes = change.before.iter().fold(48usize.saturating_add(address), |bytes, row| {
+    let envelope = 48usize + std::mem::size_of::<Option<rtdb_typed::changes::ChangeTransition>>();
+    let mut bytes = change.before.iter().fold(envelope.saturating_add(address), |bytes, row| {
         bytes.saturating_add(row.charged_bytes())
     });
     if let ChangeAction::Put(after) = &change.action {

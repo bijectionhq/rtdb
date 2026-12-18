@@ -4790,6 +4790,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     assert_eq!(update.before[0].columns["body"], Value::Utf8("original".into()));
     assert_eq!(after.columns["body"], Value::Utf8("updated".into()));
     assert!(update.before[0].units.is_empty() && after.units.is_empty());
+    assert!(groups.iter().flat_map(|group| &group.events).all(|event| event.transition.is_none()));
 
     let Changes::Page { groups, .. } = db.changes(cursor, None, limits, &selection, &scope).unwrap()
         else { panic!("second change page") };
@@ -4811,6 +4812,7 @@ fn change_image_limits_apply_after_matching_and_column_selection() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let write = |body: &str, width, title: Option<&str>| {
         let Mutation::Put { table, mut row } = put(1, body, b"unit/one") else { unreachable!() };
+        row.units.clear();
         row.columns.insert("notes".into(), Term::Value(Value::Utf8("x".repeat(width))));
         if let Some(title) = title {
             row.columns.insert("title".into(), Term::Value(Value::Utf8(title.to_owned())));
@@ -4849,6 +4851,10 @@ fn change_image_limits_apply_after_matching_and_column_selection() {
     for (full, narrow) in full.iter().zip(&groups) {
         assert_eq!(full.at, narrow.at);
         assert_eq!(full.events[0].receipt, narrow.events[0].receipt);
+        let full = full.events[0].transition.unwrap();
+        let narrow = narrow.events[0].transition.unwrap();
+        assert_eq!((full.matched, narrow.matched), (1, 1));
+        assert_ne!(full.binding, narrow.binding);
     }
     selection.projection = ChangeProjection::Columns(["absent".into()].into());
     assert!(db.changes(cursor, None, limits, &selection, &scope).is_err());
@@ -4875,6 +4881,11 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
     assert!(read(&db).unwrap_err().is(&missing));
     db.purge(Timestamp(5)).unwrap();
     assert!(read(&db).unwrap_err().is(&missing));
+    let full = Selection { projection: ChangeProjection::Full, ..selection };
+    let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(Version(2)), Some(3),
+        ChangeLimits::default(), &full, &ReaderScope::Unrestricted).unwrap() else { panic!() };
+    assert!(groups[0].events[0].change.before.is_empty());
+    assert!(groups[0].events[0].transition.is_none());
 }
 
 #[test]
@@ -5341,6 +5352,44 @@ fn keyed_lane_pages_preserve_unequal_frontiers_after_repartition() {
     delivered.extend(remaining);
     delivered.sort_unstable();
     assert_eq!(delivered, [(2, left_id), (3, right_id), (4, left_id), (5, right_id), (6, left_id)]);
+}
+
+#[test]
+fn only_complete_uncoalesced_groups_bind_the_selected_prior() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let write = |id, body| {
+        let Mutation::Put { table, mut row } = put(id, body, b"unit/one") else { unreachable!() };
+        row.units.clear();
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![write(1, "chair")]);
+    apply(&mut db, 3, vec![write(1, "lamp"), write(2, "lamp")]);
+    let family = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
+    let scope = ReaderScope::Unrestricted;
+    let start = ChangeCursor::Commit(Version(2));
+    let whole = ChangeLimits::default();
+    let filtered = Selection {
+        filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
+        ..family.selection().clone()
+    };
+    let page = |selection: &Selection, cursor, limits| {
+        let Changes::Page { groups, cursor, .. } = db.changes(cursor, None, limits, selection, &scope).unwrap() else { panic!() };
+        (groups.into_iter().next().unwrap().events, cursor)
+    };
+    let (all, _) = page(family.selection(), start, whole);
+    let (selected, _) = page(&filtered, start, whole);
+    assert_eq!(all[0].transition.unwrap().matched, 1);
+    assert_eq!(selected[0].transition.unwrap().matched, 0);
+    assert_eq!(all[1].transition.unwrap().matched, 0);
+    assert_ne!(all[1].transition, selected[1].transition);
+    let (first, cursor) = page(&filtered, start, ChangeLimits { events: 1, ..whole });
+    let (second, _) = page(&filtered, cursor, whole);
+    assert!(first[0].transition.is_none() && second[0].transition.is_none());
+    let Changes::Page { groups, .. } = db.latest_rows(start, None, whole, &family, &scope).unwrap() else { panic!() };
+    assert!(groups[0].events.iter().all(|event| event.transition.is_none()));
 }
 
 #[test]

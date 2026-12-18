@@ -6,11 +6,11 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, HashMap}};
 
 use bytes::Bytes;
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeGroup, RowChange},
-    interest::ChangeProjection,
+    changes::{ChangeAction, ChangeGroup, ChangeTransition, RowChange},
+    interest::{ChangeProjection, Selection},
     model::{Defined, Row, TableName, Value},
 };
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Cut, Version};
 use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
@@ -28,7 +28,37 @@ pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> 
 pub struct InterestChange<Image = Row> {
     pub interest: u64,
     pub change: HostedChange<Image>,
+    pub transition: Option<ChangeTransition>,
     pub writer_receipt: Option<proto::ChangeWriterReceipt>,
+}
+
+impl InterestChange {
+    /// Compare with the caller's registration and writer group before using a transition.
+    /// This does not establish the page's starting cursor, coverage, authority or custody.
+    pub fn check_transition(&self, selection: &Selection, commit: Cut) -> Result<Option<ChangeTransition>, Status> {
+        let Some(transition) = self.transition else { return Ok(None); };
+        let receipt = self.writer_receipt.as_ref().ok_or_else(invalid)?;
+        let cut = receipt.commit.as_ref().ok_or_else(invalid)?;
+        let HostedChange::Row(row) = &self.change else { return Err(invalid()); };
+        if cut.database_id.as_ref() != commit.database_id() || cut.position != commit.position()
+            || row.transition(selection, rtdb_typed::filter::ValidSelect::All, commit, self.interest, &receipt.event_key)
+                != Some(transition)
+        {
+            return Err(invalid());
+        }
+        Ok(Some(transition))
+    }
+}
+
+/// A split group never supplies evidence, including the suffix at the next page's opening.
+pub fn transition_shape(event: &proto::RowEvent, partial: bool) -> bool {
+    use proto::row_event::Event;
+    event.transition.as_ref().is_none_or(|transition| {
+        !partial && transition.binding.len() == 32 && event.writer_receipt.is_some()
+            && transition.matched <= 1 && transition.matched as usize == event.before.len()
+            && (matches!(event.event, Some(Event::Put(_)))
+                || transition.matched == 1 && matches!(event.event, Some(Event::Delete(_))))
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,7 +134,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
     let mut streams = BTreeMap::new();
     let mut groups: Vec<proto::RowChangeGroup> = groups.into_iter().map(|(at, group)| {
         let mut events = Vec::with_capacity(group.len());
-        for InterestChange { interest, change, writer_receipt } in group {
+        for InterestChange { interest, change, writer_receipt, transition } in group {
             let (table, place, id, before, event) = match change {
                 HostedChange::Row(RowChange { table, place, id, before, action }) => {
                     let demand = projection(*interest).ok_or_else(invalid)?;
@@ -145,10 +175,15 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                     (table, &[][..], &[][..], Vec::new(), Event::ErasedAddress(proto::Empty {}))
                 }
             };
-            events.push(proto::RowEvent {
+            let delivery = proto::RowEvent {
+                transition: transition.map(|value| proto::ChangeTransition {
+                    binding: Bytes::copy_from_slice(&value.binding), matched: value.matched,
+                }),
                 interest: *interest, table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
                 id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: writer_receipt.clone(),
-            });
+            };
+            if !transition_shape(&delivery, false) { return Err(invalid()); }
+            events.push(delivery);
         }
         Ok(proto::RowChangeGroup { at: at.0, events })
     }).collect::<Result<_, Status>>()?;
@@ -244,6 +279,11 @@ pub fn from_wire<'p>(
     page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>,
     projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
 ) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
+    for group in &page.groups {
+        let partial = page.after_event.is_some() && group.at == page.after
+            || page.through_event.is_some() && page.through.as_ref().is_none_or(|cut| cut.position == group.at);
+        if group.events.iter().any(|event| !transition_shape(event, partial)) { return Err(invalid()); }
+    }
     let rows = decode_images(&page.rows, Some(tables))?;
     page.groups.iter().map(|group| decode_group(group, &rows, &projection)).collect()
 }
@@ -283,7 +323,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    interest: event.interest,
+                    transition: None, interest: event.interest,
                     change: HostedChange::ErasedAddress { table },
                     writer_receipt: event.writer_receipt.clone(),
                 });
@@ -296,7 +336,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    interest: event.interest,
+                    transition: None, interest: event.interest,
                     change: HostedChange::ErasedRange {
                         table, place: place.to_vec(), id: id.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
                     },
@@ -309,9 +349,15 @@ fn decode_group<'p>(
         }
         let before = event.before.iter().copied().map(image).collect::<Result<Vec<_>, Status>>()?;
         let bytes = |value: &Bytes| value.to_vec();
+        let row = RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action };
+        let transition = if let Some(value) = &event.transition {
+            Some(ChangeTransition {
+                binding: value.binding.as_ref().try_into().map_err(|_| invalid())?, matched: value.matched,
+            })
+        } else { None };
         Ok(InterestChange {
-            interest: event.interest,
-            change: HostedChange::Row(RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action }),
+            transition, interest: event.interest,
+            change: HostedChange::Row(row),
             writer_receipt: event.writer_receipt.clone(),
         })
     }).collect::<Result<_, Status>>()?;
@@ -338,7 +384,7 @@ mod tests {
             columns: BTreeMap::from([("text".into(), Value::Utf8(text.into()))]),
         };
         let event = |before: Vec<Row>, after: Row| InterestChange {
-            interest: 7,
+            transition: None, interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
@@ -371,7 +417,7 @@ mod tests {
     #[test]
     fn an_erased_address_requires_a_receipt_and_rejects_row_material() {
         let event: InterestChange = InterestChange {
-            interest: 7,
+            transition: None, interest: 7,
             change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,

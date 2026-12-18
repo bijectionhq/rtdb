@@ -214,6 +214,11 @@ async fn project_change_window<A>(
                 AdapterChange::Delete => row_change(ChangeAction::Delete)?,
                 AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased)?,
             };
+            let transition_cut = touch.transition_cut.filter(|cut| {
+                cut.database == database && cut.position() == touch.at && touch.visible && !touch.masked_before
+                    && def.added.values().all(|added| *added < touch.at)
+                    && !(touch.at == read.after && read.after_event.is_some())
+            });
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let images = match &change {
                 _ if touch.masked_before => None,
@@ -241,8 +246,14 @@ async fn project_change_window<A>(
                 };
                 if let Some(selected) = selected {
                     let admission = touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld);
+                    let transition = match (&change, &selected, transition_cut, read.interests.target(interest)) {
+                        (HostedChange::Row(source), HostedChange::Row(row), Some(commit), Some(Target::Selection(_)))
+                            if source.clear_point(&def.def, &selection.projection) =>
+                            row.transition(selection, read.interests.valid(interest), commit, interest, &touch.event_key),
+                        _ => None,
+                    };
                     groups.entry(touch.at).or_default().push(InterestChange {
-                        interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key, admission)?),
+                        transition, interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key, admission)?),
                     });
                 }
             }
@@ -264,7 +275,7 @@ async fn project_change_window<A>(
                     continue;
                 }
                 groups.entry(at).or_default().push(InterestChange {
-                    interest, change: HostedChange::ErasedAddress { table: name.clone() },
+                    transition: None, interest, change: HostedChange::ErasedAddress { table: name.clone() },
                     writer_receipt: Some(writer_receipt(at, key, None)?),
                 });
             }
@@ -313,6 +324,10 @@ async fn project_change_window<A>(
                 _ => None,
             });
             encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables, projection)?;
+        }
+        // Bounds include the evidence bytes. A prefix cannot establish a whole transition.
+        if through_event.is_some() && let Some(partial) = encoded.groups.last_mut() {
+            for event in &mut partial.events { event.transition = None; }
         }
         let time = times.get(&last).ok_or_else(incomplete)?;
         let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
@@ -802,7 +817,7 @@ mod tests {
         let point = rtdb_value::place::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
         let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
         };
@@ -845,7 +860,7 @@ mod tests {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
             let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
-                masked_before: false, admission: None,
+                masked_before: false, transition_cut: None, admission: None,
                 at: 1,
                 event_key: [id; 32],
                 key: rtdb_value::place::row_key(b"home", &[id]),
@@ -888,7 +903,7 @@ mod tests {
         let place = b"home";
         let id = b"one";
         let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
@@ -918,6 +933,11 @@ mod tests {
         }
         assert!(page.groups[0].events.iter().all(|event| event.event == Some(proto::row_event::Event::Put(0))));
         assert!(page.groups[1].events.iter().all(|event| event.before == [0]));
+        for (matched, group) in page.groups.iter().enumerate() {
+            let evidence = |index: usize| group.events[index].transition.as_ref().unwrap();
+            assert_eq!(evidence(0).matched as usize, matched);
+            assert_ne!(evidence(0).binding, evidence(1).binding);
+        }
     }
 
     #[tokio::test]
@@ -951,7 +971,7 @@ mod tests {
                     at: 1, event_key: [7; 32], key: rtdb_value::place::row_key(b"home", b"id"),
                     change: AdapterChange::Put { cells: after, valid: Interval::ALL },
                     before: if self.masked { Vec::new() } else { vec![(Interval::ALL, cells)] },
-                    masked_before: self.masked, admission: None, visible: true, withheld: false, latest_erasure: None,
+                    masked_before: self.masked, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], 1)), admission: None, visible: true, withheld: false, latest_erasure: None,
                 };
                 Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
             }
@@ -1010,6 +1030,12 @@ mod tests {
         let projection = |id| interests.get(id).map(|selection| &selection.projection);
         let tables = BTreeMap::from([(chosen.table.clone(), source.definition(&chosen.table).await.unwrap())]);
         let decoded = typed_wire::changes::from_wire(&page, &tables, projection).unwrap();
+        for event in &decoded[0].events {
+            let cut = rtdb_value::coord::Cut::new(database.0, 1);
+            let held = event.check_transition(interests.get(event.interest).unwrap(), cut).unwrap().unwrap();
+            assert_eq!(held.matched, 1);
+            assert!(event.check_transition(&chosen, rtdb_value::coord::Cut::new([2; 16], 1)).is_err());
+        }
         let HostedChange::Row(change) = &decoded[0].events[2].change else { panic!("full image") };
         assert_eq!(change.before[0].columns["notes"], Value::Utf8("x".repeat(16384)));
         assert!(!change.before[0].columns.contains_key("title"));
@@ -1021,18 +1047,28 @@ mod tests {
             else { panic!("partial commit") };
         assert_eq!(prefix.through_event.as_ref().unwrap().interest, 2);
         assert_eq!(prefix.rows, narrow.rows);
-        assert_eq!(prefix.groups, narrow.groups);
+        let mut split = narrow.groups;
+        for event in &mut split[0].events { event.transition = None; }
+        assert_eq!(prefix.groups, split);
         let suffix = TypedChangesRead {
             interests: &interests, after: 1, through: None, limit_groups: 0, after_event: prefix.through_event.as_ref(),
             event_pages: Some(ChangeLimits::default()),
         };
         let RowChangeResponse::Page(suffix) = project_typed_changes(&source, database, suffix).await.unwrap()
             else { panic!("resumed commit") };
-        assert_eq!(suffix.groups[0].events, [full.clone()]);
+        let mut resumed = full.clone();
+        resumed.transition = None;
+        assert_eq!(suffix.groups[0].events, [resumed]);
         assert_eq!(suffix.rows.len(), 1);
         assert!(!suffix.rows[0].projected);
         assert!(suffix.through_event.is_none());
 
+        let mut swapped = page.clone();
+        swapped.groups[0].events[0].before = vec![1];
+        let misrouted = typed_wire::changes::from_wire(&swapped, &tables, projection).unwrap();
+        assert!(misrouted[0].events[0].check_transition(&chosen, rtdb_value::coord::Cut::new(database.0, 1)).is_err());
+        swapped.groups[0].events[0].before.clear();
+        assert!(typed_wire::changes::from_wire(&swapped, &tables, projection).is_err());
         let wrong = full.before.clone();
         page.groups[0].events[0].before = wrong;
         assert!(typed_wire::changes::from_wire(&page, &tables, projection).is_err());
@@ -1087,6 +1123,7 @@ mod tests {
                 columns: BTreeMap::from([("data".to_owned(), Value::Utf8(data.repeat(1024)))]),
             });
             InterestChange {
+                transition: None,
                 interest,
                 writer_receipt: Some(proto::ChangeWriterReceipt {
                     write_admission: None,
@@ -1137,7 +1174,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }).collect();
@@ -1165,7 +1202,7 @@ mod tests {
         use rtdb_domain::tenant::TenantSelector;
 
         let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
         };
@@ -1217,7 +1254,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1240,7 +1277,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1331,7 +1368,7 @@ mod tests {
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(

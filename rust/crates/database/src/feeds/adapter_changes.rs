@@ -60,6 +60,9 @@ pub struct AdapterTouch {
     pub before: Vec<(Interval, StructFields<Value>)>,
     /// A put replaced at least one masked slice disclosed to this scope.
     pub masked_before: bool,
+    /// The local writer cut for an ordinary edit whose complete predecessor is available.
+    /// Repair images and scans with restricted visibility cannot supply this.
+    pub transition_cut: Option<Basis>,
     pub visible: bool,
     pub withheld: bool,
     pub latest_erasure: Option<u64>,
@@ -735,7 +738,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 touches.push(AdapterTouch {
-                    masked_before: false, admission: None,
+                    masked_before: false, transition_cut: None, admission: None,
                     at, event_key: receipt, key: lo.clone(),
                     change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
                 });
@@ -750,7 +753,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: request.image(cells), valid: event.valid_time };
                 touches.push(AdapterTouch {
-                    masked_before: false, admission: None,
+                    masked_before: false, transition_cut: None, admission: None,
                     at, event_key: receipt,
                     key: key.clone(), change, before: Vec::new(),
                     visible: readable_at(head, table, event, t_e, position, scope),
@@ -845,7 +848,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
         if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
             touches.push(AdapterTouch {
-                masked_before: false, admission: None,
+                masked_before: false, transition_cut: None, admission: None,
                 at, event_key: erase_receipt, key: key.to_vec(),
                 change: AdapterChange::Erase { end: erase_end() }, visible,
                 before: Vec::new(), withheld, latest_erasure,
@@ -861,7 +864,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         {
             let cells = request.retained_image(cells, budget)?;
             touches.push(AdapterTouch {
-                masked_before: false, admission: None,
+                masked_before: false, transition_cut: None, admission: None,
                 at, event_key: image_receipt, key: key.to_vec(),
                 change: AdapterChange::Put { cells, valid: survivor.valid_time },
                 before: Vec::new(), visible: true, withheld, latest_erasure,
@@ -931,9 +934,46 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete))
             .then(|| event.admission.clone()).flatten();
         if let Some(admission) = &admission { budget.charge(admission.encoded().len() as u64)?; }
-        touches.push(AdapterTouch { at, event_key: receipt, key: key.to_vec(), change, admission, before, masked_before, visible, withheld, latest_erasure });
+        // The visibility of this result must not distinguish hidden history from absence.
+        // In particular a scoped redaction projects as a delete even when masked_before is false.
+        let local = Basis::new(head.cut().basis.database_id(), at);
+        let transition_cut = (disclose_redaction && visible && !source_redacted && !masked_before
+            && latest_erasure.is_none_or(|erase| erase < at)
+            && (request.after != 0 || head.history_floor() == Timestamp::MIN)
+            && clear_history(events, index, local, before.len())).then_some(local);
+        touches.push(AdapterTouch {
+            at, event_key: receipt, key: key.to_vec(), change, admission, before, masked_before,
+            transition_cut, visible, withheld, latest_erasure,
+        });
     }
     Ok(latest_erasure)
+}
+
+/// The retained range includes the predecessor at the admitted floor. For point rows
+/// the adjacent older edit settles the entire interval, or this is the first edit.
+/// Reject unknown ordering, another edit in the commit and any loss before selection.
+fn clear_history(events: &[StoredEvent], index: usize, local: Basis, readable: usize) -> bool {
+    let at = local.position();
+    let event = &events[index];
+    if event.valid_time != Interval::ALL || recorded_position(event) != Some(at)
+        || (index > 0 && recorded_position(&events[index - 1]).is_none_or(|newer| newer <= at))
+    {
+        return false;
+    }
+    match &event.operation {
+        StoredOperation::Put(cells) if super::adapter_read::written(cells) == Some(local) => {}
+        StoredOperation::Delete(units) if units.encoded().is_none() => {}
+        _ => return false,
+    }
+    let Some(prior) = events.get(index + 1) else { return readable == 0; };
+    if prior.valid_time != Interval::ALL || recorded_position(prior).is_none_or(|older| older >= at) {
+        return false;
+    }
+    match &prior.operation {
+        StoredOperation::Put(cells) => readable == 1 && super::adapter_read::written(cells).is_some(),
+        StoredOperation::Delete(units) => readable == 0 && units.encoded().is_none(),
+        StoredOperation::Erase | StoredOperation::Redacted => false,
+    }
 }
 
 fn redaction_disclosed(access: RowAccess<'_>) -> bool {
@@ -1202,6 +1242,33 @@ mod tests {
         assert!(request.retained_image(&cells, &mut ReadBudget::new(8192).unwrap()).is_err());
     }
 
+    #[test]
+    fn only_a_local_point_write_over_settled_history_can_bind_a_transition() {
+        let local = Basis::new([1; 16], 101);
+        let put = |cut: Basis| StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0,
+            entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
+            valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([(
+                rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.to_bytes().to_vec()),
+            )])),
+        };
+        let current = put(local);
+        let prior = put(Basis::new([1; 16], 100));
+        assert!(clear_history(std::slice::from_ref(&current), 0, local, 0));
+        assert!(!clear_history(std::slice::from_ref(&current), 0, Basis::new([2; 16], 101), 0));
+        let pair = [current.clone(), prior.clone()];
+        assert!(clear_history(&pair, 0, local, 1));
+        assert!(!clear_history(&pair, 0, local, 0));
+        let same = [current.clone(), current.clone()];
+        assert!(!clear_history(&same, 0, local, 1));
+        assert!(!clear_history(&same, 1, local, 0));
+        let fragment = StoredEvent { valid_time: Interval::from_micros(0, 5).unwrap(), ..prior.clone() };
+        assert!(!clear_history(&[current.clone(), fragment], 0, local, 1));
+        let erased = StoredEvent { operation: StoredOperation::Redacted, ..prior };
+        assert!(!clear_history(&[current, erased], 0, local, 0));
+    }
+
     #[tokio::test]
     async fn a_keyed_owner_projects_only_routed_receipts_with_ordinary_before_images() {
         use rtdb_budget::memory::MemoryBudget;
@@ -1324,6 +1391,7 @@ mod tests {
             }
             let touch = touches.last().expect("the delete receipt");
             assert_eq!(touch.event_key, receipt);
+            assert!(touch.transition_cut.is_none());
             assert_eq!((&touch.change, touch.visible), (&expected.0, expected.1));
             let carries_admission = expected.1 && matches!(expected.0, AdapterChange::Delete);
             assert_eq!(touch.admission.is_some(), carries_admission);
@@ -1642,7 +1710,7 @@ mod tests {
             (row(table.clone(), 0, false), [11; 32]),
         ]).unwrap();
         let surviving = AdapterTouch {
-            masked_before: false, admission: None,
+            masked_before: false, transition_cut: None, admission: None,
             at: 6, event_key: receipt(5), key: row_key(b"place", b"id"), change: AdapterChange::Delete,
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };

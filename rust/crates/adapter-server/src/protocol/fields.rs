@@ -190,7 +190,10 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
             last_position = Some(position);
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
+            let partial = after.is_some() || page.through_event.is_some() && group.at == through;
             if table != Some(true) || event.event.is_none()
+                || !typed_wire::changes::transition_shape(event, partial)
+                || event.transition.is_some() && !matches!(interests.target(event.interest), Some(super::interests::Target::Selection(_)))
                 || (matches!(event.event, Some(Event::Put(_))) || !event.before.is_empty()) && selection.projection == rtdb_typed::interest::ChangeProjection::Ids
                 || !event.before.is_empty() && !matches!(event.event, Some(Event::Put(_) | Event::Delete(_)))
                 || matches!(event.event, Some(Event::ErasedAddress(_))) && (!event.place.is_empty() || !event.id.is_empty())
