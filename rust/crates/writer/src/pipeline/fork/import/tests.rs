@@ -601,9 +601,11 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
 async fn restore_unwoken_fork(
     cell: &Cell, owed: &[rtdb_keys::family_head::recovery::image::AppliedClosure], unit: [u8; 32],
 ) {
+    use logkeeper_contract::{Next, SealEnvelope, Sealed};
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_value::coord::TerminalCut;
+    use crate::recovery::Won;
     use crate::test_support::CHILD;
 
     let owes = !owed.is_empty();
@@ -635,7 +637,8 @@ async fn restore_unwoken_fork(
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
     let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11)).await.unwrap();
     assert!(rewind.is_none(), "the restore stamped the head");
-    let ColdRoot::Root(root) = ColdImage::of_cold_head(&head.value).unwrap().decode().unwrap() else { panic!("a root of its own") };
+    let restored = ColdImage::of_cold_head(&head.value).unwrap();
+    let ColdRoot::Root(root) = restored.decode().unwrap() else { panic!("a root of its own") };
     assert_eq!(root.owed, owed, "no writer resolved the erase, so the restored root still owes it");
 
     let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
@@ -644,7 +647,13 @@ async fn restore_unwoken_fork(
     let held = unseated.erasure_reader.current();
     assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)));
 
-    let mut woken = cell.writer(CHILD, 1).await;
+    let next = Next::Hot { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { head: seated, writer } = child.heads.seal(SealEnvelope::new(&child.db, head.version, next)).await.unwrap()
+    else { panic!("a seal to Hot installs a writer") };
+    let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
+    woken.seat_lifecycle().open_writer(Won {
+        log: child, writer, version: seated.version, root: restored, tail: Vec::new(),
+    }).await.unwrap();
     woken.erasure_work().hold_family_closure().await.unwrap();
     let held = woken.erasure_reader.current();
     assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
