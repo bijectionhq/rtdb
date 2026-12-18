@@ -272,6 +272,7 @@ entity SeatWriter {
     segment: SegmentId
     fenced: Boolean
     next_position: history/LogPosition
+    origin: history/Cut
 }
 
 entity LogTier {
@@ -330,6 +331,12 @@ rule SeatWriterAppendsFrame {
         and seat.epoch == seat.log.active_segment.writer_epoch
         and seat.segment == seat.log.active_segment.segment
         and frame.position == seat.next_position
+        and seat.origin.database == seat.log.database
+        and frame.stream.id == 0 and frame.ordinal == 0
+        and frame.offset == seat.origin.version.value - seat.origin.position.value
+        and frame.offset >= 0 and frame.offset <= 9223372036854775807
+        and frame.version.value == frame.position.value + frame.offset
+        and frame.version.value <= 18446744073709551615
         and seal.signed_by == seat.log.active_segment.segment_key
         and not seat.log.appended_by_epoch.contains(frame.position)
 
@@ -697,14 +704,18 @@ rule SealTerminalRecord {
         seat.fenced = true
 }
 
-rule EncodeGenesisAtOffsetZero {
-    -- A created, empty-loss or filtered genesis is sealed at aligned offset 0.
-    -- A shared birth can seal at the positive offset fixed by its inherited version frontier or declared-loss start.
-    when: GenesisEncoded(frame)
-    requires: frame.version.value == frame.position.value
+rule EncodeGenesisOnBirthLine {
+    -- The admitted origin comes from creation, loss, import or the selected fork and its caps.
+    when: GenesisEncoded(frame, origin)
+    requires: frame.position.value == origin.position.value + 1
+        and origin.version.value >= origin.position.value
+        and origin.version.value - origin.position.value <= 9223372036854775807
+        and origin.version.value < 18446744073709551615
 
     ensures:
-        frame.version.value == frame.position.value
+        frame.stream.id == 0 and frame.ordinal == 0
+        frame.offset = origin.version.value - origin.position.value
+        frame.version.value = origin.version.value + 1
 }
 
 rule OpenLogTier {

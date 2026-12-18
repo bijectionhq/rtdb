@@ -4130,6 +4130,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-11-logkeeper-formal-exports Adopt Logkeeper `Genesis.nodup`, `WriterFaithfulTenure`, `MutationSettlement`, `VerifiedAppend`, and per-answer trace-bound `effective_append_durable_round` into RTDB Lean proofs
 
 - status: todo
+- Phase 13 source assessment (unverified).
+  The same checked Home basis indexes the opener, owner projections, verified pages and historical JournalPrefix.
+  JournalPrefix.mapped traces a retained transaction to an actual physical history slot under chain injectivity.
+  Historical writer turns supply serialized admission.
+  Opening fidelity, authenticated basis selection, and concrete Rust refinement remain external to this induction.
 - Phase 12 source assessment (unverified). Logkeeper b90a8560 checks the signed response vector before repair.
   JournalPrefix requires ordered events from verified pages and transactionDecoder uses the same projection.
   Faithful frame opening, event decoding, stream mapping and observed authority remain distinct premises.

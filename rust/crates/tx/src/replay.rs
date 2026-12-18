@@ -2086,7 +2086,22 @@ mod schema_admission_tests {
 
         let mut offset = root.clone();
         offset.root_publish.frontier = Version(50);
-        let mut mapped = Committed::over(head.clone(), &catalogs, duration, Lsn(5), Some(offset)).await?;
+        let mut mapped = Committed::over(head.clone(), &catalogs, duration, Lsn(4), Some(offset)).await?;
+        for (end, coordinates, expected) in [
+            (43, FrameCoordinates::aligned(40), Some(crate::errors::MULTI_REPLAY)),
+            (3, FrameCoordinates::aligned(41), Some(rtdb_history::errors::STREAM_MISALIGNED)),
+            (3, FrameCoordinates::aligned(40), None),
+        ] {
+            let cut = rtdb_fold_persisted::sections::FlushCut::Boundary {
+                end: rtdb_value::coord::Lsn(end), through_tx: Some(Version(43)),
+            };
+            let mut entry = beacon(rtdb_history::Entry::single(&cut)?);
+            entry.coordinates = coordinates;
+            let mut checked = mapped.check_entry(Lsn(4), &entry, Some(&enrolled), Some("cell"))?;
+            checked.segment = FrameSegment::First { boundary: Some(Lsn(3)) };
+            let result = mapped.apply_checked(Lsn(4), entry, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await;
+            assert_eq!(result.err().map(|error| error.code), expected);
+        }
         assert_eq!(mapped.version_at(mapped.head)?, Version(44));
         let mut control = beacon(observation.clone());
         control.coordinates = FrameCoordinates::aligned(41);

@@ -1354,6 +1354,10 @@ guarantee BoundedResources {
 -- System.Multi.repaired_slot and observed_slot bind the same partial decoder to the signed packet and its indexed history.
 -- Independent replay uses the verified stored commitment vector and an actual page, without the original sender or acknowledgment.
 -- Each aligned home page begins immediately after the retained cut and advances only by the number of opened records.
+-- The stream basis is the checked signed difference between the selected frontier and its physical through.
+-- Physical positions index the packet, commitment, chain and stored frames, including a boundary with no receipt.
+-- A reopened root and each authenticated frame preserve this mapping even across separate observations.
+-- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
 -- JournalPrefix extends the same ordered owner projection from genesis or an already justified checkpoint.
 -- The serial leader establishes admission at each original transaction, including after a fence that excluded an earlier packet.
 -- A later independent decision for the same key cannot establish inclusion of that packet.

@@ -22,6 +22,9 @@ structure ForkBirth where
   deriving DecidableEq
 
 structure Metadata where
+  stream : Nat
+  offset : Int
+  ordinal : Nat
   recordedMicros : Int
   kind : Nat
   birth : Option ForkBirth

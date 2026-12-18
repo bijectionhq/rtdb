@@ -254,6 +254,8 @@ value RootImage {
 
 value LogFrame {
     stream: StreamId
+    offset: Integer
+    ordinal: Integer
     position: LogPosition
     version: Version
     prev_chain_digest: Bytes
@@ -265,6 +267,8 @@ value LogFrame {
 entity HistoryFold {
     database: DatabaseId
     birth: SignedBirth
+    -- Physical predecessor and version from the verified birth, including an imported or inherited cut.
+    origin: Cut
     installed_base: RootImage?
     head: Cut
     fold_digest: Bytes
@@ -412,7 +416,7 @@ entity ReplayCursor {
     fold: HistoryFold
     expected_position: LogPosition
     expected_chain: Bytes
-    decision: advance | already_applied | refuse_gap | refuse_digest
+    decision: advance | already_applied | refuse_gap | refuse_digest | refuse_coordinates
 }
 
 entity FeedPin {
@@ -545,8 +549,12 @@ rule SelectRecoveryBase {
     when: RecoveryRequested(fold, candidates, restorable_floor, target_head)
     requires: target_head.version.value >= restorable_floor.value
 
+    let offset = fold.origin.version.value - fold.origin.position.value
     let eligible = candidates.filter(img =>
         img.image_complete
+        and img.cut.database == fold.database
+        and img.cut.version.value == img.cut.position.value + offset
+        and img.cut.position.value >= fold.origin.position.value
         and img.cut.version.value >= restorable_floor.value
         and img.cut.version.value <= target_head.version.value
     )
@@ -558,7 +566,7 @@ rule SelectRecoveryBase {
             fold.fold_digest = fold.installed_base.fold_digest
         else:
             fold.installed_base = null
-            fold.head.version.value = 0
+            fold.head = fold.origin
 }
 
 rule CursorStepsFrame {
@@ -566,6 +574,10 @@ rule CursorStepsFrame {
     when: FrameObserved(cursor, frame)
     requires: frame.position.value == cursor.expected_position.value
         and frame.prev_chain_digest == cursor.expected_chain
+        and frame.stream.id == 0 and frame.ordinal == 0
+        and frame.offset == cursor.fold.origin.version.value - cursor.fold.origin.position.value
+        and frame.version.value == frame.position.value + frame.offset
+        and frame.version.value <= 18446744073709551615
         and frame.version.value > cursor.fold.head.version.value
 
     ensures:
@@ -575,6 +587,22 @@ rule CursorStepsFrame {
         cursor.fold.head.version.value = max(cursor.fold.head.version.value, frame.version.value)
         cursor.fold.head.position = frame.position
         cursor.fold.head.chain_digest = frame.chain_digest
+}
+
+rule CursorRefusesChangedLine {
+    when: FrameObserved(cursor, frame)
+    requires: frame.position == cursor.expected_position
+        and frame.prev_chain_digest == cursor.expected_chain
+        and (frame.stream.id != 0 or frame.ordinal != 0
+            or frame.offset != cursor.fold.origin.version.value - cursor.fold.origin.position.value
+            or frame.version.value != frame.position.value + frame.offset
+            or frame.version.value > 18446744073709551615)
+
+    ensures:
+        cursor.decision = refuse_coordinates
+        cursor.expected_position unchanged
+        cursor.expected_chain unchanged
+        cursor.fold.head unchanged
 }
 
 rule CursorRefusesBrokenChain {
@@ -912,11 +940,16 @@ invariant UndoneIntervalExcluded {
             link.cap.value < link.marker.value
 }
 
-invariant BirthOffsetZero {
+invariant AlignedBirth {
     -- A created, empty-loss or filtered genesis is sealed at aligned offset 0.
     -- A shared birth can seal at a positive offset fixed by its inherited version frontier or by the recorded start for a loss successor.
     for fold in HistoryFold:
-        fold.birth.kind == created or fold.birth.kind == forked or fold.birth.kind == declared_loss
+        fold.origin.database == fold.database
+        and fold.origin.position.value >= 0
+        and fold.origin.version.value >= fold.origin.position.value
+        and fold.origin.version.value <= 18446744073709551615
+        and fold.origin.version.value - fold.origin.position.value <= 9223372036854775807
+        and (fold.birth.kind == created implies fold.origin.version.value == fold.origin.position.value)
 }
 
 -- The database records one aligned stream and preserves the existing single-log checkpoint, annex and operation encodings.
