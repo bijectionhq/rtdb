@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableIids, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields}, timestamp::Timestamp, value::Value},
@@ -192,8 +192,8 @@ impl IndexBatch {
                 Some(horizon)
             } else if self.header(row)?.op == EventOp::Put {
                 let event = self.view().event_ref(row, self.put_field_types())?;
-                match event.put_cell(RECEIPT_KEY, &binary)? {
-                    Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(&key)?,
+                match event.put_cell(RECEIPT_KEY, &binary)?.as_ref() {
+                    Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)?,
                     _ => None,
                 }
             } else {

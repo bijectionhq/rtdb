@@ -361,10 +361,10 @@ fn receipt_ref_horizon(event: &rtdb_format::event::EventRef<'_>) -> Result<Optio
     use rtdb_format::event::EncodedEvent as _;
     use rtdb_value::{logical::{LogicalType, ScalarType}, time::EventOp, value::Value};
 
-    if let Some(horizon) = event.retry_horizon {
+    if let Some(horizon) = event.retry_horizon() {
         return Ok(Some(horizon));
     }
-    if event.header.op != EventOp::Put {
+    if event.header().op != EventOp::Put {
         return Ok(None);
     }
     let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;

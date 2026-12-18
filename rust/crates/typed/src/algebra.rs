@@ -1991,7 +1991,7 @@ impl DeliveredProperties {
                 if outcome.approximation.is_recall_bounded() {
                     return Err(CompositionRefusal::ApproximateNotAllowed);
                 }
-                if admitted.eligible.dependency.pending_erasure {
+                if admitted.eligible.dependency.erasure_bound {
                     return Err(CompositionRefusal::ErasureUnitUnsafe);
                 }
                 if matches!(admitted.eligible.dependency.maintenance, Maintenance::SnapshotOnly) {

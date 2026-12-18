@@ -186,7 +186,7 @@ impl<'a> Directory<'a> {
             }
             let release = StagingRelease::decode(&row.value)
                 .map_err(|_| rtdb_tx::ledger::retry_unverifiable(position))?;
-            if row.key != release_key(&key, release) {
+            if row.key != release_key(key.as_bytes(), release) {
                 return Err(rtdb_tx::ledger::retry_unverifiable(position));
             }
             rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;

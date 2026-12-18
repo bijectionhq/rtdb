@@ -1849,7 +1849,7 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
     // 2. Table/row disclosure and hidden-row gate (before valid-time so protected
     //    temporal tables always report `DisallowedByDisclosure`).
     let covers_hidden = inputs.candidates.iter().any(|c| c.stats.provenance.covers_hidden_rows);
-    if !all_disclosure.is_public_clear() || covers_hidden {
+    if !PlanReceipt::is_public_clear(&all_disclosure, inputs.allow_cost_alternatives) || covers_hidden {
         let receipt = PlanReceipt::with_rejected(
             PlanDomain::JoinOrder,
             PhysicalStrategy::JoinOrderStatic,

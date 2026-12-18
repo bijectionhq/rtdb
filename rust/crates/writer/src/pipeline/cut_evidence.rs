@@ -76,7 +76,7 @@ impl WriteView<'_> {
         if !receipt.names_committed_entry() { return Ok(None); }
         let facts = self.database.db_log.record_facts();
         Ok(self.with_committed_entry(receipt.basis.version(), |record, sections| {
-            rtdb_tx::log_entry::committed_write_admission(record, sections, &receipt.key, facts)
+            rtdb_tx::log_entry::committed_write_admission(record, sections, receipt.key.as_bytes(), facts)
         }).await?.flatten())
     }
 

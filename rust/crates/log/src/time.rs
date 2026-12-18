@@ -37,7 +37,7 @@ impl RoundTimer {
     pub(crate) fn start() -> Self {
         use rtdb_effects::Monotonic as _;
         Self {
-            boot_start: rtdb_effects::SystemEffects::new().through_suspend(),
+            boot_start: rtdb_effects::system::SystemEffects::new().through_suspend(),
             instant_start: std::time::Instant::now(),
         }
     }
@@ -45,7 +45,7 @@ impl RoundTimer {
     pub(crate) fn elapsed_us(&self) -> u64 {
         use rtdb_effects::Monotonic as _;
         let instant_elapsed = self.instant_start.elapsed();
-        let elapsed = match (self.boot_start, rtdb_effects::SystemEffects::new().through_suspend()) {
+        let elapsed = match (self.boot_start, rtdb_effects::system::SystemEffects::new().through_suspend()) {
             (Some(start), Some(end)) => end.saturating_sub(start).max(instant_elapsed),
             _ => instant_elapsed,
         };

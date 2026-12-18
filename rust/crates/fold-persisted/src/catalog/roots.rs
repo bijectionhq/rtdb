@@ -283,7 +283,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     if let Some(floor) = fork.witnessed_floor {
         let meta = Arc::new(head.meta.witnessed(floor));
         head = HeadState::from_parts(
-            head.catalog().clone(),
+            head.catalog().as_ref().clone(),
             meta,
             head.live().clone(),
             head.snapshot().lineage_keys().clone(),

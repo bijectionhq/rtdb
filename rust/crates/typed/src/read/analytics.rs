@@ -136,7 +136,7 @@ impl<'a> Selection<'a> {
             let batch = RecordBatch::try_from_iter(arrays)
                 .map_err(|error| invalid_predicate(error.to_string()))?;
             Ok(evaluate_filter_mask(&batch, def, filter).expect("selection checked the residual"))
-        })
+        })?
     }
 }
 

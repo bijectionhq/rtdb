@@ -42,7 +42,7 @@ impl SegmentShipper {
         {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
-        let quorum = replication.quorum(segment.members().len());
+        let quorum = replication.quorum();
         let (fenced, fenced_chain) = crate::fenced_end(verifier, segment, fence.clone())?;
         if (fenced, fenced_chain) != (*end, *chain) {
             return Err(crate::log_error(Refusal::InvalidBasis));

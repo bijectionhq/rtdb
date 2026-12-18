@@ -514,7 +514,7 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<()> {
         self.refresh_for_write().await?;
-        if !(16..=64).contains(&id.key.len()) {
+        if !(16..=64).contains(&id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
         if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {

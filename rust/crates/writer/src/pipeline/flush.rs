@@ -850,8 +850,10 @@ impl FlushWriter<'_> {
             return Ok(None);
         }
         let mark = basis.erase.clone();
-        let (publish, retires) = self.stage_prepared_root(epoch, pages).await?;
-        if self.append_root(epoch, publish, retires, Some(&mark), dropped).await?.is_some() {
+        let Some((publish, retires, upload_expires)) = self.stage_prepared_root(epoch, pages).await? else {
+            return Ok(None);
+        };
+        if self.append_root(epoch, publish, retires, Some(&mark), dropped, upload_expires).await?.is_some() {
             self.database.flush_read().register_roots(epoch, None).await?;
             return Ok(Some((epoch, self.segment_scan()?)));
         }
@@ -2330,7 +2332,7 @@ impl FlushRead<'_> {
         &self, epoch: AppendAuthority, root: &RootRef, certificate: logkeeper_contract::Checkpoint, upload_expires: u64,
     ) -> Result<()> {
         rtdb_fold_persisted::durable_roots::publication::put_root_leased(
-            &self.database.store, self.database.options.database, epoch.epoch.0, upload_expires, root, certificate,
+            &self.database.store, self.database.options.database, epoch.epoch.0, root, certificate, upload_expires,
         ).await
     }
 
