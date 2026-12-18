@@ -570,15 +570,19 @@ impl Writes<'_> {
             .map(|(receipts, _)| receipts)
     }
 
-    /// Publishes an acknowledged burst group while returning any due full-pack archive work so the
-    /// ordering loop can run it off the serial commit path.
-    pub(in crate::pipeline) async fn publish_staged_burst(
+    /// Applies one quorum-confirmed [`LoggedGroup`] into the committed prefix and returns its
+    /// [`AppliedGroup`] (receipts, log positions, and any deferred full-pack archive work) alongside
+    /// the waiting callers so errors never drop callers unsettled.
+    pub(super) async fn publish_staged_burst(
         &mut self,
-        writer_epoch: AppendAuthority,
-        accepted: Acknowledged<Append>,
-        frame_digests: Vec<[u8; 32]>,
-    ) -> Result<(Vec<Receipt>, Option<super::super::cut_evidence::FullEvidenceWork>)> {
-        self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, true).await
+        logged: LoggedGroup,
+    ) -> std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)> {
+        let (writer_epoch, accepted, frame_digests, waiters, _, _) = logged.into_parts();
+        let positions: Vec<Lsn> = accepted.writes().iter().map(|write| write.at).collect();
+        match self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, true).await {
+            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, positions, full_evidence))),
+            Err(error) => Err((waiters, error)),
+        }
     }
 
     async fn publish_staged_with_evidence(
@@ -694,6 +698,9 @@ impl Writes<'_> {
         }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);
+        // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
+        // closes fenced predecessor packs (`closed = true`) and persists fork-birth evidence
+        // (`ensure_durable_fork_birth`) before replying or allowing predecessor segment retirement.
         if rolled {
             self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         }
@@ -1049,7 +1056,7 @@ mod tests {
             let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
             let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
             let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![write], 0).await else { panic!("append beacon") };
-            let (_, work) = writer.writes().publish_staged_burst(epoch, accepted, frame_digests).await.unwrap();
+            let (_, work) = writer.writes().publish_staged_with_evidence(epoch, accepted, frame_digests, true).await.unwrap();
             if work.is_some() {
                 deferred = work;
             }

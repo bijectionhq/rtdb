@@ -437,22 +437,8 @@ async fn drive(
             let (waiters, batch) = match unclaimed.pop_front() {
                 Some(unclaimed) => unclaimed,
                 None => {
-                    let Some(front) = staged.front() else { break };
-                    let mut writes = Vec::with_capacity(staged.len());
-                    let mut waiters = Vec::with_capacity(staged.len());
-                    let mut position = front.write.at;
-                    while writes.len() < capacity
-                        && staged.front().is_some_and(|next| next.write.at == position)
-                    {
-                        let Staged {
-                            work,
-                            write,
-                        } = staged.pop_front().expect("checked queue");
-                        position = Lsn(write.at.0.saturating_add(1));
-                        writes.push(write);
-                        waiters.push(work);
-                    }
-                    let through = writes.last().expect("nonempty group").at;
+                    let Some(resolved) = ResolvedGroup::drain(&mut staged, capacity) else { break };
+                    let (waiters, writes, through) = resolved.into_parts();
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
                         stage.start_preparing(|mut auth| {
@@ -734,12 +720,9 @@ async fn drive(
                 return;
             }
         };
-        FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);
-        let publishing = clock.now();
-        let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
-        let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, frame_digests).await {
-            Ok((receipts, full_evidence)) => (receipts.into_iter(), full_evidence),
-            Err(error) => {
+        let logged = match LoggedGroup::confirm(writer_epoch, accepted, frame_digests, waiters, through, claimed) {
+            Ok(logged) => logged,
+            Err((waiters, error)) => {
                 status.snapshot.send_replace(None);
                 let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
                 abandon(&mut joined, &mut flight, &mut unclaimed, pending_waiters, time, clock.as_ref()).await;
@@ -748,6 +731,21 @@ async fn drive(
                 return;
             }
         };
+        FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
+        let publishing = clock.now();
+        let (waiters, applied) = match database.writes().publish_staged_burst(logged).await {
+            Ok(result) => result,
+            Err((waiters, error)) => {
+                status.snapshot.send_replace(None);
+                let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
+                abandon(&mut joined, &mut flight, &mut unclaimed, pending_waiters, time, clock.as_ref()).await;
+                side.withdraw().await;
+                fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
+                return;
+            }
+        };
+        let (receipts, positions, full_evidence) = applied.into_parts();
+        let mut receipts = receipts.into_iter();
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
