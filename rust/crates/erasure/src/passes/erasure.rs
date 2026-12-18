@@ -760,9 +760,14 @@ impl Collector {
                 let due = paging_from(entry.erase_by);
                 let review = due.min(rtdb_history::erasure_time::purge_target(entry.t_e));
                 // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
-                if !outcome.reached.is_empty() {
-                    let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, outcome.reached.iter().copied()).await?;
-                    for &member in outcome.reached.union(&lost) {
+                let mut reviews = outcome.reached.clone();
+                // A failed pass may have registered another target after the previous review ended.
+                if !prior.recovery_settled() || outcome.patched > 0 || outcome.punctured > 0 {
+                    reviews.extend(prior.covered.keys().copied());
+                }
+                if !reviews.is_empty() {
+                    let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, reviews.iter().copied()).await?;
+                    for &member in reviews.union(&lost) {
                         follow_ups.arm_frames(DestroyFrames { issuer, position, member, due: review }).await?;
                     }
                 }
@@ -783,7 +788,7 @@ impl Collector {
             }
             content.checkpoint().await?;
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
-            if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
+            if !self.settle_recovery(&intent).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "A send remains outstanding or recovery has not confirmed the puncture");
                 behind.push((position, entry.erase_by));
@@ -1006,12 +1011,13 @@ impl Collector {
     /// A recorded keyring the serving region does not hold refuses `rtdb/unit-key-missing`: a keyring is never deleted,
     /// only retired, so its absence is key-home drift, and the key home follows only what the serving region holds,
     /// leaving nothing to confirm the recovery region's copy is gone. The erase stays owed and the pass fails.
-    async fn settle_recovery(&self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<bool> {
+    async fn settle_recovery(&self, intent: &swap::PunctureIntent<'_>) -> Result<bool> {
+        let (marking, domain, issuer, position) = (intent.marking, intent.domain, intent.issuer, intent.position);
         let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
         if evidence.recovery_settled() {
             return Ok(true);
         }
-        if !evidence.sends_finished(self.time.witness_scope().await?.lower().0) {
+        if !evidence.close_swaps(self.storage.units(), u64::MAX).await? {
             return Ok(false);
         }
         for ring in &evidence.keyrings {
@@ -1028,6 +1034,9 @@ impl Collector {
                 keyrings: evidence.keyrings_digest(),
                 lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
             }).await?;
-        Ok(true)
+        intent.marks.publish().await?;
+        let current = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain)
+            .evidence(issuer, position).await?;
+        Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled())
     }
 }

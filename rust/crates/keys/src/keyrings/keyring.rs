@@ -7,6 +7,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
     sync::Arc,
     time::Duration,
 };
@@ -28,6 +29,12 @@ mod rotation;
 pub use format::{Keyring, Successor};
 
 const RETRIES: u32 = 8;
+
+#[derive(Clone, Copy)]
+pub(super) enum Mutation {
+    Maintenance,
+    Swap(NonZeroU64),
+}
 
 /// A keyring's name within its lineage: one path segment.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -192,10 +199,11 @@ impl Keyrings {
     /// Once a commit answered [`Error::Unsettled`], the change may stand at the primary while a read answers from a
     /// lagging secondary. Any subsequent refusal, error, absence or retry exhaustion preserves [`Error::Unsettled`]
     /// via [`MutationSends`] rather than downgrading doubt to a definite failure.
-    pub async fn update(
+    pub(super) async fn update(
         &self,
         lineage: LineageId,
         name: &KeyringName,
+        mutation: Mutation,
         mut change: impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<KeyringCommit> {
         let home = self.lineages.home();
@@ -212,6 +220,12 @@ impl Keyrings {
             }
         };
         for attempt in 0..RETRIES {
+            // The slot lock serializes local edits only. Never renew a swap when a
+            // competing primary write supplied a newer base, even after unknown delivery.
+            if let Mutation::Swap(generation) = mutation && generation.get() <= stored.closed_through() {
+                let closed = Error::Busy(format!("Swap generation {generation} is closed for {}", name.as_str()));
+                return Err(preserve_doubt(&sends, &unsettled_msg, closed));
+            }
             let current = self
                 .open(lineage, name, stored.payload())
                 .await
@@ -231,7 +245,13 @@ impl Keyrings {
             };
             let expected = sealed.as_deref().unwrap_or(stored.payload());
             let commit = if let Some(sealed) = &sealed {
-                home.commit(&path, Change::Replace { base: &stored, payload: sealed }).await
+                let replacement = match mutation {
+                    Mutation::Maintenance => Change::Replace { base: &stored, payload: sealed },
+                    Mutation::Swap(generation) => Change::ReplaceThrough {
+                        base: &stored, payload: sealed, generation: generation.get(),
+                    },
+                };
+                home.commit(&path, replacement).await
             } else {
                 home.commit(&path, Change::Keep).await
             };
@@ -245,12 +265,12 @@ impl Keyrings {
                         sends.record(Sent::Refused);
                         (latest, KeyringCommit::InStep)
                     }
-                    Held::Retired => return Err(Error::Punctured),
+                    Held::Retired => return Err(preserve_doubt(&sends, &unsettled_msg, Error::Punctured)),
                     Held::Absent => return Err(preserve_doubt(&sends, &unsettled_msg, missing())),
                 },
                 // KeyHome follows the primary even after a lost CAS.
                 // Read back the exact payload before accepting a write whose follow failed.
-                Err(Error::Unsettled(message)) => {
+                Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
                     sends.record(Sent::Unknown);
                     unsettled_msg = Some(message);
                     let latest = home
@@ -282,12 +302,24 @@ impl Keyrings {
     pub async fn update_in_step(
         &self, lineage: LineageId, name: &KeyringName, change: impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<()> {
-        if self.update(lineage, name, change).await? == KeyringCommit::Behind {
+        if self.update(lineage, name, Mutation::Maintenance, change).await? == KeyringCommit::Behind {
             if self.settle(lineage, name).await? == Settled::Retired {
                 return Err(Error::Punctured);
             }
         }
         Ok(())
+    }
+
+    /// Close through this generation on the primary. A crash or failed follow
+    /// leaves the caller owing the same operation on restart.
+    pub(super) async fn close_swaps(&self, lineage: LineageId, name: &KeyringName, through: NonZeroU64) -> Result<Settled> {
+        let settled = self.lineages.home().commit(&path(lineage, name), Change::CloseThrough(through.get())).await?;
+        match settled.held {
+            Held::Live(key) if key.closed_through() >= through.get() => Ok(Settled::Live),
+            Held::Live(_) => Err(Error::Busy(format!("Unconfirmed swap closure for {}", name.as_str()))),
+            Held::Retired => Ok(Settled::Retired),
+            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+        }
     }
 
     /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and

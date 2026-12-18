@@ -987,6 +987,51 @@ fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
 }
 
 #[tokio::test]
+async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closure_before_collection() {
+    use crate::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_keys::{keyrings::{LeafPuncture, ObjectErasure}, names::LineageId};
+    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use std::{num::NonZeroU64, sync::atomic::Ordering};
+
+    let (keys, recovery) = keyrings_with_interruptible_recovery().await;
+    let (cell, store) = fixture_with_keyrings(keys);
+    cell.create(CHILD).await;
+    let issuer = LineageId(*CHILD.as_bytes());
+    let generation = NonZeroU64::new(10_000_000).unwrap();
+    let claim = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 8, generation.get());
+    let (uploads, writer) = store.as_ref().clone().confined_to(issuer).publication(claim);
+    let object = ObjectKey::new(format!("~objects/{}/abandoned-swap", CHILD.simple())).unwrap();
+    writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"swap")).await.unwrap();
+    uploads.publish().await.unwrap();
+    let collect = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let records = CollectionRecords::new(&store);
+    cell.world.lock().unwrap().set_time(1_000_000);
+    collect.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(records.claims(CHILD).await.unwrap().contains_key(&object));
+
+    let tag = UploadTag::erase_job(Arc::clone(&store), CHILD, 0);
+    let (marks, marking) = store.as_ref().clone().confined_to(issuer).publication(tag);
+    let target = ObjectKey::new(format!("~objects/{}/target", CHILD.simple())).unwrap();
+    let seal = marks.assign(&target).await.unwrap().seal;
+    EraseProgressRecords::new(&marking, cell.erasure.domain_name()).write(CHILD, 8, &EraseProgress::SwapIntent {
+        pass: [1; 16], attempt: [2; 16], send_until: generation, rings: [seal.ring()].into(),
+    }).await.unwrap();
+    marks.publish().await.unwrap();
+    recovery.refuse_writes.store(true, Ordering::SeqCst);
+    cell.world.lock().unwrap().set_time(20_000_000);
+    collect.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(records.claims(CHILD).await.unwrap().contains_key(&object));
+    assert!(cell.raw.holds(&object).await);
+    recovery.refuse_writes.store(false, Ordering::SeqCst);
+    let restarted = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    restarted.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(!records.claims(CHILD).await.unwrap().contains_key(&object));
+    assert!(!cell.raw.holds(&object).await);
+    let edit = ObjectErasure::puncture(target, seal, LeafPuncture::Whole);
+    assert!(store.erase(seal.ring(), generation, &[edit]).await.is_err());
+}
+
+#[tokio::test]
 async fn lapsed_live_epoch_writer_upload_is_reclaimed_while_active_lease_is_kept() {
     use rtdb_unit_store::publication::claims::Claimant;
 

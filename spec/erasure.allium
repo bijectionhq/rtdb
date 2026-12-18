@@ -787,10 +787,15 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 -- A physically redacted event keeps its original coordinate and carries no admitting actor, authority or client tag.
 
 rule PunctureReachesEveryRegion {
-    -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
+    -- Each rebuild publishes one complete SwapIntent before its first admission sample, including successor-only rings.
+    -- The pass and attempt identify the record, and the nonzero upload deadline is the immutable generation of all its swaps.
+    -- An unpublished registration authorizes no send.
+    -- After registration an archived receipt or a disposed issuer without a registered root stops admission.
     -- The serving-region swap can succeed before recovery follows.
     -- Repeating a swap that already punctured the serving copy performs no write, so the recorded keyring carries the outstanding settlement obligation.
-    -- After checking serving punctures in the audit, each pass follows every recorded keyring's serving revision through the key home.
+    -- Before audit, close each target through the greatest registered generation of that ring across all attempts.
+    -- A live primary must carry the inclusive floor or a permanent tombstone must replace it.
+    -- Only after all closures does the pass follow every recorded serving revision through the key home again.
     -- Settlement requires the recovery copy to hold that revision or a later one.
     -- A later live revision retains every earlier puncture.
     -- A settled retired keyring has a tombstone in both regions.
@@ -1089,15 +1094,22 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Partial swap cleanup resolves every landed or ambiguous metadata patch to all replacement objects before releasing claims or destroying unrelated uploads.
 -- An unreadable replacement holds the entire cleanup attempt.
 -- Every leased swap requires a fresh keeper witness leaving a strict send margin.
--- The interval between that witness and the conditional write must fit inside the margin.
+-- The strict margin decides admission only.
+-- Every changed payload uses ReplaceThrough on the selected base, including retries after a lost compare or unreadable answer.
+-- An old base loses its compare after closure and a new base refuses the old generation.
+-- Neither closure nor matching contents decide whether an ambiguous operation previously landed.
+-- An independent registered pass can use a generation above the floor.
 -- Audit and retry follow the previous data identity through each metadata replacement and preserve outside-subtree readers.
 -- Missing key evidence cannot stand for a positively punctured object.
--- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with an rate-adjusted key lease deadline sampled after regional agreement.
+-- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with a rate-adjusted key lease deadline sampled after regional agreement.
 -- ImagesRetired for a live member covers exactly that digest and a witnessed lower bound reaching every recorded deadline for it.
 -- A later intent even on the same ring reopens this physical surface.
 -- Purged can report pending surfaces until these reviews complete and cannot then be archived as settled.
 -- Inherited readers follow both metadata and data successors for rewrite scheduling.
 -- Protection of original data by another fork does not waive audit of independently disposable intermediate replacements.
--- An intent records the pass and its maximum permitted send deadline before any conditional swap.
--- Recovery confirmation waits for Swept of that pass or a witnessed lower bound reaching that deadline before comparing regions.
--- This relies on completion of each admitted conditional send within the reserved margin.
+-- Swept accounts for completed work only.
+-- Neither Swept nor expiry can replace a durable fence.
+-- A restart after a partial fence recovers the inclusive floors and repeats regional follow.
+-- If any closure or follow lacks evidence, the recovery obligation remains open.
+-- The post-follow keeper upper bound plus the rate-adjusted reader interval is persisted for the exact registration set.
+-- Image review needs a keeper lower bound reaching the maximum such deadline and a fresh match of that set.

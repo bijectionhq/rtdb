@@ -8,10 +8,11 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
+use rtdb_keys::names::KeyringId;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
@@ -48,10 +49,8 @@ pub enum EraseProgress {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family_mask_digest: Option<[u8; 32]>,
     },
-    /// A pass is about to puncture leaves of the keyring `keyring` of the fork family `lineage`: recorded and
-    /// published before its swap, so a pass that fails after the serving region took the swap and before the recovery
-    /// region did still names the keyring.
-    Keyring { attempt: [u8; 16], send_until: u64, lineage: [u8; 16], keyring: [u8; 16] },
+    /// One immutable registration before any swap of this rebuild, including successor-only rings.
+    SwapIntent { pass: [u8; 16], attempt: [u8; 16], send_until: NonZeroU64, rings: BTreeSet<KeyringId> },
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
     RecoveryInStep { keyrings: [u8; 32], lease_until: i64 },
@@ -113,7 +112,7 @@ pub struct EraseEvidence {
     /// Every keyring a pass of the erase punctured or was about to: the key-home objects with a copy in each region.
     pub keyrings: BTreeSet<KeyringId>,
     /// Even a second puncture on the same ring invalidates its old confirmation.
-    pub attempts: BTreeMap<[u8; 16], u64>,
+    pub attempts: BTreeMap<[u8; 16], SwapIntent>,
     /// The keyring sets, by [`Self::keyrings_digest`], whose recovery-region copies a pass found in step.
     pub recovery_in_step: BTreeMap<[u8; 32], i64>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
@@ -140,6 +139,14 @@ pub struct EraseEvidence {
     pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
+}
+
+/// The entire set is published as one sealed value. A rebuild never extends an earlier attempt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwapIntent {
+    pub pass: [u8; 16],
+    pub send_until: NonZeroU64,
+    pub rings: BTreeSet<KeyringId>,
 }
 
 /// The work one pass recorded for an erase.
@@ -178,14 +185,37 @@ impl EraseEvidence {
             .is_some_and(|lower| self.reader_leases_expired(*lower))
     }
 
-    /// A concurrent pass can still swap after a regional comparison until it completes or loses send authority.
-    pub(crate) fn sends_finished(&self, lower: i64) -> bool {
-        self.attempts.iter().all(|(pass, until)| self.swept_by_pass.contains_key(pass)
-            || (*until > 0 && u64::try_from(lower).is_ok_and(|now| now >= *until)))
+    /// A higher inclusive floor covers every earlier generation of this ring.
+    /// Collection restricts this fold to the cohorts whose leases it is reclaiming.
+    pub(crate) fn swap_floors(&self, through: u64) -> BTreeMap<KeyringId, NonZeroU64> {
+        let mut floors = BTreeMap::new();
+        for intent in self.attempts.values().filter(|intent| intent.send_until.get() <= through) {
+            for &ring in &intent.rings {
+                let bound = floors.entry(ring).or_insert(intent.send_until);
+                *bound = (*bound).max(intent.send_until);
+            }
+        }
+        floors
+    }
+
+    /// Complete every selected primary fence before any regional comparison or negative reach probe.
+    pub(crate) async fn close_swaps(&self, store: &UnitStore, through: u64) -> Result<bool> {
+        use rtdb_unit_store::keyrings::KeyringRegions;
+        for (ring, generation) in self.swap_floors(through) {
+            match store.keys().close_swaps(ring, generation).await? {
+                KeyringRegions::Live | KeyringRegions::Retired => {}
+                KeyringRegions::Behind => return Ok(false),
+                KeyringRegions::Absent => return Err(rtdb_blob::error::Error::UnitKeyMissing {
+                    key: format!("keyring {}", hex_bytes(&ring.keyring)),
+                }.into()),
+            }
+        }
+        Ok(true)
     }
 
     pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
-        self.keyrings.is_empty() || self.recovery_in_step.get(&self.keyrings_digest()).is_some_and(|until| lower >= *until)
+        if self.keyrings.is_empty() { return self.punctured == 0; }
+        self.recovery_in_step.get(&self.keyrings_digest()).is_some_and(|until| lower >= *until)
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -233,11 +263,17 @@ impl EraseEvidence {
     /// The SHA-256 digest of rings, pre-swap intents and completed puncturing passes: what a pass confirms the recovery region holds.
     pub fn keyrings_digest(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.erase.keyrings.v2");
+        hash.update(b"rtdb.erase.keyrings.v3");
         hash.update((self.attempts.len() as u64).to_be_bytes());
-        for (attempt, send_until) in &self.attempts {
+        for (attempt, intent) in &self.attempts {
             hash.update(attempt);
-            hash.update(send_until.to_be_bytes());
+            hash.update(intent.pass);
+            hash.update(intent.send_until.get().to_be_bytes());
+            hash.update((intent.rings.len() as u64).to_be_bytes());
+            for ring in &intent.rings {
+                hash.update(ring.lineage.0);
+                hash.update(ring.keyring);
+            }
         }
         hash.update((self.swept_by_pass.values().filter(|work| work.punctured > 0).count() as u64).to_be_bytes());
         for (pass, work) in &self.swept_by_pass {
@@ -255,7 +291,8 @@ impl EraseEvidence {
     /// recovery copy of every keyring recorded so far in step. A keyring a later pass records reopens it until a pass
     /// confirms the larger set.
     pub fn recovery_settled(&self) -> bool {
-        self.keyrings.is_empty() || self.recovery_in_step.contains_key(&self.keyrings_digest())
+        if self.keyrings.is_empty() { return self.punctured == 0; }
+        self.recovery_in_step.contains_key(&self.keyrings_digest())
     }
 }
 
@@ -350,6 +387,23 @@ impl<'a> EraseProgressRecords<'a> {
         Ok(records)
     }
 
+    /// Disposal also covers positions whose ledger entry has already been retired.
+    pub(crate) async fn close_issuer_swaps(&self, issuer: Uuid) -> Result<bool> {
+        let prefix = format!("{}/", Self::issuer_prefix(self.domain, issuer));
+        let mut positions = BTreeSet::new();
+        for object in self.store.list(Some(&ObjectKey::new(Self::issuer_prefix(self.domain, issuer))?)).await? {
+            let at = object.key.as_str().strip_prefix(&prefix).and_then(|path| path.split_once('/'))
+                .map(|(at, _)| at).filter(|at| at.len() == 16).ok_or_else(|| fault("Malformed erase progress position"))?;
+            positions.insert(u64::from_str_radix(at, 16).map_err(fault)?);
+        }
+        for position in positions {
+            if !self.evidence(issuer, position).await?.close_swaps(self.store, u64::MAX).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The newest root through which the erase job covered each database for `(issuer, position)`,
     /// built strictly from opened and verified [`EraseProgress::Covered`] units.
     pub async fn covered(&self, issuer: Uuid, position: u64) -> Result<BTreeMap<Uuid, u64>> {
@@ -393,9 +447,12 @@ impl<'a> EraseProgressRecords<'a> {
                     out.settled = out.settled.max(at_micros);
                     out.audited_masks.extend(family_mask_digest);
                 }
-                EraseProgress::Keyring { attempt, send_until, lineage, keyring } => {
-                    out.attempts.entry(attempt).and_modify(|old| *old = (*old).max(send_until)).or_insert(send_until);
-                    out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring });
+                EraseProgress::SwapIntent { pass, attempt, send_until, rings } => {
+                    if rings.is_empty() || out.attempts.contains_key(&attempt) {
+                        return Err(fault("Empty or conflicting erase swap intent"));
+                    }
+                    out.keyrings.extend(rings.iter().copied());
+                    out.attempts.insert(attempt, SwapIntent { pass, send_until, rings });
                 }
                 EraseProgress::RecoveryInStep { keyrings, lease_until } => {
                     out.recovery_in_step.entry(keyrings).and_modify(|old| *old = (*old).max(lease_until)).or_insert(lease_until);
@@ -450,7 +507,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::AuditedBatch { .. } | EraseProgress::Swept { .. }
-                | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
+                | EraseProgress::Settled { .. } | EraseProgress::SwapIntent { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::RewriteClaimed { .. }
                 | EraseProgress::FramesDestroyed { .. }
@@ -665,6 +722,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partial_fence_cannot_start_the_reader_wait_and_reopening_recovers_the_first_floor() {
+        use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(1);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let object = ObjectKey::new("~objects/a/0").unwrap();
+        let seal = keys.assign(&object).await.unwrap().seal;
+        let missing = KeyringId { lineage: LineageId([255; 16]), keyring: [255; 16] };
+        let generation = NonZeroU64::new(15).unwrap();
+        EraseProgressRecords::new(&sealing, "test").write(issuer, 1, &EraseProgress::SwapIntent {
+            pass: [1; 16], attempt: [2; 16], send_until: generation, rings: [seal.ring(), missing].into(),
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        let read = EraseProgressRecords::new(&units, "test");
+        assert!(read.evidence(issuer, 1).await.unwrap().close_swaps(&units, u64::MAX).await.is_err());
+        let edits = [ObjectErasure::puncture(object, seal, LeafPuncture::Whole)];
+        assert!(units.erase(seal.ring(), generation, &edits).await.is_err());
+        let reopened = read.evidence(issuer, 1).await.unwrap();
+        assert!(!reopened.reader_leases_expired(i64::MAX));
+        units.keys().retire(missing).await.unwrap();
+        assert!(reopened.close_swaps(&units, u64::MAX).await.unwrap());
+        assert!(!read.evidence(issuer, 1).await.unwrap().recovery_settled());
+    }
+
+    #[tokio::test]
     async fn progress_records_roundtrip_all_variants_through_sealed_units() {
         let (_raw, units) = sealed_store().await;
         let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -678,7 +760,11 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l1".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l2".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Judged { landing: "l1".into() }).await.unwrap();
-        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [9; 16], send_until: 50, lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        let intent = |attempt, until| EraseProgress::SwapIntent {
+            pass: [7; 16], attempt: [attempt; 16], send_until: NonZeroU64::new(until).unwrap(),
+            rings: BTreeSet::from([KeyringId { lineage: LineageId([3; 16]), keyring: [4; 16] }]),
+        };
+        writer.write(issuer, 7, &intent(9, 50)).await.unwrap();
         keys.publish().await.unwrap();
 
         let reader = EraseProgressRecords::new(units.as_ref(), "test");
@@ -707,16 +793,20 @@ mod tests {
         assert!(reader.evidence(issuer, 7).await.unwrap().images_retired(issuer));
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
-        writer.write(issuer, 7, &EraseProgress::Keyring { attempt: [10; 16], send_until: 150, lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
+        writer.write(issuer, 7, &intent(8, 150)).await.unwrap();
+        writer.write(issuer, 7, &intent(10, 50)).await.unwrap();
         keys.publish().await.unwrap();
         let reopened = reader.evidence(issuer, 7).await.unwrap();
         assert!(!reopened.recovery_settled());
         assert!(!reopened.images_retired(issuer));
-        assert!(!reopened.sends_finished(149));
-        assert!(reopened.sends_finished(150));
+        let ring = KeyringId { lineage: LineageId([3; 16]), keyring: [4; 16] };
+        assert_eq!(reopened.attempts.len(), 3);
+        assert_eq!(reopened.swap_floors(149)[&ring].get(), 50);
+        assert_eq!(reopened.swap_floors(u64::MAX)[&ring].get(), 150);
         let mut completed = reopened;
-        completed.swept_by_pass.insert([10; 16], RewriteWork { punctured: 1, ..Default::default() });
-        assert!(completed.sends_finished(149));
+        completed.swept_by_pass.insert([7; 16], RewriteWork { punctured: 1, ..Default::default() });
+        assert!(!completed.recovery_settled());
+        assert!(!completed.reader_leases_expired(i64::MAX));
     }
 
     #[tokio::test]

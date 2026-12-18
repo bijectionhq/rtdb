@@ -1,5 +1,5 @@
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
@@ -7,7 +7,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
-use rtdb_unit_store::keyrings::{KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
@@ -38,8 +38,7 @@ pub(super) const MOVED_REBUILDS: usize = 3;
 /// live keyrings (F13-6).
 const ERASE_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
-/// Remaining lease margin required before initiating a keyring swap so an in-flight swap cannot race
-/// collection after lease expiry.
+/// Admission margin only. An admitted write may still land until its generation is closed.
 const SWAP_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// One publication's patches and replacement metadata, written and its keyring published: the only source of a
@@ -72,22 +71,15 @@ pub(super) struct PunctureIntent<'a> {
 }
 
 impl PunctureIntent<'_> {
-    /// Records each of `rings` as a keyring the erase punctures, and publishes the records. The serving region takes
-    /// a keyring swap before the recovery region does, so a swap that fails between them leaves a puncture the next
-    /// pass finds already made and does not make again; the record is how the erase still knows to follow that
-    /// keyring into the recovery region.
-    async fn record(&self, send_until: u64, rings: impl Iterator<Item = KeyringId>) -> Result<()> {
-        let progress = EraseProgressRecords::new(self.marking, self.domain);
-        let mut recorded = false;
-        for ring in rings {
-            progress.write(self.issuer, self.position, &EraseProgress::Keyring {
-                attempt: self.pass, send_until, lineage: ring.lineage.0, keyring: ring.keyring,
-            }).await?;
-            recorded = true;
-        }
-        if recorded {
-            self.marks.publish().await?;
-        }
+    /// No retry may select a base until the entire target set is discoverable.
+    /// A cancelled registration can add debt, but cannot leave an authorized partial set.
+    async fn record(&self, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
+        if rings.is_empty() { return Ok(()); }
+        let intent = EraseProgress::SwapIntent {
+            pass: self.pass, attempt: Uuid::new_v4().into_bytes(), send_until, rings,
+        };
+        EraseProgressRecords::new(self.marking, self.domain).write(self.issuer, self.position, &intent).await?;
+        self.marks.publish().await?;
         Ok(())
     }
 }
@@ -254,7 +246,9 @@ impl<'a> EraseSwap<'a> {
             .filter_map(|claim| claim.ring)
             .collect();
         if !landed_objects.is_empty() {
-            uploads.release_objects(&landed_objects).await?;
+            // A shared dependency keeps its claim until the ambiguous target is reconciled.
+            let releasable = landed_objects.difference(&ambiguous_objects).cloned().collect();
+            uploads.release_objects(&releasable).await?;
         }
         let discardable: Vec<_> = claimed.into_iter()
             .filter(|claim| !landed_objects.contains(&claim.object) && !ambiguous_objects.contains(&claim.object))
@@ -466,30 +460,49 @@ impl<'a> EraseSwap<'a> {
             outcome.punctured += usize::from(edit.punctures());
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
-        intent.record(attempt.uploads.lease_expires(), by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
+        let generation = NonZeroU64::new(attempt.uploads.lease_expires())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "An erase swap requires a leased attempt"))?;
+        intent.record(generation, by_ring.keys().copied().collect()).await?;
+        if !by_ring.is_empty() {
+            // A disposer scans intents only after withdrawing the issuer's last protected root.
+            // A sender registering too late for that scan must stop before its first CAS.
+            let records = CollectionRecords::new(self.storage.store().as_ref());
+            if records.disposal_admitted(issuer).await? && !records.has_registered_root(issuer).await? {
+                return Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED, "The erase issuer has released its roots"));
+            }
+            if let Some(archive) = self.storage.purge_archive()
+                && archive.read(issuer, erased.position).await?.is_some()
+            {
+                return Err(rtdb_erase_ledger::retirement::erase_retired());
+            }
+        }
         let ring_edits: Vec<(KeyringId, Vec<ObjectErasure>)> = by_ring.into_iter().collect();
         attempt.swapped = true;
         let mut landed = BTreeSet::new();
         let mut ambiguous = BTreeSet::new();
         for (ring, edits) in &ring_edits {
-            let expires = attempt.uploads.lease_expires();
-            if expires > 0 {
-                let admission = self.time.witness_scope().await.and_then(|now| {
-                    let minimum = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
-                    admit_swap(expires, minimum)
-                });
-                if let Err(error) = admission {
-                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
-                    return Err(error);
-                }
+            let admission = self.time.witness_scope().await.and_then(|now| {
+                let minimum = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
+                admit_swap(generation.get(), minimum)
+            });
+            if let Err(error) = admission {
+                self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
+                return Err(error);
             }
-            match self.storage.units().erase(*ring, edits).await {
-                Ok(_) => {
+            match self.storage.units().erase(*ring, generation, edits).await {
+                Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => {
                     landed.insert(*ring);
+                }
+                Ok(KeyringCommit::Behind) => {
+                    // A fallback read can still miss the new successor. Retain its
+                    // claim until collection can close and follow before probing reach.
+                    ambiguous.insert(*ring);
                 }
                 Err(error) => {
                     if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
-                        if matches!(self.ring_landed(edits).await, Ok(true)) {
+                        if matches!(self.ring_landed(edits).await, Ok(true))
+                            && matches!(self.storage.units().keys().settle(*ring).await, Ok(KeyringRegions::Live))
+                        {
                             landed.insert(*ring);
                         } else {
                             ambiguous.insert(*ring);
@@ -500,8 +513,11 @@ impl<'a> EraseSwap<'a> {
                 }
             }
         }
-        // Every swap named its uploaded patches; release the job claims so reachability governs them.
-        attempt.uploads.release_all().await?;
+        if ambiguous.is_empty() {
+            attempt.uploads.release_all().await?;
+        } else {
+            self.try_settle_partial_swap(issuer, &attempt.uploads, &ring_edits, &landed, &ambiguous).await?;
+        }
         Ok(outcome)
     }
 

@@ -35,6 +35,14 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             };
+            // The archive bars new swap admission. A writer that passed its
+            // archive check has already published its complete registration.
+            let evidence = crate::progress::EraseProgressRecords::new(store, domain).evidence(issuer, position).await?;
+            let lost = crate::passes::erasure::frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
+            if !evidence.recovery_settled() || evidence.covered.keys().chain(&lost).any(|db| !evidence.images_retired(*db)) {
+                result.pending += 1;
+                break;
+            }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);

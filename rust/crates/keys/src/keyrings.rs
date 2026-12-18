@@ -29,7 +29,7 @@ pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, Successor};
 pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
-use keyring::{KeyringName, Keyrings, Settled};
+use keyring::{KeyringName, Keyrings, Mutation, Settled};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
@@ -185,7 +185,16 @@ impl UnitKeyrings {
     /// `ring` before this answers [`KeyringRegions::Live`] is in both regions; [`KeyringRegions::Retired`] means both
     /// hold its tombstone. It reads no key material.
     pub async fn settle(&self, ring: KeyringId) -> Result<KeyringRegions> {
-        match self.keyrings.settle(ring.lineage, &keyring_name(ring.keyring)).await {
+        Self::regions(ring, self.keyrings.settle(ring.lineage, &keyring_name(ring.keyring)).await)
+    }
+
+    /// Fence registered swaps without waiting on the very lease slot a paused sender may hold.
+    pub async fn close_swaps(&self, ring: KeyringId, through: std::num::NonZeroU64) -> Result<KeyringRegions> {
+        Self::regions(ring, self.keyrings.close_swaps(ring.lineage, &keyring_name(ring.keyring), through).await)
+    }
+
+    fn regions(ring: KeyringId, result: keyhome::Result<Settled>) -> Result<KeyringRegions> {
+        match result {
             Ok(Settled::Live) => Ok(KeyringRegions::Live),
             Ok(Settled::Retired) => Ok(KeyringRegions::Retired),
             // The serving region out of reach, the recovery region refusing the copy, or contention: either may still
@@ -264,7 +273,7 @@ impl UnitKeyrings {
     /// Each successor is recorded only on a leaf that still holds exactly the successors it was built over, besides
     /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
     /// was read from may no longer be the one its readers end at.
-    pub async fn erase(&self, ring: KeyringId, edits: &[KeyringEdit]) -> Result<KeyringCommit> {
+    pub async fn erase(&self, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[KeyringEdit]) -> Result<KeyringCommit> {
         if edits.is_empty() {
             return Ok(KeyringCommit::NoEdits);
         }
@@ -276,7 +285,7 @@ impl UnitKeyrings {
         slot.clear();
         let mut moved = None;
         let updated = self.keyrings
-            .update(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+            .update(ring.lineage, &keyring_name(ring.keyring), Mutation::Swap(generation), |keyring| {
                 for edit in edits {
                     let object = u32::from(edit.seal.object);
                     if let Some(successors) = edit.change.successors() {
@@ -937,6 +946,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn closing_while_the_sender_holds_the_slot_defeats_both_old_and_refreshed_bases() {
+        use std::num::NonZeroU64;
+        let (keys, clock, bucket, object, seal) = pausing_keyring_reads(1).await;
+        let generation = NonZeroU64::new(15).unwrap();
+        let edits = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
+        let pending = tokio::spawn({
+            let sender = Arc::clone(&keys);
+            let edits = edits.clone();
+            async move { sender.erase(seal.ring(), generation, &edits).await }
+        });
+        bucket.opened.notified().await;
+        clock.advance(Duration::from_secs(16 * 60));
+        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock);
+        assert_eq!(restarted.close_swaps(seal.ring(), generation).await.unwrap(), KeyringRegions::Live);
+        bucket.resume.notify_one();
+        assert!(matches!(pending.await.unwrap(), Err(Error::Remote { .. })));
+        assert!(matches!(keys.erase(seal.ring(), generation, &edits).await, Err(Error::Remote { .. })));
+        let leaf = Leaf { object: u32::from(seal.object), page: 0 };
+        assert!(!keys.fresh(&object, seal).await.unwrap().is_punctured(leaf));
+        let later = NonZeroU64::new(16).unwrap();
+        assert_eq!(keys.erase(seal.ring(), later, &edits).await.unwrap(), KeyringCommit::InStep);
+        assert!(keys.fresh(&object, seal).await.unwrap().is_punctured(leaf));
+    }
+
+    #[tokio::test]
     async fn a_provider_reply_at_the_lease_cutoff_observes_keyring_retirement() {
         let (keyrings, clock, bucket, object, seal) = pausing_keyring_reads(1).await;
         let opening = tokio::spawn({
@@ -1087,8 +1121,8 @@ mod tests {
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), Some(LeafPuncture::Whole));
-        keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
-        keyrings.erase(publication.ring(), &[edit]).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, std::slice::from_ref(&edit)).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(keyrings.successor(&object, seal, 0, &[child, issuer], KeyringRead::Leased).await.unwrap(), Some(successor),
             "a descendant follows its ancestor's successor");
@@ -1113,7 +1147,7 @@ mod tests {
             NonEmptySuccessors::from_vec(vec![built(3, &nearer), built(1, &farther)]).unwrap(),
             Some(LeafPuncture::page(3)),
         );
-        keyrings.erase(publication.ring(), &[edit]).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent], KeyringRead::Leased).await.unwrap(),
             BTreeMap::from([(1, farther.clone()), (3, nearer.clone())]), "each page reads the successor on its own leaf");
@@ -1140,7 +1174,7 @@ mod tests {
 
         let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), None);
-        writer.erase(publication.ring(), &[edit]).await.unwrap();
+        writer.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the lease still serves its copy");
         assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor.clone()],
@@ -1214,12 +1248,12 @@ mod tests {
 
         recovery.refuse_writes.store(true, Ordering::SeqCst);
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), None);
-        assert_eq!(keyrings.erase(publication.ring(), &[edit]).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap(), KeyringCommit::Behind);
 
         primary.busy_after_write.store(true, Ordering::SeqCst);
         let over = PageSuccessor { page: 2, successor: second.clone(), over: BTreeSet::from([first.clone()]) };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(over), None);
-        let refused = keyrings.erase(publication.ring(), &[edit]).await.unwrap_err();
+        let refused = keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap_err();
         assert!(!matches!(refused, Error::SuccessorMoved { .. }), "{refused:?}");
 
         primary.busy_after_write.store(false, Ordering::SeqCst);
@@ -1239,12 +1273,12 @@ mod tests {
         let raced = Successor { patch: "data/test/patches/descendant".into(), page: 0, scope: descendant, segment: 1 };
         let ancestors = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), Some(LeafPuncture::page(2)));
         let descendants = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &raced)), None);
-        keyrings.erase(publication.ring(), &[ancestors.clone()]).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[ancestors.clone()]).await.unwrap();
 
-        assert!(matches!(keyrings.erase(publication.ring(), &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
+        assert!(matches!(keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
             "the descendant's patch was read from the page the ancestor's successor now replaces");
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first.clone()], "the refused swap wrote nothing");
-        keyrings.erase(publication.ring(), &[ancestors]).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[ancestors]).await.unwrap();
 
         let rebuilt = ObjectErasure::successors(
             object.clone(),
@@ -1252,7 +1286,7 @@ mod tests {
             NonEmptySuccessors::one(PageSuccessor { page: 2, successor: raced.clone(), over: BTreeSet::from([first.clone()]) }),
             None,
         );
-        keyrings.erase(publication.ring(), &[rebuilt]).await.unwrap();
+        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[rebuilt]).await.unwrap();
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, raced], "one built over the leaf as it stands lands");
     }
 
@@ -1270,7 +1304,7 @@ mod tests {
 
         clock.advance(L_KEY);
         assert!(assigned.leased().is_none(), "no seal uses the keyring once its lease has ended");
-        keyrings.keyrings.update(assigned.seal.lineage, &keyring_name(assigned.seal.keyring), |keyring| keyring.puncture_object(0))
+        keyrings.keyrings.update(assigned.seal.lineage, &keyring_name(assigned.seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await.unwrap();
         let renewed = publication.renewed(&object, assigned).await.unwrap();
         assert!(renewed.leased().unwrap().is_punctured(Leaf { object: 0, page: 0 }), "the ended lease is read again from the key home");
@@ -1299,7 +1333,7 @@ mod tests {
         let seal = publication.assign(&object).await.unwrap().seal;
         let (_, until) = keyrings.lease(&object, seal).await.unwrap();
         assert_eq!(until, L_KEY);
-        keyrings.keyrings.update(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(0))
+        keyrings.keyrings.update(seal.lineage, &keyring_name(seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await.unwrap();
         assert!(!keyrings.lease(&object, seal).await.unwrap().0.is_punctured(Leaf { object: 0, page: 0 }),
             "the leased copy serves until its lease ends");
@@ -1396,14 +1430,38 @@ mod tests {
         recovery.refusing.store(true, Ordering::SeqCst);
 
         let edits = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
-        assert_eq!(keyrings.erase(seal.ring(), &edits).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(keyrings.erase(seal.ring(), std::num::NonZeroU64::MIN, &edits).await.unwrap(), KeyringCommit::Behind);
         let committed = held(&serving, seal.ring()).await;
         assert_ne!(committed, before);
         assert_eq!(held(&recovery.inner, seal.ring()).await, before);
         assert!(keyrings.fresh(&object, seal).await.unwrap().is_punctured(Leaf { object: 0, page: 0 }));
 
-        assert_eq!(keyrings.erase(seal.ring(), &edits).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(keyrings.erase(seal.ring(), std::num::NonZeroU64::MIN, &edits).await.unwrap(), KeyringCommit::Behind);
         assert_eq!(held(&serving, seal.ring()).await, committed);
+    }
+
+    #[tokio::test]
+    async fn a_primary_fence_with_lost_follow_blocks_retries_but_owes_recovery() {
+        let (keys, serving, recovery) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keys), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/erase/1").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let generation = std::num::NonZeroU64::new(15).unwrap();
+        recovery.refusing.store(true, Ordering::SeqCst);
+        let landed = ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0));
+        assert_eq!(keys.erase(seal.ring(), generation, &[landed]).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(keys.close_swaps(seal.ring(), generation).await.unwrap(), KeyringRegions::Behind);
+        let closed = held(&serving, seal.ring()).await;
+        assert_ne!(closed, held(&recovery.inner, seal.ring()).await);
+        let late = ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(1));
+        assert!(keys.erase(seal.ring(), generation, &[late]).await.is_err());
+        recovery.refusing.store(false, Ordering::SeqCst);
+        assert_eq!(keys.close_swaps(seal.ring(), generation).await.unwrap(), KeyringRegions::Live);
+        assert_eq!(closed, held(&recovery.inner, seal.ring()).await);
+        let current = keys.fresh(&object, seal).await.unwrap();
+        assert!(current.is_punctured(Leaf { object: 0, page: 0 }));
+        assert!(!current.is_punctured(Leaf { object: 0, page: 1 }));
     }
 
     #[tokio::test]
@@ -1532,7 +1590,7 @@ mod tests {
         recovery.refusing.store(true, Ordering::SeqCst);
         let result = keyrings
             .keyrings
-            .update(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(0))
+            .update(seal.lineage, &keyring_name(seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await;
         assert!(
             matches!(result, Err(keyhome::Error::Unsettled(_))),

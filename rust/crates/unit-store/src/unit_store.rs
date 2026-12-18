@@ -343,8 +343,8 @@ impl UnitStore {
 
     /// Applies `edits` to the keyring `ring` names, as [`UnitKeyrings::erase`] does, and drops this node's plaintext of
     /// every object they name before returning.
-    pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<KeyringCommit> {
-        let erased = self.keys.erase(ring, edits).await;
+    pub async fn erase(&self, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[ObjectErasure]) -> Result<KeyringCommit> {
+        let erased = self.keys.erase(ring, generation, edits).await;
         self.forget_objects(edits.iter().map(|edit| &edit.object));
         erased
     }
@@ -2220,7 +2220,7 @@ mod tests {
         let page_view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap();
         let view = page_view.key().unwrap();
         let seal = UnitHeader::parse(&base, &raw.read_object(&base, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        store.erase(seal.ring(), &[ObjectErasure::puncture(base.clone(), seal, LeafPuncture::page(1))])
+        store.erase(seal.ring(), std::num::NonZeroU64::MIN, &[ObjectErasure::puncture(base.clone(), seal, LeafPuncture::page(1))])
             .await.unwrap();
 
         let mut expected = original.clone();

@@ -1,6 +1,10 @@
 -- allium: 3
 -- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
+-- KeyHome preserves the inclusive swap floor on every ordinary replacement.
+-- An erase retry carries the original generation through the slot lock, every new base and every conditional put.
+-- CloseThrough preserves a live payload while advancing the floor or observes a covering revision or permanent tombstone.
+-- A missing keyring supplies no closure.
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 

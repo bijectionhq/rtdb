@@ -87,6 +87,11 @@ impl Collector {
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
                     db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0,
                 }).await?;
+                let current = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
+                    .evidence(issuer, position).await?;
+                if !current.images_retired(member) {
+                    return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
+                }
                 Ok(Standing::Settled)
             }
             Err(held) => Ok(Standing::owed(held, entry.erase_by, now)),

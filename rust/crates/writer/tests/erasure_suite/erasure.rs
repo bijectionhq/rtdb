@@ -1180,7 +1180,7 @@ async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
     let metadata = stored(descriptor.metadata.as_ref().unwrap());
 
     let edit = ObjectErasure::puncture(metadata.key.clone(), metadata.seal, LeafPuncture::Whole);
-    cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
+    cell.keyrings.erase(metadata.seal.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| !opens));
     assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens));
 
@@ -1242,7 +1242,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     // Every batch page but the one holding the erased row punctured, as a wrong locator would leave them.
     let wrong: BTreeSet<u32> = (1..data.pages - 1).filter(|page| !holding.contains(page)).collect();
     let edit = ObjectErasure::puncture(data.key.clone(), data.seal, LeafPuncture::pages(wrong).unwrap());
-    cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
+    cell.keyrings.erase(data.seal.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
     let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
 
@@ -1496,9 +1496,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await);
 
     *refused.lock().unwrap() = None;
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
-        .expect_err("the ambiguous sender still has time to land");
-    cell.advance_by(16 * 60 * 1_000_000);
+    // Closing the old generation works even with time left on the upload lease.
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert_eq!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region holds the puncture");
     assert!(evidence().await.recovery_settled(), "and only now is the erase purged");
@@ -2203,7 +2201,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     keys.publish().await.unwrap();
     let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: position };
     let edit = ObjectErasure::successors(metadata.key.clone(), metadata.seal, NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: BTreeSet::new() }), None);
-    cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
+    cell.keyrings.erase(metadata.seal.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
     let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit.replaced_objects, others, "{audit:?}");
     assert!(audit.failed(), "{audit:?}");
@@ -2495,7 +2493,7 @@ impl Objects for ContendingBucket {
                     successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: rival.position }, over });
                 }
                 let edit = ObjectErasure::successors(rival.object.clone(), rival.seal, NonEmptySuccessors::from_vec(successors).unwrap(), None);
-                rival.keyrings.erase(rival.seal.ring(), &[edit]).await.unwrap();
+                rival.keyrings.erase(rival.seal.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
                 self.rivalling.store(false, SeqCst);
             }
             self.inner.put_if(path, bytes, condition).await

@@ -211,7 +211,16 @@ An unavailable manifest blocks a decision that needs it.
 The erasure executor publishes a replacement before swapping the old keyring.
 On partial failure it reads the metadata successors of confirmed and ambiguous swaps to protect all their replacement objects before discarding unrelated uploads.
 Each leased swap needs a current witness with enough margin for the send.
-This assumes completion within the reserved margin.
+The margin limits admission and does not bound completion.
+Each rebuild publishes all targets under one nonce before sampling admission, including rings carrying only successors.
+The upload expiry is also the immutable KeyHome generation of that attempt.
+The keyring slot serializes local edits while ReplaceThrough checks the unchanged generation on every selected base.
+A closer can advance the stored floor without taking that slot.
+Recovery closes the greatest registered generation of each ring, follows all rings again, then records the keeper upper bound plus the rate-adjusted key lease.
+Another registration invalidates the digest even if its deadline and ring repeat.
+Collection witnesses expiry before listing the registrations, closes all expired targets and then refreshes family and successor reach.
+An intent arriving after that list cannot pass its post-publication admission check.
+These rules also cover final retirement and a claim whose position has left the ledger.
 Audit follows successive replacements so intermediate ciphertext can be revisited after a fork releases its hold.
 A readable replacement cannot certify destruction of its predecessors.
 Purge also depends on regional key settlement and expiry of outstanding leases.

@@ -1,3 +1,5 @@
+import Logkeeper.KeyHome
+import RTDB.System.Assumptions.KeyLease
 import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.CheckpointMetadataRetention
@@ -276,16 +278,128 @@ theorem every_reader_expired {primary secondary : Bool} {previous upper duration
   intro start member
   exact cached_key_expired (bounded start member) release
 
-/-- A send observed in an intent can only have landed before the regional
-comparison if its pass completed or the last allowed landing time elapsed. -/
-theorem send_before_confirmation {landed expires observed : Nat} {swept : Prop}
-    (finished : swept ∨ expires ≤ observed)
-    (completed : swept → landed ≤ observed)
-    (boundedSend : landed ≤ expires) : landed ≤ observed := by
-  rcases finished with done | expired
-  · exact completed done
-  · exact Nat.le_trans boundedSend expired
+open Logkeeper.KeyHome
 
-example : ¬ (False ∨ (15 : Nat) ≤ 14) := by decide
+/-- One entry of the expansion of a sealed SwapIntent. The digest also binds
+completed puncturing passes. Identifiers stand for their full encodings. -/
+structure Target where
+  pass : Nat
+  attempt : Nat
+  ring : Nat
+  generation : Nat
+  deriving DecidableEq
+
+def floorFor (ring : Nat) : List Target → Nat
+  | [] => 0
+  | t :: ts => max (if t.ring = ring then t.generation else 0) (floorFor ring ts)
+
+theorem registered_covered {target : Target} {targets : List Target}
+    (member : target ∈ targets) : target.generation ≤ floorFor target.ring targets := by
+  induction targets with
+  | nil => simp at member
+  | cons head tail ih =>
+    rw [floorFor]
+    rcases List.mem_cons.mp member with same | rest
+    · subst head
+      rw [if_pos rfl]
+      exact Nat.le_max_left _ _
+    · exact Nat.le_trans (ih rest) (Nat.le_max_right _ _)
+
+/-- The collector reads progress after obtaining the lower bound. If a
+registration came too late for that listing, even its first admission
+sample would be too late. No bound on a subsequent delivery is used. -/
+theorem expired_claim_registered {target : Target} {targets : List Target}
+    {registered sampled upper lower listed margin : Nat}
+    (published : registered ≤ sampled) (sample : sampled ≤ upper)
+    (admission : upper + margin < target.generation)
+    (expired : target.generation ≤ lower) (witness : lower ≤ listed)
+    (inventory : registered ≤ listed → target ∈ targets) :
+    target.generation ≤ floorFor target.ring targets := by
+  apply registered_covered
+  exact inventory (by omega)
+
+/-- Evidence consumed by settle_recovery. First finish every CloseThrough.
+Only then read and follow the rings again. Time here orders events on the
+same history, including a new invocation recovering an earlier close. -/
+def Confirmed (runs : Nat → Run) (targets : List Target) (barrier observed : Nat) : Prop :=
+  ∀ t ∈ targets, ∃ installed read done,
+    CloseResult (floorFor t.ring targets) ((runs t.ring).h installed).primary ∧
+    installed ≤ barrier ∧ barrier ≤ read ∧ Followed (runs t.ring) read done ∧ done ≤ observed
+
+/-- Every retry must use the recorded generation. Includes attempts paused
+before acquiring a base and every conditional delivery of an old base. -/
+theorem send_before_confirmation {runs : Nat → Run} {targets : List Target}
+    {barrier observed landed : Nat} {t : Target} {base : Slot}
+    (confirmed : Confirmed runs targets barrier observed) (member : t ∈ targets)
+    (sent : CanLand t.generation base ((runs t.ring).h landed).primary) :
+    landed < barrier := by
+  obtain ⟨_, _, _, result, before, _, _, _⟩ := confirmed t member
+  apply Nat.lt_of_not_ge
+  intro late
+  exact (runs t.ring).excludes result.closed (registered_covered member)
+    (Nat.le_trans before late) base sent
+
+theorem regions_stay_closed {runs : Nat → Run} {targets : List Target}
+    {barrier observed now : Nat} {t : Target}
+    (confirmed : Confirmed runs targets barrier observed) (member : t ∈ targets)
+    (later : observed ≤ now) :
+    ClosedThrough ((runs t.ring).h now).primary (floorFor t.ring targets) ∧
+    ClosedThrough ((runs t.ring).h now).secondary (floorFor t.ring targets) := by
+  obtain ⟨_, _, _, result, before, after, followed, completed⟩ := confirmed t member
+  exact followed.closed ((runs t.ring).still_closed result.closed (Nat.le_trans before after))
+    (Nat.le_trans completed later)
+
+open RTDB.System
+
+/-- Model a successful digest comparison by equality of the canonical
+preimages (X-1). The maximum includes every deadline for this digest. -/
+def ImageRelease (registered current : List Target) (previous upper duration lower : Nat) : Prop :=
+  registered = current ∧ max previous (upper + duration) ≤ lower
+
+/-- A live member's image requires the same closed set and a separate
+keeper lower bound. A lease is charged from its request, even if the
+ciphertext or key reply is delayed. -/
+theorem image_release_safe {runs : Nat → Run} {registered current : List Target}
+    {barrier observed previous upper lower now requested startNanos useNanos rate : Nat}
+    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (reader : env.Process) (lease : Units.Duration)
+    (confirmed : Confirmed runs registered barrier observed)
+    (sample : observed ≤ upper) (witness : lower ≤ now)
+    (release : ImageRelease registered current previous upper (Assumptions.keyLeaseWait lease rate) lower)
+    (before : requested ≤ observed) (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
+    (requestSample : env.monotonicReading reader requested = startNanos / 1000)
+    (useSample : env.monotonicReading reader now = useNanos / 1000) :
+    (∀ t ∈ current, ∀ base, ¬ CanLand t.generation base ((runs t.ring).h now).primary) ∧
+    ¬ RTDB.Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
+  obtain ⟨rfl, past⟩ := release
+  have reached := Nat.le_trans (Nat.le_max_right _ _) past
+  constructor
+  · intro t member base
+    have both := regions_stay_closed confirmed member (show observed ≤ now by omega)
+    exact both.1.excludes (registered_covered member) base
+  · exact Assumptions.regional_reader_expired shared reader lease before sample reached
+      witness covers valid requestSample useSample
+
+theorem rebuild_reopens :
+    let a : Target := ⟨1, 1, 7, 15⟩
+    let b : Target := ⟨1, 2, 7, 22⟩
+    let c : Target := ⟨2, 3, 7, 22⟩
+    floorFor 7 [b, a] = 22 ∧ floorFor 7 [a, b] = 22 ∧
+      ¬ ImageRelease [a, b] [a, b, c] 0 23 4 100 ∧
+      ¬ ImageRelease [a, b] [a, b] 0 23 4 26 ∧
+      ¬ ImageRelease [a, b] [a, b] 28 23 4 27 ∧
+      ImageRelease [a, b] [a, b] 28 23 4 28 := by
+  unfold ImageRelease
+  decide
+
+/-- At time 16 after expiry 15, equality of both live copies still
+permits a delayed put. Neither copy has closed that generation. -/
+theorem expiry_and_agreement_insufficient :
+    let primary := Slot.live ⟨0, by decide⟩ ⟨0, [1], [7]⟩
+    let secondary := primary
+    (15 : Nat) ≤ 16 ∧ secondary = primary ∧ CanLand 15 primary primary := by
+  intro primary secondary
+  exact ⟨by decide, rfl, guarded_delivery (payload := [8]) (by change 0 < 15; decide) rfl⟩
 
 end RTDB.Reclaim.Residual

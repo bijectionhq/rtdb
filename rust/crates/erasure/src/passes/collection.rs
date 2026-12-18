@@ -1444,7 +1444,7 @@ impl Reclamation<'_> {
         // Final disposal has already withdrawn the owner's own registration.
         let readers = if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) };
         for key in retired.into_iter().filter(|key| !added.contains(key)) {
-            if at.is_some() && claims.contains_key(&key) {
+            if claims.get(&key).is_some_and(|claims| at.is_some() || claims.iter().any(leased_swap_claim)) {
                 left = true;
                 continue;
             }
@@ -1657,8 +1657,8 @@ impl Reclamation<'_> {
 
     /// Deletes what `db` uploaded under a writer epoch that has ended, and what its erase job uploaded and named, that no
     /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
-    /// reaches loses its tag instead. An erase upload not yet named stays until its keeper-witnessed attempt lease lapses
-    /// or its erase leaves the ledger, so interrupted or ambiguous attempts reconcile without operator intervention.
+    /// reaches loses its tag instead. A leased erase upload requires both expiry and closure, even after
+    /// the issuer ends or the ledger entry leaves. Only the subsequent fresh reach walk can release it.
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
@@ -1722,6 +1722,24 @@ impl Reclamation<'_> {
         for key in &expired {
             ended_claims.insert(key, tags.get(key).map_or(&[], Vec::as_slice));
         }
+        // The lower bound precedes the intent listing. An unlisted registration
+        // would need a later upper bound strictly below this already expired deadline.
+        // Never allow ended, unlisted or archive-expired to bypass this check.
+        let mut closed = BTreeMap::new();
+        let progress = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        for claims_of_key in ended_claims.values() {
+            for claim in *claims_of_key {
+                let Claimant::EraseJob { issuer, position, expires } = claim.claimant else { continue };
+                if expires == 0 || closed.contains_key(&(issuer, position)) { continue; }
+                let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.0).ok()) else { continue };
+                if expires > lower { continue; }
+                let evidence = progress.evidence(issuer, position).await?;
+                if evidence.close_swaps(self.storage.units(), lower).await? {
+                    closed.insert((issuer, position), lower);
+                }
+            }
+        }
+        ended_claims.retain(|_, claims| claims.iter().all(|claim| swap_claim_closed(claim, &closed)));
         if ended_claims.is_empty() {
             return Ok(0);
         }
@@ -2323,6 +2341,15 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
+        // Read after inventory. Only collect_orphans may release a leased swap claim.
+        // Keep progress until it can no longer be needed to close an orphan's targets.
+        let outstanding = collection.claims(db_id).await?;
+        if outstanding.values().flatten().any(leased_swap_claim)
+            || !crate::progress::EraseProgressRecords::new(store, self.storage.domain_name())
+                .close_issuer_swaps(db_id).await?
+        {
+            return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
+        }
         let mut listed = inventory.objects_and_claims;
         // A descendant can read the erase ledger and progress through the lineage's live fork edges.
         let mut ledger_kept = self.has_lineage_holds(db_id).await?;
@@ -2689,6 +2716,18 @@ async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Ite
         }
     }
     Some(total)
+}
+
+fn leased_swap_claim(claim: &Claim) -> bool {
+    matches!(claim.claimant, Claimant::EraseJob { expires, .. } if expires != 0)
+}
+
+fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool {
+    match claim.claimant {
+        Claimant::EraseJob { issuer, position, expires } if expires != 0 =>
+            closed.get(&(issuer, position)).is_some_and(|through| expires <= *through),
+        _ => true,
+    }
 }
 
 /// One stored claim as the kernel's evidence.
