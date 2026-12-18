@@ -37,8 +37,10 @@ pub enum ForkDiscardFence {
 pub enum ForkDisposition {
     Attaching { binding: ForkPublication },
     Attached { binding: ForkPublication, pool: Pool, writer_epoch: u64 },
-    Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
-    Discarded { order: ForkDiscard, fence: ForkDiscardFence },
+    /// The expiry owner won the reservation. Head retirement is still a separate step.
+    Expired,
+    Discarding { order: ForkDiscard, target: ForkDiscardTarget },
+    Discarded { order: ForkDiscard, target: ForkDiscardTarget, fence: ForkDiscardFence },
 }
 
 impl ControlRecords {

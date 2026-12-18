@@ -301,6 +301,7 @@ async fn publish_fork_staged(
     if let Some(existing) =
         existing_immutable_unit(units, key, digest, size, &ReadContext::foreground()).await?
     {
+        fork.ensure_open().await.map_err(staging_error)?;
         return Ok(existing);
     }
     let upload = ForkUpload {
@@ -322,7 +323,6 @@ async fn publish_fork_staged(
             return Err(staging_error(error));
         }
     };
-    let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
-    fork.resolved(&attached).await.map_err(staging_error)?;
-    Ok(published)
+    let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
+    fork.resolved(&attached, receipt).await.map_err(staging_error)
 }

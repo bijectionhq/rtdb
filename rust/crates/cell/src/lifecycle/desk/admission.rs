@@ -154,7 +154,7 @@ impl LifecycleDesk {
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
                 |_, _, _| async move {
                     if self.records.fork_disposition(pool_ref, *child).await?.is_some_and(|state| {
-                        matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+                        matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
                     }) {
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                     }

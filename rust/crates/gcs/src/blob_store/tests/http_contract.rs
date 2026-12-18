@@ -79,7 +79,7 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
                 assert!(invisible.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
                 let cancel1 = respond(&listener, "499 Client Closed Request", "", "").await;
                 assert!(cancel1.starts_with("delete /upload/session/aborted "));
-                // Second abort -> 410 + head 404 => AlreadyEnded { completed: None }
+                // Second abort -> 410 + head 404 => Unconfirmed
                 let cancel2 = respond(&listener, "410 Gone", "", "").await;
                 assert!(cancel2.starts_with("delete /upload/session/aborted "));
                 let miss_after_abort = respond(&listener, "404 Not Found", "", "").await;
@@ -566,14 +566,14 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         begin.reply("200 OK", &loc, "").await;
         // 1. 499 -> Revoked
         respond(&listener, "499 Client Closed Request", "", "").await;
-        // 2. 410 + key absent -> AlreadyEnded { completed: None }
+        // 2. 410 + key absent -> Unconfirmed
         respond(&listener, "410 Gone", "", "").await;
         respond(&listener, "404 Not Found", "", "").await;
         // 3. 200 OK (already finalized) + key matches exact op & content -> AlreadyEnded { completed: Some(meta) }
         respond(&listener, "200 OK", "", "").await;
         respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "cond", "21", b"abc", &op)).await;
         respond(&listener, "200 OK", "x-goog-generation: 21\r\n", "abc").await;
-        // 4. Ambiguous 200 OK + absent object -> AbortOutcome::Unconfirmed (never fabricates AlreadyEnded { completed: None })
+        // 4. Ambiguous 200 OK + absent object -> AbortOutcome::Unconfirmed
         respond(&listener, "200 OK", "", "").await;
         respond(&listener, "404 Not Found", "", "").await;
         // 5. Fork cancel receiving ambiguous 200 OK -> ForkCancellation::Unconfirmed
@@ -584,8 +584,9 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         // 6. Fork cancel & abort receiving 404 missing-bucket -> Remote error (never Fenced / AlreadyEnded)
         respond(&listener, "404 Not Found", "", missing_bucket).await;
         respond(&listener, "404 Not Found", "", missing_bucket).await;
-        // 7. Fork cancel receiving genuine 404 ended-session (non-missing-bucket) -> ForkCancellation::Fenced
+        // 7. Fork cancel receiving missing session before explicit revocation
         respond(&listener, "404 Not Found", "", "No such upload").await;
+        respond(&listener, "499 Client Closed Request", "", "").await;
         // 8. 503 -> Remote error
         respond(&listener, "503 Service Unavailable", "", "").await;
     };
@@ -602,7 +603,7 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         ));
         let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
         assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Revoked);
-        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
         let ended = store.abort(&token).await.unwrap();
         assert_eq!(ended.completed().map(|meta| &meta.tag), Some(&Tag("21".into())));
         assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
@@ -612,6 +613,7 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
         assert!(matches!(store.cancel_fork(&fork_token).await, Err(Error::Remote { .. })));
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+        assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Unconfirmed);
         assert_eq!(store.cancel_fork(&fork_token).await.unwrap(), ForkCancellation::Fenced);
         assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };

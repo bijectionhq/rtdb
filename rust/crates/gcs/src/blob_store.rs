@@ -1030,11 +1030,7 @@ impl BlobStore for GcsBlobStore {
     }
 
     /// Cancels or confirms the end of the exact GCS resumable session via DELETE.
-    /// Maps `499` to `Revoked`; for `404`/`410`/`412` inspects the key with exact operation +
-    /// content binding (`AlreadyEnded { completed }`); for a contradictory `2xx` returns
-    /// `AlreadyEnded { completed: Some(meta) }` only if THIS upload is verified at the key, and
-    /// otherwise `AbortOutcome::Unconfirmed` (never fabricating certainty for an ambiguous GCS
-    /// session).
+    /// Only explicit revocation or an exact owned completion supplies terminal evidence.
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let payload = self.decode_token(token)?;
         let url = self.session_url(token.key(), &payload.session_url)?;
@@ -1045,11 +1041,7 @@ impl BlobStore for GcsBlobStore {
         }).await?;
         match cancel {
             GcsCancelResult::Revoked => Ok(AbortOutcome::Revoked),
-            GcsCancelResult::Ended => {
-                let completed = self.completed(token).await?;
-                Ok(AbortOutcome::AlreadyEnded { completed })
-            }
-            GcsCancelResult::Ambiguous2xx => match self.completed(token).await? {
+            GcsCancelResult::Unconfirmed => match self.completed(token).await? {
                 Some(meta) => Ok(AbortOutcome::AlreadyEnded { completed: Some(meta) }),
                 None => Ok(AbortOutcome::Unconfirmed),
             },
@@ -1108,8 +1100,8 @@ impl BlobStore for GcsBlobStore {
             let token = &token;
             let session_url = store.fork_session(token)?;
             match store.cancel_resumable(token.key(), &session_url).await? {
-                GcsCancelResult::Revoked | GcsCancelResult::Ended => Ok(ForkCancellation::Fenced),
-                GcsCancelResult::Ambiguous2xx => Ok(ForkCancellation::Unconfirmed),
+                GcsCancelResult::Revoked => Ok(ForkCancellation::Fenced),
+                GcsCancelResult::Unconfirmed => Ok(ForkCancellation::Unconfirmed),
             }
         }).await
     }
@@ -1513,11 +1505,8 @@ impl GcsBlobStore {
 
     /// Classifies GCS `DELETE <session_uri>`:
     /// - `499`: GCS actively cancelled an open resumable session (`Revoked`).
-    /// - `404` (non-missing-bucket) | `410` | `412`: GCS confirmed the session had already ended
-    ///   (`Ended`). A `404` naming a missing bucket stays `Error::Remote` and never establishes
-    ///   session termination.
-    /// - `2xx`: GCS returned success without `499`/`404`/`410`/`412`; callers must verify owned
-    ///   completion and otherwise treat the session as `Unconfirmed` (`Ambiguous2xx`).
+    /// Missing sessions, precondition failures and generic successes cannot fence
+    /// an in-flight completion. Missing buckets remain provider errors.
     async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<GcsCancelResult> {
         let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
@@ -1527,10 +1516,10 @@ impl GcsBlobStore {
                 if is_missing_bucket(&text) {
                     return Err(map_write_status(key, 404, &text));
                 }
-                Ok(GcsCancelResult::Ended)
+                Ok(GcsCancelResult::Unconfirmed)
             }
-            410 | 412 => Ok(GcsCancelResult::Ended),
-            _ if response.status().is_success() => Ok(GcsCancelResult::Ambiguous2xx),
+            410 | 412 => Ok(GcsCancelResult::Unconfirmed),
+            _ if response.status().is_success() => Ok(GcsCancelResult::Unconfirmed),
             status => {
                 let text = response.text().await.unwrap_or_default();
                 Err(map_write_status(key, status, &text))
@@ -1542,8 +1531,7 @@ impl GcsBlobStore {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GcsCancelResult {
     Revoked,
-    Ended,
-    Ambiguous2xx,
+    Unconfirmed,
 }
 
 fn session_error(key: &ObjectKey, message: &str) -> Error {

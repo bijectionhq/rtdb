@@ -245,7 +245,7 @@ impl LifecycleActs {
 
     async fn prepare_fork_under_turn(&self, child: Db, tenancy: &Tenancy, fork: PreparedFork) -> Result<LifecycleOutcome> {
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
-            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+            matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
             return Err(Anomaly::gone("Discard owns the reserved fork"));
         }
@@ -312,7 +312,7 @@ impl LifecycleActs {
     async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
         if let Some(reservation) = self.records.named(&self.cell, db).await?.and_then(|record| record.value.fork_reservation_pool) {
             if self.records.fork_disposition(&reservation, db).await?.is_some_and(|state| {
-                matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+                matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
             }) {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
@@ -373,7 +373,7 @@ impl LifecycleActs {
         discarded
     }
 
-    async fn discard_under_turn(
+    pub(super) async fn discard_under_turn(
         &self,
         child: Db,
         order: ForkDiscard,
@@ -404,11 +404,12 @@ impl LifecycleActs {
         }
 
         let observed = self.records.fork_disposition(&self.pool, child).await?;
-        let (prior_tag, known_fence) = match observed.as_ref().map(|tagged| &tagged.value) {
+        let prior_tag = match observed.as_ref().map(|tagged| &tagged.value) {
             Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
-            Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
+            Some(ForkDisposition::Discarded { order: recorded, target: original, fence })
+                if *recorded == order && original == target => {
                 if matches!(fence, ForkDiscardFence::Unborn(_)) {
                     self.heads.arm_unborn_disposal(child).await?;
                 }
@@ -419,16 +420,17 @@ impl LifecycleActs {
                     fence_bytes: discard_fence_bytes(fence)?,
                 });
             }
-            Some(ForkDisposition::Discarding { order: recorded, fence }) if *recorded == order => {
-                (observed.as_ref().map(|t| t.tag.clone()), fence.clone())
+            Some(ForkDisposition::Discarding { order: recorded, target: original })
+                if *recorded == order && original == target => {
+                observed.as_ref().map(|t| t.tag.clone())
             }
-            Some(ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
+            Some(ForkDisposition::Expired | ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
                 return Err(conflict());
             }
             None => {
-                let claim = ForkDisposition::Discarding { order, fence: None };
+                let claim = ForkDisposition::Discarding { order, target: target.clone() };
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
-                    CasOutcome::Applied(tag) => (Some(tag), None),
+                    CasOutcome::Applied(tag) => Some(tag),
                     CasOutcome::Conflict => {
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                     }
@@ -436,65 +438,62 @@ impl LifecycleActs {
             }
         };
 
-        let fence = match known_fence {
-            Some(fence) => fence,
-            None => match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
-                RetireOutcome::Unborn(bytes) => ForkDiscardFence::Unborn(bytes),
-                RetireOutcome::Occupied => {
-                    let prior_birth = self.heads.verify_discard_birth(child, target).await?;
-                    let (version, lsn, current) = self.heads.read_standing(child).await?;
-                    let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
-                    let (end_version, end_position) = match current {
-                        Standing::Ended(TerminalDecision::Dropped { end_position }) => {
-                            let original = self.heads.selected_drop(child, version).await?;
-                            if original != (DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }) {
-                                return Err(conflict());
-                            }
-                            (version, end_position)
+        let fence = match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
+            RetireOutcome::Unborn(bytes) => ForkDiscardFence::Unborn(bytes),
+            RetireOutcome::Occupied => {
+                let prior_birth = self.heads.verify_discard_birth(child, target).await?;
+                let (version, lsn, current) = self.heads.read_standing(child).await?;
+                let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
+                let (end_version, end_position) = match current {
+                    Standing::Ended(TerminalDecision::Dropped { end_position }) => {
+                        let original = self.heads.selected_drop(child, version).await?;
+                        if original != (DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }) {
+                            return Err(conflict());
                         }
-                        Standing::Ended(_) => return Err(conflict()),
-                        Standing::Live { .. } => {
-                            let decision = TerminalDecision::Dropped { end_position: lsn };
-                            current.step(StandingEvent::End(decision.clone())).map_err(|r| r.into_anomaly())?;
-                            let standing = self.heads.derive(child, self.standing_disposition(child)).await?;
-                            let plan = SealPlan::for_drop(
-                                &standing,
-                                dropped_set,
-                                SealOp::Drop {
-                                    expected_version: version,
-                                    standing: current,
-                                    evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
-                                },
-                                version + 1,
-                            );
-                            let tenancy = self.residency.tenancy(child);
-                            match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
-                                SealOutcome::Sealed { version: v, lsn: pos, .. } => (v, pos),
-                                SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
-                            }
-                        }
-                    };
-                    let birth = match prior_birth {
-                        VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
-                        VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(end_position) == root_lsn => {
-                            DiscardedBirth::EndedBeforeSeal
-                        }
-                        VerifiedDiscardBirth::Unsealed { .. } => return Err(conflict()),
-                    };
-                    ForkDiscardFence::Born {
-                        head_version: end_version,
-                        position: end_position,
-                        unreadable_by_micros: 0,
-                        birth,
+                        (version, end_position)
                     }
+                    Standing::Ended(_) => return Err(conflict()),
+                    Standing::Live { .. } => {
+                        let decision = TerminalDecision::Dropped { end_position: lsn };
+                        current.step(StandingEvent::End(decision.clone())).map_err(|r| r.into_anomaly())?;
+                        let standing = self.heads.derive(child, self.standing_disposition(child)).await?;
+                        let plan = SealPlan::for_drop(
+                            &standing,
+                            dropped_set,
+                            SealOp::Drop {
+                                expected_version: version,
+                                standing: current,
+                                evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
+                            },
+                            version + 1,
+                        );
+                        let tenancy = self.residency.tenancy(child);
+                        match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
+                            SealOutcome::Sealed { version: v, lsn: pos, .. } => (v, pos),
+                            SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
+                        }
+                    }
+                };
+                let birth = match prior_birth {
+                    VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
+                    VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(end_position) == root_lsn => {
+                        DiscardedBirth::EndedBeforeSeal
+                    }
+                    VerifiedDiscardBirth::Unsealed { .. } => return Err(conflict()),
+                };
+                ForkDiscardFence::Born {
+                    head_version: end_version,
+                    position: end_position,
+                    unreadable_by_micros: 0,
+                    birth,
                 }
-            },
+            }
         };
 
         if matches!(fence, ForkDiscardFence::Unborn(_)) {
             self.heads.arm_unborn_disposal(child).await?;
         }
-        let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
+        let finished = ForkDisposition::Discarded { order, target: target.clone(), fence: fence.clone() };
         match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
             CasOutcome::Applied(_) => {}
             CasOutcome::Conflict => {

@@ -1432,9 +1432,18 @@ impl ProviderBackend {
         let rtdb_store::fork_upload::ForkUploadFence::Attached(token) = &upload.fence else {
             return Ok(UploadOutcome::Abandoned);
         };
-        let provider_fenced =
-            self.units.cancel_fork(&upload.key, upload.id, token).await? == rtdb_blob::ForkCancellation::Fenced;
         let expected = rtdb_blob::ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
+        let provider_fenced = match self.units.cancel_fork(&upload.key, upload.id, token).await {
+            Ok(rtdb_blob::ForkCancellation::Fenced) => true,
+            Ok(rtdb_blob::ForkCancellation::Unconfirmed) => false,
+            Err(error) => {
+                // Cancellation and read permissions can change independently.
+                return match self.units.completed_fork(&upload.key, upload.id, token, expected).await {
+                    Ok(Some(_)) => Ok(UploadOutcome::Committed),
+                    Ok(None) | Err(_) => Err(error),
+                };
+            }
+        };
         let (observed_present, content_matches, operation_matches) =
             if self.units.completed_fork(&upload.key, upload.id, token, expected).await?.is_some() {
                 (true, true, true)

@@ -352,6 +352,28 @@ impl LifecycleActs {
         ended
     }
 
+    /// The fork timer is armed before Named exists. Serialize expiry with Attach and
+    /// Discard in the reservation pool even if preparation stopped before writing Named.
+    pub async fn expire_fork(&self, db: Db) -> Result<bool> {
+        match self.records.put_fork_disposition(&self.pool, db, None, &ForkDisposition::Expired).await? {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
+                let prior = self.records.fork_disposition(&self.pool, db).await?
+                    .ok_or_else(|| terminal_unsettled(db))?;
+                match prior.value {
+                    ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }
+                    | ForkDisposition::Discarded { .. } => return Ok(false),
+                    ForkDisposition::Discarding { order, target } => {
+                        self.discard_fork(db, order, target).await?;
+                        return Ok(true);
+                    }
+                    ForkDisposition::Expired => {}
+                }
+            }
+        }
+        self.end_unbound(db).await
+    }
+
     async fn end_rejected_loss_successor(&self, db: Db) -> Result<bool> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
@@ -368,6 +390,7 @@ impl LifecycleActs {
                     return Ok(false);
                 }
                 if let Some(reservation) = &named.fork_reservation_pool {
+                    if reservation != &self.pool { return Ok(false); }
                     if let Some(state) = self.records.fork_disposition(reservation, db).await? {
                         match state.value {
                             ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
@@ -377,8 +400,16 @@ impl LifecycleActs {
                                 }
                                 return Ok(false);
                             }
-                            ForkDisposition::Discarding { .. } => {}
+                            ForkDisposition::Expired => {}
+                            ForkDisposition::Discarding { order, target } => {
+                                // A generic Unbound seal would strand the exact discard retry.
+                                self.discard_under_turn(db, order, &target).await?;
+                                return Ok(true);
+                            }
                         }
+                    } else {
+                        // Only the witnessed Fork timer may claim expiry.
+                        return Ok(false);
                     }
                 }
             }

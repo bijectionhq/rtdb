@@ -1257,6 +1257,13 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
         feed_key: Vec::new(),
     };
 
+    let pool = Pool::new("p1");
+    let claim = ForkDisposition::Discarding { order, target: target.clone() };
+    records.put_fork_disposition(&pool, child, None, &claim).await.unwrap();
+    let other = ForkDiscard { decision: [3; 32], ..order };
+    assert!(acts.discard_fork(child, other, target.clone()).await.is_err());
+    assert!(trace.retired.lock().is_empty());
+    assert!(acts.expire_fork(child).await.unwrap());
     let discarded = acts.act(LifecycleAct::DiscardFork { child, order, target: target.clone() }).await.unwrap();
     assert_eq!(discarded, LifecycleOutcome::ForkDiscarded { child, pool: Pool::new("p1"), fence_bytes: b"fence".to_vec() });
     assert_eq!(acts.act(LifecycleAct::DiscardFork { child, order, target }).await.unwrap(), discarded);

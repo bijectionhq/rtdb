@@ -41,6 +41,7 @@ enum Scenario {
     LostAttachReply,
     Success,
     LostPayloadReply,
+    LatePayloadReply,
 }
 
 #[tokio::test]
@@ -48,7 +49,7 @@ async fn fork_payload_waits_for_durable_intent_and_admission() {
     for file in [false, true] {
         for scenario in [
             Scenario::AttachRefused, Scenario::Closed, Scenario::LostAttachReply,
-            Scenario::Success, Scenario::LostPayloadReply,
+            Scenario::Success, Scenario::LostPayloadReply, Scenario::LatePayloadReply,
         ] {
             check_first_payload(file, scenario).await;
         }
@@ -122,7 +123,7 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
                 staging.drain(attempt, &units).await.unwrap();
             }
             Scenario::LostAttachReply => provider.lost_attach.store(true, Ordering::SeqCst),
-            Scenario::Success | Scenario::LostPayloadReply => {}
+            Scenario::Success | Scenario::LostPayloadReply | Scenario::LatePayloadReply => {}
         }
         provider.release_allocation.notify_one();
 
@@ -136,6 +137,9 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
         assert_eq!(expected.sha256, armed.digest);
         assert_eq!(armed, &ForkUpload { fence: ForkUploadFence::Attached(token), ..unarmed.clone() });
         assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
+        if scenario == Scenario::LatePayloadReply {
+            staging.close_expired(attempt, 51).await.unwrap();
+        }
         provider.release_transfer.notify_one();
     };
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -151,6 +155,12 @@ async fn check_first_payload(file: bool, scenario: Scenario) {
                 staging.close_expired(attempt, 51).await.unwrap();
                 staging.drain(attempt, &units).await.unwrap();
             }
+        }
+        Scenario::LatePayloadReply => {
+            assert!(result.is_err());
+            assert!(writer.finish().await.is_err());
+            assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 1);
+            staging.drain(attempt, &units).await.unwrap();
         }
         Scenario::LostPayloadReply => {
             assert!(result.is_err());
@@ -338,6 +348,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
 
     struct UnconfirmedCancelProvider {
         inner: Arc<dyn BlobStore>,
+        denied: Arc<AtomicBool>,
     }
 
     #[async_trait::async_trait]
@@ -363,6 +374,9 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
             self.inner.transfer_fork(token, payload, expected).await
         }
         async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            if self.denied.load(Ordering::SeqCst) {
+                return Err(Error::PermissionDenied { key: token.key().to_string(), message: "cancel denied".into() });
+            }
             let _ = self.inner.cancel_fork(token).await?;
             Ok(ForkCancellation::Unconfirmed)
         }
@@ -373,8 +387,9 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
 
     let blob = MemoryBlobStore::new("ns-fork-unconfirmed");
     let root = StorageRoot::parse("data/test-domain").unwrap();
+    let denied = Arc::new(AtomicBool::new(false));
     let (opened, _) = blob
-        .open_decorated(&root, |inner| Arc::new(UnconfirmedCancelProvider { inner }))
+        .open_decorated(&root, |inner| Arc::new(UnconfirmedCancelProvider { inner, denied: denied.clone() }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (units, _spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
@@ -415,6 +430,11 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     //    so our unfenced upload cannot be dismissed and resurrect the key after erasure.
     blob.create(&full_racing, bytes.clone()).await.unwrap();
     assert_eq!(units.settle_fork_upload(&racing_upload).await.unwrap(), UploadOutcome::Pending);
+
+    denied.store(true, Ordering::SeqCst);
+    assert_eq!(units.settle_fork_upload(&owned_upload).await.unwrap(), UploadOutcome::Committed);
+    assert!(matches!(units.settle_fork_upload(&racing_upload).await, Err(Error::PermissionDenied { .. })));
+    denied.store(false, Ordering::SeqCst);
 
     // 4. Rival bytes at the key while our cancel is Unconfirmed -> STILL Pending (unfenced).
     let rival_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000006666/rival").unwrap();

@@ -474,43 +474,26 @@ impl PoolDueWork for NodePoolDueWork {
             let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
-        // Per-attempt staging is now durably closed (`Draining`, `LogicallyClosed`, or `Finished`).
-        // When `ForkDisposition::Discarding` owns the reservation, fence `child`'s Logkeeper head
-        // (`RetireUnborn` or `End { Dropped }`) BEFORE recording `LogicallyClosed` so no stale
-        // child writer can adopt a head after logical closure; accept already-ended / unborn-retired
-        // / `Discarded` state idempotently across crash retries.
-        if matches!(
-            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
-            Some(rtdb_cell_records::records::ForkDisposition::Discarding { .. })
-        ) {
-            if !self.acts.end_unbound(child).await? {
-                let discarded = matches!(
-                    self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
-                    Some(rtdb_cell_records::records::ForkDisposition::Discarded { .. })
-                );
-                let head_fenced = discarded
-                    || match self.log.database(child.0).head().await {
-                        Ok(head) => matches!(head.value, Head::End { .. }),
-                        Err(Refusal::RetiredUnborn { .. }) => true,
-                        Err(Refusal::NotFound) => false,
-                        Err(error) => return Err(log_error(error)),
-                    };
-                if !head_fenced {
-                    return Err(staging_pending());
-                }
-            }
+        // A claimed discard must finish under its own order, including birth verification.
+        // Attached children and attempts without a disposition confer no head-drop authority.
+        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { order, target }) =
+            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
+        {
+            self.acts.discard_fork(child, order, target).await?;
         }
-        let mut physically_owed = false;
+        let mut deferred = None;
         if !matches!(observed.value, ForkStagingPhase::Finished) {
-            match stages.drain(attempt, self.databases.opener().store().as_ref()).await? {
-                DrainOutcome::Finished => {}
-                DrainOutcome::LogicallyClosedPhysicalOwed { .. } => {
-                    physically_owed = true;
-                }
+            match stages.drain(attempt, self.databases.opener().store().as_ref()).await {
+                Ok(DrainOutcome::Finished | DrainOutcome::LogicallyClosedPhysicalOwed { .. }) => {}
+                Err(error) => deferred = Some(error),
             }
             let Some(settled) = stages.observe(attempt).await? else {
                 return Ok(FireOutcome::Done);
             };
+            if let Some(error) = deferred {
+                if !settled.value.is_logically_closed() { return Err(error); }
+                tracing::warn!(%child, %attempt, %error, "Fork settlement deferred after durable closure");
+            }
             observed = settled;
         }
         if let Some(named) = self.registers.control_records().named(&self.cell, child).await?.map(|s| s.value)
@@ -522,7 +505,7 @@ impl PoolDueWork for NodePoolDueWork {
         {
             self.close_fork_edge(source.parent, child).await?;
         }
-        if physically_owed || observed.value.has_physical_obligations() {
+        if observed.value.has_physical_obligations() {
             // Logical closure and discard/edge progression succeeded while unfenced provider
             // handles still owe physical discharge: leave the staging register intact and re-time
             // the due item cleanly via `FireOutcome::NotYet` (`now + escalation_ceiling`) so this
@@ -899,7 +882,7 @@ impl DueExecutor for NodeDueExecutor {
                 ) {
                     return Ok(FireOutcome::NotYet);
                 }
-                if self.acts.end_unbound(db).await? {
+                if self.acts.expire_fork(db).await? {
                     Ok(FireOutcome::Done)
                 } else {
                     Ok(FireOutcome::Superseded)

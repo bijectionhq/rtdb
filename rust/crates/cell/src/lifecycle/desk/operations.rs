@@ -342,7 +342,7 @@ impl LifecycleDesk {
             }
         };
         match state {
-            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
+            ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
                     && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
@@ -371,7 +371,7 @@ impl LifecycleDesk {
                 });
             }
             ForkDisposition::Attaching { binding } if binding.name.as_deref() == name_ref => binding,
-            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
+            ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
             _ => {

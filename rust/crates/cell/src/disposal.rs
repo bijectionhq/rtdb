@@ -158,7 +158,7 @@ pub(super) async fn collect_drop_record(
     let drops = registers.control_records();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
     if registers.control_records().fork_disposition(pool, db).await?.is_some_and(|state| {
-        matches!(state.value, rtdb_cell_records::records::ForkDisposition::Discarding { fence: None, .. })
+        matches!(state.value, rtdb_cell_records::records::ForkDisposition::Discarding { .. })
     }) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }

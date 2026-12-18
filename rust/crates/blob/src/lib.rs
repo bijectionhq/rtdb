@@ -487,7 +487,7 @@ mod tests {
         units.publish(&key, bytes.clone()).await.unwrap();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         let published = units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await.unwrap();
-        assert_eq!((published.digest, published.size), (digest, 5));
+        assert!(published.into_publication(&token, &key, digest, 5).is_some());
 
         // 2. On an unconfirmed-cancel provider (S3/Azure), Occupied refuses with Error::Closed so
         //    fork staging retains the unfenced upload, and a lost reply stays Error::Remote.

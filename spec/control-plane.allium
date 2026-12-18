@@ -1567,6 +1567,12 @@ rule AttachPublishesAReservedFork {
     -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
+    -- Fork disposition format 6 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
+    -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
+    -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.
+    -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
+    -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
+    -- Physical settlement of a staging attempt confers no disposition or head authority.
     -- Attach claims the fork's original principal and retry key against discard.
     -- A named fork records the effective tenant access of its parent as its birth access.
     -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.

@@ -1403,6 +1403,8 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::NotYet);
     *heads.fork_time_lo.lock() = 6_000;
     assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(records.fork_disposition(&Pool::new("p1"), fork_db).await.unwrap().unwrap().value,
+        ForkDisposition::Expired);
     assert!(matches!(heads.heads.lock().get(&fork_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
 }
 

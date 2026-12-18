@@ -262,6 +262,15 @@ impl Seats {
         &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
         root: Bytes, basis: RootBasis, feed_key: FeedKey,
     ) -> Result<rtdb_log::scoped_head::HeadObservation> {
+        // A replay may discover immutable bytes left by a different staging attempt.
+        // Admission belongs to this reservation. A concurrent retirement still competes
+        // in the same create-only Logkeeper head slot.
+        use rtdb_cell_records::records::ForkDisposition;
+        if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|row| matches!(
+            row.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
+        )) {
+            return Err(Anomaly::gone("The fork reservation is closed"));
+        }
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;

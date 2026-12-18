@@ -182,6 +182,22 @@ impl MountedSpace {
 /// (Pass L §3.1, invariant 5).
 pub struct UnitSpace(MountedSpace);
 
+/// Single-use proof of successful transfer or fenced convergence.
+pub struct ForkTransfer {
+    token: ForkUploadToken,
+    key: ObjectKey,
+    published: Published,
+}
+
+impl ForkTransfer {
+    pub fn into_publication(
+        self, token: &ForkUploadToken, key: &ObjectKey, digest: [u8; 32], size: u64,
+    ) -> Option<Published> {
+        (&self.token == token && &self.key == key && self.published.digest == digest
+            && self.published.size == size).then_some(self.published)
+    }
+}
+
 impl UnitSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { store, prefix: space_prefix(root, UNIT_SPACE_PREFIX)? }))
@@ -238,18 +254,19 @@ impl UnitSpace {
     pub async fn transfer_fork(
         &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, payload: StagePayload,
         digest: [u8; 32], size: u64,
-    ) -> Result<Published> {
+    ) -> Result<ForkTransfer> {
         self.check_fork_token(key, id, token)?;
         let expected = ExpectedObject { sha256: digest, length: Some(size) };
-        match self.0.store.transfer_fork(token, payload, expected).await? {
-            CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
+        let published = match self.0.store.transfer_fork(token, payload, expected).await? {
+            CreateOutcome::Created(tag) => Published { digest, size, tag, version: None },
             CreateOutcome::Occupied => {
                 if self.0.store.cancel_fork(token).await? != ForkCancellation::Fenced {
                     return Err(Error::Closed("fork upload could not be fenced after a concurrent write".into()));
                 }
-                verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await
+                verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await?
             }
-        }
+        };
+        Ok(ForkTransfer { token: token.clone(), key: key.clone(), published })
     }
 
     pub async fn cancel_fork(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<ForkCancellation> {
