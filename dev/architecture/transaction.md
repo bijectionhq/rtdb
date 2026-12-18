@@ -422,3 +422,14 @@ Both Native keyed entry points settle a rebound through the host's original rece
 Only a complete lookup of the recorded namespace and anchor within retention can produce the definite conflict 150.
 A receipt replays through the ordinary Native conversion and an attachment recheck.
 Any unresolved lookup keeps prior use unknown.
+
+## Internal layering of `rtdb-tx`
+
+`rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
+
+- `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, retry keys and receipts, fence premises and admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
+- `family` owns canonical request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
+- `ledger`, `time_window`, `resolution`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`; `typed::bound_places` reads replayed transaction records through the narrow `BoundReplayRecord` trait.
+- `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
+- `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
+- `transact`, `decide`, `log_entry`, `replay`, and `follower` sit at the top of the crate, calling downward into `model`, `family`, `ledger`, `time_window`, `adapter`, and `index_settlement` for conflict resolution, log-record emission, and replay application.
