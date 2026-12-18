@@ -1119,6 +1119,13 @@ mod tests {
         compare_rebound(relative_delete).await
     }
 
+    fn materialized(mut decision: UnpublishedDecision) -> Result<UnpublishedDecision> {
+        if let Some(deferred) = decision.deferred.take() {
+            decision.entry = deferred.materialize()?;
+        }
+        Ok(decision)
+    }
+
     async fn compare_rebound(request: GuardedWrite) -> Result<()> {
         use rtdb_fold_persisted::sections::TxBatch;
         use rtdb_value::schema::Schema;
@@ -1138,6 +1145,7 @@ mod tests {
         let fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)?
             else { panic!("fresh write must append") };
+        let (fast, slow) = (materialized(fast)?, materialized(slow)?);
         assert_eq!(fast.cut(), slow.cut());
         assert_eq!(fast.cut().basis.position(), 3);
         assert_eq!(fast.write().tx_key(), slow.write().tx_key());
@@ -1901,6 +1909,7 @@ mod tests {
             }
         };
 
+        let (fast, slow) = (materialized(fast)?, materialized(slow)?);
         assert_eq!(fast.cut(), slow.cut());
         assert_eq!(fast.cut().basis.position(), 4);
         assert_eq!(fast.write().tx_key(), slow.write().tx_key());

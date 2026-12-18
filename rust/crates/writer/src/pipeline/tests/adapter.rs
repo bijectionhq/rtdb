@@ -1217,18 +1217,19 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let mut moment = 0u128;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         cell.logs.set_time(keeper_ts);
+        let upper = keeper_ts + i64::try_from(logkeeper_contract::ClockBounds::DEFAULT.max_behind_us).unwrap();
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
-        assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(keeper_ts));
+        assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
         let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
         let receipt = submit(&mut writer, epoch, request).await;
         let Some(Evidence::Applied { adds, .. }) = &receipt.adapter else { panic!("expected an applied receipt: {receipt:?}") };
         assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
-        assert_eq!(receipt.system_time, Timestamp(keeper_ts + 1));
+        assert_eq!(receipt.system_time, Timestamp(upper + 1));
         expected += delta;
-        moment = moment.wrapping_add((delta as u128).wrapping_mul(keeper_ts as u128));
+        moment = moment.wrapping_add((delta as u128).wrapping_mul(upper as u128));
         assert_eq!(counter_of(&writer, b"account").await, Some(expected), "the typed counter column holds the sum");
         let head = writer.head();
-        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(keeper_ts));
+        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(upper));
         let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
         assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
     }
