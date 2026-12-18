@@ -731,7 +731,11 @@ class LogShellTests(ShellCase):
             ("covered retry verifies coverage and reopens the exact local segment before sending",
              "if predecessor_drop_admitted(&retirements, &described, &log.db, effective) {", "if true {"),
             ("covered retry verifies coverage and reopens the exact local segment before sending",
-             "if record.extent.base != next || record.extent.end > prefix_end {", "if record.extent.end > prefix_end {"),
+             "tiled_log_deadline(prefix_end, prefix).is_some()", "true"),
+            ("only settled extents can prepare a whole-log disposal receipt",
+             "record.extent.base != through.checked_add(1)? || ", ""),
+            ("covered retry verifies coverage and reopens the exact local segment before sending",
+             "if log.segment_key_state(&log.db, SegmentId(id.as_u128())).await.is_tombstoned() {", "if true {"),
             ("covered retry verifies coverage and reopens the exact local segment before sending",
              "&& coverage.verify(log.verifier.as_ref(), roots).is_ok()", "&& true"),
             ("covered retry verifies coverage and reopens the exact local segment before sending",
@@ -911,9 +915,17 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
-        guard = "if self.needs_reseal(db) {\n"
-        reseal = "            self.reseal(db).await;\n        }\n"
-        recheck = "        self.needs_reseal(db)"
+        self.check_rejected_replacements(
+            "seat-roll", "the seat version comes from a fresh head naming its segment",
+            "if !seat.matches_observed(&observed) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "the agent hands a reseal to the cell lifecycle",
+            "match self.acts.roll_seat(db, expected, reopening).await {", ("match self.acts.roll(db, reopening).await {",),
+        )
+        guard = "if self.needs_reseal_for(db, &serving) {\n"
+        reseal = "            self.reseal_for(db, &serving).await;\n        }\n"
+        recheck = "        self.needs_reseal_for(db, &serving)"
         self.check_rejected_replacements(
             "seat-roll", "the writer tick requests reseal when the seat needs it",
             guard + reseal + recheck,
@@ -932,10 +944,10 @@ class LogShellTests(ShellCase):
             ("the last use notifies the writer tick when the schedule changes",
              "{\n            residency.residency.rescheduled.notify_one();", "{\n            let _ = &residency;"),
             ("parking defers while the next writer tick owes a reseal",
-             "tenancy.erase_only.is_some() != transient_erase || needs_reseal(seated, tenancy) {",
-             "tenancy.erase_only.is_some() != transient_erase {"),
+             "|| needs_reseal(seated, tenancy)",
+             ""),
             ("the writer tick runs chores before rescheduling the seat",
-             "let again = self.chores(db).await;", "let again = false;"),
+             "let again = self.chores_for(db, &serving).await;", "let again = false;"),
         ):
             self.check_rejected_replacements("seat-roll", binding, original, (mutant,))
 
