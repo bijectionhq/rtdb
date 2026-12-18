@@ -559,7 +559,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut clock = GroupClock::default();
-        let mut deferred_drops: Vec<(ReadSet, ReadSet)> = Vec::new();
+        let mut deferred_drops: Vec<Prefetched> = Vec::new();
         let installed = if requests.len() >= 4 && closure.is_ok() {
             self.try_parallel_adapter_wave(
                 &mut requests,
@@ -623,6 +623,7 @@ impl Writes<'_> {
                         &mut deferred_drops,
                     )?
                 {
+                    let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
                     let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                         writer_epoch, stream, family_mask_read.clone())?;
                     let planned = planned.mark_plain_put_without_deadlines(request);
@@ -682,7 +683,7 @@ impl Writes<'_> {
         &mut self,
         requests: &mut [DecisionInput<'_>],
         decisions: &mut Vec<GroupDecision>,
-        deferred_drops: &mut Vec<(ReadSet, ReadSet)>,
+        deferred_drops: &mut Vec<Prefetched>,
         clock: &mut GroupClock,
         base_features: &'static [&'static str],
         family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
@@ -718,8 +719,6 @@ impl Writes<'_> {
             index: usize,
             identity: TxKey,
             admission: Admission,
-            charge: u64,
-            staging_room: u64,
         }
 
         let mut wave_identities = BTreeSet::new();
@@ -756,7 +755,7 @@ impl Writes<'_> {
             ) {
                 break;
             }
-            let Ok((admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared)) else {
+            let Ok((mut admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared)) else {
                 break;
             };
             if !request_matched { break; }
@@ -782,14 +781,17 @@ impl Writes<'_> {
             ) else {
                 break;
             };
+            // Fund the entire prefix before launching CPU work. Later candidates see
+            // earlier reservations, including reads and the expected retained payload.
+            if admission.charge(charge).is_err() || admission.hold_staged(resolved.write().retained_batch_bytes()).is_err() {
+                break;
+            }
             wave_identities.insert(identity.clone());
             wave_footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
             candidates.push(WaveCandidate {
                 index,
                 identity,
                 admission,
-                charge,
-                staging_room,
             });
         }
 
@@ -847,7 +849,7 @@ impl Writes<'_> {
         }
 
         let avail = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
-        let worker_count = (jobs.len() / 8).clamp(2, avail.min(8));
+        let worker_count = (jobs.len() / 8).clamp(2, 8).min(avail);
         let chunk_size = jobs.len().div_ceil(worker_count);
         let mut job_iter = jobs.into_iter();
         let mut tasks = Vec::with_capacity(worker_count);
@@ -874,7 +876,7 @@ impl Writes<'_> {
         let mut installed = 0usize;
         for ((cand, grant), outcome) in candidates.into_iter().zip(grants.into_iter()).zip(results.into_iter()) {
             let payload = match outcome {
-                Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.staging_room => payload,
+                Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.admission.staging_room() => payload,
                 _ => break,
             };
             let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
@@ -884,9 +886,7 @@ impl Writes<'_> {
                 Ok(candidate) => candidate,
                 Err(_) => break,
             };
-            let mut admission = cand.admission;
-            if admission.charge(cand.charge).is_err() { break; }
-            if admission.hold_staged(candidate.write().retained_batch_bytes()).is_err() { break; }
+            let Ok(admission) = cand.admission.finish_staged(candidate.write().retained_batch_bytes()) else { break };
             let planned = match stage_ordered(
                 writer,
                 SpeculationDecision::Append(candidate),
@@ -898,9 +898,8 @@ impl Writes<'_> {
                 Ok(planned) => planned,
                 Err(_) => break,
             };
-            if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = requests[cand.index].prefetched.take() {
-                drop(snap_admission);
-                deferred_drops.push((durable, reads));
+            if let Some(prepared) = requests[cand.index].prefetched.take() {
+                deferred_drops.push(prepared);
             }
             let planned = planned
                 .mark_plain_put_without_deadlines(requests[cand.index].request)
@@ -945,7 +944,7 @@ fn try_resolve_preresolved(
     context: rtdb_tx::decide::DecisionContext<'_>,
     epoch: WriterEpoch,
     admission: &mut Admission,
-    deferred_drops: &mut Vec<(ReadSet, ReadSet)>,
+    deferred_drops: &mut Vec<Prefetched>,
 ) -> Result<Option<UnpublishedDecision>> {
     let Some(prepared) = prefetched.as_mut() else { return Ok(None); };
     let Some(resolved) = prepared.resolved.take() else { return Ok(None); };
@@ -966,12 +965,10 @@ fn try_resolve_preresolved(
     )? else {
         return Ok(None);
     };
-    if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = prefetched.take() {
-        drop(snap_admission);
-        deferred_drops.push((durable, reads));
+    if let Some(prepared) = prefetched.take() {
+        deferred_drops.push(prepared);
     }
     admission.charge(charge)?;
-    admission.hold_staged(candidate.write().retained_batch_bytes())?;
     Ok(Some(candidate))
 }
 
@@ -2159,6 +2156,9 @@ mod tests {
         let mut writes = Vec::with_capacity(decisions.len());
         for decision in decisions {
             let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected append"); };
+            let held = write._admission.as_ref().unwrap();
+            assert_eq!(held.charged(), 0);
+            assert!(held.reserved() > 0);
             write.materialize_entry().unwrap();
             writes.push(write);
         }
