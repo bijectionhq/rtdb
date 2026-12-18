@@ -54,13 +54,16 @@ pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, 
 }
 
 /// Validate that a decoded [`PlanReceipt`] is consistent with its enclosing
-/// [`QueryWork`]'s `access`, optional `executor`, `exact`, and `exact_fallback`.
+/// [`QueryWork`]'s `access`, optional `executor`, `exact`, `exact_fallback`,
+/// and whether the query carries a joined breakdown (`has_join`, covering
+/// `Shape::NearestJoin` whose vector left leg may be approximate or exact-fallback).
 pub fn validate_plan_for_query_work(
     plan: &PlanReceipt,
     access: AccessPath,
     executor: Option<Executor>,
     exact: bool,
     exact_fallback: Option<ExactFallback>,
+    has_join: bool,
 ) -> bool {
     if !plan.is_well_formed() {
         return false;
@@ -109,19 +112,21 @@ pub fn validate_plan_for_query_work(
             return false;
         }
     }
+    let joined_distance = has_join && plan.chosen == PhysicalStrategy::RankSpatialDistance;
     if !exact {
-        if !matches!(
+        if !(matches!(
             plan.chosen,
             PhysicalStrategy::RankVectorApproximate | PhysicalStrategy::RankFused
-        ) || exact_fallback.is_some()
+        ) || joined_distance)
+            || exact_fallback.is_some()
         {
             return false;
         }
     } else if exact_fallback.is_some()
-        && !matches!(
+        && !(matches!(
             plan.chosen,
             PhysicalStrategy::RankVectorExact | PhysicalStrategy::RankFused
-        )
+        ) || joined_distance)
     {
         return false;
     }
@@ -170,7 +175,14 @@ pub fn validate_wire_read_query_work(
         (true, None) => Err(invalid("completed read query work is missing its plan receipt")),
         (true, Some(wire_plan)) => {
             let plan = plan_receipt_from_wire(wire_plan)?;
-            if !validate_plan_for_query_work(&plan, access, executor, work.exact, exact_fallback) {
+            if !validate_plan_for_query_work(
+                &plan,
+                access,
+                executor,
+                work.exact,
+                exact_fallback,
+                work.join.is_some(),
+            ) {
                 return Err(invalid("plan receipt contradicts query work fields"));
             }
             Ok(Some(plan))
@@ -669,5 +681,49 @@ mod tests {
             index: Some("by_id".into()),
             ..refusal_ok
         }).is_err());
+
+        // F12-24: Shape::NearestJoin (has_join == true, RankSpatialDistance) may propagate
+        // approximate or exact_fallback from its vector left leg, while standalone Spatial
+        // (join == None) still rejects !exact and exact_fallback.
+        let distance_plan = plan_receipt_to_wire(&PlanReceipt::new(
+            PlanDomain::Rank,
+            PhysicalStrategy::RankSpatialDistance,
+            SelectionBasis::DeclarativePreference,
+        ));
+        let join_breakdown = proto::JoinWork {
+            left_rows_examined: 4,
+            right_probes: 2,
+            right_rows_examined: 6,
+            ..Default::default()
+        };
+        let approx_nearest_join = proto::QueryWork {
+            access: proto::query_work::AccessPath::Spatial as i32,
+            executor: proto::query_work::Executor::TypedPages as i32,
+            rows_examined: 10,
+            exact: false,
+            join: Some(join_breakdown.clone()),
+            plan: Some(distance_plan.clone()),
+            ..Default::default()
+        };
+        assert!(validate_wire_read_query_work(&approx_nearest_join, true).is_ok());
+
+        let exact_fallback_nearest_join = proto::QueryWork {
+            exact: true,
+            exact_fallback: proto::query_work::ExactFallback::NoActiveRouter as i32,
+            ..approx_nearest_join.clone()
+        };
+        assert!(validate_wire_read_query_work(&exact_fallback_nearest_join, true).is_ok());
+
+        // Standalone Spatial without join breakdown must still fail closed on !exact or exact_fallback.
+        let standalone_spatial_approx = proto::QueryWork {
+            join: None,
+            ..approx_nearest_join
+        };
+        assert!(validate_wire_read_query_work(&standalone_spatial_approx, true).is_err());
+        let standalone_spatial_fallback = proto::QueryWork {
+            join: None,
+            ..exact_fallback_nearest_join
+        };
+        assert!(validate_wire_read_query_work(&standalone_spatial_fallback, true).is_err());
     }
 }
