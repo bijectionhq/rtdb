@@ -151,6 +151,9 @@ pub struct MaintainedExactFusedTopK<R> {
     limit: usize,
     require_all: bool,
     legs: Vec<FusedLeg<R>>,
+    /// Pre-`require_all` top-`limit` fused window (matches RTDB `fuse_rank` before `require_all`).
+    current_window: Vec<FusedTopEntry<R>>,
+    /// Post-`require_all` visible fused hits (used for quietness / wake comparison).
     current_top: Vec<FusedTopEntry<R>>,
     current_truncated: bool,
     current_leg_truncated: Vec<bool>,
@@ -191,13 +194,14 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
             return Err(RefillReason::InvalidSeed);
         }
 
-        let (current_top, current_truncated, current_leg_truncated, current_leg_served) =
+        let (current_window, current_top, current_truncated, current_leg_truncated, current_leg_served) =
             recompute_fused(limit, require_all, &legs, &within_ceilings)?;
 
         Ok(Self {
             limit,
             require_all,
             legs,
+            current_window,
             current_top,
             current_truncated,
             current_leg_truncated,
@@ -220,6 +224,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         self.legs.iter().fold(0u64, |acc, leg| acc.saturating_add(leg.kind.retained_bytes()))
     }
 
+    /// Post-`require_all` visible fused hits.
     pub fn snapshot(&self) -> &[FusedTopEntry<R>] {
         if self.poisoned.is_some() {
             &[]
@@ -228,7 +233,17 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         }
     }
 
-    /// Checked byte estimate for the current fused top-`limit` snapshot without cloning rows.
+    /// Pre-`require_all` top-`limit` fused window (matching RTDB `fuse_rank` before host
+    /// `require_all` filtering, enabling exact `observe_fact_content` parity on direct hits).
+    pub fn pre_require_all_window(&self) -> &[FusedTopEntry<R>] {
+        if self.poisoned.is_some() {
+            &[]
+        } else {
+            &self.current_window
+        }
+    }
+
+    /// Checked byte estimate for the current fused pre-`require_all` top-`limit` window without cloning rows.
     pub fn snapshot_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
     where
         F: Fn(&RankedRowKey, &F64, &R) -> u64,
@@ -237,7 +252,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
             return Ok(0);
         }
         let mut total = 0u64;
-        for entry in &self.current_top {
+        for entry in &self.current_window {
             let key = (entry.id.clone(), entry.place.clone());
             let row_bytes = measure_bytes(&key, &entry.score, &entry.row);
             let meta_bytes = u64::try_from(
@@ -320,6 +335,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         for leg in &mut self.legs {
             leg.kind.invalidate_with(reason);
         }
+        self.current_window.clear();
         self.current_top.clear();
         self.current_truncated = false;
         self.current_leg_truncated.clear();
@@ -385,7 +401,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
             return FusedTopKStep::Quiet;
         }
 
-        let (next_top, next_truncated, next_leg_truncated, next_leg_served) =
+        let (next_window, next_top, next_truncated, next_leg_truncated, next_leg_served) =
             match recompute_fused(self.limit, self.require_all, &self.legs, &within_ceilings) {
                 Ok(result) => result,
                 Err(reason) => {
@@ -394,6 +410,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
                 }
             };
 
+        self.current_window = next_window;
         if next_top == self.current_top
             && next_truncated == self.current_truncated
             && next_leg_truncated == self.current_leg_truncated
@@ -416,6 +433,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 }
 
 type FusedSnapshot<R> = (
+    Vec<FusedTopEntry<R>>,
     Vec<FusedTopEntry<R>>,
     bool,
     Vec<bool>,
@@ -481,10 +499,16 @@ fn recompute_fused<R: Clone + PartialEq>(
     // Bijection `engine.rs` (`if require_all && ranks.iter().any(Option::is_none)`).
     let pre_require_all_truncated = ranked.len() > limit;
     ranked.truncate(limit);
-    if require_all {
-        ranked.retain(|entry| !entry.ranks.iter().any(Option::is_none));
-    }
-    Ok((ranked, pre_require_all_truncated, leg_truncated, leg_served))
+    let visible = if require_all {
+        ranked
+            .iter()
+            .filter(|entry| !entry.ranks.iter().any(Option::is_none))
+            .cloned()
+            .collect()
+    } else {
+        ranked.clone()
+    };
+    Ok((ranked, visible, pre_require_all_truncated, leg_truncated, leg_served))
 }
 
 /// One partner-table row change delivered to [`MaintainedRankedJoinGuard`].
@@ -920,13 +944,17 @@ mod tests {
         // while pre_require_all_truncated == true (matching RTDB fuse_rank + Bijection engine.rs)!
         let fused = MaintainedExactFusedTopK::new(1, true, mk_legs(0.1), |_, _| Ok(true)).unwrap();
         assert!(fused.snapshot().is_empty());
+        assert_eq!(fused.pre_require_all_window().len(), 1);
+        assert_eq!(fused.pre_require_all_window()[0].id, b"a");
         assert!(fused.pre_require_all_truncated());
         assert!(fused.all_legs_complete());
 
         // Zero-weight leg produces `ranks[1] == None`; under `require_all == true` all rows drop
-        // (`ranks.iter().any(Option::is_none)`), matching `engine.rs:523`.
+        // (`ranks.iter().any(Option::is_none)`), matching `engine.rs:523`, while pre_require_all_window
+        // preserves the pre-filter candidates for `observe_fact_content` parity (`F06-01`).
         let zero_w = MaintainedExactFusedTopK::new(2, true, mk_legs(0.0), |_, _| Ok(true)).unwrap();
         assert!(zero_w.snapshot().is_empty());
+        assert_eq!(zero_w.pre_require_all_window().len(), 2);
         assert!(!zero_w.pre_require_all_truncated());
     }
 }

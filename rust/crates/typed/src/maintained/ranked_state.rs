@@ -811,6 +811,9 @@ pub enum RankedSnapshot<R = Row> {
         statistics: TextStatistics,
     },
     Fused {
+        /// Pre-`require_all` top-`limit` fused window (ordered by `RankOrder::Fused`),
+        /// matching RTDB `fuse_rank` before host `require_all` filtering so direct-answer
+        /// delivery preserves exact `observe_fact_content` / `txn.admit_read` parity (`F06-01`).
         entries: Vec<FusedTopEntry<RankedEntry<R>>>,
         /// True iff pre-`require_all` fused candidates exceeded `limit`.
         pre_require_all_truncated: bool,
@@ -973,7 +976,7 @@ impl RankedInner {
             },
             Self::Fused { operator, .. } => RankedSnapshot::Fused {
                 entries: operator
-                    .snapshot()
+                    .pre_require_all_window()
                     .iter()
                     .map(|entry| FusedTopEntry {
                         table: entry.table.clone(),
