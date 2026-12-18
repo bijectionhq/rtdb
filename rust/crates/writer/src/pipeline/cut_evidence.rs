@@ -150,7 +150,9 @@ impl WriteView<'_> {
                 .map(|(segment, end)| (*log, segment, end)),
             (holding, _) => holding,
         };
-        if let Some((log, segment, segment_end)) = holding.filter(|(log, segment, _)| segment.genesis.db.same_database(&log.db)) {
+        let nominated = holding.filter(|(log, segment, _)| segment.genesis.db.same_database(&log.db));
+        let nominated_genesis = nominated.as_ref().map(|(_, segment, _)| segment.genesis.clone());
+        if let Some((log, segment, segment_end)) = nominated {
             let frame = match lookup {
                 HomeFrameLookup::Acknowledged => log.acknowledged_frame_batch(&segment, at, segment_end).await?
                     .into_option_or_loss()?
@@ -163,6 +165,9 @@ impl WriteView<'_> {
         }
         // A drop can publish the pack while a read of its segment is in flight.
         if let Some(kept) = self.kept_cut(at).await? {
+            if nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis) {
+                return Err(invalid_evidence());
+            }
             return Ok(Some(kept));
         }
         if committed { return Ok(None); }
@@ -488,6 +493,7 @@ impl ArchiveSource {
         }
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         let committed = at.0 > inherited_through;
+        let mut nominated_genesis = None;
         if let Some(seat) = db_log.seat() {
             let stand = seat.stand();
             let segment = match stand.segment_holding(at) {
@@ -495,6 +501,7 @@ impl ArchiveSource {
                 None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
             };
             if let Some((segment, segment_end)) = segment.filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db)) {
+                nominated_genesis = Some(segment.genesis.clone());
                 let frame = if wait_acknowledged {
                     seat.log.acknowledged_frame_batch(&segment, at, segment_end).await?
                         .into_option_or_loss()?
@@ -509,6 +516,9 @@ impl ArchiveSource {
             }
         }
         if let Some(kept) = archived_frame(self.store.as_ref(), &self.domain, database, at, db_log.replication()).await? {
+            if nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis) {
+                return Err(invalid_evidence());
+            }
             kept.require_home_cut(cut, at, db_log.facts())?;
             return Ok(Some(kept));
         }
@@ -521,13 +531,30 @@ impl ArchiveSource {
 
     /// Reads the original Home frame from its live segment or retained seal pack.
     async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
+        let mut nominated_genesis = None;
         if let Some((segment, segment_end)) = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
             && segment.genesis.db.same_database(&log.db)
-            && let Some(frame) = segment_frame(log, &segment, at, segment_end).await?
         {
-            return Ok(Some(frame));
+            match log.retained_frame_batch(&segment, at, segment_end).await? {
+                rtdb_log::HistoryRead::Held(batch) => return Ok(Some(batch.take(at)?)),
+                rtdb_log::HistoryRead::Released(_) => {
+                    nominated_genesis = Some(segment.genesis);
+                }
+                rtdb_log::HistoryRead::Uncommitted => {
+                    if segment_end.is_some() {
+                        nominated_genesis = Some(segment.genesis);
+                    }
+                }
+                rtdb_log::HistoryRead::Lost(loss) => return Err(loss.into_anomaly()),
+            }
         }
-        archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.replication()).await
+        let kept = archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.replication()).await?;
+        if let Some(kept) = &kept
+            && nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis)
+        {
+            return Err(invalid_evidence());
+        }
+        Ok(kept)
     }
 
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's

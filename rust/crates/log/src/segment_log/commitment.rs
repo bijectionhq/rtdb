@@ -296,7 +296,7 @@ impl crate::DatabaseLog {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
                 Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause().await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
-                    return self.classify_segment_read_refusal(segment, at, segment_end, refusal)
+                    return self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
                         .await
                         .map_err(crate::log_anomaly);
                 }
@@ -311,7 +311,7 @@ impl crate::DatabaseLog {
     ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
         observed.with_seal_read(self.scoped_heads.as_deref(), async {
             match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
-                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_batch(&segment, at, end).await,
+                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_batch_pinned(&segment, at, end).await,
                 crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
                 crate::HistoryHolding::Lost(loss) => Ok(crate::HistoryRead::Lost(loss)),
             }
@@ -325,12 +325,72 @@ impl crate::DatabaseLog {
         match self.open_frame_batch(segment, at).await {
             Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
             Err(FrameBatchError::Keeper(refusal)) => {
+                self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
+                    .await
+                    .map_err(crate::log_anomaly)
+            }
+            Err(FrameBatchError::Opening(error)) => Err(error),
+        }
+    }
+
+    async fn retained_frame_batch_pinned(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
+        match self.open_frame_batch(segment, at).await {
+            Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
+            Err(FrameBatchError::Keeper(refusal)) => {
                 self.classify_segment_read_refusal(segment, at, segment_end, refusal)
                     .await
                     .map_err(crate::log_anomaly)
             }
             Err(FrameBatchError::Opening(error)) => Err(error),
         }
+    }
+
+    async fn classify_unpinned_frame_batch_refusal(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_contract::Refusal,
+    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
+        let segment_end = if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured) {
+            self.fenced_active_end_on_puncture(segment, at).await?
+        } else {
+            segment_end
+        };
+        self.classify_segment_read_refusal(segment, at, segment_end, refusal).await
+    }
+
+    /// Resolves the certified fenced end of a stale active nomination (`segment_end == None`) when an
+    /// unpinned point read observes `Refusal::Punctured`. Returns `Ok(Some(end))` only when a freshly
+    /// read `Hot` direct successor of this exact database verifies continuation of `segment` through
+    /// `end` covering `at` with `successor.base == end + 1`.
+    async fn fenced_active_end_on_puncture(
+        &self, segment: &SegmentRef, at: Lsn,
+    ) -> logkeeper_contract::ReadResult<Option<Lsn>> {
+        use crate::segment_continuity::SegmentContinuation;
+        use logkeeper_contract::{Head, Predecessor};
+
+        if !segment.consistent() || !segment.genesis.db.same_database(&self.db) || at < segment.genesis.base {
+            return Ok(None);
+        }
+        let head = self.head().await?;
+        let Head::Hot { genesis, .. } = &head.value else {
+            return Ok(None);
+        };
+        if !genesis.db.same_database(&self.db) {
+            return Ok(None);
+        }
+        let Predecessor::Segment { id, base, end, .. } = &genesis.predecessor else {
+            return Ok(None);
+        };
+        if *id != segment.id || *base != segment.genesis.base {
+            return Ok(None);
+        }
+        let Ok(fenced) = genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref())) else {
+            return Ok(None);
+        };
+        if fenced.last != *end || at > fenced.last || fenced.last.0.checked_add(1) != Some(genesis.base.0) {
+            return Ok(None);
+        }
+        Ok(Some(fenced.last))
     }
 
     async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn)

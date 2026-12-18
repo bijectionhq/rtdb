@@ -567,6 +567,79 @@ async fn an_exact_cut_below_the_replay_tail_uses_the_retained_predecessor() {
 }
 
 #[tokio::test]
+async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the_predecessor() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let receipt = first.apply_transaction(&put(1, 1, "on the predecessor")).await.unwrap();
+    let position = receipt.basis.position();
+    let original = first.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
+    let at = original.position().unwrap();
+    let predecessor = segment(&handle).await;
+    let stale_observed = handle.observe_head().await.unwrap();
+    let stand = first.db_log.seat().unwrap().stand();
+    assert_eq!(stand.segment_holding(at), Some((&predecessor, None)));
+    drop(stand);
+    assert!(read_kept_cut(&cell, at).await.unwrap().is_none());
+
+    let (mut successor, opened) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(opened.tail, vec![predecessor.clone()]);
+    successor.flush_writer().flush().await.unwrap();
+    assert!(!log.holds_key(predecessor.id));
+    assert!(dropped(handle.segments.read(&predecessor, at, 1).await));
+    assert!(read_kept_cut(&cell, at).await.unwrap().is_some());
+
+    let stand = first.db_log.seat().unwrap().stand();
+    assert_eq!(stand.segment_holding(at), Some((&predecessor, None)));
+    drop(stand);
+    let retained = first.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
+    assert_same_batch_seal(&retained.witness, &original.witness);
+    assert_eq!(retained.frame, original.frame);
+    let acknowledged = first.write_view().adapter_acknowledged_cut_evidence(position).await.unwrap().unwrap();
+    assert_same_batch_seal(&acknowledged.witness, &original.witness);
+    assert_eq!(acknowledged.frame, original.frame);
+
+    assert!(handle.observed_frame_batch(&stale_observed, at).await.is_err());
+
+    let mut tampered = retained;
+    tampered.frame.opening.record_leaf[0] ^= 1;
+    assert!(tampered.verify().is_err());
+    assert!(tampered.require_home_cut(
+        rtdb_value::coord::Cut::new(DATABASE.into_bytes(), position),
+        at,
+        first.db_log.facts(),
+    ).is_err());
+}
+
+#[tokio::test]
+async fn an_active_segment_punctured_without_a_successor_still_fails_closed() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_, cold) = born(&cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let (keys, verifier) = log.roles();
+    let handle = DatabaseLog::over(
+        Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE,
+    );
+    let mut writer = wake(&cell, &handle, cold).await;
+    let receipt = writer.apply_transaction(&put(1, 1, "active")).await.unwrap();
+    let position = receipt.basis.position();
+    let original = writer.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
+    let at = original.position().unwrap();
+    let active = segment(&handle).await;
+    let stand = writer.db_log.seat().unwrap().stand();
+    assert_eq!(stand.segment_holding(at), Some((&active, None)));
+    drop(stand);
+
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Punctured));
+    assert!(writer.write_view().adapter_cut_evidence(position).await.is_err());
+
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Punctured));
+    assert!(writer.write_view().adapter_acknowledged_cut_evidence(position).await.is_err());
+}
+
+#[tokio::test]
 async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     let cell = Cell::new();
     let log = Mem::new();
