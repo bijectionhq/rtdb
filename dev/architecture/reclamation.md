@@ -202,8 +202,16 @@ Production adoption of these transitions waits for the E4 cutover and the joint 
 
 ## Cold manifest erasure settlement and lineage accounting
 
-`rtdb-reclaim::cold_erasure` owns pure Band-2 settlement planning, verification, compartment retirement, and lineage reachability decisions over hierarchical cold manifests (`ColdManifestRef`, `ColdManifestInventory`).
-`plan_cold_erasure_settlement` and `verify_cold_erasure_settlement` skip every `ColdManifestRef` with `erase_settled_through >= target_erase_cut` in O(1), keeping physical erasure walks proportional to affected manifests.
-`plan_compartment_retirement` admits O(1) crypto-shredding retirement of compartment-aligned cold manifests only after `keyhome` confirms the compartment unit key is retired across every region (`PunctureReachesEveryRegion`).
-`rtdb-writer::reclaim::run_cold_erasure_settlement` drives the live cold erasure pass over `DbHead::cold_index()`: it calls `rtdb-keys::CompartmentKeyScope::retire_compartment_key` and `is_compartment_key_retired_in_all_regions` before invoking `rtdb-maintenance::retire_shred_plan_compartments` and `DbHead::retire_compartment_runs` for pure compartments (leaving manifests live while any region lags), and invokes `rtdb-maintenance::unit_purge::settle_cold_manifest_erasure` (`publish_parquet_row_group_patch`) for shared cold Parquet runs, replacing manifests via `DbHead::replace_cold_manifest` on `Patched` outcomes or enqueuing `ColdFullRewriteRequest` on `FullRewrite`.
-`rtdb-writer::reclaim::load_cold_manifest_inventory` builds `ColdManifestInventory` from `DbHead::cold_manifest_keys()` across retained roots and fork birth heads and feeds it into `reach_with_cold` and `decide_cold_object_removal`, failing closed (`MissingColdEvidence::ColdManifestObjects`) if any referenced manifest or its object set is absent so garbage collection never deletes a live cold manifest, Parquet data file, meta file, or `PageView` patch object.
+`rtdb-reclaim::cold_erasure` provides summary and inventory decisions.
+The detached writer helper `run_cold_erasure_settlement` is test-only.
+Production collection walks the archives of retained roots and birth heads in `erasure/src/passes/collection.rs`.
+It compares each loaded manifest with the entire committed summary, visits its data, metadata, patches and auxiliary objects, and follows scoped successors.
+An unavailable manifest blocks a decision that needs it.
+
+The erasure executor publishes a replacement before swapping the old keyring.
+On partial failure it reads the metadata successors of confirmed and ambiguous swaps to protect all their replacement objects before discarding unrelated uploads.
+Each leased swap needs a current witness with enough margin for the send.
+This assumes completion within the reserved margin.
+Audit follows successive replacements so intermediate ciphertext can be revisited after a fork releases its hold.
+A readable replacement cannot certify destruction of its predecessors.
+Purge also depends on regional key settlement and expiry of outstanding leases.

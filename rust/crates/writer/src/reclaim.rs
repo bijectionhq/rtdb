@@ -1,6 +1,5 @@
-//! The writer's port to the domain's collection and erase passes (pass D owns the executors),
-//! plus live cold-manifest erasure settlement, O(1) compartment crypto-shredding, and cold-aware
-//! lineage garbage collection over `DbHead::cold_index()`.
+//! Writer access to the domain's collection and erasure passes.
+//! The detached cold settlement exercise is test-only. Production erasure follows scoped successors.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
