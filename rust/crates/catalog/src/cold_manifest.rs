@@ -300,7 +300,7 @@ impl ColdManifest {
             return Err(corrupt(format!("entry count {count} is outside 1..={MAX_COLD_MANIFEST_RUNS}")));
         }
         let count = usize::try_from(count).map_err(|_| corrupt("entry count overflow"))?;
-        let mut entries = Vec::with_capacity(count);
+        let mut entries: Vec<ColdRunEntry> = Vec::with_capacity(count);
         for _ in 0..count {
             let entry = decode_entry(&mut rest)?;
             entry.validate()?;
@@ -1171,7 +1171,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 20);
         let manifest = ColdManifest::new(vec![entry(3, 30, true, None, 10)]).unwrap();
-        let key = ObjectKey::new("tables/1/cold/sealed-0001.rcm").unwrap();
+        let key = ObjectKey::new("catalog/tables/1/cold/sealed-0001.rcm").unwrap();
         let summary = put_cold_manifest(&store, key.clone(), &manifest).await.unwrap();
         assert_eq!(summary.manifest_key, key);
         assert_eq!(summary.run_count, 1);
