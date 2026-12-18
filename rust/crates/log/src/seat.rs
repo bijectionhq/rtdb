@@ -380,13 +380,20 @@ impl Seat {
     /// state lock (`WriterCore::relinquish`), so a judgment that reads `needs_reseal` false is ordered before the fence
     /// lands, and the read it admits linearizes there. No path needs to hold `held` for writing to keep this order.
     pub fn has_head_lease(&self, quiet: Duration) -> bool {
+        self.has_head_lease_with_rate(quiet, logkeeper_contract::DEFAULT_MAX_RATE_PPM)
+    }
+
+    /// Rate-parameterized counterpart of [`Self::has_head_lease`], delegating to
+    /// [`logkeeper_contract::head_lease_holds_with_rate`] with the cell's actual
+    /// `ClockBounds::max_rate_ppm` (covering rates up to `MAX_CLOCK_RATE_PPM`).
+    pub fn has_head_lease_with_rate(&self, quiet: Duration, max_rate_ppm: u32) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         let Some(writer) = held.as_ref() else { return false };
         let stand = self.stand();
         let Some(lease_now) = self.lease_now.as_ref() else { return false };
         let Some(sent) = *lock(&stand.acknowledged_send) else { return false };
         let Some(elapsed) = lease_now().and_then(|now| now.checked_sub(sent)) else { return false };
-        logkeeper_contract::head_lease_holds(elapsed, quiet)
+        logkeeper_contract::head_lease_holds_with_rate(elapsed, quiet, max_rate_ppm)
             && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 

@@ -229,8 +229,11 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
-    /// Whether this writer holds its head lease against the cell's quiet window ([`crate::seat::Seat::has_head_lease`]).
-    pub fn has_head_lease(&self) -> bool { self.writer.has_head_lease(self.log.limits.quiet()) }
+    /// Whether this writer holds its head lease against the cell's quiet window and actual `ClockBounds::max_rate_ppm`
+    /// ([`crate::seat::Seat::has_head_lease_with_rate`]).
+    pub fn has_head_lease(&self) -> bool {
+        self.writer.has_head_lease_with_rate(self.log.limits.quiet(), self.log.clock_bounds().max_rate_ppm)
+    }
 
     /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head
     /// lease no successor can have fenced, so it is this writer's epoch with no Logkeeper round. Otherwise the head is
@@ -761,6 +764,7 @@ impl SegmentLog {
             round_duration_us,
             seat.log.clock_bounds(),
         ).map_err(crate::time::unwitnessed)?;
+        seat.log.observe_clock_bounds(online.clock_bounds());
         let mut chains = std::collections::BTreeMap::new();
         chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
         for stamp in &stamps.stamps {
@@ -797,8 +801,13 @@ impl SegmentLog {
         let mut rounds = seat.witnessed.unfolded_rounds(at);
         let mut lo = sample.lower().0;
         for round in &rounds {
-            let times: Vec<i64> = round.stamps.stamps.iter().map(|s| s.at_us).collect();
-            if let Ok(append_lo) = logkeeper_contract::quorum_offline_lower(&times, faulty, bounds) {
+            let per_answer: Vec<(i64, logkeeper_contract::ClockBounds)> = round
+                .stamps
+                .stamps
+                .iter()
+                .map(|s| (s.at_us, s.clock_bounds.union(bounds).unwrap_or(bounds)))
+                .collect();
+            if let Ok(append_lo) = logkeeper_contract::quorum_offline_lower_per_answer(&per_answer, faulty) {
                 lo = lo.max(append_lo.as_micros());
             }
         }
@@ -1073,9 +1082,9 @@ impl SegmentLog {
         }
         let holds = !deferred.is_empty();
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
+        let log = seat.log.clone();
         let quorum = Acknowledgement { seat: Arc::clone(&writer), verifier: Arc::clone(&seat.log.verifier), max_wall_us };
         let faulty = seat.log.verifier.replication().clock_fault_tolerance();
-        let clock_bounds = seat.log.clock_bounds();
         let outcome = async move {
             let quorum: &dyn Acknowledges = &quorum;
             let mut landed = Landed::default();
@@ -1130,7 +1139,7 @@ impl SegmentLog {
                 landed.drain(quorum, &mut inflight).await
             }.await;
             let completed = writer.append_tick();
-            CompletedAppend { writer, witnessed, faulty, clock_bounds, landed, result, completed }
+            CompletedAppend { writer, log, witnessed, faulty, landed, result, completed }
         };
         Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
     }
@@ -1219,9 +1228,9 @@ async fn delivery(at: Lsn, expected: Lsn, pending: logkeeper_contract::Pending) 
 #[must_use]
 pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
+    log: crate::DatabaseLog,
     witnessed: Arc<crate::WitnessedTime>,
     faulty: usize,
-    clock_bounds: logkeeper_contract::ClockBounds,
     landed: Landed,
     result: std::result::Result<(), AppendFailure>,
     completed: rtdb_effects::Tick,
@@ -1233,9 +1242,15 @@ impl CompletedAppend {
         self.writer.append_tick().saturating_duration_since(self.completed)
     }
 
-    /// Fold even the committed prefix of a failed batch before returning its exact error.
+    /// Fold even the committed prefix of a failed batch before returning its exact error,
+    /// propagating every verified append acknowledgement's signed `ClockBounds` to the pool.
     pub fn observe(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
-        self.landed.observe(&self.witnessed, self.faulty, self.clock_bounds, self.result)
+        for group in self.landed.prefix.iter().chain(self.landed.last.iter()) {
+            if let Some(bounds) = group.stamps.as_ref().and_then(Stamps::clock_bounds) {
+                self.log.observe_clock_bounds(bounds);
+            }
+        }
+        self.landed.observe(&self.witnessed, self.faulty, self.log.clock_bounds(), self.result)
     }
 }
 
@@ -1979,7 +1994,17 @@ mod tests {
         let signers: Vec<_> = genesis.members[..2].iter().map(|member| identities.issue(member.keeper, member.zone.clone())).collect();
         let round = |segment: &SegmentHeader, through, accepted, nonce: Option<[u8; 32]>, lo| {
             let stamps = signers.iter().zip([lo, lo + 300]).map(|(signer, time)| {
-                SignedPosition::sign(signer, segment.id(), PositionState::Open, accepted, [7; 32], time, nonce.unwrap_or([0; 32])).unwrap()
+                SignedPosition::sign(
+                    signer,
+                    segment.id(),
+                    PositionState::Open,
+                    accepted,
+                    [7; 32],
+                    time,
+                    logkeeper_contract::ClockBounds::DEFAULT,
+                    nonce.unwrap_or([0; 32]),
+                )
+                .unwrap()
             }).collect();
             IdleRound { through, stamps: Stamps { segment: segment.id(), nonce, stamps } }
         };

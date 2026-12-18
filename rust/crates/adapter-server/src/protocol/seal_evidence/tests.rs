@@ -108,7 +108,17 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 
     let identities = TestIdentities::new();
     let replies = first.members.iter().take(2).map(|member| {
-        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), first.id(), logkeeper_contract::PositionState::Fenced, Lsn(3), three, 0, [0; 32]).unwrap()
+        SignedPosition::sign(
+            &identities.issue(member.keeper, member.zone.clone()),
+            first.id(),
+            logkeeper_contract::PositionState::Fenced,
+            Lsn(3),
+            three,
+            0,
+            logkeeper_contract::ClockBounds::DEFAULT,
+            [0; 32],
+        )
+        .unwrap()
     }).collect();
     let second_writer = Signer::generate().unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
@@ -184,7 +194,7 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     let identities = TestIdentities::new();
     let replies = prior.members.iter().take(2).map(|member| {
         SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), prior.id(),
-            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, [0; 32]).unwrap()
+            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     let segment = genesis(&writer, 4, Predecessor::Segment {
         id: prior.id(), base: Lsn(1), end: Lsn(3), members: prior.members, chain: prior_chain, seal: Some(prior_seal),

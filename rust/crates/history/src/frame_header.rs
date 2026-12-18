@@ -509,7 +509,9 @@ impl FrameHeader {
     /// Prefer [`Self::checked_idle_witness_with_bounds`] when the segment's
     /// configured [`logkeeper_contract::ClockBounds`] is available.
     pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
-        self.checked_idle_witness_with_bounds(genesis, at, verifier, logkeeper_contract::ClockBounds::DEFAULT)
+        // Passing `ClockBounds::EXACT` as the zero-floor identity of `union` derives
+        // the widened lower bound purely from each stamp's authenticated signed `clock_bounds`.
+        self.checked_idle_witness_with_bounds(genesis, at, verifier, logkeeper_contract::ClockBounds::EXACT)
     }
 
     /// Verifies an idle Beacon header's signed rounds and checks that its

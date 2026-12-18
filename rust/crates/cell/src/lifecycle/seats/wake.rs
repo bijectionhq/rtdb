@@ -88,7 +88,7 @@ impl Seats {
         } else {
             match self.seal_hot(db, predecessor, loss_predecessor).await? {
                 Ok(sealed) => sealed,
-                Err(refusal) => return Err(seat_refused(db, refusal)),
+                Err(refusal) => return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm)),
             }
         };
         let Sealed::Hot { head: won, writer } = sealed else {

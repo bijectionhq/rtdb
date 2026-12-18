@@ -93,23 +93,44 @@ impl FoldedWitness {
         (lo, hi)
     }
 
-    /// Widens raw pre-sync or fresh keeper `stamps` ONCE under `bounds` into a
-    /// Tier 3 [`FoldedWitness`].
+    /// Widens raw pre-sync or fresh keeper `stamps` ONCE using each stamp's
+    /// authenticated signed `clock_bounds` joined with the `bounds` floor into
+    /// a Tier 3 [`FoldedWitness`].
     pub(crate) fn from_stamps_with_bounds(
         through: Lsn,
         stamps: &Stamps,
         faulty: usize,
         bounds: ClockBounds,
     ) -> Self {
-        let effective = if bounds.is_valid() { bounds } else { ClockBounds::DEFAULT };
-        let times: Vec<i64> = stamps.stamps.iter().map(|stamp| stamp.at_us).collect();
-        let raw = TimeWitness::of(times.iter().copied());
-        let max_ahead = i64::try_from(effective.max_ahead_us).unwrap_or(i64::MAX);
-        let max_behind = i64::try_from(effective.max_behind_us).unwrap_or(i64::MAX);
-        let safe_lo = quorum_offline_lower(&times, faulty, effective)
-            .map(SafeLowerBound::as_micros)
-            .unwrap_or_else(|_| raw.lo.saturating_sub(max_ahead));
-        let safe_hi = raw.hi.saturating_add(max_behind).max(safe_lo);
+        let floor = if bounds.is_valid() { bounds } else { ClockBounds::DEFAULT };
+        let per_answer: Vec<(i64, ClockBounds)> = stamps
+            .stamps
+            .iter()
+            .map(|stamp| {
+                let b = stamp.clock_bounds.union(floor).unwrap_or(floor);
+                (stamp.at_us, b)
+            })
+            .collect();
+        let (safe_lo, effective) = logkeeper_contract::quorum_offline_lower_per_answer(&per_answer, faulty)
+            .map(|bound| (bound.as_micros(), bound.clock_bounds()))
+            .unwrap_or_else(|_| {
+                let effective = stamps
+                    .clock_bounds()
+                    .and_then(|b| b.union(floor))
+                    .unwrap_or(floor);
+                let raw = TimeWitness::of(stamps.stamps.iter().map(|s| s.at_us));
+                let max_ahead = i64::try_from(effective.max_ahead_us).unwrap_or(i64::MAX);
+                (raw.lo.saturating_sub(max_ahead), effective)
+            });
+        let safe_hi = per_answer
+            .iter()
+            .map(|&(at_us, b)| {
+                let max_behind = i64::try_from(b.max_behind_us).unwrap_or(i64::MAX);
+                at_us.saturating_add(max_behind)
+            })
+            .max()
+            .unwrap_or(safe_lo)
+            .max(safe_lo);
         let fact = DurableTimeFact::from_persisted(safe_lo, Some(safe_hi), effective)
             .expect("validated bounds with safe_lo <= safe_hi");
         Self { through, fact }
@@ -320,7 +341,7 @@ pub(crate) fn test_stamps(through: Lsn, lo: i64, hi: i64) -> Stamps {
         let keeper = KeeperId(i as u128 + 1);
         let zone = Zone::new(format!("az{i}")).unwrap();
         SignedPosition::sign(&identities.issue(keeper, zone), segment, PositionState::Open,
-            through, [7; 32], time, [0; 32]).unwrap()
+            through, [7; 32], time, ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     Stamps { segment, nonce: None, stamps }
 }

@@ -423,9 +423,14 @@ impl Writes<'_> {
                 let writer_epoch = self.database.authority()?;
                 let stream = self.database.state().stream;
                 let mut decided_wall_us = None;
-                let mut use_append_witness = append_witness;
-                let append_max_behind = self.database.db_log.seat()
-                    .map_or(0, |seat| i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX));
+                let authenticated_bounds = self.database.db_log.seat()
+                    .and_then(|seat| seat.log.authenticated_clock_bounds());
+                // Require authenticated keeper-signed `ClockBounds` before permitting the
+                // `before`-only append-witness path; before the first authenticated round,
+                // fall back to a fresh witness round so unauthenticated defaults are never trusted.
+                let mut use_append_witness = append_witness && authenticated_bounds.is_some();
+                let append_max_behind = authenticated_bounds
+                    .map_or(0, |bounds| i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX));
                 let (now, census_moment) = if use_append_witness {
                     let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
                     let local = self.database.options.wall.now().as_micros();

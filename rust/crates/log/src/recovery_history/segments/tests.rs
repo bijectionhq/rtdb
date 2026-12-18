@@ -121,7 +121,7 @@ impl ClosedFixture {
         let identities = TestIdentities::new();
         let fence = FenceCertificate {
             replies: genesis.members.iter().take(2).map(|member| {
-                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, PositionState::Fenced, end, chain, 1_000, [0; 32]).unwrap()
+                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, PositionState::Fenced, end, chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
             }).collect(),
         };
         let predecessor = Predecessor::Segment {

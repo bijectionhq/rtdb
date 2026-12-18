@@ -471,7 +471,7 @@ mod tenures {
     /// Keepers 1 and 2 hold through `held`; keeper 3 holds nothing past the base.
     fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> TenureEvidence {
         let stamp = |k: u128, accepted: u64| SignedPosition::sign(
-            &ids.issue(KeeperId(k), zone(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, ZERO_NONCE,
+            &ids.issue(KeeperId(k), zone(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, logkeeper_contract::ClockBounds::DEFAULT, ZERO_NONCE,
         ).unwrap();
         TenureEvidence::of(segment, Stamps {
             segment: segment.id, nonce: None, stamps: vec![stamp(1, held), stamp(2, held + 3), stamp(3, 10)],

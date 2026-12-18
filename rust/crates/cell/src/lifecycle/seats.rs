@@ -180,12 +180,22 @@ fn ended(db: Db) -> Anomaly {
 /// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
 /// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
 pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
+    seat_refused_with_rate(db, refusal, logkeeper_contract::DEFAULT_MAX_RATE_PPM)
+}
+
+/// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
+/// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
+/// shorter than Logkeeper's baseline [`logkeeper_contract::fence_retry_after`]).
+pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> Anomaly {
     match refusal {
         Refusal::HeadMoved { current } => head_moved(db, format!("found version {}", current.version.0)),
         Refusal::Ended { .. } => head_moved(db, "it ended"),
         Refusal::NotSilent { remaining_ms } => Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
             format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
-            .with_retry_after(logkeeper_contract::fence_retry_after(remaining_ms)),
+            .with_retry_after(
+                logkeeper_contract::fence_retry_after(remaining_ms)
+                    .max(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm)),
+            ),
         Refusal::NotWriter | Refusal::Fenced => not_held(db),
         refusal => log_error(refusal),
     }

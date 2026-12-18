@@ -169,6 +169,7 @@ fn put_stamp(out: &mut Vec<u8>, stamp: &SignedPosition) -> Result<()> {
     out.extend(stamp.accepted.0.to_be_bytes());
     out.extend(stamp.chain);
     out.extend(stamp.at_us.to_be_bytes());
+    out.extend(stamp.clock_bounds.to_be_bytes());
     let signature = &stamp.signature;
     out.push(u8::try_from(signature.chain().len()).map_err(|_| malformed())?);
     for certificate in signature.chain() {
@@ -189,6 +190,7 @@ fn take_stamp(
     let accepted = Lsn(u64::from_be_bytes(take(bytes)?));
     let chain = take(bytes)?;
     let at_us = i64::from_be_bytes(take(bytes)?);
+    let clock_bounds = logkeeper_contract::ClockBounds::from_be_bytes(take(bytes)?).ok_or_else(malformed)?;
     let [chain_len] = take(bytes)?;
     let chain_der = (0..chain_len).map(|_| {
         let digest: Digest32 = take(bytes)?;
@@ -202,7 +204,7 @@ fn take_stamp(
     let (signature, rest) = bytes.split_at_checked(length).ok_or_else(malformed)?;
     *bytes = rest;
     let signature = IdentitySignature::new(chain_der, scheme, signature.to_vec()).map_err(|_| malformed())?;
-    Ok(SignedPosition { keeper, state, accepted, chain, at_us, nonce, signature })
+    Ok(SignedPosition { keeper, state, accepted, chain, at_us, clock_bounds, nonce, signature })
 }
 
 fn cert_digest(certificate: &[u8]) -> Digest32 {

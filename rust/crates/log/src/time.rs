@@ -302,13 +302,15 @@ impl crate::segment_log::SeatedLog {
         let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        stamps.online_bounds(
+        let online = stamps.online_bounds(
             &stand.segment.genesis.header(),
             nonce,
             self.log.verifier.as_ref(),
             round_duration_us,
             self.log.clock_bounds(),
-        ).map_err(unwitnessed)
+        ).map_err(unwitnessed)?;
+        self.log.observe_clock_bounds(online.clock_bounds());
+        Ok(online)
     }
 }
 
@@ -391,6 +393,7 @@ impl KeeperTime {
             round_duration_us,
             self.log.clock_bounds(),
         ).map_err(unwitnessed)?;
+        self.log.observe_clock_bounds(bounds.clock_bounds());
         self.advance_online(bounds)
     }
 
