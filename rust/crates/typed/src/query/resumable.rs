@@ -16,13 +16,222 @@
 //!    retained memory footprint.
 use super::{
     Group, NULL,
-    equijoin::JoinedRow,
+    equijoin::{JoinedRow, SIDE_LIMIT},
     group_page::{GroupOrder, GroupTerm, nulls_last, sort_complete_groups},
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use std::cmp::Ordering;
+
+/// Maximum base index windows scanned by [`SeekPlan::OrderedSeek`] without
+/// filling a page before emitting a strictly advancing progress continuation.
+pub const MAX_SEEK_EMPTY_WINDOWS: usize = 8;
+
+const PREFIX_CHAIN_INIT: &[u8] = b"bijection.equijoin.prefix-chain.v1\0";
+const PREFIX_CHAIN_STEP: &[u8] = b"bijection.equijoin.prefix-step.v1\0";
+
+/// Domain-separated rolling SHA-256 chain committing to the exact ordered
+/// sequence and multiplicity of right rows already emitted for one left slot.
+///
+/// Unlike hashing a monolithic row array, a rolling chain extends in O(1)
+/// state across arbitrary 2nd, 3rd, and N-th `ACT_BYTES` splits inside the
+/// same duplicate run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PrefixChain([u8; 32]);
+
+impl PrefixChain {
+    /// Commitment to an empty emitted prefix (zero rows).
+    pub fn empty() -> Self {
+        let mut hash = Sha256::new();
+        hash.update(PREFIX_CHAIN_INIT);
+        Self(hash.finalize().into())
+    }
+
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    pub const fn into_bytes(self) -> [u8; 32] {
+        self.0
+    }
+
+    /// Extend this prefix commitment by one emitted right row's canonical SHA-256 digest.
+    pub fn extend_digest(self, row_digest: &[u8; 32]) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(PREFIX_CHAIN_STEP);
+        hash.update(self.0);
+        hash.update(row_digest);
+        Self(hash.finalize().into())
+    }
+
+    /// Extend this prefix commitment by one canonical encoded right row.
+    pub fn extend_bytes(self, canonical_row: &[u8]) -> Self {
+        let row_digest: [u8; 32] = Sha256::digest(canonical_row).into();
+        self.extend_digest(&row_digest)
+    }
+
+    /// Extend this prefix commitment across a sequence of row digests in order.
+    pub fn extend_all_digests<'a>(self, digests: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
+        digests.into_iter().fold(self, Self::extend_digest)
+    }
+
+    /// Verify that extending `anchor` by `segment_digests` yields `expected`.
+    pub fn verify_segment<'a>(
+        anchor: Self,
+        segment_digests: impl IntoIterator<Item = &'a [u8; 32]>,
+        expected: Self,
+    ) -> bool {
+        anchor.extend_all_digests(segment_digests) == expected
+    }
+}
+
+/// Anchored duplicate-run progress for repeated reply-byte splits without
+/// unbounded replay.
+///
+/// `emitted` and `behind` track the cumulative emitted prefix across all prior
+/// pages of the current left slot, while `run_skip` and `run_behind` track the
+/// bounded suffix (`0 <= run_skip <= SIDE_LIMIT`) strictly after the latest
+/// sealed right-index continuation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RunSplitAnchor {
+    pub emitted: usize,
+    pub behind: PrefixChain,
+    pub run_skip: usize,
+    pub run_behind: PrefixChain,
+}
+
+impl RunSplitAnchor {
+    /// Start of a fresh left slot with zero emitted pairs.
+    pub fn fresh() -> Self {
+        let empty = PrefixChain::empty();
+        Self { emitted: 0, behind: empty, run_skip: 0, run_behind: empty }
+    }
+
+    /// Advance cleanly to a new sealed right-index continuation boundary with
+    /// zero pending suffix replay (`run_skip = 0`).
+    pub fn advance_anchored(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
+        let emitted = self
+            .emitted
+            .checked_add(emitted_now)
+            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
+        Ok(Self { emitted, behind: next_behind, run_skip: 0, run_behind: next_behind })
+    }
+
+    /// Split mid-page after emitting `emitted_now` rows beyond the current
+    /// anchor (`run_skip` must be `0` before reading the page), preserving
+    /// the prior anchor so the next resume replays at most one page.
+    pub fn split_after_anchor(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
+        if self.run_skip != 0 || emitted_now > SIDE_LIMIT {
+            return Err(invalid("Run split exceeded single-page replay bound"));
+        }
+        let emitted = self
+            .emitted
+            .checked_add(emitted_now)
+            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
+        Ok(Self { emitted, behind: next_behind, run_skip: emitted_now, run_behind: self.behind })
+    }
+
+    /// Split inside a settled batched window (whose complete run is strictly
+    /// bounded by `SIDE_LIMIT`), retaining exact cumulative prefix evidence.
+    pub fn split_in_batch(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
+        let emitted = self
+            .emitted
+            .checked_add(emitted_now)
+            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
+        if emitted > SIDE_LIMIT {
+            return Err(invalid("Batched run split exceeded window bound"));
+        }
+        Ok(Self {
+            emitted,
+            behind: next_behind,
+            run_skip: emitted,
+            run_behind: PrefixChain::empty(),
+        })
+    }
+
+    /// Settle a bounded suffix replay once `run_skip` rows after the sealed
+    /// anchor have been re-hashed and verified against `self.behind`.
+    pub fn verify_skip(self, verified_behind: PrefixChain) -> Result<Self> {
+        if verified_behind != self.behind {
+            return Err(invalid("Duplicate run prefix evidence mismatch"));
+        }
+        Ok(Self { emitted: self.emitted, behind: self.behind, run_skip: 0, run_behind: self.behind })
+    }
+}
+
+/// Closed, disclosure-safe physical resume strategy actually executed on a
+/// resumed page. Omitted on initial pages and cleared on refused spans.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeStrategy {
+    LeftWindowSeek,
+    LeftSlotSeek,
+    BatchRunResume,
+    RunCursorSeek,
+    RunSplitResume,
+    OrderedSeek,
+    RetainedHit,
+    RetainedThenSeek,
+    PartitionRefold,
+    RecomputedPage,
+    SeekProgressEmpty,
+}
+
+impl ResumeStrategy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LeftWindowSeek => "left_window_seek",
+            Self::LeftSlotSeek => "left_slot_seek",
+            Self::BatchRunResume => "batch_run_resume",
+            Self::RunCursorSeek => "run_cursor_seek",
+            Self::RunSplitResume => "run_split_resume",
+            Self::OrderedSeek => "ordered_seek",
+            Self::RetainedHit => "retained_hit",
+            Self::RetainedThenSeek => "retained_then_seek",
+            Self::PartitionRefold => "partition_refold",
+            Self::RecomputedPage => "recomputed_page",
+            Self::SeekProgressEmpty => "seek_progress_empty",
+        }
+    }
+
+    /// True iff this resumed page read at least part of its answer from bounded retained state.
+    pub const fn used_retained_state(self) -> bool {
+        matches!(self, Self::RetainedHit | Self::RetainedThenSeek)
+    }
+
+    /// True iff this resumed page recomputed the full input at the sealed cut.
+    pub const fn recomputed_full_input(self) -> bool {
+        matches!(self, Self::RecomputedPage)
+    }
+}
+
+/// Closed, disclosure-safe reason why a retained continuation snapshot fell
+/// back to bounded refolding or same-cut recomputation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeFallback {
+    Evicted,
+    CrossProcess,
+    NotRetained,
+    WitnessUnavailable,
+}
+
+impl ResumeFallback {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Evicted => "evicted",
+            Self::CrossProcess => "cross_process",
+            Self::NotRetained => "not_retained",
+            Self::WitnessUnavailable => "witness_unavailable",
+        }
+    }
+}
 
 /// One free key column of base relation 0's index after its fixed equality prefix.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -413,5 +622,67 @@ mod tests {
         assert_eq!(compare_partition_value(&Value::Int64(2), &Value::Null), Ordering::Less);
         assert_eq!(compare_partition_value(&Value::Null, &Value::Int64(-99)), Ordering::Greater);
         assert_eq!(compare_partition_value(&Value::Null, &Value::Null), Ordering::Equal);
+    }
+
+    #[test]
+    fn prefix_chain_and_run_split_anchor_preserve_exact_evidence_across_repeated_splits() {
+        // Simulate 100 wide rows inside one duplicate run split across 5 pages
+        // of 20 rows each (2nd, 3rd, 4th, and 5th ACT_BYTES splits).
+        let rows: Vec<Vec<u8>> = (0..100).map(|i| format!(r#"{{"id":"r{i}","v":{i}}}"#).into_bytes()).collect();
+        let digests: Vec<[u8; 32]> = rows.iter().map(|raw| Sha256::digest(raw).into()).collect();
+
+        let full_chain = PrefixChain::empty().extend_all_digests(&digests);
+        let mut cursor = RunSplitAnchor::fresh();
+        for chunk in digests.chunks(20) {
+            if cursor.run_skip > 0 {
+                let start = cursor.emitted - cursor.run_skip;
+                let verified = cursor.run_behind.extend_all_digests(&digests[start..cursor.emitted]);
+                cursor = cursor.verify_skip(verified).unwrap();
+                assert_eq!(cursor.run_skip, 0);
+                assert_eq!(cursor.run_behind, cursor.behind);
+            }
+            let next_behind = cursor.behind.extend_all_digests(chunk);
+            cursor = cursor.split_after_anchor(chunk.len(), next_behind).unwrap();
+            assert!(cursor.run_skip <= 20, "replay suffix never grows with total emitted");
+        }
+        assert_eq!(cursor.emitted, 100);
+        assert_eq!(cursor.behind, full_chain);
+        assert!(PrefixChain::verify_segment(cursor.run_behind, &digests[80..100], cursor.behind));
+
+        // Reordering or dropping a duplicate breaks the chain.
+        let mut swapped = digests.clone();
+        swapped.swap(0, 1);
+        assert_ne!(PrefixChain::empty().extend_all_digests(&swapped), full_chain);
+        assert!(cursor.verify_skip(PrefixChain::empty()).is_err());
+
+        // Anchored clean boundary resets run_skip to 0 and supports runs > SIDE_LIMIT.
+        let mut deep = RunSplitAnchor::fresh();
+        let row_digest: [u8; 32] = Sha256::digest(b"dup").into();
+        for _ in 0..60 {
+            let next = deep.behind.extend_all_digests(std::iter::repeat(&row_digest).take(25));
+            deep = deep.split_after_anchor(25, next).unwrap();
+            assert_eq!(deep.run_skip, 25);
+            let verified = deep.run_behind.extend_all_digests(std::iter::repeat(&row_digest).take(25));
+            deep = deep.verify_skip(verified).unwrap();
+        }
+        assert_eq!(deep.emitted, 1500);
+        assert_eq!(deep.run_skip, 0);
+        assert!(deep.split_after_anchor(SIDE_LIMIT + 1, deep.behind).is_err());
+    }
+
+    #[test]
+    fn resume_strategy_and_fallback_report_truthful_classification() {
+        assert_eq!(ResumeStrategy::RetainedHit.as_str(), "retained_hit");
+        assert!(ResumeStrategy::RetainedHit.used_retained_state());
+        assert!(!ResumeStrategy::RetainedHit.recomputed_full_input());
+        assert!(ResumeStrategy::RetainedThenSeek.used_retained_state());
+        assert!(!ResumeStrategy::PartitionRefold.used_retained_state());
+        assert!(!ResumeStrategy::PartitionRefold.recomputed_full_input());
+        assert!(ResumeStrategy::RecomputedPage.recomputed_full_input());
+        assert!(!ResumeStrategy::RecomputedPage.used_retained_state());
+        assert_eq!(ResumeStrategy::RunSplitResume.as_str(), "run_split_resume");
+        assert_eq!(ResumeStrategy::SeekProgressEmpty.as_str(), "seek_progress_empty");
+        assert_eq!(ResumeFallback::CrossProcess.as_str(), "cross_process");
+        assert_eq!(ResumeFallback::Evicted.as_str(), "evicted");
     }
 }

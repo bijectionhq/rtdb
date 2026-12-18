@@ -50,7 +50,9 @@
 -- Realizing runtime delivery against an admitted plan refuses any execution outcome that violates requested exactness, forbidden continuation or fast-path admissibility.
 -- A bag union preserves componentwise-OR disclosure, clock, erasure and weakest approximation properties across every branch and refuses unexpanded counted-bag inputs.
 -- When a grouped equality join's total output order aligns with an order-preserving leading prefix of the base index and no measure or global bound requires the whole input first, pages stream by partition seek (non-null partitions before any null partition) instead of refolding earlier partitions.
+-- Partition-seek pages scanning past empty or filtered partitions bound per-page base window work and advance their continuation strictly forward.
 -- Non-seekable complete group pages slice an immutable ordered snapshot by group key, so retried and concurrent reads at one cursor return identical pages and never mutate shared state.
+-- Repeated reply-byte splits inside one duplicate right run preserve an incrementally extendable rolling prefix commitment anchored to the latest right-index continuation so replay stays bounded to at most one page.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.
