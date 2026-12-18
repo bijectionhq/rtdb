@@ -1175,6 +1175,11 @@ An indexed partner probe adds the resident key restriction and uses the partner 
 Change images cover the union of both roles, so a full right row can widen a self-join feed without widening another source.
 Inner and left joins need full partner rows, while semi and anti joins fetch filter, join and order fields and store markers with index keys.
 After scoring, ranked payloads retain output, fused vector ceilings and hidden left keys.
+During seed and refill the first occurrence of a repeated table row also keeps the fetched fields missing from that retained image.
+The seed moves these fields out of the page, charges the full image once and reserves overlapping map slots before ingestion.
+Every other occurrence, including a zero-weight leg, must agree on all fetched cells and origin or the seed clears with `FusedRankShift`.
+This agreement covers the common fetch projection and assumes an admitted held-cut source for columns outside it.
+The seed drops its comparison fields before building live state.
 Same-table legs share one `Arc<RankedEntry<Row>>` per `(table, id, place)` with pointer-deduplicated byte accounting.
 Complete snapshots strip private fields, while a guard-only left intermediate keeps the key for the caller's right probe.
 The ranked projection separately records whether origin participates in the answer fingerprint.

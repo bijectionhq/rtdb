@@ -1032,13 +1032,61 @@ impl SeedLegState {
     }
 }
 
+/// Keep the entire fetched image for equality across repeated roles. The
+/// payload moves once, split between the live entry and seed-only fields.
+struct SharedSeedRow {
+    retained: Arc<RankedEntry<Row>>,
+    hidden: BTreeMap<String, Value>,
+}
+
+type SharedSeedRows = BTreeMap<(TableName, RankedRowKey), SharedSeedRow>;
+
+fn intern_seed_row(
+    rows: &mut SharedSeedRows,
+    table: &TableName,
+    key: &RankedRowKey,
+    mut entry: RankedEntry<Row>,
+    projection: &Projection,
+    remaining: u64,
+) -> Result<(Arc<RankedEntry<Row>>, u64), RefillReason> {
+    use std::collections::btree_map::Entry;
+    match rows.entry((table.clone(), key.clone())) {
+        Entry::Occupied(slot) => {
+            let prior = slot.get();
+            let columns = &entry.row.columns;
+            if columns.len() != prior.retained.row.columns.len() + prior.hidden.len()
+                || prior.hidden.iter().any(|(name, value)| columns.get(name) != Some(value))
+            {
+                return Err(RefillReason::FusedRankShift);
+            }
+            entry.row = projection.apply(entry.row);
+            if prior.retained.as_ref() != &entry {
+                return Err(RefillReason::FusedRankShift);
+            }
+            Ok((Arc::clone(&prior.retained), 0))
+        }
+        Entry::Vacant(slot) => {
+            // Charge the unsplit row once, including all scoring and filter
+            // values, plus the Arc counters and seed-only map header.
+            let payload = sum_bytes(&[entry.held_bytes(), 16, std::mem::size_of::<BTreeMap<String, Value>>() as u64])?;
+            if payload > remaining {
+                return Err(RefillReason::MemoryBound);
+            }
+            let hidden = entry.row.columns.extract_if(.., |name, _| !projection.keeps(name)).collect();
+            let retained = Arc::new(entry);
+            slot.insert(SharedSeedRow { retained: Arc::clone(&retained), hidden });
+            Ok((retained, payload))
+        }
+    }
+}
+
 /// Pure, sans-IO state machine driving native indexed seeding and refill for any
 /// [`RankedStateSpec`] at one held consistent cut under a strict `max_bytes` ceiling.
 pub struct RankedSeedSession {
     spec: RankedStateSpec,
     max_bytes: u64,
     retained_bytes: u64,
-    shared_rows: BTreeMap<(TableName, RankedRowKey), Arc<RankedEntry<Row>>>,
+    shared_rows: SharedSeedRows,
     legs: Vec<SeedLegState>,
 }
 
@@ -1179,10 +1227,12 @@ impl RankedSeedSession {
     /// The caller holds the page, including its row payload, cursor and metadata.
     /// Reserve only additional keys, slots and scoring scratch before ingest.
     pub fn ranked_growth_bytes(&self, index: usize, page: &RankedSeedPage) -> Result<u64, RefillReason> {
-        let (predicate, terms) = match self.legs.get(index) {
-            Some(SeedLegState::Spatial { leg, .. }) => (&leg.predicate, 0),
-            Some(SeedLegState::Vector { leg, .. }) => (&leg.predicate, 0),
-            Some(SeedLegState::Text { leg, terms, .. }) => (&leg.predicate, terms.len()),
+        let (predicate, terms, split) = match self.legs.get(index) {
+            Some(SeedLegState::Spatial { leg, .. }) => (&leg.predicate, 0, None),
+            Some(SeedLegState::Vector { leg, shared, retained_projection, .. }) =>
+                (&leg.predicate, 0, shared.then_some(retained_projection)),
+            Some(SeedLegState::Text { leg, terms, shared, retained_projection, .. }) =>
+                (&leg.predicate, terms.len(), shared.then_some(retained_projection)),
             _ => return Err(RefillReason::InvalidSeed),
         };
         let mut bytes = 0;
@@ -1194,6 +1244,12 @@ impl RankedSeedSession {
                 for value in row.columns.values() {
                     scratch = scratch.max(value.held_bytes() as u64);
                 }
+            }
+            // While fields move, old and new map slots can overlap. The page
+            // already funds the names and values, which are never cloned.
+            if let Some(projection) = split {
+                let slots = row.columns.keys().filter(|name| !projection.keeps(name)).count();
+                bytes = sum_bytes(&[bytes, times(slots as u64, crate::workspace::entry_bytes::<String, Value>() as u64)?])?;
             }
             // item, seen, rank comparison, previous rank and optional intern key
             let key = sum_bytes(&[row.id.len() as u64, row.place.len() as u64])?;
@@ -1427,7 +1483,7 @@ impl RankedSeedSession {
         if !matches!(self.next_step(), RankedSeedStep::Ready) {
             return Err(RefillReason::InvalidSeed);
         }
-        // Release session-level Arc handles so standalone legs unwrap without cloning.
+        // Drop seed-only fields before constructing the standing operators.
         self.shared_rows.clear();
         let max_bytes = self.max_bytes;
         let spec = self.spec;
@@ -2914,7 +2970,7 @@ fn ingest_ranked_page_inner(
     rows: Vec<(AdapterRow, F64)>,
     resume: Option<RankedCursor>,
     vector_served: Option<VectorServed>,
-    shared_rows: &mut BTreeMap<(TableName, RankedRowKey), Arc<RankedEntry<Row>>>,
+    shared_rows: &mut SharedSeedRows,
     mut retained: u64,
     max_bytes: u64,
 ) -> Result<u64, RefillReason> {
@@ -3058,31 +3114,15 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: retained_projection.apply(row), origin };
                 let (arc, size) = if *shared {
-                    let shared_key = (leg.predicate.table.clone(), key.clone());
-                    if let Some(existing) = shared_rows.get(&shared_key) {
-                        if existing.as_ref() != &entry {
-                            return Err(RefillReason::FusedRankShift);
-                        }
-                        let arc = Arc::clone(existing);
-                        let overhead =
-                            checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
-                        (arc, overhead)
-                    } else {
-                        let arc = Arc::new(entry);
-                        let full = checked_entry_bytes(
-                            &arc_ranked_entry_row_bytes,
-                            &key,
-                            &page_score,
-                            &arc,
-                        )?
-                        .checked_add(16)
-                        .ok_or(RefillReason::MemoryBound)?;
-                        shared_rows.insert(shared_key, Arc::clone(&arc));
-                        (arc, full)
-                    }
+                    let (arc, payload) = intern_seed_row(
+                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
+                        retained_projection, max_bytes.saturating_sub(retained),
+                    )?;
+                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
+                    (arc, sum_bytes(&[slot, payload])?)
                 } else {
+                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
                     let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &page_score, &entry)?;
                     (Arc::new(entry), size)
                 };
@@ -3175,38 +3215,17 @@ fn ingest_ranked_page_inner(
                     *done = true;
                     break;
                 }
-                let entry = RankedEntry { row: retained_projection.apply(row), origin };
                 let (arc, size) = if *shared {
-                    let shared_key = (leg.predicate.table.clone(), key.clone());
-                    if let Some(existing) = shared_rows.get(&shared_key) {
-                        if existing.as_ref() != &entry {
-                            return Err(RefillReason::FusedRankShift);
-                        }
-                        let arc = Arc::clone(existing);
-                        let overhead = text_seed_entry_bytes_arc(
-                            &key,
-                            &page_score,
-                            &candidate,
-                            &arc,
-                            false,
-                        )
-                        .ok_or(RefillReason::MemoryBound)?;
-                        (arc, overhead)
-                    } else {
-                        let arc = Arc::new(entry);
-                        let full = text_seed_entry_bytes_arc(
-                            &key,
-                            &page_score,
-                            &candidate,
-                            &arc,
-                            true,
-                        )
-                        .and_then(|n| n.checked_add(16))
-                        .ok_or(RefillReason::MemoryBound)?;
-                        shared_rows.insert(shared_key, Arc::clone(&arc));
-                        (arc, full)
-                    }
+                    let (arc, payload) = intern_seed_row(
+                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
+                        retained_projection, max_bytes.saturating_sub(retained),
+                    )?;
+                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
+                    let extra = stored_text_entry_extra_size::<Arc<RankedEntry<Row>>>() as u64;
+                    let terms = text_candidate_overhead_bytes(&candidate).ok_or(RefillReason::MemoryBound)?;
+                    (arc, sum_bytes(&[slot, payload, extra, terms])?)
                 } else {
+                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
                     let size = text_seed_entry_bytes(&key, &page_score, &candidate, &entry)
                         .ok_or(RefillReason::MemoryBound)?;
                     (Arc::new(entry), size)
@@ -3391,6 +3410,9 @@ fn build_seed_legs(
             let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
             for leg in legs {
                 let columns = ranked(leg.predicate())?;
+                let shared = legs.iter()
+                    .filter(|other| other.predicate().table == leg.predicate().table)
+                    .nth(1).is_some();
                 let fetch_projection = columns.fetch.clone();
                 let retained_projection = columns.retained.clone();
                 match &leg.kind {
@@ -3399,7 +3421,7 @@ fn build_seed_legs(
                         leg: v.clone(),
                         fetch_projection,
                         retained_projection,
-                        shared: true,
+                        shared,
                         limit: RANKED_PAGE_LIMIT,
                         lookahead: *lookahead,
                         page_limit,
@@ -3421,7 +3443,7 @@ fn build_seed_legs(
                             terms,
                             fetch_projection,
                             retained_projection,
-                            shared: true,
+                            shared,
                             limit: RANKED_PAGE_LIMIT,
                             lookahead: *lookahead,
                             page_limit,
@@ -3931,24 +3953,6 @@ fn text_seed_entry_bytes(
 ) -> Option<u64> {
     let base = checked_entry_bytes(&ranked_entry_row_bytes, key, score, entry).ok()?;
     let extra_struct = u64::try_from(stored_text_entry_extra_size::<RankedEntry<Row>>()).ok()?;
-    let cand_bytes = text_candidate_overhead_bytes(candidate)?;
-    base.checked_add(extra_struct)?.checked_add(cand_bytes)
-}
-
-fn text_seed_entry_bytes_arc(
-    key: &RankedRowKey,
-    score: &F64,
-    candidate: &super::text_top_k::TextCandidate,
-    entry: &Arc<RankedEntry<Row>>,
-    include_payload: bool,
-) -> Option<u64> {
-    let base = if include_payload {
-        checked_entry_bytes(&arc_ranked_entry_row_bytes, key, score, entry).ok()?
-    } else {
-        checked_entry_bytes(&arc_overhead_only_bytes, key, score, entry).ok()?
-    };
-    let extra_struct =
-        u64::try_from(stored_text_entry_extra_size::<Arc<RankedEntry<Row>>>()).ok()?;
     let cand_bytes = text_candidate_overhead_bytes(candidate)?;
     base.checked_add(extra_struct)?.checked_add(cand_bytes)
 }
@@ -5941,6 +5945,91 @@ mod tests {
             }])),
             RankedStateStep::Changed { .. },
         ));
+    }
+
+    #[test]
+    fn disabled_fusion_leg_must_agree_on_hidden_fetched_columns_before_pruning() {
+        let selection = |field: &str| pred("inventory", &["north", "south"], Some(Filter::Compare {
+            column: Column::Field(field.into()), op: Compare::Eq, value: Value::Bool(true),
+        }));
+        let read = |predicate, shape| Query { predicate, shape, staged: Staged::default(), section_after: None };
+        let project = Projection::Columns(["title".into()].into());
+        let vector = VectorLegSpec::from_query(read(selection("available"), Shape::Vector {
+            index: "similar".into(), vector: vec![F32(1.0)], near: Some(Nearness::Exact),
+            project: project.clone(), limit: MAX_FUSE_WINDOW, after: None, within: Some(F64(0.0)),
+        }), "embedding", 1, true).unwrap();
+        let text = TextLegSpec::from_query(read(selection("listed"), Shape::Text {
+            index: "search".into(), query: "lamp".into(), project, limit: MAX_FUSE_WINDOW, after: None,
+        }), "body", TextAnalyzer(rtdb_text::Analyzer::Simple)).unwrap();
+        let (query, terms) = text.analysis().unwrap();
+        let spec = RankedStateSpec::Fused {
+            legs: vec![
+                FusedLegSpec { weight: F64(0.0), kind: FusedLegSpecKind::Vector(vector) },
+                FusedLegSpec { weight: F64(1.0), kind: FusedLegSpecKind::Text(text) },
+            ],
+            limit: 1, lookahead: 1, require_all: false,
+            projection: RankedProjection::columns(["title".into()].into()),
+        };
+        let partner = pred("sellers", &["north", "south"], None);
+        let joined = RankedStateSpec::Joined {
+            left: Box::new(spec.clone()),
+            partner: JoinedPartnerSpec::guard_only(
+                partner.clone(), JoinKeyColumn::Field("seller".into()), JoinKeyColumn::Id, None,
+            ),
+        };
+        let sources = joined.requirements().unwrap();
+        let inventory = &sources[&table("inventory")];
+        assert_eq!(inventory.coverage, pred("inventory", &["north", "south"], None));
+        assert_eq!(sources[&table("sellers")].coverage, partner);
+        assert_eq!(inventory.change_projection(), Projection::Columns(
+            ["title", "seller", "embedding", "body", "listed", "available"].map(String::from).into(),
+        ));
+        let row = |body: &str| mk_row("item", "north", [
+            ("title", Value::Utf8("Lamp".into())), ("embedding", Value::Vector(vec![F32(1.0)])),
+            ("available", Value::Bool(true)), ("listed", Value::Bool(true)),
+            ("body", Value::Utf8(body.into())),
+        ]);
+        let vector_page = |body: &str| RankedSeedPage {
+            rows: vec![((row(body), origin(7)), F64(0.0))], resume: None,
+            meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+        };
+        let served = Some(VectorServed {
+            route: crate::query::VectorRoute::Flat, mode: Nearness::Exact, exact: true,
+            bound: F64(2.0), examined: 1, beyond: 0,
+        });
+        let text_page = |body: &str| {
+            let row = row(body);
+            let stats = TextStatistics { documents: 1, length: 1, frequencies: vec![1] };
+            let candidate = analyze_text_row(&query, &terms, "body", &row, |_| true).into_candidate(&terms);
+            let score = score_text_candidate(&stats, &terms, &candidate);
+            RankedSeedPage {
+                rows: vec![((row, origin(7)), score)], resume: None,
+                meta: Some(RankedPageMeta {
+                    index_version: ver(1, 2),
+                    text_served: Some(TextServed { statistics: stats, mode: TextCorpusMode::Exact }),
+                }),
+            }
+        };
+        let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+        session.ingest_ranked_page(0, vector_page("desk"), served).unwrap();
+        assert_eq!(session.ingest_ranked_page(1, text_page("lamp"), None), Err(RefillReason::FusedRankShift));
+        assert_eq!(session.buffered_bytes(), Ok(0));
+        session.ingest_ranked_page(1, text_page("lamp"), None).unwrap();
+        assert_eq!(session.ingest_ranked_page(0, vector_page("desk"), served), Err(RefillReason::FusedRankShift));
+        assert_eq!(session.buffered_bytes(), Ok(0));
+
+        let wide = format!("lamp{}", " ".repeat(32_768));
+        let mut tight = RankedSeedSession::new(spec, 16_384).unwrap();
+        assert_eq!(tight.ingest_ranked_page(0, vector_page(&wide), served), Err(RefillReason::MemoryBound));
+        assert_eq!(tight.buffered_bytes(), Ok(0));
+        session.ingest_ranked_page(0, vector_page(&wide), served).unwrap();
+        session.ingest_ranked_page(1, text_page(&wide), None).unwrap();
+        assert!((32_768..65_536).contains(&session.buffered_bytes().unwrap()));
+        let state = session.finish().unwrap();
+        assert!(state.retained_bytes() < 32_768);
+        let RankedSnapshot::Fused { entries, .. } = state.snapshot_answer() else { panic!() };
+        assert_eq!(entries[0].ranks, [None, Some(1)]);
+        assert_eq!(entries[0].row.row.columns, BTreeMap::from([("title".into(), Value::Utf8("Lamp".into()))]));
     }
 
     #[test]

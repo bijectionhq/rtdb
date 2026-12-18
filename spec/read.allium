@@ -1852,6 +1852,8 @@ entity ReadWithEpoch {
 -- Partner seed and refill probes may restrict keys, but the change predicate must cover previously unprobed matching keys.
 -- Both change images cover all ranked and partner fetch fields on that physical table, with a full obligation absorbing any narrower demand.
 -- Indexed seed and refill use the same role-specific fetch and retention requirements.
+-- Repeated ranked legs including zero-weight components must agree on the fetched image and origin for each shared row before pruning can hide disagreement.
+-- Charge comparison fields once per shared identity and overlapping map slots before ingestion, then release the fields before live operation or on refusal.
 -- Ranked retention drops scoring and filter fields except those needed by output, cross-leg ceilings or left join keys.
 -- Inner and left retain full partner rows, while semi and anti fetch filter, key and order columns and retain markers with index keys.
 -- A completed ranked snapshot exposes only output fields, while an intermediate left window also carries the key for pending probes.
