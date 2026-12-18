@@ -25,12 +25,7 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             family.closed_units(DatabaseId(self.id))
         };
-        let untrusted_materialized = *scope != ReaderScope::Unrestricted
-            && request
-                .steps
-                .iter()
-                .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
-        let access = if untrusted_materialized { RowAccess::Hidden } else { RowAccess::All };
+        let access = request.stats_access(scope);
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
         // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
         // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain

@@ -1901,15 +1901,7 @@ pub fn plan_join_order_at(
     request: &rtdb_typed::planning::JoinOrderPlanRequest,
     scope: &ReaderScope,
 ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
-    rtdb_typed::planning::validate_join_order_request(request)?;
-    // Untrusted/non-unrestricted callers cannot steer cost selection with client-supplied
-    // `JoinOrderTarget::Materialized` counts (`F07-02`).
-    let untrusted_materialized = *scope != ReaderScope::Unrestricted
-        && request
-            .steps
-            .iter()
-            .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
-    let access = if untrusted_materialized { RowAccess::Hidden } else { RowAccess::All };
+    let access = request.stats_access(scope);
     let source = DurableSnapshotStats { head, cut, definitions, scope };
     let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
     rtdb_typed::planning::validate_join_order_choice(request, &choice)?;

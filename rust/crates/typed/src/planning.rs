@@ -11,7 +11,7 @@ use std::{cell::Cell, ops::Range};
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    labels::RowAccess,
+    labels::{ReaderScope, RowAccess},
 };
 
 use crate::{
@@ -1685,6 +1685,14 @@ pub struct JoinOrderPlanRequest {
     pub steps: Vec<JoinOrderStepSpec>,
 }
 
+/// A structural decision grants no read authority and certifies no cut.
+/// Even fully materialized alternatives can require authoritative reader scope.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum JoinOrderDecision {
+    Static(PlanChoice<Vec<usize>>),
+    NeedsSnapshot,
+}
+
 /// Validated structural skeleton of a [`JoinOrderPlanRequest`].
 struct ValidatedJoinOrder {
     n: usize,
@@ -1692,6 +1700,7 @@ struct ValidatedJoinOrder {
     parent_only_mask: [u8; MAX_RELATIONSHIPS],
     prereq_mask: [u8; MAX_RELATIONSHIPS],
     all_disclosure: Disclosure,
+    covers_hidden: bool,
     all_atemporal: bool,
     any_staged: bool,
 }
@@ -1837,6 +1846,7 @@ fn validate_join_order_skeleton(request: &JoinOrderPlanRequest) -> Result<Valida
         parent_only_mask,
         prereq_mask,
         all_disclosure,
+        covers_hidden: false,
         all_atemporal,
         any_staged,
     })
@@ -1854,18 +1864,70 @@ impl JoinOrderPlanRequest {
         validate_join_order_request(self)
     }
 
-    /// True iff `plan_join_order_from_source` may legally probe snapshot statistics
-    /// under `access` (false under non-interference: fixed order, restricted access,
-    /// non-public-clear disclosure, non-atemporal valid-time, staged overlays, or
-    /// single legal topological order).
-    pub fn may_probe_stats(&self, access: RowAccess<'_>) -> Result<bool> {
+    /// Decide before opening a statistics source or sending a planning request.
+    pub fn determine(&self) -> Result<JoinOrderDecision> {
         let valid = validate_join_order_skeleton(self)?;
-        let effective_allow_cost = self.allow_cost_alternatives && matches!(access, RowAccess::All);
-        Ok(!self.protected_order_fixed
-            && PlanReceipt::is_public_clear(&valid.all_disclosure, effective_allow_cost)
-            && valid.all_atemporal
-            && !valid.any_staged
-            && has_multiple_topological_orders(&valid.prereq_mask, valid.n))
+        Ok(valid.determine(self.protected_order_fixed, self.allow_cost_alternatives))
+    }
+
+    /// Only unrestricted callers may steer a snapshot plan with supplied counts.
+    /// Each source still enforces table visibility separately.
+    pub fn stats_access(&self, scope: &ReaderScope) -> RowAccess<'static> {
+        if *scope != ReaderScope::Unrestricted
+            && self.steps.iter().any(|step| matches!(step.target, JoinOrderTarget::Materialized { .. }))
+        {
+            RowAccess::Hidden
+        } else {
+            RowAccess::All
+        }
+    }
+
+    /// Whether an admitted source may probe statistics for this request.
+    pub fn may_probe_stats(&self, access: RowAccess<'_>) -> Result<bool> {
+        Ok(matches!(self.determine()?, JoinOrderDecision::NeedsSnapshot)
+            && matches!(access, RowAccess::All)
+            && (self.base_table.is_some()
+                || self.steps.iter().any(|step| matches!(step.target, JoinOrderTarget::Table { .. }))))
+    }
+
+    /// For an explicitly snapshot-less read only. Table statistics are unavailable.
+    /// Never substitute this for a failed snapshot request.
+    pub fn plan_without_snapshot(&self) -> Result<PlanChoice<Vec<usize>>> {
+        plan_with_evidence(None, self, RowAccess::All)
+    }
+}
+
+impl ValidatedJoinOrder {
+    fn determine(&self, fixed: bool, allow_cost: bool) -> JoinOrderDecision {
+        use RejectionReason::{
+            DisallowedByDisclosure, NonCommutingJoin, StagedOverlayPresent, ValidTimeIncompatible,
+        };
+        use SelectionBasis::{DeterministicFallback, OnlyLegalCandidate};
+
+        let (basis, rejection) = if fixed {
+            (OnlyLegalCandidate, Some(DisallowedByDisclosure))
+        } else if self.covers_hidden || !PlanReceipt::is_public_clear(&self.all_disclosure, true) {
+            (DeterministicFallback, Some(DisallowedByDisclosure))
+        } else if !self.all_atemporal {
+            (DeterministicFallback, Some(ValidTimeIncompatible))
+        } else if !allow_cost {
+            (DeterministicFallback, Some(DisallowedByDisclosure))
+        } else if !has_multiple_topological_orders(&self.prereq_mask, self.n) {
+            let barriers = has_multiple_topological_orders(&self.parent_only_mask, self.n);
+            (OnlyLegalCandidate, barriers.then_some(NonCommutingJoin))
+        } else if self.any_staged {
+            (DeterministicFallback, Some(StagedOverlayPresent))
+        } else {
+            return JoinOrderDecision::NeedsSnapshot;
+        };
+        let mut receipt = PlanReceipt::new(PlanDomain::JoinOrder, PhysicalStrategy::JoinOrderStatic, basis);
+        if let Some(reason) = rejection {
+            receipt.push_rejected(PhysicalStrategy::JoinOrderCosted, reason);
+        }
+        JoinOrderDecision::Static(PlanChoice {
+            plan: if fixed { (0..self.n).collect() } else { self.static_order.clone() },
+            receipt: receipt.sanitize_for_disclosure(&self.all_disclosure, allow_cost && self.all_atemporal),
+        })
     }
 }
 
@@ -1911,109 +1973,11 @@ pub fn validate_join_order_choice(
         return Err(invalid("Join order receipt must carry JoinOrder domain"));
     }
 
-    let multi_order = has_multiple_topological_orders(&valid.prereq_mask, n);
-
-    // 1. Fixed protected order.
-    if request.protected_order_fixed {
-        let declared: Vec<usize> = (0..n).collect();
-        if choice.plan != declared {
-            return Err(invalid("Fixed protected join order must execute in declared order"));
-        }
-        if receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::OnlyLegalCandidate
-            || receipt.rejected
-                != [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::DisallowedByDisclosure,
-                )]
-        {
-            return Err(invalid("Fixed protected join order receipt is contradictory"));
-        }
-        return Ok(());
-    }
-
-    // 2. Non-public-clear disclosure on inputs (before valid-time so protected
-    //    temporal tables always report `DisallowedByDisclosure`).
-    if !PlanReceipt::is_public_clear(&valid.all_disclosure, true) {
-        if choice.plan != valid.static_order
-            || receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::DeterministicFallback
-            || receipt.rejected
-                != [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::DisallowedByDisclosure,
-                )]
-        {
-            return Err(invalid("Protected or restricted join order receipt is contradictory"));
-        }
-        return Ok(());
-    }
-
-    // 3. Non-atemporal valid-time inputs.
-    if !valid.all_atemporal {
-        if choice.plan != valid.static_order
-            || receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::DeterministicFallback
-            || receipt.rejected
-                != [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::ValidTimeIncompatible,
-                )]
-        {
-            return Err(invalid("Temporal join order receipt is contradictory"));
-        }
-        return Ok(());
-    }
-
-    // 3b. Caller policy forbids cost alternatives.
-    if !request.allow_cost_alternatives {
-        if choice.plan != valid.static_order
-            || receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::DeterministicFallback
-            || receipt.rejected
-                != [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::DisallowedByDisclosure,
-                )]
-        {
-            return Err(invalid("Policy-restricted join order receipt is contradictory"));
-        }
-        return Ok(());
-    }
-
-    // 4. Single legal topological order (structural chain or non-commuting barrier).
-    if !multi_order {
-        let expected_rejected: Vec<RejectedCandidate> =
-            if has_multiple_topological_orders(&valid.parent_only_mask, n) {
-                vec![RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::NonCommutingJoin,
-                )]
-            } else {
-                Vec::new()
-            };
-        if choice.plan != valid.static_order
-            || receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::OnlyLegalCandidate
-            || receipt.rejected != expected_rejected
-        {
-            return Err(invalid("Single-order join receipt is contradictory"));
-        }
-        return Ok(());
-    }
-
-    // 5. Staged overlay present on base or any step.
-    if valid.any_staged {
-        if choice.plan != valid.static_order
-            || receipt.chosen != PhysicalStrategy::JoinOrderStatic
-            || receipt.basis != SelectionBasis::DeterministicFallback
-            || receipt.rejected
-                != [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::StagedOverlayPresent,
-                )]
-        {
-            return Err(invalid("Staged join order receipt is contradictory"));
+    if let JoinOrderDecision::Static(expected) =
+        valid.determine(request.protected_order_fixed, request.allow_cost_alternatives)
+    {
+        if choice != &expected {
+            return Err(invalid("Join order contradicts the required static order or receipt"));
         }
         return Ok(());
     }
@@ -2211,117 +2175,43 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
         .fold(*inputs.base_disclosure, |acc, c| acc.join(c.right_properties.disclosure));
     let all_atemporal = inputs.base_valid_time == ValidTime::Atemporal
         && inputs.candidates.iter().all(|c| c.right_properties.valid_time == ValidTime::Atemporal);
-    let allow_cost = inputs.allow_cost_alternatives && all_atemporal;
+    let valid = ValidatedJoinOrder {
+        n,
+        static_order,
+        parent_only_mask,
+        prereq_mask,
+        all_disclosure,
+        covers_hidden: false,
+        all_atemporal,
+        any_staged: inputs.base_staged || inputs.candidates.iter().any(|c| c.staged),
+    };
+    plan_validated_order(valid, inputs, false)
+}
 
-    // 1. Protected declared order pinned by disclosure admission.
-    if inputs.protected_order_fixed {
-        let declared: Vec<usize> = (0..n).collect();
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::OnlyLegalCandidate,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByDisclosure,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, allow_cost);
-        return Ok(PlanChoice { plan: declared, receipt });
+fn plan_validated_order(
+    mut valid: ValidatedJoinOrder,
+    inputs: JoinOrderInputs<'_>,
+    base_stale: bool,
+) -> Result<PlanChoice<Vec<usize>>> {
+    // Fold all evidence before deciding so hidden rows outrank temporal
+    // versions and both outrank stale base statistics.
+    for candidate in inputs.candidates {
+        let provenance = &candidate.stats.provenance;
+        valid.covers_hidden |= provenance.covers_hidden_rows;
+        valid.all_atemporal &= !provenance.includes_invisible_versions;
+        valid.any_staged |= !matches!(provenance.source, StatsSource::Unavailable)
+            && !provenance.committed_only;
     }
-
-    // 2. Table/row disclosure and hidden-row gate (before valid-time so protected
-    //    temporal tables always report `DisallowedByDisclosure`, while public clear
-    //    temporal tables with `allow_cost_alternatives == false` still report
-    //    `ValidTimeIncompatible` at step 3).
-    let covers_hidden = inputs.candidates.iter().any(|c| c.stats.provenance.covers_hidden_rows);
-    if !PlanReceipt::is_public_clear(&all_disclosure, true) || covers_hidden {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByDisclosure,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, false);
-        return Ok(PlanChoice { plan: static_order, receipt });
+    if let JoinOrderDecision::Static(choice) =
+        valid.determine(inputs.protected_order_fixed, inputs.allow_cost_alternatives)
+    {
+        return Ok(choice);
     }
-
-    // 3. Valid-time / invisible temporal version gate (for public clear temporal relations).
-    let invisible_versions =
-        inputs.candidates.iter().any(|c| c.stats.provenance.includes_invisible_versions);
-    if !all_atemporal || invisible_versions {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::ValidTimeIncompatible,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, false);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
-
-    // 3b. Caller policy / guard / fixed-label / member-placed / purpose / reply-scope gate.
-    if !inputs.allow_cost_alternatives {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByDisclosure,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, false);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
-
-    // 4. Single legal topological order (structural chain or noncommuting/fallible barrier).
-    if !has_multiple_topological_orders(&prereq_mask, n) {
-        let mut receipt = PlanReceipt::new(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::OnlyLegalCandidate,
-        );
-        if has_multiple_topological_orders(&parent_only_mask, n) {
-            receipt.push_rejected(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::NonCommutingJoin,
-            );
-        }
-        return Ok(PlanChoice {
-            plan: static_order,
-            receipt: receipt.sanitize_for_disclosure(&all_disclosure, allow_cost),
-        });
-    }
-
-    // 5. Staged writes on base or any right relation (or uncommitted stats provenance).
-    let any_staged = inputs.base_staged
-        || inputs.candidates.iter().any(|c| {
-            c.staged
-                || (!matches!(c.stats.provenance.source, StatsSource::Unavailable)
-                    && !c.stats.provenance.committed_only)
-        });
-    if any_staged {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StagedOverlayPresent,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, allow_cost);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
+    let ValidatedJoinOrder { n, static_order, prereq_mask, all_disclosure, .. } = valid;
+    let allow_cost = inputs.allow_cost_alternatives;
 
     // 6. Stale, cut-mismatched, or sketch-dropped statistics.
-    let any_stale = inputs
+    let any_stale = base_stale || inputs
         .candidates
         .iter()
         .any(|c| c.stats.stale || c.stats.provenance.is_stale_for(inputs.expected_cut));
@@ -2497,14 +2387,26 @@ pub fn plan_join_order_from_source(
     request: &JoinOrderPlanRequest,
     access: RowAccess<'_>,
 ) -> Result<PlanChoice<Vec<usize>>> {
-    let valid = validate_join_order_skeleton(request)?;
-    let n = valid.n;
-    let static_order = valid.static_order;
-    let prereq_mask = valid.prereq_mask;
-    let all_disclosure = valid.all_disclosure;
-    let all_atemporal = valid.all_atemporal;
-    let any_staged = valid.any_staged;
+    plan_with_evidence(Some(source), request, access)
+}
 
+fn plan_with_evidence(
+    source: Option<&dyn SnapshotStatsSource>,
+    request: &JoinOrderPlanRequest,
+    access: RowAccess<'_>,
+) -> Result<PlanChoice<Vec<usize>>> {
+    let mut valid = validate_join_order_skeleton(request)?;
+    if let JoinOrderDecision::Static(choice) =
+        valid.determine(request.protected_order_fixed, request.allow_cost_alternatives)
+    {
+        return Ok(choice);
+    }
+    if !matches!(access, RowAccess::All) {
+        let JoinOrderDecision::Static(choice) = valid.determine(false, false) else {
+            unreachable!("restricted readers cannot cost alternatives");
+        };
+        return Ok(choice);
+    }
     let right_props: Vec<Properties> = request
         .steps
         .iter()
@@ -2520,49 +2422,10 @@ pub fn plan_join_order_from_source(
         })
         .collect();
 
-    let effective_allow_cost = request.allow_cost_alternatives && matches!(access, RowAccess::All);
-
-    // Non-interference gate: NEVER touch `source` if order is pinned, access is scoped,
-    // disclosure/valid-time forbids costing, staged writes overlay, or only 1 legal order exists.
-    let may_probe_stats = !request.protected_order_fixed
-        && PlanReceipt::is_public_clear(&all_disclosure, effective_allow_cost)
-        && all_atemporal
-        && !any_staged
-        && has_multiple_topological_orders(&prereq_mask, n);
-
-    if !may_probe_stats {
-        let candidates: Vec<JoinOrderCandidate<'_>> = request
-            .steps
-            .iter()
-            .zip(&right_props)
-            .map(|(step, props)| JoinOrderCandidate {
-                parents: step.parents.clone(),
-                must_precede_by: step.must_precede_by.clone(),
-                mode: step.mode,
-                unique: step.unique,
-                commutes: step.commutes,
-                right_properties: props,
-                staged: step.staged,
-                left_key_distinct: None,
-                stats: RelationStats::UNAVAILABLE,
-            })
-            .collect();
-        return plan_join_order(JoinOrderInputs {
-            candidates: &candidates,
-            base_disclosure: &request.base_disclosure,
-            base_valid_time: request.base_valid_time,
-            base_staged: request.base_staged,
-            protected_order_fixed: request.protected_order_fixed,
-            allow_cost_alternatives: effective_allow_cost,
-            base_rows: None,
-            expected_cut: None,
-        });
-    }
-
-    let cut = source.snapshot_cut();
+    let cut = source.map(|source| source.snapshot_cut());
     let mut base_invisible = false;
     let mut base_stale = false;
-    let base_rows = if let Some(base_table) = &request.base_table {
+    let base_rows = if let (Some(source), Some(base_table)) = (source, &request.base_table) {
         let base_probe = RelationStatsProbe {
             table: base_table,
             index: "",
@@ -2582,11 +2445,11 @@ pub fn plan_join_order_from_source(
                     RejectionReason::DisallowedByDisclosure,
                 )],
             )
-            .sanitize_for_disclosure(&all_disclosure, false);
-            return Ok(PlanChoice { plan: static_order, receipt });
+            .sanitize_for_disclosure(&valid.all_disclosure, false);
+            return Ok(PlanChoice { plan: valid.static_order, receipt });
         }
         base_invisible = base_stats.provenance.includes_invisible_versions;
-        base_stale = base_stats.stale || base_stats.provenance.is_stale_for(Some(cut));
+        base_stale = base_stats.stale || base_stats.provenance.is_stale_for(cut);
         base_stats.committed_rows
     } else {
         None
@@ -2605,7 +2468,7 @@ pub fn plan_join_order_from_source(
                     index_shape,
                     filter_column,
                     has_residual_filter,
-                } => source.relation_stats(
+                } => source.map_or(RelationStats::UNAVAILABLE, |source| source.relation_stats(
                     &RelationStatsProbe {
                         table,
                         index: index.as_str(),
@@ -2615,14 +2478,14 @@ pub fn plan_join_order_from_source(
                         has_residual_filter: *has_residual_filter,
                     },
                     access,
-                ),
+                )),
                 JoinOrderTarget::Materialized {
                     rows,
                     distinct_keys,
                     max_key_fanout,
                     index_shape,
                 } => RelationStats::from_materialized(
-                    Some(cut),
+                    cut,
                     *rows,
                     *distinct_keys,
                     *max_key_fanout,
@@ -2634,7 +2497,7 @@ pub fn plan_join_order_from_source(
                     .base_table
                     .as_ref()
                     .zip(step.base_key_column.as_deref())
-                    .and_then(|(table, col)| source.table_column_distinct(table, col, access))
+                    .and_then(|(table, col)| source?.table_column_distinct(table, col, access))
             } else {
                 None
             };
@@ -2652,58 +2515,18 @@ pub fn plan_join_order_from_source(
         })
         .collect();
 
-    // Enforce disclosure > temporal > staleness precedence across BOTH base and all steps
-    // so a governed or temporal right step is never masked by a stale base cut (`F07-02`).
-    if candidates.iter().any(|c| c.stats.provenance.covers_hidden_rows) {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByDisclosure,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, false);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
-    if base_invisible || candidates.iter().any(|c| c.stats.provenance.includes_invisible_versions) {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::ValidTimeIncompatible,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, false);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
-    if base_stale {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, effective_allow_cost);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
-
-    plan_join_order(JoinOrderInputs {
+    valid.all_atemporal &= !base_invisible;
+    let inputs = JoinOrderInputs {
         candidates: &candidates,
         base_disclosure: &request.base_disclosure,
         base_valid_time: request.base_valid_time,
         base_staged: request.base_staged,
         protected_order_fixed: request.protected_order_fixed,
-        allow_cost_alternatives: effective_allow_cost,
+        allow_cost_alternatives: request.allow_cost_alternatives,
         base_rows,
-        expected_cut: Some(cut),
-    })
+        expected_cut: cut,
+    };
+    plan_validated_order(valid, inputs, base_stale)
 }
 
 /// Physical scan strategy selected for one admitted single-table read.
@@ -4033,14 +3856,15 @@ mod tests {
             IndexShape, JoinOrderCandidate, JoinOrderInputs, JoinOrderPlanRequest,
             JoinOrderStepSpec, JoinOrderTarget, PhysicalStrategy, RejectedCandidate,
             RejectionReason, RelationStats, RelationStatsProbe, SelectionBasis,
-            SnapshotStatsSource, plan_join_order, plan_join_order_from_source,
+            JoinOrderDecision, SnapshotStatsSource, plan_join_order, plan_join_order_from_source,
+            validate_join_order_choice,
         };
         use crate::{
             algebra::{Disclosure, Properties, ValidTime},
             model::TableName,
             query::equijoin::Mode,
         };
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::labels::{ReaderScope, RowAccess};
 
         let public = Properties::index_scan(
             vec!["k".into()],
@@ -4272,6 +4096,37 @@ mod tests {
         };
 
         let source = CountingSource { probes: Cell::new(0) };
+        assert_eq!(req.determine().unwrap(), JoinOrderDecision::NeedsSnapshot);
+        let mut dependent = req.clone();
+        dependent.steps[1].parents = vec![1];
+        let JoinOrderDecision::Static(single) = dependent.determine().unwrap() else {
+            panic!("one legal order must finish locally");
+        };
+        assert_eq!(single.plan, vec![0, 1]);
+        assert_eq!(single.receipt.basis, SelectionBasis::OnlyLegalCandidate);
+        assert_eq!(plan_join_order_from_source(&source, &dependent, RowAccess::All).unwrap(), single);
+        assert!(!dependent.may_probe_stats(RowAccess::All).unwrap());
+        dependent.steps[1].parents = vec![2];
+        assert!(dependent.determine().is_err());
+
+        let mut materialized = req.clone();
+        materialized.base_table = None;
+        for step in &mut materialized.steps {
+            step.base_key_column = None;
+            step.target = JoinOrderTarget::Materialized {
+                rows: 4, distinct_keys: Some(4), max_key_fanout: Some(1),
+                index_shape: IndexShape::MaterializedKeyed,
+            };
+        }
+        assert_eq!(materialized.determine().unwrap(), JoinOrderDecision::NeedsSnapshot);
+        assert!(!materialized.may_probe_stats(RowAccess::All).unwrap());
+        let access = materialized.stats_access(&ReaderScope::PublicOnly);
+        let hidden = plan_join_order_from_source(&source, &materialized, access).unwrap();
+        assert_eq!(hidden.receipt.rejected[0].reason, RejectionReason::DisallowedByDisclosure);
+        validate_join_order_choice(&materialized, &hidden).unwrap();
+        assert_eq!(materialized.plan_without_snapshot().unwrap().receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+        assert_eq!(source.probes.get(), 0);
+
         let scoped_labels: BTreeSet<Vec<u8>> = BTreeSet::from([b"secret".to_vec()]);
         let scoped_res =
             plan_join_order_from_source(&source, &req, RowAccess::Labels(&scoped_labels)).unwrap();
@@ -4309,6 +4164,12 @@ mod tests {
                 RejectionReason::StagedOverlayPresent,
             )]
         );
+
+        assert_eq!(staged_req.determine().unwrap(), JoinOrderDecision::Static(staged_res));
+        let unavailable = plan_join_order_from_source(&source, &req, RowAccess::All).unwrap();
+        assert!(source.probes.get() > 0);
+        assert_eq!(unavailable.receipt.rejected[0].reason, RejectionReason::StatisticsUnavailable);
+        assert_eq!(req.plan_without_snapshot().unwrap(), unavailable);
     }
 
     #[test]

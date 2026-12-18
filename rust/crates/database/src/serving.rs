@@ -895,18 +895,7 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<PlannedJoinOrder> {
-        rtdb_typed::planning::validate_join_order_request(request)?;
-        let untrusted_materialized = *scope != ReaderScope::Unrestricted
-            && request
-                .steps
-                .iter()
-                .any(|step| matches!(step.target, rtdb_typed::planning::JoinOrderTarget::Materialized { .. }));
-        let access = if untrusted_materialized {
-            rtdb_value::labels::RowAccess::Hidden
-        } else {
-            rtdb_value::labels::RowAccess::All
-        };
-        let may_probe = request.may_probe_stats(access)?;
+        let may_probe = request.may_probe_stats(request.stats_access(scope))?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let admission = match at {
