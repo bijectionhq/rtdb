@@ -1,6 +1,21 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "require": {
+        "prepared reads acquire their opening after the ciphertext": "let sealed = read\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.store\\.range_lease\\(self\\.key, self\\.header\\.seal\\)\\.await\\?;\\s+unit::open_range\\(unit::Opening::Cached\\(&keyring, &lease\\)",
+        "range reads acquire their opening after the ciphertext": "let sealed = source\\.read_range\\(key, header\\.physical\\(&frames\\)\\)\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.range_lease\\(key, header\\.seal\\)\\.await\\?;\\s+unit::open_range\\(unit::Opening::Cached\\(&keyring, &lease\\)",
+        "stream comparison reacquires per ciphertext window": "let sealed = source\\.read_range\\(key, header\\.physical\\(&chunks\\)\\)\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.range_lease\\(key, header\\.seal\\)\\.await\\?;\\s+let mut plaintext = header\\.open_chunks\\(unit::Opening::Cached\\(&keyring, &lease\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/unit-store/src/unit.rs"],
+      "require": {
+        "chunk reads check cached and fresh authority": "(?s)Self::Cached\\(ring, lease\\) => lease\\.live\\(\\)\\.then_some\\(ring\\),\\s+Self::Fresh\\(assignment\\) => assignment\\.current\\(\\),.*?UnitKeyring::Read\\(opening\\) => opening\\.current\\(self\\.object\\)\\?,.*?let page_key = self\\.page_key\\(ring, page\\)\\?;",
+        "each synchronous opening rechecks at release": "(?s)Frames::open_body\\(.*?keyring\\.current\\(object\\)\\?;\\s+Ok\\(bytes\\).*?Frames::open_chunks\\(.*?keyring\\.current\\(object\\)\\?;\\s+Ok\\(bytes\\).*?Frames::open_range\\(.*?keyring\\.current\\(object\\)\\?;\\s+Ok\\(bytes\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/keys/src/keyrings.rs"
       ],

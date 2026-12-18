@@ -160,6 +160,19 @@ class StorageShellTests(ShellCase):
                      branch.replace("if objects.created", "if objects.created && objects.ordinals.len() < 2")),
         )
 
+    def test_reader_authority_follows_ciphertext_and_expires_at_use(self):
+        for law, original in (
+            ("prepared reads acquire their opening after the ciphertext", "let sealed = read.await?;"),
+            ("range reads acquire their opening after the ciphertext", "let sealed = source.read_range(key, header.physical(&frames)).await?;"),
+            ("stream comparison reacquires per ciphertext window", "let sealed = source.read_range(key, header.physical(&chunks)).await?;"),
+            ("chunk reads check cached and fresh authority", "lease.live().then_some(ring)"),
+            ("chunk reads check cached and fresh authority", "opening.current(self.object)?"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, ("",))
+        self.check_rejected_replacements(
+            "keyring-lease", "each synchronous opening rechecks at release", "keyring.current(object)?;", ("",), occurrences=3,
+        )
+
     def test_chunk_sealers_cannot_cache_an_earlier_lease_check(self):
         guard = "let Some(ring) = lease.current() else { return Ok(None) };"
         self.check_rejected_replacements(

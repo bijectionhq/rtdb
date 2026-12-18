@@ -131,4 +131,46 @@ theorem a_sealed_object_has_no_chunk_at_or_after_the_revocation_bound
   intro now member
   exact read_before_revocation_bounds_each_chunk (leases _ used) (live now member)
 
+/-- The encrypted window has arrived before the lease lookup. Use the same
+per-chunk clock check as sealing, with a final check before returning bytes.
+Local cache eviction can additionally refuse any of these samples. -/
+def openWindow (lKey revoked arrived observed released : Nat)
+    (held : Lease) (chunks : List Nat) : Option (List Nat) := do
+  let lease ← renew lKey revoked arrived observed held
+  sealChunks lKey lease (chunks ++ [released])
+
+theorem stalled_window_refuses {lKey revoked arrived observed released : Nat}
+    {held : Lease} {chunks : List Nat}
+    (issued : readHome revoked held.started held.observed = some held)
+    (stalled : revoked + lKey ≤ arrived) :
+    openWindow lKey revoked arrived observed released held chunks = none := by
+  have expired : ¬ held.holds lKey arrived :=
+    fun live => Nat.not_lt_of_ge stalled (read_before_revocation_bounds_each_chunk issued live)
+  unfold openWindow
+  rw [expired_renewal_reads_afresh _ _ _ _ _ expired,
+    home_read_after_revocation_refuses (show revoked ≤ arrived by omega)]
+  rfl
+
+theorem window_checks_through_return {lKey revoked arrived observed released : Nat}
+    {held : Lease} {chunks checked : List Nat}
+    (issued : readHome revoked held.started held.observed = some held)
+    (accepted : openWindow lKey revoked arrived observed released held chunks = some checked) :
+    ∀ sample ∈ chunks ++ [released], sample < revoked + lKey := by
+  unfold openWindow renew at accepted
+  split at accepted
+  · change sealChunks lKey held (chunks ++ [released]) = some checked at accepted
+    obtain ⟨rfl, live⟩ := complete_attempt_checks_every_chunk accepted
+    exact fun sample member => read_before_revocation_bounds_each_chunk issued (live sample member)
+  · cases fresh : readHome revoked arrived observed with
+    | none => simp [fresh] at accepted
+    | some lease =>
+      rw [fresh] at accepted
+      change sealChunks lKey lease (chunks ++ [released]) = some checked at accepted
+      obtain ⟨rfl, live⟩ := complete_attempt_checks_every_chunk accepted
+      exact fun sample member => read_before_revocation_bounds_each_chunk fresh (live sample member)
+
+example : openWindow 30 5 4 4 29 ⟨0, 1⟩ [6] = some [6, 29] := by decide
+example : openWindow 30 5 4 4 30 ⟨0, 1⟩ [6] = none := by decide
+example : openWindow 30 5 35 36 37 ⟨0, 1⟩ [36] = none := by decide
+
 end RTDB.Erase.KeyringLease

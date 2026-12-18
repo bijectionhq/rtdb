@@ -113,6 +113,8 @@ pub struct RangeLease {
 }
 
 impl RangeLease {
+    pub fn until(&self) -> Duration { self.until }
+
     pub fn live(&self) -> bool {
         self.active.strong_count() != 0 && self.clock.now() < self.until
     }

@@ -19,6 +19,13 @@ For a persisted ordered window, `PageReader` checks the pool, object and frame d
 A hit can charge the row window from the verified batch length without reading the frame metadata again.
 The reader still reserves the decode and builder bounds and applies the current cut and erase mask to the physical events.
 For example, correcting a series observation creates a new version while an older page can still supply history at an earlier cut.
+`UnitReader`, scan and whole-object reads acquire the opening lease after fetching ciphertext.
+Stream comparison repeats acquisition for every transfer window.
+Record openings use an uncached assignment so a suspended KeyHome response loses authority at its original deadline.
+`Opening::current` checks each chunk and the return from authenticated decryption.
+This bounds new openings under X-5 and X-7.
+Plaintext already handed to a caller and key material in a suspended synchronous cryptographic operation remain subject to the process custody assumption X-6.
+
 A patched view skips decoded retention because its base and patch may have independent keyring leases.
 `rtdb-unit-store::page_view` also owns the pure in-place redaction sizing policy (`PagePatchDecision`, `decide_page_patch_with_existing`, `pad_redacted_page`, `affected_pages_from_zone_maps`), Parquet physical page-ordinal helpers (`parquet_row_group_page`, `parquet_footer_page`), and `PatchPagesPaging` / `pack_patch_pages` for sealing exact-length patch units.
 An in-place zero-padded `PageView` overlay (`PagePatchDecision::InPlacePadded`) is admitted only when every affected page or Row Group satisfies `redacted_len <= orig_len` and the cumulative patched-page ratio (including prior overlays on the base unit) stays at or below `DEFAULT_MAX_PATCH_RATIO_BPS` (25%).

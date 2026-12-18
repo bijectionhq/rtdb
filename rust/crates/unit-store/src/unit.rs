@@ -207,8 +207,25 @@ impl SealSource for rtdb_scratch::ScratchReader {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Opening<'a> {
+    Cached(&'a Keyring, &'a rtdb_keys::keyrings::RangeLease),
+    Fresh(&'a dyn SealingKeyring),
+}
+
+impl<'a> Opening<'a> {
+    fn current(self, object: &ObjectKey) -> Result<&'a Keyring> {
+        match self {
+            Self::Cached(ring, lease) => lease.live().then_some(ring),
+            Self::Fresh(assignment) => assignment.current(),
+        }.ok_or_else(|| Error::Remote {
+            key: object.to_string(), message: "The keyring lease ended during the unit read".into(),
+        })
+    }
+}
+
 enum UnitKeyring<'a> {
-    Read(&'a Keyring),
+    Read(Opening<'a>),
     Write(&'a dyn SealingKeyring),
 }
 
@@ -251,7 +268,7 @@ impl FrameKeyProvider<UnitFrameKey> for UnitKeys<'_> {
 
     fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<UnitFrameKey>>> {
         let ring = match self.keyring {
-            UnitKeyring::Read(ring) => ring,
+            UnitKeyring::Read(opening) => opening.current(self.object)?,
             UnitKeyring::Write(lease) => {
                 let Some(ring) = lease.current() else { return Ok(None) };
                 ring
@@ -380,41 +397,47 @@ fn open_error(object: &ObjectKey, error: FrameError<Error>) -> Error {
 }
 
 /// Opens every chunk of a sealed unit under the keyring its header names.
-pub fn open(keyring: &Keyring, object: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+pub fn open(keyring: &impl SealingKeyring, object: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
     let header = UnitHeader::parse(object, sealed)?;
-    open_with_header(keyring, object, &header, sealed)
+    open_with_header(Opening::Fresh(keyring), object, &header, sealed)
 }
 
-pub(crate) fn open_with_header(keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
+pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
     let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
     let chunks = sealed.get(LOCATOR_BYTES + header.frame.header_bytes()..)
         .ok_or_else(|| corrupt(object, "The framed ciphertext is truncated"))?;
-    Frames::open_body(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, chunks)
-        .map_err(|error| open_error(object, error))
+    let bytes = Frames::open_body(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, chunks)
+        .map_err(|error| open_error(object, error))?;
+    keyring.current(object)?;
+    Ok(bytes)
 }
 
 impl UnitHeader {
     pub(crate) fn chunk_count(&self) -> usize { self.frame.chunk_count() }
 
     pub(crate) fn open_chunks(
-        &self, keyring: &Keyring, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
+        &self, keyring: Opening<'_>, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
     ) -> Result<Vec<u8>> {
         let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal, page0: std::cell::OnceCell::new() };
-        Frames::open_chunks(&keys, &binding(object, &encode_locator(self.seal)), &self.frame, chunks, sealed)
-            .map_err(|error| open_error(object, error))
+        let bytes = Frames::open_chunks(&keys, &binding(object, &encode_locator(self.seal)), &self.frame, chunks, sealed)
+            .map_err(|error| open_error(object, error))?;
+        keyring.current(object)?;
+        Ok(bytes)
     }
 }
 
 /// Opens `range` from the sealed bytes at `header.physical(header.covering(range))`.
-pub fn open_range(
-    keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],
+pub(crate) fn open_range(
+    keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],
 ) -> Result<Bytes> {
     let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
-    Frames::open_range(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, range.clone(), sealed)
+    let bytes = Frames::open_range(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, range.clone(), sealed)
         .map_err(|error| match error {
             FrameError::Envelope(error) if error.code == rtdb_seal::errors::INVALID_RANGE => header.invalid_range(object, &range),
             error => open_error(object, error),
-        })
+        })?;
+    keyring.current(object)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -458,7 +481,7 @@ mod tests {
     fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_blob::error::Result<Bytes> {
         let header = UnitHeader::parse(name, sealed).unwrap();
         let physical = header.physical(&header.covering(name, &range).unwrap());
-        open_range(keys, name, &header, range, &sealed[physical.start as usize..physical.end as usize])
+        open_range(Opening::Fresh(&BareKeyring(keys)), name, &header, range, &sealed[physical.start as usize..physical.end as usize])
     }
 
     #[test]
@@ -471,7 +494,7 @@ mod tests {
             assert_eq!((header.seal, header.plaintext_length(), header.sealed_length()), (SEAL, length as u64, sealed.len() as u64));
             assert_eq!(&sealed[LOCATOR_BYTES..LOCATOR_BYTES + 6], b"RTDBF\x01");
             assert_eq!(stored_length(&name, &sealed[..FIXED_BYTES]).unwrap(), sealed.len() as u64);
-            assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
+            assert_eq!(&open(&BareKeyring(&keys), &name, &sealed).unwrap()[..], &body[..]);
             let range = (length as u64 / 3)..(length as u64 * 2 / 3 + 1).min(length as u64);
             assert_eq!(&read(&keys, &name, &sealed, range.clone()).unwrap()[..], &body[range.start as usize..range.end as usize]);
         }
@@ -498,7 +521,8 @@ mod tests {
         let layout = columnar(1);
         let sealed = seal(&BareKeyring(&keys), SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
-        let keys = UnitKeys { keyring: UnitKeyring::Read(&keys), object: &name, seal: SEAL, page0: std::cell::OnceCell::new() };
+        let assignment = BareKeyring(&keys);
+        let keys = UnitKeys { keyring: UnitKeyring::Read(Opening::Fresh(&assignment)), object: &name, seal: SEAL, page0: std::cell::OnceCell::new() };
         let salt = header.frame.salt();
         let column0 = keys.chunk_key(1, ChunkOf::Column(0), salt).unwrap().unwrap();
         let column1 = keys.chunk_key(1, ChunkOf::Column(1), salt).unwrap().unwrap();
@@ -516,7 +540,7 @@ mod tests {
         let expected: [u8; 32] = Sha256::digest(&sealed).into();
         let plaintext: [u8; 32] = Sha256::digest(&body).into();
         assert_eq!((streamed.sealed_digest, streamed.sealed_length, streamed.plaintext_digest), (expected, sealed.len() as u64, plaintext));
-        assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
+        assert_eq!(&open(&BareKeyring(&keys), &name, &sealed).unwrap()[..], &body[..]);
     }
 
     #[test]
@@ -528,10 +552,10 @@ mod tests {
         for at in [0, 16, 33, LOCATOR_BYTES, FIXED_BYTES - 9, FIXED_BYTES + 1] {
             let mut tampered = sealed.to_vec();
             tampered[at] ^= 1;
-            assert!(refused(open(&keys, &name, &tampered)), "a header tampered at byte {at} is refused");
+            assert!(refused(open(&BareKeyring(&keys), &name, &tampered)), "a header tampered at byte {at} is refused");
         }
-        assert!(refused(open(&keys, &object("~objects/a/3"), &sealed)), "the unit does not open under another object key");
-        assert!(refused(open(&keyring(), &name, &sealed)), "the unit does not open under another keyring");
+        assert!(refused(open(&BareKeyring(&keys), &object("~objects/a/3"), &sealed)), "the unit does not open under another object key");
+        assert!(refused(open(&BareKeyring(&keyring()), &name, &sealed)), "the unit does not open under another keyring");
 
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         let first = header.physical(&(0..1));
@@ -542,7 +566,7 @@ mod tests {
         truncated[FIXED_BYTES - 4..FIXED_BYTES].copy_from_slice(&1_u32.to_be_bytes());
         truncated.extend_from_slice(&sealed[FIXED_BYTES..FIXED_BYTES + 7]);
         truncated.extend_from_slice(&sealed[first.start as usize..first.end as usize]);
-        assert!(refused(open(&keys, &name, &truncated)), "a unit cut back to its first page is refused");
+        assert!(refused(open(&BareKeyring(&keys), &name, &truncated)), "a unit cut back to its first page is refused");
     }
 
     #[test]
@@ -551,7 +575,7 @@ mod tests {
         let body = plaintext(2 * FIXED_PAGE_BYTES as usize);
         let sealed = sealed(&keys, &name, &body);
         keys.puncture_page(Leaf { object: u32::from(SEAL.object), page: 1 }).unwrap();
-        assert!(matches!(open(&keys, &name, &sealed), Err(Error::KeyPunctured { .. })));
+        assert!(matches!(open(&BareKeyring(&keys), &name, &sealed), Err(Error::KeyPunctured { .. })));
         let first = read(&keys, &name, &sealed, 0..FIXED_PAGE_BYTES).unwrap();
         assert_eq!(&first[..], &body[..FIXED_PAGE_BYTES as usize]);
         assert!(matches!(read(&keys, &name, &sealed, FIXED_PAGE_BYTES..FIXED_PAGE_BYTES + 1), Err(Error::KeyPunctured { .. })));
@@ -675,7 +699,7 @@ mod tests {
         let renewed = publication.renewed(&object, assigned).await.unwrap();
         let mut sealed = Vec::new();
         seal_stream(&renewed, renewed.seal, &object, &layout, &mut &body[..], &mut sealed).unwrap().unwrap();
-        assert_eq!(&open(&renewed.leased().unwrap(), &object, &sealed).unwrap()[..], &body[..],
+        assert_eq!(&open(&renewed, &object, &sealed).unwrap()[..], &body[..],
             "the seal is retried under a fresh lease");
     }
 }

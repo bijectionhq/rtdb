@@ -497,16 +497,6 @@ impl UnitStore {
         }
     }
 
-    async fn keyring(&self, key: &ObjectKey, seal: UnitSeal) -> Result<Arc<Keyring>> {
-        Ok(self.lease(key, seal).await?.0)
-    }
-
-    /// The keyring `seal` names, once it is a member of the lineage this store is confined to.
-    async fn lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, Duration)> {
-        self.check_lineage(key, seal)?;
-        self.keys.lease(key, seal).await
-    }
-
     async fn range_lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
         self.check_lineage(key, seal)?;
         self.keys.range_lease(key, seal).await
@@ -530,11 +520,11 @@ impl UnitStore {
             .as_ref()
             .filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
             .map(|cache| cache.insertion());
-        let (keyring, until) = self.lease(key, header.seal).await?;
+        let (keyring, lease) = self.range_lease(key, header.seal).await?;
         Ok(Leased {
-            plaintext: unit::open(&keyring, key, sealed)?,
+            plaintext: unit::open_with_header(unit::Opening::Cached(&keyring, &lease), key, &header, sealed)?,
             lineage: header.seal.lineage,
-            until,
+            until: lease.until(),
             insertion: insertion.map(|permit| (permit, sha256(sealed))),
         })
     }
@@ -770,16 +760,16 @@ impl UnitReader<'_> {
         let key = self.key;
         let physical = self.header.physical(&frames);
         if self.fresh {
-            self.read_at(ByteSource::Direct(&self.store.inner, &self.store.read_ctx), range, physical).await
+            self.read_at(range, ByteSource::Direct(&self.store.inner, &self.store.read_ctx).read_range(key, physical)).await
         } else {
-            self.store.tiered(key, |source| self.read_at(source, range.clone(), physical.clone())).await
+            self.store.tiered(key, |source| self.read_at(range.clone(), source.read_range(key, physical.clone()))).await
         }
     }
 
-    async fn read_at(&self, source: ByteSource<'_>, range: Range<u64>, physical: Range<u64>) -> Result<Bytes> {
-        let keyring = self.store.keyring(self.key, self.header.seal).await?;
-        let sealed = source.read_range(self.key, physical).await?;
-        unit::open_range(&keyring, self.key, &self.header, range, &sealed)
+    async fn read_at(&self, range: Range<u64>, read: impl std::future::Future<Output = Result<Bytes>>) -> Result<Bytes> {
+        let sealed = read.await?;
+        let (keyring, lease) = self.store.range_lease(self.key, self.header.seal).await?;
+        unit::open_range(unit::Opening::Cached(&keyring, &lease), self.key, &self.header, range, &sealed)
     }
 
 }
@@ -907,9 +897,9 @@ impl UnitStore {
             let header = Self::header(source, key).await?;
             let frames = header.covering(key, range)?;
             if frames.is_empty() { return Ok((Bytes::new(), None)); }
-            let (keyring, lease) = self.range_lease(key, header.seal).await?;
             let sealed = source.read_range(key, header.physical(&frames)).await?;
-            unit::open_range(&keyring, key, &header, range.clone(), &sealed).map(|bytes| (bytes, Some(lease)))
+            let (keyring, lease) = self.range_lease(key, header.seal).await?;
+            unit::open_range(unit::Opening::Cached(&keyring, &lease), key, &header, range.clone(), &sealed).map(|bytes| (bytes, Some(lease)))
         }).await
     }
 }
@@ -1069,7 +1059,7 @@ impl UnitStore {
         if self.inner.head_fresh(key, &ctx).await?.size != header.sealed_length() {
             return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
         }
-        let keyring = self.keyring(key, header.seal).await?;
+        self.check_lineage(key, header.seal)?;
         let mut sealed_digest = Sha256::new_with_prefix(bytes);
         let mut plaintext_digest = Sha256::new();
         let mut start = 0;
@@ -1081,7 +1071,8 @@ impl UnitStore {
             }
             let chunks = start..end;
             let sealed = source.read_range(key, header.physical(&chunks)).await?;
-            let mut plaintext = header.open_chunks(&keyring, key, chunks, &sealed)?;
+            let (keyring, lease) = self.range_lease(key, header.seal).await?;
+            let mut plaintext = header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, &sealed)?;
             sealed_digest.update(&sealed);
             plaintext_digest.update(&plaintext);
             zeroize::Zeroize::zeroize(&mut plaintext);
@@ -1238,7 +1229,7 @@ impl ScanWindow {
         let start = (physical.start - self.physical_start) as usize;
         let end = (physical.end - self.physical_start) as usize;
         let (keyring, lease) = store.range_lease(key, self.header.seal).await?;
-        unit::open_range(&keyring, key, &self.header, range, &self.sealed[start..end]).map(|bytes| (bytes, lease))
+        unit::open_range(unit::Opening::Cached(&keyring, &lease), key, &self.header, range, &self.sealed[start..end]).map(|bytes| (bytes, lease))
     }
 }
 
@@ -2174,6 +2165,27 @@ mod tests {
         for gone in ["lost/ab", "unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001", "roots/ab", "unrooted/ab", "disposed/ab", "tags/ab"] {
             assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: legacy families are gone");
         }
+    }
+
+    #[tokio::test]
+    async fn a_range_stalled_on_ciphertext_must_reopen_after_retirement() {
+        let (raw, store, clock) = store().await;
+        let key = ObjectKey::new("~objects/b/0").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        let reader = store.unit_reader(&key).await.unwrap();
+        assert_eq!(&reader.read(0..4).await.unwrap()[..], b"forg");
+        let (ring, lease) = store.range_lease(&key, reader.header.seal).await.unwrap();
+        let physical = reader.header.physical(&reader.header.covering(&key, &(0..4)).unwrap());
+        let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().slice(physical.start as usize..physical.end as usize);
+        let stalled = reader.read_at(0..4, async {
+            puncture_elsewhere(&store, &raw, &key, &clock).await;
+            clock.advance(keyhome::L_KEY);
+            Ok(sealed.clone())
+        });
+        assert!(matches!(stalled.await, Err(Error::KeyPunctured { .. })));
+        let stale = unit::Opening::Cached(&ring, &lease);
+        assert!(matches!(unit::open_range(stale, &key, &reader.header, 0..4, &sealed), Err(Error::Remote { .. })));
+        assert!(matches!(store.read_range(&key, 0..4).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]

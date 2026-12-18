@@ -39,7 +39,7 @@ async fn salt(
 ) -> [u8; 32] {
     let name = record_object(database, address).unwrap();
     let header = UnitHeader::parse(&name, ciphertext).unwrap();
-    let keyring = keyrings.fresh(&name, header.seal).await.unwrap();
+    let keyring = keyrings.fresh_assignment(&name, header.seal).await.unwrap();
     unit::open(&keyring, &name, ciphertext).unwrap()[..32].try_into().unwrap()
 }
 

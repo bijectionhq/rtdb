@@ -284,6 +284,10 @@ entity PublicationReceipt {
 -- One authenticated chunk contains salt and raw payload.
 -- Two authenticated chunks contain the salt and a size-prefixed LZ4 block with at most 16 MiB of decoded payload.
 -- Opening checks the original plaintext digest and leaf commitment after decoding.
+-- Each read acquires its keyring after the ciphertext arrives, including every transfer window in streamed comparison.
+-- Record and staged filter openings require an uncached assignment bounded from before the home read.
+-- A chunk requires a live lease before deriving its key even on a cached page, and the synchronous opener checks again before returning plaintext.
+-- Expiry during opening refuses the read and supplies no evidence of puncture.
 -- A shared cache hit checks the clock under the read lock and preserves the original lease deadline.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- Wrapped generation data keys and local domain-key ciphertexts use Record envelopes bound to their exact contexts.

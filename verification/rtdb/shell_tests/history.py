@@ -1840,7 +1840,7 @@ class HistoryShellTests(ShellCase):
             ("the decrypted salt and payload must recompute the commitment",
              "header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
             ("the production open reads a fresh key and verifies the payload",
-             "let keys = match self.keys.fresh(&name, seal).await {",
+             "let keys = match self.keys.fresh_assignment(&name, seal).await {",
              "let keys = match self.keys.lease(&name, seal).await.map(|(keys, _)| keys) {"),
             ("the production open reads a fresh key and verifies the payload",
              "RecordPayload::open(&keys, &name, bytes, header, commit)",

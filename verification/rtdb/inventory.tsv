@@ -1077,7 +1077,7 @@ verification/rtdb/RTDB/Erase/FamilyHead.lean	-	lean	keep	r-w7-erase	RTDB.Erase.F
 verification/rtdb/RTDB/Erase/ForkDiscardFence.lean	-	lean	keep	r-w7-erase	RTDB.Erase.ForkDiscardFence (an_occupied_slot_takes_no_write, at_most_one_write_lands) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/Forks.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Forks (inherited_erase_exact, fork_retarget_exact) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/Inflight.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Inflight (record_earlier_keeps_each_bound, recorded_in_range) [spec/erasure.allium; rtdb-erasure]	design	active
-verification/rtdb/RTDB/Erase/KeyringLease.lean	-	lean	keep	r-w7-erase	RTDB.Erase.KeyringLease (live_renewal_keeps_its_original_deadline, expired_renewal_reads_afresh) [spec/erasure.allium; rtdb-erasure]	design	active
+verification/rtdb/RTDB/Erase/KeyringLease.lean	-	lean	keep	r-w7-erase	RTDB.Erase.KeyringLease (live_renewal_keeps_its_original_deadline, expired_renewal_reads_afresh, stalled_window_refuses, window_checks_through_return) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/Keys.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Keys (step_fn_sound, key_never_recreated) [spec/erasure.allium; rtdb-keys]	design	active
 verification/rtdb/RTDB/Erase/Ledger.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Ledger (plan_partition, publish_clean_after_arm) [spec/erasure.allium; rtdb-erase-ledger]	design	active
 verification/rtdb/RTDB/Erase/Live.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Live (progress_decreases_rank, armed_persists) [spec/erasure.allium; rtdb-erasure]	design	active

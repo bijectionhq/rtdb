@@ -1,6 +1,7 @@
 //! The erasable inner payload of a log frame.
 
 use bytes::Bytes;
+#[cfg(test)]
 use rtdb_keys::keyrings::Keyring;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::lineage::{ForkFilterOpening, fork_filter_digest, fork_filter_salt};
@@ -117,9 +118,9 @@ impl RecordPayload {
         unit::seal(keyring, seal, name, &layout, wire)?.map_err(|_| expired_lease())
     }
 
-    fn unseal(keyring: &Keyring, name: &ObjectKey, bytes: &[u8]) -> Result<Option<Self>> {
+    fn unseal(keyring: &impl SealingKeyring, name: &ObjectKey, bytes: &[u8]) -> Result<Option<Self>> {
         let framing = unit::UnitHeader::parse(name, bytes)?;
-        let bytes = match unit::open_with_header(keyring, name, &framing, bytes) {
+        let bytes = match unit::open_with_header(unit::Opening::Fresh(keyring), name, &framing, bytes) {
             Ok(bytes) => bytes,
             Err(Error::KeyPunctured { .. }) => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -128,7 +129,7 @@ impl RecordPayload {
     }
 
     fn open(
-        keyring: &Keyring, name: &ObjectKey, bytes: &[u8], header: &FrameHeader, commit: &[u8; 32],
+        keyring: &impl SealingKeyring, name: &ObjectKey, bytes: &[u8], header: &FrameHeader, commit: &[u8; 32],
     ) -> Result<Option<Self>> {
         let Some(payload) = Self::unseal(keyring, name, bytes)? else { return Ok(None); };
         if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
@@ -222,7 +223,7 @@ impl RecordKeys {
     pub async fn open_staged_fork_filter(&self, address: FrameAddress, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
         let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, sealed)?;
-        let keys = self.keys.fresh(&name, seal).await?;
+        let keys = self.keys.fresh_assignment(&name, seal).await?;
         Self::open_staged(&keys, &name, sealed)
     }
 
@@ -233,15 +234,14 @@ impl RecordKeys {
         let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, staged)?;
         let assigned = self.keys.fresh_assignment(&name, seal).await?;
-        let keys = assigned.current().ok_or_else(expired_lease)?;
-        let opening = Self::open_staged_raw(keys, &name, staged)?.ok_or_else(invalid_payload)?;
+        let opening = Self::open_staged_raw(&assigned, &name, staged)?.ok_or_else(invalid_payload)?;
         if &opening.filter != filter { return Err(invalid_payload()); }
         let payload = RecordPayload::with_salt(&opening.salt, plain);
         let sealed = payload.seal(&assigned, seal, &name)?;
         Ok((payload, sealed))
     }
 
-    fn open_staged_raw(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<StagedForkFilter>> {
+    fn open_staged_raw(keys: &impl SealingKeyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<StagedForkFilter>> {
         let Some(payload) = RecordPayload::unseal(keys, name, sealed)? else { return Ok(None); };
         Ok(Some(StagedForkFilter {
             salt: *payload.salt(),
@@ -249,7 +249,7 @@ impl RecordKeys {
         }))
     }
 
-    fn open_staged(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+    fn open_staged(keys: &impl SealingKeyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
         let Some(staged) = Self::open_staged_raw(keys, name, sealed)? else { return Ok(None); };
         Ok(Some(ForkFilterOpening { salt: fork_filter_salt(&staged.salt), filter: staged.filter }))
     }
@@ -258,7 +258,7 @@ impl RecordKeys {
     pub async fn open(&self, address: FrameAddress, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
         let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, bytes)?;
-        let keys = match self.keys.fresh(&name, seal).await {
+        let keys = match self.keys.fresh_assignment(&name, seal).await {
             Ok(keys) => keys,
             Err(Error::KeyPunctured { .. }) => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -300,10 +300,10 @@ mod tests {
             let header = unit::UnitHeader::parse(&name, &sealed).unwrap();
             assert_eq!(header.page_count(), 1);
             assert_eq!(header.chunk_count(), chunks);
-            let wire = unit::open(&keys.0, &name, &sealed).unwrap();
+            let wire = unit::open(&keys, &name, &sealed).unwrap();
             if chunks == 1 { assert_eq!(wire.as_ref(), payload.0.as_slice()); }
             else { assert!(sealed.len() < body.len()); }
-            let opened = RecordPayload::unseal(&keys.0, &name, &sealed).unwrap().unwrap();
+            let opened = RecordPayload::unseal(&keys, &name, &sealed).unwrap().unwrap();
             assert_eq!(opened.plaintext(), body);
             assert_eq!(opened.digest(), payload.digest());
             assert_eq!(opened.leaf(), payload.leaf());
