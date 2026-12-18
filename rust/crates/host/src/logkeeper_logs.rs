@@ -257,12 +257,12 @@ impl LogkeeperLogs {
             let heads = Arc::clone(&built);
             let verifier = Arc::clone(&verifier);
             let objects = rtdb_writer::root_fetch::BlockingFetch::start(runtime.clone()).ok();
-            parent_roots.set_sync_fallback(Arc::new(move |parent, digest| {
+            parent_roots.set_sync_fallback(Arc::new(move |reference| {
                 let roots = roots_weak.upgrade()?;
                 if let (Some(store), Some(objects)) = (roots.object_store(), &objects) {
-                    let (db, digest) = (parent.clone(), *digest);
+                    let key = reference.clone();
                     let fetched = objects.run(rtdb_fold_persisted::durable_roots::STORE_BOUND, async move {
-                        rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest).await
+                        rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &key).await
                     });
                     if let Some(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) = fetched {
                         return Some(root);
@@ -273,15 +273,15 @@ impl LogkeeperLogs {
                 }
                 let log: Arc<dyn HeadReads> = heads.get()?.upgrade()?.log().ok()?;
                 let verifier = Arc::clone(&verifier);
-                let parent = parent.clone();
+                let parent = reference.db.clone();
                 let (sent, received) = std::sync::mpsc::sync_channel(1);
                 runtime.spawn(async move {
                     let head = log.head(&parent).await.ok().flatten().map(|versioned| versioned.value);
                     let root = head.and_then(|head| rtdb_fold_persisted::durable_roots::fetched_cold_head(&parent, &head, verifier.as_ref()));
                     let _ = sent.send(root);
                 });
-                let (found, root) = received.recv_timeout(ROOT_HEAD_BOUND).ok()??;
-                (found == *digest).then_some(root)
+                let root = received.recv_timeout(ROOT_HEAD_BOUND).ok()??;
+                (root.reference().as_ref() == Some(reference)).then_some(root)
             }));
         }
         let wall = Arc::clone(effects.wall());

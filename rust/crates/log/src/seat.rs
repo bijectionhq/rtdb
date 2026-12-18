@@ -2713,9 +2713,9 @@ mod tests {
         struct CheckpointRoot(Mutex<Option<FetchedRoot>>);
 
         impl RootFetch for CheckpointRoot {
-            fn fetch_root(&self, db: &logkeeper_contract::DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+            fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
                 lock(&self.0).as_ref()
-                    .filter(|root| &root.db == db && root_digest(&root.bytes) == *digest)
+                    .filter(|root| root.reference().as_ref() == Some(reference))
                     .cloned()
             }
         }

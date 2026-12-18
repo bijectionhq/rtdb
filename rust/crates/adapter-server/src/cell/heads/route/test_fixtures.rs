@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, RegisterError, Tag};
-use logkeeper_contract::{BoxFuture, CellId, DbRef, FetchedRoot, IdentityVerifier, NodeId, PoolId, Record, Refusal, RootFetch, Scope, root_digest};
+use logkeeper_contract::{BoxFuture, CellId, DbRef, FetchedRoot, IdentityVerifier, NodeId, PoolId, Record, Refusal, RootFetch, Scope};
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
@@ -260,8 +260,8 @@ pub struct Fixture {
 pub(super) struct WatchRoots(pub(super) std::sync::Mutex<Vec<FetchedRoot>>);
 
 impl RootFetch for WatchRoots {
-    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
-        self.0.lock().unwrap().iter().find(|root| root.db == *db && root_digest(&root.bytes) == *digest).cloned()
+    fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
+        self.0.lock().unwrap().iter().find(|root| root.reference().as_ref() == Some(reference)).cloned()
     }
 }
 

@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper::{Objects, LogConfig, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
-    RootFetch, Scope, Sealed, WriteError, root_digest,
+    RootFetch, Scope, Sealed, WriteError,
 };
 use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
@@ -66,8 +66,8 @@ impl PublishedRoots {
 }
 
 impl RootFetch for PublishedRoots {
-    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
-        self.0.lock().unwrap().iter().find(|root| &root.db == db && root_digest(&root.bytes) == *digest).cloned()
+    fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
+        self.0.lock().unwrap().iter().find(|root| root.reference().as_ref() == Some(reference)).cloned()
     }
 }
 

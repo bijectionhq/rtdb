@@ -8,11 +8,11 @@ pub(crate) use std::time::Duration;
 pub(crate) use async_trait::async_trait;
 pub(crate) use bytes::Bytes;
 pub(crate) use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32,
+    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef,
     FenceCertificate, FetchedRoot, Fresh, Head, HeadReads, HeadVersion, Heads, IdentityVerifier,
     KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode, Page, PoolId, Query, ReadResult,
     Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
-    Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
+    Witnessed, WriteError, WriteResult, Writer as LogWriter,
 };
 pub(crate) use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 pub(crate) use parking_lot::Mutex;
@@ -79,13 +79,15 @@ pub fn key(n: u8) -> KeyDigest {
 /// once a `Node` has opened the fixture's storage domain.
 #[derive(Default)]
 struct FakeRoots {
-    installed: Mutex<HashMap<(DbRef, Digest32), FetchedRoot>>,
+    installed: Mutex<HashMap<logkeeper_contract::RootReference, FetchedRoot>>,
     parent: OnceLock<Arc<dyn RootFetch>>,
 }
 
 impl FakeRoots {
     fn put(&self, root: FetchedRoot) {
-        self.installed.lock().insert((root.db.clone(), root_digest(&root.bytes)), root);
+        if let Some(reference) = root.reference() {
+            self.installed.lock().insert(reference, root);
+        }
     }
 
     fn head(&self, db: DbRef, head: &Head) {
@@ -110,12 +112,12 @@ impl FakeRoots {
 }
 
 impl RootFetch for FakeRoots {
-    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+    fn fetch_root(&self, reference: &logkeeper_contract::RootReference) -> Option<FetchedRoot> {
         self.installed
             .lock()
-            .get(&(db.clone(), *digest))
+            .get(reference)
             .cloned()
-            .or_else(|| self.parent.get().and_then(|parent| parent.fetch_root(db, digest)))
+            .or_else(|| self.parent.get().and_then(|parent| parent.fetch_root(reference)))
     }
 }
 
