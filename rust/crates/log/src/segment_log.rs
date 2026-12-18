@@ -1886,8 +1886,36 @@ enum StoppedCause {
     DefiniteAfterPrefix,
     /// A group failed with an unknown, equivocated, or verification-rejected outcome.
     UncertainSuffix,
+    /// No append quorum confirmed the physical group.
+    AppendUnconfirmed,
+    RegisterUnconfirmed,
+    KeeperActUnconfirmed,
+    EndMismatch { expected: Lsn, actual: Lsn },
     /// A later verified group arrived out of position order or from a mismatched seat origin.
     DiscontiguousReply,
+}
+
+impl StoppedCause {
+    fn send(error: &WriteError) -> Self {
+        match error {
+            WriteError::Unknown(Unknown { cause }) => match cause {
+                UnknownCause::Append => Self::AppendUnconfirmed,
+                UnknownCause::Register => Self::RegisterUnconfirmed,
+                UnknownCause::Keepers => Self::KeeperActUnconfirmed,
+                UnknownCause::Equivocated { .. } => Self::UncertainSuffix,
+            },
+            WriteError::Definite(_) => Self::UncertainSuffix,
+        }
+    }
+
+    fn reply(error: &VerifiedAppendError) -> Self {
+        match error {
+            VerifiedAppendError::Write(error) => Self::send(error),
+            VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch { expected, actual }) =>
+                Self::EndMismatch { expected: *expected, actual: *actual },
+            VerifiedAppendError::InvalidAck(_) | VerifiedAppendError::ExpectationMismatch => Self::UncertainSuffix,
+        }
+    }
 }
 
 /// Sealed state machine separating a batch's contiguous verified prefix from any stopped suffix.
@@ -1904,7 +1932,6 @@ enum Landed {
     },
     Stopped {
         prefix: VerifiedPrefix,
-        #[allow(dead_code)]
         cause: StoppedCause,
         error: SegmentLogError,
     },
@@ -1934,6 +1961,7 @@ impl Landed {
     }
 
     fn record_send_error(&mut self, error: WriteError, stand: &crate::seat::Stand) {
+        let cause = StoppedCause::send(&error);
         match AppendFailure::of(error) {
             AppendFailure::Definite(err) => match self {
                 Self::Open { prefix, .. } if prefix.is_empty() => {
@@ -1951,7 +1979,7 @@ impl Landed {
                         self.stop(StoppedCause::MixedAfterInitialRefusal, err);
                     }
                     Self::Open { .. } => {
-                        self.stop(StoppedCause::UncertainSuffix, err);
+                        self.stop(cause, err);
                     }
                     Self::Stopped { .. } => {}
                 }
@@ -2033,6 +2061,7 @@ impl Landed {
         let observation = match outcome {
             Ok(observation) => observation,
             Err(error) => {
+                let cause = StoppedCause::reply(&error);
                 match AppendFailure::of_verified(error) {
                     AppendFailure::Definite(err) if prefix.is_empty() => {
                         *self = Self::DefiniteInitialRefusal { error: err };
@@ -2041,7 +2070,7 @@ impl Landed {
                         self.stop(StoppedCause::DefiniteAfterPrefix, err);
                     }
                     AppendFailure::Unknown(err) => {
-                        self.stop(StoppedCause::UncertainSuffix, err);
+                        self.stop(cause, err);
                     }
                 }
                 return Err(());
@@ -2054,7 +2083,7 @@ impl Landed {
         }
         if observation.end() != expected {
             observation.origin.sent_stand.mark_unknown();
-            self.stop(StoppedCause::UncertainSuffix, SegmentLogError::Unavailable);
+            self.stop(StoppedCause::EndMismatch { expected, actual: observation.end() }, SegmentLogError::Unavailable);
             return Err(());
         }
         let Some(following) = observation.end().0.checked_add(1) else {
@@ -2076,7 +2105,10 @@ impl Landed {
                 prefix.observe_all().ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))
             }
             Self::DefiniteInitialRefusal { error } => Err(AppendFailure::Definite(error)),
-            Self::Stopped { prefix, error, .. } => {
+            Self::Stopped { prefix, error, cause } => {
+                tracing::warn!(target: "rtdb::log::append", ?cause,
+                    verified_through = prefix.last.as_ref().map(|group| group.end().0),
+                    "Append stopped before complete verification");
                 let _ = prefix.observe_all();
                 Err(AppendFailure::Unknown(error))
             }
@@ -2739,6 +2771,9 @@ mod tests {
             let mut landed = Landed::open(Lsn(5));
             landed.group(Lsn(5), Lsn(5), first).unwrap();
             assert!(landed.group(Lsn(6), Lsn(6), second).is_err());
+            assert!(matches!(&landed, Landed::Stopped {
+                cause: StoppedCause::EndMismatch { expected: Lsn(6), actual }, ..
+            } if *actual == actual_end));
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Unavailable)));
             assert_eq!(fixture.witnessed.unfolded(Lsn(8)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4), Lsn(5)]);
             assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
