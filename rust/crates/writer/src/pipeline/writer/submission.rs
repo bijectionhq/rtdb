@@ -488,11 +488,15 @@ async fn drive(
                 Some(unclaimed) => unclaimed,
                 None => {
                     if staged.is_empty() { break; }
-                    // When an append batch is already in flight syncing on Logkeeper, hold partial
-                    // groups in `staged` until either the batch reaches full capacity/bytes (to
-                    // pipeline a full second batch) or the in-flight batch lands (to flush everything
-                    // accumulated during the sync in one coalesced fsync instead of fragmenting).
-                    if !flight.is_empty() && staged.len() < capacity && !GroupBudget::open(database, &staged).full() {
+                    // Without an adaptive append capacity, an in-flight batch holds partial groups in
+                    // `staged` until they reach the group budget or the in-flight batch lands, so the
+                    // sync's arrivals coalesce into one fsync. With an adaptive capacity, the depth
+                    // gate above already holds while in-flight groups fill the effective depth; a
+                    // free slot within it takes the next group at once (double buffering).
+                    let adaptive = database.db_log.seat().and_then(|seat| seat.log.append_capacity()).is_some();
+                    if !adaptive && !flight.is_empty() && staged.len() < capacity
+                        && !GroupBudget::open(database, &staged).full()
+                    {
                         break;
                     }
                     let Some(resolved) = ResolvedGroup::drain_bounded(
