@@ -99,7 +99,7 @@ pub(crate) async fn read_strict_scan_at(
         None => Answer::Rows { rows: delivered, resume: None },
     };
     let answers = vec![TypedAnswer {
-        def: defined.def, visibility_column: visibility.map(|column| column.column.clone()),
+        def: Arc::new(defined.def), visibility_column: visibility.map(|column| column.column.clone()),
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {

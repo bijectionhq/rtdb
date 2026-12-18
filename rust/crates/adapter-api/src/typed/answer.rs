@@ -924,7 +924,7 @@ mod tests {
                 expires: false,
                 place_by: None,
                 domain: None,
-            },
+            }.into(),
             answer: Answer::Nearest {
                 page: RankedPage {
                     rows: Vec::new(),
@@ -1057,7 +1057,7 @@ mod tests {
         let batch = RecordBatch::try_new(schema, columns).unwrap();
 
         let row_answer = TypedAnswer {
-            def: def.clone(),
+            def: def.clone().into(),
             visibility_column: None,
             uncovered_fields: BTreeSet::new(),
             answer: Answer::Rows { rows: vec![(row.clone(), origin)], resume: resume.clone() },

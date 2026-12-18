@@ -327,6 +327,8 @@ A candidate borrows its table, place, ID and complete image and holds one charge
 The ranked heap charges and copies only a competitive hit's table projection and any selected nulls, including lookahead.
 It can record a byte cutoff without copying an oversized payload.
 Staged additions share immutable rows across component query expansion and the ranking digest streams their contents in the same canonical order.
+The typed evaluator shares one complete answer definition per table across an expanded batch and its fused outputs.
+A backfill in that definition still costs space even when a narrow hit omits it.
 Component ranking, full-image equality, schema metadata and observation recording still depend on the complete inputs.
 A narrow fused page does not bound those costs.
 A named nullable column with no stored cell returns an explicit null, while an unselected column has no cell.

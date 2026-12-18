@@ -1101,6 +1101,41 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
 }
 
 #[test]
+fn repeated_text_legs_share_the_complete_definition_and_keep_the_corpus() {
+    use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox", b"u"), put(2, "oak", b"u")]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef {
+        name: "notes".into(), ty: ColumnType::Utf8, nullable: true,
+        backfill: Some(Value::Utf8("x".repeat(16384))),
+    });
+    apply(&mut db, 3, vec![Mutation::Define(def)]);
+    let mut query = text();
+    let component = FuseComponent {
+        project: Projection::Columns(["body".into()].into()), predicate: query.predicate.clone(),
+        rank: FuseRank::Text { index: "body".into(), query: "fox".into() },
+        weight: F64(1.0), staged: Default::default(),
+    };
+    query.shape = Shape::Fuse { components: vec![component.clone(), component], limit: 1, after: None };
+    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let answer = &read.result.answers[0];
+    let Answer::Fused { page, .. } = &answer.answer else { unreachable!() };
+    assert_eq!(page.rows[0].0.ranks, [Some(1), Some(1)]);
+    assert!(!page.rows[0].0.row.0.columns.contains_key("notes"));
+    let inputs = &read.result.fuse_inputs[&0];
+    assert_eq!(inputs.len(), 2);
+    for input in inputs {
+        assert!(std::sync::Arc::ptr_eq(&input.def, &answer.def));
+        let Answer::Ranked(page) = &input.answer else { unreachable!() };
+        assert_eq!(page.rows[0].0.0.columns["notes"], Value::Utf8("x".repeat(16384)));
+        let text = page.meta.as_ref().unwrap().text_served.as_ref().unwrap();
+        assert_eq!(text.statistics.documents, 2);
+    }
+}
+
+#[test]
 fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
@@ -3916,7 +3951,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     });
     let Mutation::Define(def) = definition() else { unreachable!() };
     let answer = read::TypedAnswer {
-        def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None, count_contributors: None,
+        def: def.into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None, count_contributors: None,
     };
     let db = MemoryDatabase::create([1; 16], [9; 32]);
     let scope = ReaderScope::Unrestricted;

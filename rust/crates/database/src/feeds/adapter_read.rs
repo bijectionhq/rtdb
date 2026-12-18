@@ -704,7 +704,7 @@ async fn read_typed_at_mode_inner(
                         Vec::new()
                     };
                     let answer = TypedAnswer {
-                        def: defined.def.clone(),
+                        def: Arc::new(defined.def.clone()),
                         visibility_column: visibility.map(|v| v.column.clone()),
                         uncovered_fields: defined.uncovered_fields.clone(),
                         answer: rtdb_typed::query::Answer::Rows { rows: answer_rows, resume },
@@ -4219,7 +4219,7 @@ async fn eval_index_only_count(
         member_roots: 0,
     });
     let answer = TypedAnswer {
-        def: defined.def.clone(),
+        def: Arc::new(defined.def.clone()),
         visibility_column: visibility.map(|v| v.column.clone()),
         uncovered_fields: defined.uncovered_fields.clone(),
         answer: Answer::Count(count),
@@ -4728,7 +4728,7 @@ async fn eval_late_materialize_count(
         member_roots: 0,
     });
     let answer = TypedAnswer {
-        def: defined.def.clone(),
+        def: Arc::new(defined.def.clone()),
         visibility_column: visibility.map(|v| v.column.clone()),
         uncovered_fields: defined.uncovered_fields.clone(),
         answer: Answer::Count(count),
@@ -4879,7 +4879,7 @@ async fn eval_index_only_rows(
         });
         return Ok((
             TypedAnswer {
-                def: defined.def.clone(),
+                def: Arc::new(defined.def.clone()),
                 visibility_column: visibility.map(|v| v.column.clone()),
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
@@ -5151,7 +5151,7 @@ async fn eval_index_only_rows(
 
     Ok((
         TypedAnswer {
-            def: defined.def.clone(),
+            def: Arc::new(defined.def.clone()),
             visibility_column: visibility.map(|v| v.column.clone()),
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,
@@ -5253,7 +5253,7 @@ async fn eval_late_materialize_rows(
         });
         return Ok((
             TypedAnswer {
-                def: defined.def.clone(),
+                def: Arc::new(defined.def.clone()),
                 visibility_column: visibility.map(|v| v.column.clone()),
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
@@ -5731,7 +5731,7 @@ async fn eval_late_materialize_rows(
 
     Ok((
         TypedAnswer {
-            def: defined.def.clone(),
+            def: Arc::new(defined.def.clone()),
             visibility_column: visibility.map(|v| v.column.clone()),
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,

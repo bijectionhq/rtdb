@@ -22,7 +22,7 @@
 //! valid time, not its retained history.
 
 use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
-use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
+use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future, sync::Arc};
 
 use rtdb_value::{
     coord::{TimedCut as Cut, Version},
@@ -227,7 +227,7 @@ pub type AdapterRow = (Row, AdapterOrigin);
 /// One query's answer, with the definition of the table it read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedAnswer {
-    pub def: TableDef,
+    pub def: Arc<TableDef>,
     pub visibility_column: Option<String>,
     pub uncovered_fields: BTreeSet<String>,
     pub answer: Answer<AdapterRow>,
@@ -914,7 +914,7 @@ async fn evaluate_pages<S: SectionSource>(
         )?;
         let first = &inputs[0];
         let fused = TypedAnswer {
-            def: first.def.clone(), visibility_column: first.visibility_column.clone(),
+            def: Arc::clone(&first.def), visibility_column: first.visibility_column.clone(),
             uncovered_fields: first.uncovered_fields.clone(), answer,
             section_footprint: first.section_footprint.clone(), row_erasure: first.row_erasure.clone(),
             count_contributors: None,
@@ -1722,6 +1722,7 @@ async fn answer_at<S: SectionSource>(
         rows.insert(name.clone(), table_rows);
     }
     let mut answers = Vec::with_capacity(queries.len());
+    let mut schemas = BTreeMap::new();
     for (number, query) in queries.iter().enumerate() {
         let defined = &definitions[&query.predicate.table];
         let def = &defined.def;
@@ -1769,7 +1770,17 @@ async fn answer_at<S: SectionSource>(
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
         let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
         let row_erasure = row_erasures.remove(&number);
-        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
+        // The reply needs the complete definition even for a narrow hit. A
+        // repeated leg of this table at the same cut can share all its defaults.
+        let schema = match schemas.entry(&def.table) {
+            std::collections::btree_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
+                admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
+                Arc::clone(entry.insert(Arc::new(def.clone())))
+            }
+        };
+        let mut answer = TypedAnswer { def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))

@@ -585,6 +585,7 @@ entity TypedRead {
     -- Fused and staged Arrow cells preserve explicit null independently of omission.
     -- The page byte limit charges each hit at the projection of its source.
     -- Fusion borrows complete component images for agreement and ceilings in both capture and replay.
+    -- Repeated legs in the expanded batch share their table's complete answer definition including its backfills.
     -- The merger admits rank slots before allocation and admits a competitive projected copy including selected nulls before retaining it.
     -- An oversized first hit cannot be skipped to fill a page with lower ranks.
     -- Each row receives the sum of its component weights divided by 60 plus its one-based ranks.
