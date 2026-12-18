@@ -382,8 +382,10 @@ pub struct LiveSegmentReachability {
 /// Consume exactly the authenticated links from the installed head to the
 /// last described parent. Equal bases on successive empty links are legal.
 fn complete_walk(
+    verifier: &dyn IdentityVerifier,
     head: &SegmentGenesis, live: &[SegmentRef], retired: &[SegmentRef], parent: &SegmentRef,
 ) -> bool {
+    use crate::segment_continuity::SegmentContinuation;
     use logkeeper_contract::Predecessor;
     let mut remaining = std::collections::BTreeMap::new();
     for segment in live.iter().chain(retired) {
@@ -398,18 +400,13 @@ fn complete_walk(
         return false;
     }
     while current != parent {
-        let (id, base, end, members) = match &current.genesis.predecessor {
-            Predecessor::Segment { id, base, end, members, .. } => (*id, *base, *end, members.as_slice()),
-            Predecessor::Checkpoint(cp) if cp.db.same_database(&head.db) => {
-                let header = cp.genesis();
-                (header.id(), header.base, cp.through, header.members.as_slice())
-            }
+        let id = match &current.genesis.predecessor {
+            Predecessor::Segment { id, .. } => *id,
+            Predecessor::Checkpoint(cp) => cp.genesis().id(),
             _ => return false,
         };
         let Some(older) = remaining.remove(&id) else { return false };
-        if older.genesis.base != base || older.members() != members
-            || end.0.checked_add(1) != Some(current.genesis.base.0) || base > current.genesis.base
-        {
+        if current.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_err() {
             return false;
         }
         current = older;
@@ -1225,7 +1222,7 @@ impl DatabaseLog {
         {
             return Ok(None);
         }
-        if !complete_walk(genesis, walked_live, walked_tombstoned, barrier_parent) {
+        if !complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent) {
             return Ok(None);
         }
         for retired in walked_tombstoned {
@@ -2537,12 +2534,12 @@ impl PuncturedExtent {
     }
 }
 
-/// Classifies a quorum `Refusal::Punctured` on a fenced non-empty segment extent `[base..=end]`
+/// Classifies a quorum `Refusal::Punctured` on a fenced segment extent `[base..=end]`
 /// using Logkeeper's domain-scoped `observe_key_state` directly.
 ///
 /// Absent key service (`segment_keys == None`) fails closed with `Refusal::Unreachable` (never
 /// guesses `Dropped`). Only positive two-region `SegmentKeyState::Tombstoned` proves `Dropped`;
-/// `Live` -> `UncoveredTombstone`, `Missing` -> `AbsentSegmentKey`, `Unsettled` -> `Refusal::Busy`,
+/// `Live` -> `BrokenEmptyPredecessor` for an empty extent or `UncoveredTombstone` otherwise, `Missing` -> `AbsentSegmentKey`, `Unsettled` -> `Refusal::Busy`,
 /// and `Inaccessible(refusal)` propagates `refusal`.
 async fn classify_punctured_extent(
     segment_keys: Option<&dyn SegmentKeys>,
@@ -2856,9 +2853,9 @@ mod history_holding_tests {
         ).await.unwrap() else { unreachable!() };
         let head_seg = hot.value.segment().unwrap();
 
-        assert!(complete_walk(&head_seg.genesis, &[head_seg.clone(), walked_seg.clone()], &[], &walked_seg));
-        assert!(!complete_walk(&head_seg.genesis, &[head_seg.clone()], &[], &walked_seg));
-        assert!(!complete_walk(&head_seg.genesis, &[head_seg.clone(), walked_seg.clone()], &[], &head_seg));
+        assert!(complete_walk(db_log.verifier.as_ref(), &head_seg.genesis, &[head_seg.clone(), walked_seg.clone()], &[], &walked_seg));
+        assert!(!complete_walk(db_log.verifier.as_ref(), &head_seg.genesis, &[head_seg.clone()], &[], &walked_seg));
+        assert!(!complete_walk(db_log.verifier.as_ref(), &head_seg.genesis, &[head_seg.clone(), walked_seg.clone()], &[], &head_seg));
 
         let birth_protected = SegmentId(500);
         let restore_protected = SegmentId(501);

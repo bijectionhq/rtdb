@@ -53,7 +53,9 @@ impl SegmentContinuation for SegmentGenesis {
     ) -> Result<BatchEnd, ContinuityRefusal> {
         use ContinuityRefusal::*;
 
-        if self.db != prior.db || self.feed_key != prior.feed_key {
+        // A live move changes the placement. Each writer binding is still
+        // checked against its own pool below.
+        if !self.db.same_database(&prior.db) || self.feed_key != prior.feed_key {
             return Err(OtherPredecessor);
         }
         let prior_header = prior.header();

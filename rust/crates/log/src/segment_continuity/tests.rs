@@ -84,6 +84,18 @@ fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> 
 }
 
 #[test]
+fn continuity_across_pools_requires_the_same_domain_and_each_writer_binding() {
+    let mut roll = Roll::new();
+    roll.next.db.pool = logkeeper_testkit::test_pool("after-move");
+    assert_eq!(roll.check(), Err(ContinuityRefusal::MalformedGenesis));
+    roll.next = logkeeper_testkit::bind_writer(roll.next);
+    assert!(roll.check().is_ok());
+    roll.next.db.pool.domain = logkeeper_contract::DomainId::new("other").unwrap();
+    roll.next = logkeeper_testkit::bind_writer(roll.next);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::OtherPredecessor));
+}
+
+#[test]
 fn segment_continuity_accepts_a_fenced_reseal() {
     let roll = Roll::new();
     assert_eq!(roll.check(), Ok(BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain }));

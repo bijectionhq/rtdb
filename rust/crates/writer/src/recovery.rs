@@ -638,6 +638,13 @@ mod tests {
         let (third, _w3) = wake_as(&log_q, second.version).await;
         let s3 = third.value.segment().unwrap();
 
+        let (root, retained) = walk(&log_q, store.as_ref(), &s3).await.unwrap();
+        assert_eq!(root, birth);
+        assert_eq!(retained, vec![s1.clone(), s2.clone()]);
+        assert_eq!(s1.genesis.base, Lsn(1));
+        assert_eq!(s2.genesis.predecessor_end(), Lsn(0));
+        assert_eq!(s3.genesis.base, Lsn(1));
+
         // 1. Moved pool with missing genesis (C12-11): S1 lives in pool-p, S2 is in pool-q;
         // missing genesis for S1 records durable Pending work without failing on pool mismatch.
         faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
