@@ -24,8 +24,10 @@ noncomputable section
     - X-2: linearizable head observation and tagged root-register publication.
     - X-3: durable committed log, root objects, pack objects, manifest, and ledger.
     - X-4: explicit loss exclusion on the queried branch.
+    - X-5: suspend-counting lease clocks are external to these non-lease reads.
     - X-6: key-home custody, separate pack keys (`packKey ≠ K_S`), and two-region
       key tombstones for fresh operational reads only.
+    - X-7: keeper time bounds condition the recorded lease deadline and reader floor.
     No real-time lease-lapse or liveness claim is made. -/
 
 variable {R D : Type}
@@ -1044,7 +1046,6 @@ theorem concrete_atLsn_points :
     archived_eq NativeHistory.atLsn, live_eq NativeHistory.atLsn, ?_, rfl, rfl⟩
   rw [suffix_eq NativeHistory.atLsn] <;> rfl
 
-
 /-! ## Projection at the evidence boundary
 
 Here NativeHistory is instantiated on the public commitment domain alone.
@@ -1235,7 +1236,6 @@ theorem originalPoints_eq (row : Nat → PublicOpening) :
   unfold originalPoints
   rw [auth, terminal, claim, mark] <;> rfl
 
-
 open NativeHistory.Alt in
 def alternatePack (row : Nat → R) : PublishedPack R :=
   ⟨true,true,true,0,2,2,⟨1,1,1,101,batch2 row,[(applied row).log 1 2]⟩⟩
@@ -1323,7 +1323,6 @@ theorem alternateSuffix_eq (row : Nat → R) :
       filterMap_cons_some _ 16 _ _ (read 16 (by decide) (by decide)),
       filterMap_cons_some _ 17 _ _ (read 17 (by decide) (by decide))] <;> rfl
 
-
 /-! Each pack is cut from its issuer before erasure.
 The manifest uses increasing physical order while PacketRun puts the last packet first.
 The packet slice represents a range inside a pack, even if several slices share a file and publication key. -/
@@ -1385,7 +1384,6 @@ theorem archive_before_park (row : Nat → R) :
     parkManifest row = archiveRun (cold row) 3 liveGen (parkPackets row) :=
   ⟨rfl,rfl,rfl,cold_steps row,rfl,rfl⟩
 
-
 section AlternateRetirement
 open NativeHistory.Alt
 
@@ -1436,10 +1434,196 @@ theorem parked_manifest (row : Nat → R) :
   · exact ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl⟩
   · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
 
+/-- The immediate predecessor fixes the frontier.
+An earlier segment additionally needs its own seal, adjacent installed successor
+and complete manifest under the same live authority. -/
+def hotTail (row : Nat → R) (prior catalog : D) (floor : Nat)
+    (first middle : List (PublishedPack R)) : Prop :=
+  LiveDropGate (signed row) catalog (applied row) ⟨2,3,11⟩ middleGen 3
+    (root row) (NativePublication.alternateRoots row prior catalog) floor false middle ∧
+  (applied row).sealed 1 = some firstSeal ∧ firstSeal.E + 1 = middleGen.base ∧
+  (applied row).installed 2 = some firstSeal.time ∧ firstSeal.E ≤ (root row).through ∧
+  ManifestCovers (signed row) (applied row) NativeHistory.oldGen ⟨1,1,2⟩ first
+
+theorem alternate_retirement (row : Nat → R) (prior catalog : D)
+    (decode : R → Option (Nat × Nat × D)) (names : NativePublication.AlternateNames row prior catalog decode)
+    (lease : Nat) :
+    let gate := hotTail row prior catalog 11 (firstManifest row) (middleManifest row)
+    let attempt := fun ack => (journalledDisposition gate .absent ack).1
+    let tail : List TailSegment := [⟨1,1,2⟩,⟨2,3,11⟩]
+    NativePublication.alternateFromRecord row decode =
+      some (NativePublication.alternateRegister row prior catalog) ∧
+    gate ∧
+    dropTail 11 11 (fun _ => attempt (.retired lease)) tail = [1,2] ∧
+    dropTail 11 11 (fun _ => attempt .pending) tail = [] ∧
+    ¬ hotTail row prior catalog 10 (firstManifest row) (middleManifest row) ∧
+    ¬ hotTail row prior catalog 11 [] (middleManifest row) ∧
+    Steps NativeHistory.link NativeHistory.seed (applied row) (retired row) ∧
+    (retired row).keys 1 = .deleted ∧ (retired row).keys 2 = .deleted ∧
+    (∀ p, liveRead (restart row) 1 p = none ∧ liveRead (restart row) 2 p = none) ∧
+    alternateSuffix row = [row 12,row 13,row 14,row 15,row 16,row 17] := by
+  intro gate attempt tail
+  obtain ⟨fromRecord, won⟩ := NativePublication.alternateBound row prior catalog decode names
+  obtain ⟨first,middle,_⟩ := alternate_manifests row
+  have admitted : gate :=
+    ⟨⟨rfl,show (3 : Nat) ≠ 2 by decide,⟨liveGen,installedAt,rfl,rfl,rfl⟩,⟨middleSeal,rfl,rfl⟩,
+      rfl,rfl,verified_applied row,won,Nat.le_refl 11,rfl,⟨2,rfl⟩,middle⟩,
+     rfl,rfl,rfl,show 2 ≤ 11 by decide,first⟩
+  refine ⟨fromRecord,admitted,?_,?_,?_,?_,drop_steps row,rfl,rfl,fun _ => ⟨rfl,rfl⟩,alternateSuffix_eq row⟩
+  · dsimp only [attempt, journalledDisposition]
+    rw [if_pos admitted] <;> rfl
+  · dsimp only [attempt, journalledDisposition]
+    rw [if_pos admitted] <;> rfl
+  · intro h
+    exact (show ¬ (11 : Nat) ≤ 10 by decide) h.1.readerCovered
+  · intro h
+    obtain ⟨_,_,_,_,_,first⟩ := h
+    obtain ⟨_,_,_,covers⟩ := first
+    obtain ⟨_,m,_⟩ := covers 2 (show 1 ≤ 2 by decide) (Nat.le_refl 2)
+    cases m
+
+/-- The sealed head supplies authority. The matching fetched root is a
+separate X-3 input. A successful seal reply alone cannot supply the object. -/
+def parkedAdmission (row : Nat → R) (got : Option (Checkpoint (NativeHistory.Digest R) R))
+    (manifest : List (PublishedPack R)) : Prop :=
+  got = some (coldRoot row) ∧
+  ParkedDropGate (signed row) (cold row) ⟨3,12,15⟩ liveGen (coldRoot row) 15 false manifest
+
+def parkOpening (row : Nat → R) : PublishedPack R :=
+  storedSlice (retired row) 3 liveGen (batch14 row)
+
+theorem parked_point (row : Nat → PublicOpening) :
+    parkOpening row ∈ parkManifest row ∧
+    archivePoint (signed row) 3 liveGen 14 (parkOpening row) =
+      some ⟨3,3,12,14,12,14,12,row 14⟩ ∧
+    archivePoint (signed row) 2 middleGen 14 (parkOpening row) = none ∧
+    archivePoint (signed row) 3 liveGen 14 { parkOpening row with manifestIndexed := false } = none := by
+  have gen : (cold row).gen 3 = some liveGen := rfl
+  have fenced : (cold row).sealed 3 = some coldSeal := rfl
+  have held : PacketRun.Holds (parkPackets row) 14 (batch14 row) :=
+    ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 12 < 14 by decide, Nat.le_refl 14⟩
+  have full : batch14 row ∈ extendedPackets row := List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ held.1)))
+  have issued : signed row 3 3 (batch14 row) :=
+    List.mem_append.mpr (.inl (List.mem_map.mpr ⟨_,full,rfl⟩))
+  have vec : PacketOpening.SignedVector NativeHistory.hash (signed row)
+      ⟨3,3,12⟩ (batch14 row) [row 13,row 14] :=
+    ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl⟩
+  obtain ⟨_,_,point⟩ := PacketOpening.sealed_position NativeHistory.injective (cold_reachable row)
+    NativeHistory.free gen fenced (parkRun row) held vec Steps.refl
+  exact ⟨List.mem_cons_of_mem _ List.mem_cons_self, point_from_packet point vec
+    (show 14 ≤ 23 by decide), rfl, rfl⟩
+
+/-- Drop the last sealed segment only on the parked branch.
+The two actual Logkeeper steps retain no decryption ability for this fresh reader. -/
+theorem reached_park (row : Nat → PublicOpening) (prior catalog parked : D) (lease : Nat) :
+    Reachable NativeHistory.link NativeHistory.seed (cold row) ∧
+    (cold row).head = .cold 15 (coldRoot row).root ∧
+    ¬ parkedAdmission row none (parkManifest row) ∧
+    ¬ parkedAdmission row (some (root row)) (parkManifest row) ∧
+    ¬ parkedAdmission row (some (coldRoot row)) [] ∧
+    (NativePublication.parkedRegister row prior catalog parked).winner = some parked ∧
+    journalledDisposition (parkedAdmission row (some (coldRoot row)) (parkManifest row))
+      .absent (.retired lease) = (.dropped,.settled lease) ∧
+    ∃ t, Steps NativeHistory.link NativeHistory.seed (cold row) t ∧
+      t.keys 3 = .deleted ∧ t.dropped 3 = true ∧
+      (∀ p, ¬ SegmentOpenable t 3 p) ∧ liveRead t 3 14 = none ∧
+      archivePoint (signed row) 3 liveGen 14 (parkOpening row) =
+        some ⟨3,3,12,14,12,14,12,row 14⟩ := by
+  have admitted : parkedAdmission row (some (coldRoot row)) (parkManifest row) :=
+    ⟨rfl,rfl,⟨coldSeal,rfl,rfl⟩,rfl,rfl,verified_cold row,Nat.le_refl 15,rfl,⟨3,rfl⟩,parked_manifest row⟩
+  refine ⟨cold_reachable row,rfl,?_,?_,?_,NativePublication.parkedWon row prior catalog parked,?_,?_⟩
+  · intro h
+    cases h.1
+  · intro h
+    exact (show (11 : Nat) ≠ 15 by decide) (congrArg Checkpoint.through (Option.some.inj h.1))
+  · intro h
+    obtain ⟨_,m,_⟩ := h.2.manifestCovered.2.2.2 14 (show 12 ≤ 14 by decide) (show 14 ≤ 15 by decide)
+    cases m
+  · unfold journalledDisposition
+    rw [if_pos admitted] <;> rfl
+  · have key := Step.dropKey (cold row) 3 (coldRoot row) coldSeal rfl (verified_cold row) (Nat.le_refl 15)
+    have steps := (Steps.tail Steps.refl key).tail
+      (.drop _ 3 (coldRoot row) coldSeal rfl ⟨rfl,coldSeal,rfl,rfl,rfl⟩ (Nat.le_refl 15) rfl)
+    exact ⟨_,steps,rfl,rfl,fun _ => key_deleted_not_openable rfl,rfl,(parked_point row).2.1⟩
+
+/-! A stale nomination may walk older genesis headers while they can still be fetched.
+Each hop carries the exact verified successor relationship, from X-1 and X-2.
+A released or lost intermediate provides no such relationship.
+A pinned read never takes this input. -/
+
+inductive Hop where
+  | edge (successor : Nat) (link : DirectSuccessor)
+  | released
+  | loss
+  | outage
+
+def walkPuncture (target base p : Nat) (key : KeyHomeStatus) (late : ArchiveOutcome PublicPoint) :
+    Nat → Nat → List Hop → PointOutcome PublicPoint
+  | _, _, [] => .failClosed
+  | _, _, .loss :: _ => .declaredLoss
+  | _, _, .released :: _ | _, _, .outage :: _ => .failClosed
+  | S, start, .edge successor edge :: rest =>
+    if successor != S || edge.succBase != start || !edge.sameDb || !edge.verifiedContinuation ||
+        edge.predEnd + 1 != start || decide (start ≤ p) then .failClosed
+    else if edge.predId == target then
+      routePointRead true true target base p none none (.punctured key (some edge)) late
+    else walkPuncture target base p key late edge.predId edge.predBase rest
+
+def afterFirstDrop (row : Nat → R) : Sys Nat Nat R Nat :=
+  let s := applied row
+  { s with keys := upd s.keys 1 .deleted, erased := upd s.erased 1 true,
+    dropped := upd s.dropped 1 true, now := s.now + 2 }
+
+theorem two_successors (row : Nat → PublicOpening) :
+    let middle : Hop := .edge 3 ⟨true,2,middleGen.base,middleSeal.E,liveGen.base,true⟩
+    let first : DirectSuccessor := ⟨true,1,1,firstSeal.E,middleGen.base,true⟩
+    let late := some (archivePoint (signed row) 1 NativeHistory.oldGen 2 (alternatePack row))
+    let read := fun key pack => walkPuncture 1 1 2 key pack 3 liveGen.base
+    Steps NativeHistory.link NativeHistory.seed (applied row) (afterFirstDrop row) ∧
+    (afterFirstDrop row).head = .hot 3 ∧ (afterFirstDrop row).keys 1 = .deleted ∧
+    (afterFirstDrop row).keys 2 = .live 2 ∧
+    (afterFirstDrop row).sealed 1 = some firstSeal ∧
+    (afterFirstDrop row).installed 2 = some firstSeal.time ∧
+    (afterFirstDrop row).sealed 2 = some middleSeal ∧
+    (afterFirstDrop row).installed 3 = some middleSeal.time ∧
+    read .tombstoned late [middle,.edge 2 first] = .held ⟨1,1,1,2,1,2,1,row 2⟩ ∧
+    read .tombstoned none [middle,.edge 2 first] = .releasedMissingPack ∧
+    read .tombstoned late [middle,.edge 4 first] = .failClosed ∧
+    read .tombstoned late [.loss] = .declaredLoss ∧
+    read .tombstoned late [.released] = .failClosed ∧
+    read .tombstoned late [.outage] = .failClosed ∧
+    read .unsettled late [middle,.edge 2 first] = .failClosed ∧
+    classifyPinnedRead (R := PublicPoint) 2 none (.punctured .tombstoned (some first)) = .failClosed ∧
+    Steps NativeHistory.link NativeHistory.seed (afterFirstDrop row) (retired row) ∧
+    (retired row).keys 2 = .deleted ∧
+    routePointRead true true 1 1 2 none late .declaredLoss none = .held ⟨1,1,1,2,1,2,1,row 2⟩ := by
+  intro middle first late read
+  have k := Step.dropKey (applied row) 1 (root row) firstSeal rfl (verified_applied row)
+    (show 2 ≤ 11 by decide)
+  have older : Steps NativeHistory.link NativeHistory.seed (applied row) (afterFirstDrop row) :=
+    (Steps.tail Steps.refl k).tail (.drop _ 1 (root row) firstSeal rfl
+      ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (show 2 ≤ 11 by decide) rfl)
+  have newer : Steps NativeHistory.link NativeHistory.seed (afterFirstDrop row) (retired row) :=
+    (Steps.tail Steps.refl (.dropKey (afterFirstDrop row) 2 (root row) middleSeal rfl
+      ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11))).tail
+      (.drop _ 2 (root row) middleSeal rfl ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11) rfl)
+  have point : late = some (some ⟨1,1,1,2,1,2,1,row 2⟩) := by
+    have result := alternatePoints_eq row
+    unfold alternatePoints at result
+    exact congrArg some (List.cons.inj result).1
+  refine ⟨older,rfl,rfl,rfl,rfl,rfl,rfl,rfl,?_,rfl,rfl,rfl,rfl,rfl,rfl,rfl,newer,rfl,?_⟩
+  · rw [point] <;> rfl
+  · rw [point] <;> rfl
+
 end AlternateRetirement
 
 end
 
+#print axioms alternate_retirement
+#print axioms parked_point
+#print axioms reached_park
+#print axioms two_successors
 #print axioms keeper_vector_refused
 #print axioms terminal_substitution
 #print axioms manifest_of_run

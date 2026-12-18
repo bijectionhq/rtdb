@@ -48,6 +48,16 @@ A pack has no path table, so a cut reads the header, genesis, index, seal window
 Whole seal history still binds every opening and emits all paths.
 The tree costs linear hashing once per packet, with logarithmic path copying per emitted proof.
 No keyless operation recovers erased business bytes or upgrades a compatible later signature into an earlier acknowledgement.
+An active nomination can outlive two rollovers.
+Only an unpinned puncture may consult a new checked head and walk back through independently verified fences.
+The final link can use the nominated genesis after its own segment has disappeared.
+If an intermediate genesis is gone, its retirement proves nothing about an earlier nomination.
+A verified Cold checkpoint can establish the end of its own issuing segment.
+Release also requires positive regional retirement of the exact key.
+A miss can race pack publication, so the caller may look again after release and must match the nominated genesis.
+Pinned observations, explicit loss and service errors never take this route.
+For parked retirement the writer builds the pack before sealing, then stores the matching Cold image and registers it.
+A head alone does not establish that the object is readable.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
 The `logkeeper-contract` entry in [Cargo.lock](../../Cargo.lock) selects the release whose `docs/endgame/CONTRACT.md` defines the admitted contract and formats.
