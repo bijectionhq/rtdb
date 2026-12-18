@@ -164,7 +164,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a tail claim protects each stage allocation before its sealed upload": "(?s)records\\.claim_log_tail\\(self\\.database, self\\.next\\.0, std::slice::from_ref\\(&key\\)\\)\\.await\\?;.*?self\\.output\\.store\\.put_unit"
+        "a tail claim protects each stage allocation before its sealed upload": "(?s)records\\.claim_log_tail\\(self\\.database, self\\.next, std::slice::from_ref\\(&key\\)\\)\\.await\\?;.*?self\\.output\\.store\\.put_unit"
       }
     },
     {

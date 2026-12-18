@@ -4,6 +4,7 @@
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use rtdb_value::coord::HOME_OWNER;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
@@ -517,7 +518,9 @@ impl PublicationStores for CutPublications {
 /// they publish against, the seed their meta blooms hash under, and the publications and memory the upload runs in.
 pub(crate) struct CutUpload {
     /// The cut's tip: the version its root covers, the root's `frontier`.
-    frontier: u64,
+    frontier: Version,
+    /// Physical coverage required to discharge the tail claim.
+    through: Lsn,
     /// The rows the cut froze; none for a boundary cut with no row to freeze.
     frozen: Option<FrozenLive>,
     catalog: Arc<BoundedCatalog>,
@@ -546,18 +549,19 @@ pub(crate) struct UploadedCut {
 
 impl CutUpload {
     pub(super) fn new(
-        frontier: u64, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+        stream: FrameCoordinates, frontier: Version, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
         publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<UnitStore>, database: uuid::Uuid, upload_expires: u64,
-    ) -> Self {
-        Self {
-            frontier, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
+    ) -> Result<Self> {
+        let through = stream.require_aligned()?.own_lsn(frontier)?;
+        Ok(Self {
+            frontier, through, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
             allocations: Arc::clone(head.snapshot().shared_table_catalog()),
             meta: Arc::clone(&head.meta), erased,
             publications, memory, store, database, upload_expires,
             #[cfg(test)]
             gate: None,
-        }
+        })
     }
 
     /// Writes one L0 file per table with frozen rows, each sealed under a keyring of its own, and returns one `Publish`
@@ -580,12 +584,12 @@ impl CutUpload {
                     .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
                 let records = flush_cut(&frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
                 let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-                CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
+                CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
                 records
             }
         };
         Ok(UploadedCut {
-            frontier: self.frontier,
+            frontier: self.frontier.0,
             publications,
             keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner),
             upload_expires: self.upload_expires,
@@ -1075,7 +1079,8 @@ impl FlushWriter<'_> {
         let head = state.transactions.head();
         let frozen = cut.hi.map(|hi| head.live().freeze(hi)).transpose()?;
         let upload = CutUpload::new(
-            cut.through(),
+            state.stream,
+            Version(cut.through()),
             frozen,
             head,
             erased,
@@ -1084,7 +1089,7 @@ impl FlushWriter<'_> {
             Arc::clone(&self.database.store),
             self.database.options.database,
             upload_expires,
-        );
+        )?;
         #[cfg(test)]
         let upload = CutUpload { gate: self.database.flush_cut.upload_gate.clone(), ..upload };
         Ok(upload)
@@ -1523,7 +1528,7 @@ impl FlushWriter<'_> {
             }
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
-            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
+            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
             if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
                 return Err(Anomaly::from_code(
                     crate::errors::ROOT_OVERTAKEN,

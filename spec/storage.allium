@@ -89,6 +89,8 @@
 -- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.
 -- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412 precondition failed); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
 -- On GCS conditional replace (`ifGenerationMatch`), 412 reports Conflict while 404 names a missing bucket and stays Remote.
+-- Collection claim keys encode the physical log position separately from the logical projection version.
+-- The ledger accepts a typed log position for tail coverage and a version for the committed erase projection.
 -- Every staged or fork upload binds its provider object metadata to a unique per-attempt upload operation identity (`rtdb_upload_op`) so completion recovery, `completed`, and `abort` bind to the exact object, content digest, and operation.
 -- S3 `head_with_operation` never trusts `x-amz-checksum-sha256` headers (regardless of ETag shape) and always leaves `BlobMeta.sha256 = None` so content convergence and completion verification require a tag-stable `get_tagged` full-body SHA-256 read-back.
 -- An S3 multipart completion is sent once; a lost reply, timeout, 409, 5xx or HTTP 200 XML Error leaves the completion unknown and settles via operation- and content-bound `completed` in publish_staged, while definite refusals (denials, closed tokens, IoLaneFull) fail immediately without read-back.

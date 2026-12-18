@@ -367,7 +367,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let writer = cell.writer(DATABASE, 1).await;
     let head = writer.head();
     let key = rtdb_value::position::TransactionKey {
-        tx_id: rtdb_value::position::TxId(1),
+        tx_id: rtdb_value::position::TxId(41),
         system_time: Timestamp(10),
     };
     let staged = rtdb_fold_persisted::live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
@@ -378,7 +378,8 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     assert!(head.live().last_writes().is_empty());
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
     let upload = super::flush::CutUpload::new(
-        2,
+        rtdb_history::frame_header::FrameCoordinates::aligned(40),
+        Version(42),
         Some(head.live().freeze(key).unwrap()),
         &head,
         writer.erasure_reader.current(),
@@ -387,11 +388,19 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         Arc::clone(&writer.store),
         DATABASE,
         writer.flush_read().upload_lease_expires().await,
-    );
+    ).unwrap();
     let uploaded = upload.upload().await.unwrap();
+    assert_eq!(uploaded.frontier, 42);
     let [record] = uploaded.publications.as_slice() else {
         panic!("expected one batch-time publication");
     };
+    let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).log_tail_claims(DATABASE).await.unwrap();
+    let keys = super::flush::published_keys(record).unwrap();
+    assert!(!keys.is_empty());
+    for key in keys {
+        assert!(claims.iter().any(|claim| claim.object == key && matches!(claim.claimant,
+            rtdb_unit_store::publication::claims::Claimant::LogTail { position: 2, projected: 0 })));
+    }
     assert_eq!(head.with_staged_allocations().unwrap().published_table(record).unwrap(), &TableRef::new("rtdb", "batches"));
 }
 
@@ -4353,7 +4362,9 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    records.claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
+    let stream = rtdb_history::frame_header::FrameCoordinates::aligned(40);
+    let losing_version = Version(rooted + 41);
+    records.claim_log_tail(DATABASE, stream.own_lsn(losing_version).unwrap(), std::slice::from_ref(&file)).await.unwrap();
 
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -4363,7 +4374,8 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
 
     writer.apply_transaction(&put(2, 2, "past the publication")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    assert!(writer.state().root_publishes.clone().unwrap().1.root_publish.through.0 > rooted);
+    let covered = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
+    assert!(rooted < covered && covered < losing_version.0);
     collect_all(&cell).await;
     cell.at(10 + 2 * 60_000_005);
     collect_all(&cell).await;

@@ -332,7 +332,7 @@ pub(in crate::pipeline) struct StoredCensus {
     pub(in crate::pipeline) digest: rtdb_value::hash::Digest,
     keys: Vec<rtdb_blob::key::ObjectKey>,
     ring: rtdb_keys::names::KeyringId,
-    at: u64,
+    at: Lsn,
 }
 
 impl WriterCore {
@@ -444,7 +444,7 @@ impl WriterCore {
     /// publication keyring so once a root covers `at` collection reclaims superseded snapshots without waiting for
     /// the writer epoch to end.
     pub(in crate::pipeline) async fn persist_census_snapshot(
-        &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
+        &self, writer_epoch: AppendAuthority, at: Lsn, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<StoredCensus> {
         let upload_expires = self.flush_read().upload_lease_expires().await;
         let tag = self.flush_read()
@@ -474,12 +474,12 @@ impl WriterCore {
         }
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
         records.claim_projected_log_tail(
-            self.options.database, census.at, version.0, Some(census.ring), &census.keys,
+            self.options.database, census.at, version, Some(census.ring), &census.keys,
         ).await?;
         for key in &census.keys {
             let placeholder = rtdb_reclaim_ledger::collection::CollectionKey::Claim {
                 database: self.options.database,
-                claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: census.at, projected: 0 },
+                claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: census.at.0, projected: 0 },
                 ring: Some(census.ring),
                 object: key.clone(),
             }.encode()?;
@@ -499,7 +499,7 @@ impl WriterCore {
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
         let at_lsn = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
         let version = self.state().stream.version(at_lsn)?;
-        let stored_census = self.persist_census_snapshot(epoch, at_lsn.0, &census).await?;
+        let stored_census = self.persist_census_snapshot(epoch, at_lsn, &census).await?;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
         })?.into_untyped();

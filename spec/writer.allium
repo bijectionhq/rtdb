@@ -761,6 +761,8 @@ rule AdmitDerivationWork {
     -- The writer accepts a prepared decision only at the identical predecessor with the same metadata, catalog and held compaction horizon.
     -- Otherwise a file rewrite is decided again over current live inputs, restore bounds and the held compaction horizon at that successor.
     -- Only an Applied decision can claim the actual log tail.
+    -- Derived publications claim the physical successor while deciding at its mapped version.
+    -- Flush uploads capture the inverse physical position of the frozen frontier on the same aligned stream.
     -- Both direct and queued jobs retain the planning root's upload expiry.
     -- After the last claim write a leased job must still have a witnessed commit margin.
     -- Unavailable time or an exhausted margin leaves no publication.

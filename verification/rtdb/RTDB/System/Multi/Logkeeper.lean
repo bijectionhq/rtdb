@@ -1,6 +1,7 @@
 import RTDB.Core.Resolve
 import RTDB.Log.Logkeeper
 import RTDB.Log.FrameCommitment
+import RTDB.Reclaim.Kernel
 import RTDB.System.Assumptions
 import RTDB.Writer.Session
 
@@ -195,6 +196,54 @@ theorem aligned_iff (basis : StreamBasis) (p v : Nat) :
       (if p + d ≤ 18446744073709551615 then some (p + d) else none) = some v
     unfold alignedAt
     split <;> split <;> simp <;> omega
+
+/-- The upload captures the physical tip before the asynchronous write.
+    A census projection version is never an input to tail coverage. -/
+def position (basis : StreamBasis) (v : Nat) : Option Nat :=
+  if basis.offset ≤ v ∧ v ≤ 18446744073709551615 then some (v - basis.offset) else none
+
+theorem position_iff (basis : StreamBasis) (p v : Nat) :
+    basis.position v = some p ↔ basis.version p = some v := by
+  unfold position version
+  split <;> split <;> simp <;> omega
+
+def pendingTail (p : Nat) (published : Option Nat) : Bool :=
+  match published with
+  | none => true
+  | some through => decide (through < p)
+
+theorem tail_coverage {basis : StreamBasis} {p v through frontier : Nat}
+    (claimed : basis.position v = some p) (published : basis.version through = some frontier) :
+    pendingTail p (some through) = decide (frontier < v) := by
+  have mapped := (basis.position_iff p v).mp claimed
+  unfold version at mapped published
+  split at mapped
+  · split at published
+    · have value := Option.some.inj mapped
+      have root := Option.some.inj published
+      unfold pendingTail
+      by_cases h : through < p
+      · simp [h, show frontier < v by omega]
+      · simp [h, show ¬ frontier < v by omega]
+    · contradiction
+  · contradiction
+
+open RTDB.Reclaim.Kernel in
+/-- With complete coverage and no unsettled retirement, the losing
+    upload can go at the physical cut. A reachable winner stays. -/
+theorem offset_upload_collection :
+    let basis : StreamBasis := ⟨40, by decide⟩
+    let remove := fun (p : Nat) (root : Option Nat) (reader : Option Db) (other : Bool) =>
+      decideRemoval (Missing := Unit) .known false (.ok reader) (pendingTail p root) other
+    basis.position 45 = some 5 ∧ basis.position 39 = none ∧
+    remove 5 none none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 4) none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 5) none false = .ok .delete ∧
+    remove 5 (some 6) none false = .ok .delete ∧
+    remove 45 (some 6) none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 6) (some 9) false = .ok (.keep (.reachableBy 9)) ∧
+    remove 5 (some 6) none true = .ok (.keep .liveClaim) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Writer recovery. A reservation changes the next grant, never the history cut. -/
 def resume (basis : StreamBasis) (head through : Nat) : Option (Nat × Nat) := do

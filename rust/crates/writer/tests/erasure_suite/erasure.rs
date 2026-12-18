@@ -3638,7 +3638,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     ).await.unwrap();
     let census_ring = census_keys.ring();
     census_keys.publish().await.unwrap();
-    records.claim_projected_log_tail(DATABASE, through, position, Some(census_ring), &[census_page.clone()]).await.unwrap();
+    records.claim_projected_log_tail(DATABASE, logkeeper_contract::Lsn(through), rtdb_value::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
     census_tag.release_all().await.unwrap();
 
     // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.

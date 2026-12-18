@@ -2530,7 +2530,7 @@ class TransactionShellTests(ShellCase):
              "if units.is_empty() { return Ok(()); }\n        self.erasure_work().refresh_ledgers_now().await?;",
              "if units.is_empty() { return Ok(()); }\n        self.erasure_work().refresh_ledgers().await?;"),
             ("a tail claim protects each stage allocation before its sealed upload",
-             "records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;",
+             "records.claim_log_tail(self.database, self.next, std::slice::from_ref(&key)).await?;",
              ""),
             ("protected payload keys are registered before uploading sealed pages",
              "records.claim_staged_payload(\n                self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },\n            ).await?;", ""),

@@ -2051,27 +2051,27 @@ impl<'a> CollectionRecords<'a> {
         }))
     }
 
-    /// Records `objects` as claimed by the log tail at `position` (`Claimant::LogTail { position, projected: 0 }`).
-    pub async fn claim_log_tail(&self, database: Uuid, position: u64, objects: &[ObjectKey]) -> Result<()> {
+    /// Records `objects` as claimed by the log tail at physical `position` (`Claimant::LogTail { position, projected: 0 }`).
+    pub async fn claim_log_tail(&self, database: Uuid, position: Lsn, objects: &[ObjectKey]) -> Result<()> {
         self.claim_log_tail_with_ring(database, position, None, objects).await
     }
 
-    /// Records `objects` as claimed by the log tail at `position`, preserving their publication `ring` so
+    /// Records `objects` as claimed by the log tail at physical `position`, preserving their publication `ring` so
     /// late-arrival keyring retirement works even if an object is missing during orphan collection.
     pub async fn claim_log_tail_with_ring(
-        &self, database: Uuid, position: u64, ring: Option<KeyringId>, objects: &[ObjectKey],
+        &self, database: Uuid, position: Lsn, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
-        self.claim_projected_log_tail(database, position, 0, ring, objects).await
+        self.claim_projected_log_tail(database, position, rtdb_value::coord::Version(0), ring, objects).await
     }
 
     /// Records `objects` as claimed by a committed log-tail record at `position` whose content reflects
     /// `projected` (e.g. a committed census snapshot): clean for erases at or below `projected`, and automatically
     /// collectable in live writer epochs once a published root covers `position`.
     pub async fn claim_projected_log_tail(
-        &self, database: Uuid, position: u64, projected: u64, ring: Option<KeyringId>, objects: &[ObjectKey],
+        &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
         for object in objects {
-            self.claim(database, Claimant::LogTail { position, projected }, ring, object.clone()).await?;
+            self.claim(database, Claimant::LogTail { position: position.0, projected: projected.0 }, ring, object.clone()).await?;
         }
         Ok(())
     }

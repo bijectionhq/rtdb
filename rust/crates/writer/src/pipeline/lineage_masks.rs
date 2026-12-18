@@ -94,7 +94,7 @@ impl WriterCore {
                 head.meta.with_corrected_lineage_mask(version, &erases, evidence.clone())?;
                 sections.push(Framed::encode(&evidence)?.into_untyped());
             }
-            let census = self.persist_census_snapshot(writer_epoch, next.0, &fold).await?;
+            let census = self.persist_census_snapshot(writer_epoch, next, &fold).await?;
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
                 rows: Vec::new(),

@@ -1319,6 +1319,10 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
              "rows.masking_erased(&self.meta.source_erasures(&self.erased), &self.memory)", "Ok(rows)"),
+            ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
+             "stream.require_aligned()?.own_lsn(frontier)?", "Lsn(frontier.0)"),
+            ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
+             "claim_log_tail(self.database, self.through, &keys)", "claim_log_tail(self.database, Lsn(self.frontier.0), &keys)"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("earliest is the issuer-wise min of two marks, None lowest",

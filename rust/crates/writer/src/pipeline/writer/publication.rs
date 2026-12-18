@@ -181,7 +181,7 @@ impl PublicationPages {
         let key = ObjectKey::new(address.to_string())?;
         let records = CollectionRecords::new(&self.reader);
         // The next uncheckpointed position protects the allocation across a lost append acknowledgement or writer change.
-        records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;
+        records.claim_log_tail(self.database, self.next, std::slice::from_ref(&key)).await?;
         if let Some(units) = protected {
             let seal = self.output.keys.assign(&key).await?.seal;
             records.claim_staged_payload(
