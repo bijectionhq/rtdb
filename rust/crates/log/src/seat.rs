@@ -982,6 +982,7 @@ impl Seat {
                                 return observed(&stand, Err(error));
                             }
                         }
+                        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) => break,
                         error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => {
                             return observed(&stand, Err(error));
                         }

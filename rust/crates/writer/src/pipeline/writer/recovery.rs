@@ -147,6 +147,7 @@ enum RollOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StepOutcome {
     AppendRecovered,
+    AppendFencedOrHeadMoved,
     Unfenced { unfenced: bool, fence_seen: bool },
     Roll(RollOutcome),
     FreshHead(Option<Lsn>),
@@ -219,6 +220,10 @@ impl SeatRecoveryMachine {
             (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered) => {
                 self.phase = SeatRecoveryPhase::AwaitingFreshHead;
                 SeatRecoveryStep::ReadFreshHead
+            }
+            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendFencedOrHeadMoved) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
             }
             (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: true, .. }) => {
                 self.phase = SeatRecoveryPhase::AwaitingRoll;
@@ -363,7 +368,7 @@ impl Writes<'_> {
     }
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
-    /// does not finish leaves the writer recovering, or withdraws it, so the next write retries it.
+    /// does not finish leaves the writer recovering, or withdraws it, so background recovery and the next write retry it.
     pub(in crate::pipeline) async fn recover_after_failure(&mut self) {
         if let Err(error) = self.recover_writer().await {
             tracing::warn!(database = %self.database.options.database, code = %error.code,
@@ -414,13 +419,20 @@ impl Writes<'_> {
                 SeatRecoveryStep::RecoverAppend => {
                     let seat = seat.as_ref().expect("RecoverAppend requires a seat");
                     let from = from.expect("RecoverAppend requires a segment id");
-                    let end = seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await
-                        .map_err(rtdb_log::write_error)?.ok_or_else(no_writer)?;
-                    if seat.stand().rolled_end(from) != Some(end) {
-                        return Err(no_writer());
+                    match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
+                        Ok(Some(end)) => {
+                            if seat.stand().rolled_end(from) != Some(end) {
+                                return Err(no_writer());
+                            }
+                            installed = Some(end);
+                            step = machine.advance(StepOutcome::AppendRecovered);
+                        }
+                        Ok(None) => return Err(no_writer()),
+                        Err(logkeeper_contract::WriteError::Definite(
+                            logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
+                        )) => step = machine.advance(StepOutcome::AppendFencedOrHeadMoved),
+                        Err(error) => return Err(rtdb_log::write_error(error)),
                     }
-                    installed = Some(end);
-                    step = machine.advance(StepOutcome::AppendRecovered);
                 }
                 SeatRecoveryStep::CheckUnfenced => {
                     let seat = seat.as_ref().expect("CheckUnfenced requires a seat");
@@ -733,6 +745,11 @@ mod tests {
                     Some(s) if s.unknown_seen => {
                         // unknown_seen takes priority over fence_seen and reseal_forced for both causes.
                         assert_eq!(first, SeatRecoveryStep::RecoverAppend);
+                        let mut m_fenced = m;
+                        assert_eq!(
+                            m_fenced.advance(StepOutcome::AppendFencedOrHeadMoved),
+                            SeatRecoveryStep::Withdraw
+                        );
                         assert_eq!(m.advance(StepOutcome::AppendRecovered), SeatRecoveryStep::ReadFreshHead);
                         let mut m_ok = m;
                         assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(Lsn(4)))), SeatRecoveryStep::Proceed(Lsn(4)));

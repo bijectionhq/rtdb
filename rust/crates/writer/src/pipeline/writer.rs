@@ -1529,6 +1529,45 @@ impl RecoveryShipSchedule {
     }
 }
 
+/// Pure sans-IO backoff schedule for retrying unfinished writer recovery while the writer holds its seat.
+#[derive(Default)]
+struct WriterRecoverySchedule {
+    next_due: Option<Tick>,
+    delay: std::time::Duration,
+}
+
+impl WriterRecoverySchedule {
+    const INITIAL_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+    const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+    fn sync(&mut self, recovering: bool, now: Tick) -> Option<Tick> {
+        if !recovering {
+            self.next_due = None;
+            self.delay = std::time::Duration::ZERO;
+            return None;
+        }
+        let due = *self.next_due.get_or_insert_with(|| {
+            self.delay = Self::INITIAL_DELAY;
+            now.saturating_add(self.delay)
+        });
+        Some(due)
+    }
+
+    fn record_attempt(&mut self, still_recovering: bool, now: Tick) {
+        if !still_recovering {
+            self.next_due = None;
+            self.delay = std::time::Duration::ZERO;
+            return;
+        }
+        self.delay = if self.delay.is_zero() {
+            Self::INITIAL_DELAY
+        } else {
+            (self.delay * 2).min(Self::MAX_DELAY)
+        };
+        self.next_due = Some(now.saturating_add(self.delay));
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CutPhase {
     Idle,
@@ -1667,6 +1706,7 @@ impl Writer {
         let mut retry_cut: Option<Tick> = None;
         let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
         let mut recovery_schedule = RecoveryShipSchedule::default();
+        let mut writer_recovery_schedule = WriterRecoverySchedule::default();
         // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
         let mut hold_retry: Option<Tick> = None;
         #[cfg(test)]
@@ -1682,6 +1722,7 @@ impl Writer {
             };
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
+            let writer_recovery_due = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
             let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
             let budget = &database.write_state.unpublished;
             let used = budget.unpublished();
@@ -1788,6 +1829,17 @@ impl Writer {
                     (id, result) = async { recovery_ship.as_mut().expect("started recovery ship").await }, if recovery_ship.is_some() => {
                         recovery_ship = None;
                         recovery_schedule.record_outcome(id, &result, monotonic.now());
+                        continue;
+                    }
+                    () = async { monotonic.sleep_until(writer_recovery_due.expect("armed writer recovery")).await },
+                        if writer_recovery_due.is_some() =>
+                    {
+                        Box::pin(database.writes().recover_after_failure()).await;
+                        writer_recovery_schedule.record_attempt(database.seat.phase.recovering(), monotonic.now());
+                        if !database.seat.phase.recovering() && upload.is_none() {
+                            *upload = start_cut(&mut database).await;
+                        }
+                        status.publish(&database);
                         continue;
                     }
                     () = async { monotonic.sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
@@ -3474,5 +3526,35 @@ mod run_state_tests {
         assert_eq!(lifecycle.phase(), CutPhase::Idle);
         assert!(!lifecycle.is_active());
         assert!(!lifecycle.blocks_intake());
+    }
+
+    #[test]
+    fn writer_recovery_schedule_backs_off_and_resets_when_serving() {
+        let mut schedule = WriterRecoverySchedule::default();
+        let t0 = Tick::from_tokio(tokio::time::Instant::now());
+
+        assert_eq!(schedule.sync(false, t0), None);
+        let due1 = schedule.sync(true, t0).expect("arms initial retry");
+        assert_eq!(due1, t0.saturating_add(WriterRecoverySchedule::INITIAL_DELAY));
+        assert_eq!(schedule.sync(true, t0 + Duration::from_millis(50)), Some(due1));
+
+        schedule.record_attempt(true, due1);
+        assert_eq!(schedule.sync(true, due1), Some(due1.saturating_add(Duration::from_millis(400))));
+
+        let t2 = due1.saturating_add(Duration::from_millis(400));
+        schedule.record_attempt(true, t2);
+        assert_eq!(schedule.sync(true, t2), Some(t2.saturating_add(Duration::from_millis(800))));
+
+        let t3 = t2.saturating_add(Duration::from_millis(800));
+        schedule.record_attempt(true, t3);
+        assert_eq!(schedule.sync(true, t3), Some(t3.saturating_add(Duration::from_millis(1600))));
+
+        let t4 = t3.saturating_add(Duration::from_millis(1600));
+        schedule.record_attempt(true, t4);
+        assert_eq!(schedule.sync(true, t4), Some(t4.saturating_add(WriterRecoverySchedule::MAX_DELAY)));
+
+        schedule.record_attempt(false, t4);
+        assert_eq!(schedule.sync(false, t4), None);
+        assert_eq!(schedule.sync(true, t4), Some(t4.saturating_add(WriterRecoverySchedule::INITIAL_DELAY)));
     }
 }

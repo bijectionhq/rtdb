@@ -600,7 +600,7 @@ rule GroupCommitQueuedWrites {
     -- The next reservation follows its inverse position and must itself map to a representable version.
     -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
-    -- A recovery that does not finish is retried before the next write batch is decided, so a recovering writer never refuses writes as having no writer while it still holds its seat.
+    -- A recovery that does not finish is retried in the background while the writer holds its seat and before the next write batch is decided, so linearizable reads and idle writers do not stay wedged on an uncommitted tail and a recovering writer never refuses writes as having no writer while it still holds its seat.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
