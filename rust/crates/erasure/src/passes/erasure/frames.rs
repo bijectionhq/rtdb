@@ -113,6 +113,20 @@ impl Collector {
     async fn frames_through(
         &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, covered: Option<u64>, now: Witnessed,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
+        let through = self.destroyed_extent(log, head, t_e, covered, now).await?;
+        // Apply the same lease gate to terminal, declared-loss and journal
+        // evidence, including a clean listing that omitted a pending identity.
+        if through.is_ok() && CollectionRecords::new(self.storage.store().as_ref())
+            .retired_key_leases(log.database()).await?.holds_unbounded(now)
+        {
+            return Ok(Err(FramesHeld::KeyLease));
+        }
+        Ok(through)
+    }
+
+    async fn destroyed_extent(
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, covered: Option<u64>, now: Witnessed,
+    ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
         if let Some(disposal) = records.disposal_settled(member).await? {
@@ -180,9 +194,7 @@ impl Collector {
         let Some(covered) = covered else { return Ok(Err(FramesHeld::Unrewritten)) };
         let through = through.max(covered);
         let undestroyed = segment_collection_frontier(Lsn(0), now, retirements.clone());
-        let holds_unbounded_key_lease = records.retired_key_leases(member).await?.holds_unbounded(now);
         Ok(match frames_destroyed(through, now, retirements) {
-            Ok(()) if holds_unbounded_key_lease => Err(FramesHeld::KeyLease),
             Ok(()) => Ok(through),
             Err(FramesHeld::Undropped) => Err(match head {
                 Some(head) => match log.held_segment(&head.value, undestroyed).await.map_err(rtdb_log::log_error)? {

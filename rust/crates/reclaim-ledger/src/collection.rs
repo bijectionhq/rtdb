@@ -1757,6 +1757,10 @@ impl<'a> CollectionRecords<'a> {
                         saw_work,
                     },
                 ).await?;
+            } else if !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+                // A missing key is absent from both listings too. Revisit the
+                // namespace until the named obligation settles positively.
+                self.clear_key_sweep_cursor(log.database()).await?;
             } else if saw_work {
                 // Single-page ended logs verify cleanliness immediately within the bounded two-page budget;
                 // multi-page domains reset the durable cursor to start a fresh verification sweep.

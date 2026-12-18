@@ -1342,10 +1342,17 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
     assert!(world.roles().0.has_live(hidden));
 
+    let missing = SegmentId(78);
+    records.register_segment_lease(DATABASE, missing, Lsn(3), Lsn(5)).await.unwrap();
     records.register_segment_lease(DATABASE, hidden, Lsn(3), Lsn(5)).await.unwrap();
     assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
     records.retire_terminal_segments(&reading, &ending).await.unwrap();
     assert!(world.roles().0.is_deleted(hidden));
+    assert_eq!(records.log_keys_retired(DATABASE).await.unwrap(), None);
+    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
+    world.roles().0.plant(&reading.db, missing, HeadVersion(1), &Key32::new([8; 32])).unwrap();
+    records.retire_terminal_segments(&reading, &ending).await.unwrap();
+    assert!(world.roles().0.is_deleted(missing));
     assert!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments.is_empty());
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
     assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());

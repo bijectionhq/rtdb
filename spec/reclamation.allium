@@ -241,6 +241,7 @@ rule EraseFrameDestruction {
     -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
     -- The log of a released or dropped database is over, so every key left under its name may be deleted.
     -- Where the chain does not account for the whole log, the pass advances a bounded, restartable two-region `KeySweepCursor` (`collection/key-sweep/<db>`) through pages of at most 64 unretired keys (including corrupt 12-byte and one-region objects), deleting at most 64 keys per pass with two-region tombstone confirmation.
+    -- A terminal sweep with an unresolved residual identity restarts discovery and withholds whole-log evidence even if both regional listings are empty.
     -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` and `RetiredKeyLeases` on disposal.
     -- A region that does not answer, a secondary-only tombstone (`Diverged`), or an absent reconciliation port records nothing and fails closed.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
