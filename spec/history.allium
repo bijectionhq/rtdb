@@ -435,7 +435,7 @@ entity FeedPin {
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
-    -- A recorded PinFeedReply also carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
+    -- A recorded PinFeedReply follows the read timing rule (configured principals without fleet observations receive no timed authority) and with fleet observations carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.

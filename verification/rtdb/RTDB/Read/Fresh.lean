@@ -55,3 +55,124 @@ theorem acknowledged_record_persists
   exact List.getElem?_append_left withinEarlier ▸ List.getElem?_eq_getElem withinEarlier
 
 end RTDB.Read.Fresh
+
+namespace RTDB.Read.Fresh.WireClock
+
+structure Bounds where
+  behind : Nat
+  ahead : Nat
+  rate : Nat
+  deriving DecidableEq, Repr
+
+def valid (b : Bounds) : Bool :=
+  decide (b.behind ≤ b.ahead ∧ b.ahead ≤ 600000000 ∧ b.rate ≤ 5000)
+
+structure Fleet where
+  floor : Bounds
+  observed : Option Bounds
+  deriving DecidableEq, Repr
+
+def fleetBounds (f : Fleet) : Bounds :=
+  match f.observed with
+  | none => f.floor
+  | some b => ⟨max f.floor.behind b.behind, max f.floor.ahead b.ahead, max f.floor.rate b.rate⟩
+
+structure Cut where
+  database : Nat
+  position : Nat
+  time : Option Int
+  deriving DecidableEq, Repr
+
+structure Slot where
+  cell : Nat
+  pool : Nat
+  activation : Nat
+  key : Nat
+  deriving DecidableEq, Repr
+
+inductive Origin where
+  | readPage | pinFeed | placeCensus
+  deriving DecidableEq, Repr
+
+/-- Abstract decoded COSE result. Key is the verification key, outside the payload.
+X-1 and faithful decoding are required to obtain this result from bytes. -/
+structure Statement where
+  domain : String
+  signer : Slot
+  cut : Cut
+  bounds : Bounds
+  deriving DecidableEq, Repr
+
+def statement (s : Slot) (c : Cut) (b : Bounds) : Statement :=
+  ⟨"rtdb.data.v1/clock-bounds/v1", s, c, b⟩
+
+inductive Seal where
+  | empty | invalid | verified (payload : Statement)
+  deriving DecidableEq, Repr
+
+structure Envelope where
+  bounds : Bounds
+  seal : Seal
+  deriving DecidableEq, Repr
+
+inductive Authority where
+  | capability (slot : Option Slot)
+  | principal
+  deriving DecidableEq, Repr
+
+inductive Reply where
+  | unavailable | untimed | timed (origin : Origin) (cut : Cut) (evidence : Envelope)
+  deriving DecidableEq, Repr
+
+def emit (a : Authority) (o : Origin) (c : Cut) : Option Fleet → Reply
+  | none => if a = .principal then .untimed else .unavailable
+  | some f =>
+    let b := fleetBounds f
+    if valid b then
+      match a with
+      | .capability none => .unavailable
+      | .capability (some s) => .timed o c ⟨b, .verified (statement s c b)⟩
+      | .principal => .timed o c ⟨b, .empty⟩
+    else .unavailable
+
+def accept (a : Authority) (tls : Bool) (c : Cut) (e : Envelope) : Bool :=
+  valid e.bounds && match a with
+    | .capability none => false
+    | .capability (some s) => decide (e.seal = .verified (statement s c e.bounds))
+    | .principal => tls && decide (e.seal = .empty)
+
+theorem timed_coverage (a : Authority) (o : Origin) (c : Cut) (f : Option Fleet)
+    (e : Envelope) (h : emit a o c f = .timed o c e) :
+    (∃ actual, f = some actual ∧ e.bounds = fleetBounds actual) ∧ accept a true c e = true := by
+  cases f with
+  | none => cases a <;> simp [emit] at h
+  | some actual =>
+    by_cases v : valid (fleetBounds actual) = true
+    · cases a with
+      | principal =>
+        simp [emit, v] at h
+        subst e
+        simp [accept, v]
+      | capability slot =>
+        cases slot with
+        | none => simp [emit, v] at h
+        | some s =>
+          simp [emit, v] at h
+          subst e
+          simp [accept, v]
+    · simp [emit, v] at h
+
+theorem capability_binding (s : Slot) (c : Cut) (e : Envelope) :
+    accept (.capability (some s)) false c e = true ↔
+      valid e.bounds = true ∧ e.seal = .verified (statement s c e.bounds) := by
+  simp [accept]
+
+theorem missing_signer (o : Origin) (c : Cut) (f : Option Fleet) :
+    emit (.capability none) o c f = .unavailable := by
+  cases f <;> simp [emit]
+
+example : emit .principal .pinFeed ⟨1, 2, some 3⟩ none = .untimed := by decide
+example : accept .principal false ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩ = false := by decide
+example : accept .principal true ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩ = true := by decide
+
+end RTDB.Read.Fresh.WireClock

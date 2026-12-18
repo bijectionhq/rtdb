@@ -4151,8 +4151,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## P1T-05-wire-clock-bounds-evidence Authenticated fleet ClockBounds on ReadPage, PinFeedReply, PlaceCensusReply (Bijection Phase 1T Lane 05, F06-01)
 
-- status: todo
-- note: Bijection Phase 1T lane 05 wired conservative X-7 fleet clock bounds (`DatabaseLog::fleet_clock_bounds() = policy_floor ∪ observed_clock_bounds`) onto cut-bearing `ReadPage` (including Genesis, ordinary committed reads with no idle beacon, and `SealedRead`), `PinFeedReply` (`Outcome::Recorded`), and `PlaceCensusReply` via `rtdb.data.v1.ClockBoundsEvidence`, sealed by `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` on capability routes (unsealed on configured-principal routes; fail-closed `Unavailable` on missing/invalid bounds or missing signer). No RTDB proof or shell files under `verification/**` were edited (reserved to Codex proof owner); strict implementation-only (nothing compiled, tested, or checked).
+- status: source implemented, unchecked
+- note: RTDB.Read.Fresh.WireClock models emission, unavailable and untimed replies, and verification under X-1, authenticated RPC dispatch and X-7. The earlier unconditional coverage and absence claims below are narrowed to timed replies. Configured principals can receive no envelope when the database has no fleet observation. The generic page validator checks present scalars only. Rust refinement, crypto and clock honesty remain assumptions.
 - files:
   - `rust/proto/data/evidence.proto` (`ClockBoundsEvidence`), `rust/proto/data/read_results.proto` (`ReadPage.clock_bounds = 19`), `rust/proto/data/changes.proto` (`PinFeedReply.clock_bounds = 3`), `rust/proto/data/read.proto` (`PlaceCensusReply.clock_bounds = 9`)
   - `rust/crates/adapter-api/src/evidence/clock_bounds.rs` (`ClockBoundsSeal`, `decode_bounds`, `encode_unsealed`, `seal`, `verify`, `verify_unsealed`), `rust/crates/adapter-api/src/evidence/mod.rs`

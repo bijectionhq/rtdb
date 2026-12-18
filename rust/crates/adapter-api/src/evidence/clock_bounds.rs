@@ -162,12 +162,13 @@ pub fn seal(
 }
 
 /// Verifies `evidence`'s pool-signer seal against `cut` and `slot`, returning the validated
-/// [`ClockBounds`] and signed [`ClockBoundsSeal`]. The caller checks `statement.cell` and
-/// `statement.pool` against the route's expected scope.
+/// [`ClockBounds`] and signed [`ClockBoundsSeal`]. The expected scope comes from the authenticated root set.
 pub fn verify(
     evidence: &proto::ClockBoundsEvidence,
     cut: &proto::Cut,
     slot: &PoolSignerSlot,
+    cell: &str,
+    pool: &str,
 ) -> Result<(ClockBounds, ClockBoundsSeal)> {
     let bounds = decode_bounds(evidence)?;
     let database_id: [u8; 16] = cut
@@ -176,7 +177,9 @@ pub fn verify(
         .try_into()
         .map_err(|_| invalid("Clock bounds cut has malformed database id"))?;
     let statement = Signed::<ClockBoundsSeal>::from_bytes(&evidence.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version()
+    if statement.cell != cell
+        || statement.pool != pool
+        || statement.activation != slot.version()
         || statement.database_id != database_id
         || statement.cut_position != cut.position
         || statement.cut_time_micros != cut.time_micros
@@ -217,7 +220,7 @@ mod tests {
 
         for sample_cut in [cut(0, None), cut(42, Some(1_700_000_000_000_000))] {
             let evidence = seal(wide, &sample_cut, "cell-a", "pool-a", &signer).unwrap();
-            let (verified_bounds, statement) = verify(&evidence, &sample_cut, &signer.slot()).unwrap();
+            let (verified_bounds, statement) = verify(&evidence, &sample_cut, &signer.slot(), "cell-a", "pool-a").unwrap();
             assert_eq!(verified_bounds, wide);
             assert_eq!(statement.activation, 3);
             assert_eq!(statement.cell, "cell-a");
@@ -241,31 +244,34 @@ mod tests {
         let bounds = ClockBounds::new(250_000, 4_000_000, 1_500).unwrap();
         let sealed = seal(bounds, &sample_cut, "cell", "pool", &signer).unwrap();
 
+        assert!(verify(&sealed, &sample_cut, &signer.slot(), "other", "pool").is_err());
+        assert!(verify(&sealed, &sample_cut, &signer.slot(), "cell", "other").is_err());
+
         let mut tampered_behind = sealed.clone();
         tampered_behind.max_behind_us = 100_000;
-        assert!(verify(&tampered_behind, &sample_cut, &signer.slot()).is_err());
+        assert!(verify(&tampered_behind, &sample_cut, &signer.slot(), "cell", "pool").is_err());
 
         let mut tampered_ahead = sealed.clone();
         tampered_ahead.max_ahead_us = 1_500_000;
-        assert!(verify(&tampered_ahead, &sample_cut, &signer.slot()).is_err());
+        assert!(verify(&tampered_ahead, &sample_cut, &signer.slot(), "cell", "pool").is_err());
 
         let mut tampered_rate = sealed.clone();
         tampered_rate.max_rate_ppm = 500;
-        assert!(verify(&tampered_rate, &sample_cut, &signer.slot()).is_err());
+        assert!(verify(&tampered_rate, &sample_cut, &signer.slot(), "cell", "pool").is_err());
 
-        assert!(verify(&sealed, &cut(13, Some(500_000)), &signer.slot()).is_err(), "wrong position");
-        assert!(verify(&sealed, &cut(12, Some(500_001)), &signer.slot()).is_err(), "wrong time");
-        assert!(verify(&sealed, &cut(12, None), &signer.slot()).is_err(), "missing time");
+        assert!(verify(&sealed, &cut(13, Some(500_000)), &signer.slot(), "cell", "pool").is_err(), "wrong position");
+        assert!(verify(&sealed, &cut(12, Some(500_001)), &signer.slot(), "cell", "pool").is_err(), "wrong time");
+        assert!(verify(&sealed, &cut(12, None), &signer.slot(), "cell", "pool").is_err(), "missing time");
         let other_db = proto::Cut {
             database_id: Bytes::from_static(&[8; 16]),
             ..sample_cut.clone()
         };
-        assert!(verify(&sealed, &other_db, &signer.slot()).is_err(), "wrong database");
-        assert!(verify(&sealed, &sample_cut, &PoolSigner::new(2, &[5; 32]).slot()).is_err(), "wrong activation");
-        assert!(verify(&sealed, &sample_cut, &PoolSigner::new(1, &[6; 32]).slot()).is_err(), "wrong key");
+        assert!(verify(&sealed, &other_db, &signer.slot(), "cell", "pool").is_err(), "wrong database");
+        assert!(verify(&sealed, &sample_cut, &PoolSigner::new(2, &[5; 32]).slot(), "cell", "pool").is_err(), "wrong activation");
+        assert!(verify(&sealed, &sample_cut, &PoolSigner::new(1, &[6; 32]).slot(), "cell", "pool").is_err(), "wrong key");
 
         let unsealed = encode_unsealed(bounds).unwrap();
-        assert!(verify(&unsealed, &sample_cut, &signer.slot()).is_err(), "unsealed on hosted verify");
+        assert!(verify(&unsealed, &sample_cut, &signer.slot(), "cell", "pool").is_err(), "unsealed on hosted verify");
         assert_eq!(verify_unsealed(&unsealed).unwrap(), bounds);
         assert!(verify_unsealed(&sealed).is_err(), "sealed rejected by verify_unsealed");
     }
@@ -295,7 +301,7 @@ mod tests {
             };
             assert!(decode_bounds(&wire).is_err());
             assert!(verify_unsealed(&wire).is_err());
-            assert!(verify(&wire, &sample_cut, &signer.slot()).is_err());
+            assert!(verify(&wire, &sample_cut, &signer.slot(), "cell", "pool").is_err());
         }
     }
 }

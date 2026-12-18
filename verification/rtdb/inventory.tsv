@@ -1138,7 +1138,7 @@ verification/rtdb/RTDB/Query/TypeJoin.lean	-	lean	keep	r-w4-query	RTDB.Query.Typ
 verification/rtdb/RTDB/Query/TypedRange.lean	-	lean	keep	r-w4-query	RTDB.Query.TypedRange (big_endian_length, big_endian_word) [spec/read.allium; rtdb-query]	design	active
 verification/rtdb/RTDB/Read/Ack.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Ack (ack_gate, acknowledgement_at_offset_zero_is_the_existing_spec) [spec/read.allium; rtdb-database]	design	active
 verification/rtdb/RTDB/Read/Changes.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Changes (cursor_expired_definite, changes_exact) [spec/read.allium; rtdb-database]	design	active
-verification/rtdb/RTDB/Read/Fresh.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Fresh (fresh_read_covers, token_above_head_detected) [spec/read.allium; rtdb-database]	design	active
+verification/rtdb/RTDB/Read/Fresh.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Fresh (fresh_read_covers, token_above_head_detected, WireClock.timed_coverage, WireClock.capability_binding) [spec/read.allium; rtdb-database]	design	active
 verification/rtdb/RTDB/Read/FrozenReceipt.lean	-	lean	keep	r-w11-adapter	RTDB.Read.FrozenReceipt (confirmed_against_selected_root, confirmed_applied_within_cut) [spec/read.allium; rtdb-database]	design	active
 verification/rtdb/RTDB/Read/Readback.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Readback (missing_sequence_refuses, control_at_pending_sequence_refuses) [spec/read.allium; rtdb-database]	design	active
 verification/rtdb/RTDB/Read/Visibility.lean	-	lean	keep	r-w11-adapter	RTDB.Read.Visibility (hidden_winner_projects_to_absence, hidden_payload_noninterference) [spec/read.allium; rtdb-database]	design	active
