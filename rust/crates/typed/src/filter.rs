@@ -8,7 +8,7 @@
 //! is the only test that holds on `Null`, and `Not` negates.
 //! A guard is judged with exactly this meaning.
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,14 +31,18 @@ pub enum Column {
 impl Column {
     /// The value of this column in `row`; an absent value is `Null`.
     pub fn value(&self, row: &Row) -> Value {
-        match self {
+        self.read(row).into_owned()
+    }
+
+    fn read<'a>(&self, row: &'a Row) -> Cow<'a, Value> {
+        Cow::Owned(match self {
             Self::Id => Value::Id(row.id.clone()),
             Self::Units => Value::List(row.units.iter().map(|unit| Value::Binary(unit.clone())).collect()),
             Self::ValidFrom => Value::Timestamp(row.valid.from),
             Self::ValidTo => row.valid.to.map_or(Value::Null, Value::Timestamp),
             Self::Expires => row.expires.map_or(Value::Null, Value::Timestamp),
-            Self::Field(name) => row.columns.get(name).cloned().unwrap_or(Value::Null),
-        }
+            Self::Field(name) => return Cow::Borrowed(row.columns.get(name).unwrap_or(&Value::Null)),
+        })
     }
 
     fn check<'a>(&self, def: &'a TableDef) -> Result<Option<&'a ColumnType>, String> {
@@ -123,14 +127,18 @@ impl Keyset {
 
     /// Compares two positions under `order`, by their common prefix and then by length.
     pub fn compare(order: &[OrderKey], left: &Self, right: &Self) -> Ordering {
-        for (index, (left, right)) in left.0.iter().zip(&right.0).enumerate() {
-            let ordering = left.cmp(right);
+        Self::compare_values(order, left.0.len(), |index| &left.0[index], right)
+    }
+
+    fn compare_values<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
+        for (index, right) in right.0.iter().take(len).enumerate() {
+            let ordering = left(index).borrow().cmp(right);
             let ordering = if order.get(index).is_some_and(|key| key.descending) { ordering.reverse() } else { ordering };
             if ordering.is_ne() {
                 return ordering;
             }
         }
-        left.0.len().cmp(&right.0.len())
+        len.cmp(&right.0.len())
     }
 }
 
@@ -358,7 +366,7 @@ impl Filter {
     }
 
     pub fn matches(&self, row: &Row) -> bool {
-        self.matches_columns(&|column| column.value(row))
+        self.matches_columns(&|column| column.read(row))
     }
 
     /// A keys-only delete can lack a readable predecessor. Reject it only
@@ -377,27 +385,34 @@ impl Filter {
         }
     }
 
-    pub(super) fn matches_columns(&self, read: &impl Fn(&Column) -> Value) -> bool {
+    /// Evaluate the row filter directly over a caller's image. Supply the same
+    /// logical values as Column::value, including Null for an absent field.
+    /// Place-set membership is resolved separately before evaluating its residual.
+    pub fn matches_columns<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V) -> bool {
         match self {
             Self::Compare { column, op, value } => {
                 let left = read(column);
+                let left = left.borrow();
                 !left.is_null() && !value.is_null() && op.holds(left.cmp(value))
             }
             Self::In { column, values } => {
                 let left = read(column);
-                !left.is_null() && values.contains(&left)
+                let left = left.borrow();
+                !left.is_null() && values.contains(left)
             }
-            Self::Prefix { column, prefix } => match (read(column), prefix) {
+            Self::Prefix { column, prefix } => match (read(column).borrow(), prefix) {
                 (Value::Utf8(text), Value::Utf8(prefix)) => text.starts_with(prefix.as_str()),
                 (Value::Binary(bytes), Value::Binary(prefix)) | (Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
                 _ => false,
             },
-            Self::IsNull(column) => read(column).is_null(),
+            Self::IsNull(column) => read(column).borrow().is_null(),
             Self::Contains { column, value } => {
-                !value.is_null() && matches!(read(column), Value::List(items) if items.contains(value))
+                !value.is_null() && matches!(read(column).borrow(), Value::List(items) if items.contains(value))
             }
             Self::Keyset { order, key, side } => {
-                let ordering = Keyset::compare(order, &Keyset::from_columns(order, read), key);
+                let ordering = Keyset::compare_values(order, order.len() + 1, |index| {
+                    read(order.get(index).map_or(&Column::Id, |key| &key.column))
+                }, key);
                 match side {
                     KeysetSide::After => ordering.is_gt(),
                     KeysetSide::Through => ordering.is_le(),
@@ -534,10 +549,10 @@ impl Predicate {
             if !self.table.is_legal_hold() { return filter.matches(row); }
             let units = std::cell::OnceCell::new();
             filter.matches_columns(&|column| match column {
-                Column::Units => units.get_or_init(|| {
+                Column::Units => Cow::Borrowed(units.get_or_init(|| {
                     Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
-                }).clone(),
-                _ => column.value(row),
+                })),
+                _ => column.read(row),
             })
         })
     }
@@ -721,6 +736,27 @@ mod tests {
     }
 
     fn n(op: Compare, value: i64) -> Filter { Filter::Compare { column: Column::Field("n".into()), op, value: Value::Int64(value) } }
+
+    #[test]
+    fn row_terms_borrow_wide_cells_and_a_decided_keyset_skips_later_fields() {
+        let mut image = row(b"a", b"p", 5);
+        let notes = Column::Field("notes".into());
+        image.columns.insert("notes".into(), Value::Utf8("x".repeat(256 * 1024)));
+        assert!(matches!(notes.read(&image), Cow::Borrowed(value) if std::ptr::eq(value, &image.columns["notes"])));
+        assert!(Filter::Prefix { column: notes.clone(), prefix: Value::Utf8("x".into()) }.matches(&image));
+        let after = Filter::Keyset {
+            order: vec![
+                OrderKey { column: Column::Field("n".into()), descending: true },
+                OrderKey { column: notes, descending: false },
+            ],
+            key: Keyset(vec![Value::Int64(6), Value::Null, Value::Id(b"z".to_vec())]),
+            side: KeysetSide::After,
+        };
+        assert!(after.matches_columns(&|column| {
+            assert!(matches!(column, Column::Field(name) if name == "n"));
+            column.read(&image)
+        }));
+    }
 
     #[test]
     fn a_null_side_never_compares_and_only_is_null_holds_on_null() {

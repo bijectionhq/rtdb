@@ -242,6 +242,7 @@ impl<'a> CoveredFilter<'a> {
     }
 
     pub(crate) fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {
+        use std::borrow::Cow;
         use super::filter::Column;
         if self.terms.is_empty() { return Some(true); }
         let mut values = BTreeMap::new();
@@ -252,8 +253,8 @@ impl<'a> CoveredFilter<'a> {
         }
         if !payload.is_empty() { return None; }
         let read = |column: &Column| match column {
-            Column::Id => Value::Id(id.to_vec()),
-            Column::Field(name) => values[name.as_str()].clone(),
+            Column::Id => Cow::Owned(Value::Id(id.to_vec())),
+            Column::Field(name) => Cow::Borrowed(&values[name.as_str()]),
             _ => unreachable!("a covered predicate reads only the id and indexed fields"),
         };
         Some(self.terms.iter().all(|term| term.matches_columns(&read)))

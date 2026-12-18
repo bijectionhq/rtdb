@@ -243,6 +243,9 @@ An admitted write at a new family member invalidates the witness of the previous
 Every host judges a new family member by `DerivedFootprint::admits_member` before the shared matcher sees the commit.
 The shared matcher judges only the signed questions: point and successor candidates, membership deltas, exact sums with their contributor digest, and text statistics.
 Definition, erase, restore, row-history and family-member changes are the caller's channels: the first commit one of them fires on ends the fold at that version without being matched.
+`Filter::matches_columns` evaluates row terms over borrowed declared values, including private fields held separately by an adapter.
+Absent fields read as null. Keyset comparison reads through the first unequal value, including the ascending ID tie-break when needed.
+The caller still resolves place membership, provides the logical units and applies the valid window.
 An indexed place-set filter selects one named family through an ordered membership index on another typed table.
 A `PlaceSetUnion` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
 An exact destination carries the logical place bytes, including an empty place, and contributes the data dependency of that place.

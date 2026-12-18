@@ -421,9 +421,10 @@ fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) 
 
 impl AggregatePrefix<'_> {
     pub fn matches(&self, filter: &Filter) -> bool {
+        use std::borrow::Cow;
         filter.matches_columns(&|column| match column {
-            Column::Id => self.id.as_ref().map_or(Value::Null, |id| Value::Id(id.clone())),
-            Column::Field(name) => self.fields.get(name).cloned().unwrap_or(Value::Null),
+            Column::Id => Cow::Owned(self.id.as_ref().map_or(Value::Null, |id| Value::Id(id.clone()))),
+            Column::Field(name) => Cow::Borrowed(self.fields.get(name).unwrap_or(&Value::Null)),
             _ => unreachable!("a covered aggregate observes only indexed fields and id"),
         })
     }
