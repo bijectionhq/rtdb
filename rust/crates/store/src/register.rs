@@ -15,6 +15,10 @@ use std::{collections::BTreeSet, fmt, time::Duration};
 use std::marker::PhantomData;
 
 use bytes::Bytes;
+use logkeeper_law::{
+    Attempt, MutationSends, Sent, TaggedSettlement, settle_tagged_delete, settle_tagged_mutation,
+    settled_tagged_write,
+};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -453,15 +457,15 @@ pub enum WritePrecondition {
 /// One prepared logical register mutation with a fixed [`WriteId`] and encoded envelope bytes.
 ///
 /// Retrying an ambiguous send of the *same* logical mutation reuses this `PreparedWrite` so its
-/// write identity and serialized bytes stay constant across sends, while `in_doubt` latches on
-/// `OUTCOME_UNKNOWN` so a subsequent `Conflict` or refusal never falsely claims non-application.
-/// Every *new* logical mutation must be prepared anew to draw a fresh [`WriteId`].
+/// write identity and serialized bytes stay constant across sends, while [`MutationSends`] latches
+/// doubt on `OUTCOME_UNKNOWN` so a subsequent `Conflict` or refusal never falsely claims
+/// non-application. Every *new* logical mutation must be prepared anew to draw a fresh [`WriteId`].
 pub struct PreparedWrite<T> {
     key: RegisterKey,
     precondition: WritePrecondition,
     write: WriteId,
     bytes: Bytes,
-    in_doubt: bool,
+    sends: MutationSends,
     _value: PhantomData<fn() -> T>,
 }
 
@@ -472,7 +476,7 @@ impl<T> Clone for PreparedWrite<T> {
             precondition: self.precondition.clone(),
             write: self.write,
             bytes: self.bytes.clone(),
-            in_doubt: self.in_doubt,
+            sends: self.sends,
             _value: PhantomData,
         }
     }
@@ -485,7 +489,7 @@ impl<T> fmt::Debug for PreparedWrite<T> {
             .field("precondition", &self.precondition)
             .field("write", &self.write)
             .field("bytes_len", &self.bytes.len())
-            .field("in_doubt", &self.in_doubt)
+            .field("in_doubt", &self.sends.in_doubt())
             .finish()
     }
 }
@@ -496,10 +500,49 @@ impl<T> PreparedWrite<T> {
     pub fn precondition(&self) -> &WritePrecondition { &self.precondition }
     pub const fn write_id(&self) -> WriteId { self.write }
     pub fn bytes(&self) -> &Bytes { &self.bytes }
-    pub const fn in_doubt(&self) -> bool { self.in_doubt }
+    pub const fn in_doubt(&self) -> bool { self.sends.in_doubt() }
+
+    /// Classifies a fresh observation of this register against this prepared write by delegating
+    /// to [`logkeeper_law::settle_tagged_mutation`], preserving the observed [`Identified<T>`]
+    /// payload.
+    ///
+    /// Settlement keys on [`WriteId`] (never payload equality), so a concurrent overwrite back to
+    /// identical bytes (`A -> B -> A`) settles [`WriteSettlement::Unknown`], never
+    /// [`WriteSettlement::Applied`].
+    pub fn settle_observed(&self, observed: Option<Identified<T>>) -> WriteSettlement<T> {
+        let discipline = self.key.1.write_discipline();
+        let (is_create, predecessor_matches) = match &self.precondition {
+            WritePrecondition::Absent => (true, false),
+            WritePrecondition::Matches { tag, write: predecessor } => (
+                false,
+                observed.as_ref().is_some_and(|current| {
+                    current.write == *predecessor && current.tag == *tag
+                }),
+            ),
+        };
+        let observed_present = observed.is_some();
+        let mutation_matches = observed.as_ref().is_some_and(|current| current.write == self.write);
+        match settle_tagged_mutation(
+            is_create,
+            discipline.allows_replace(),
+            discipline.allows_delete(),
+            observed_present,
+            mutation_matches,
+            predecessor_matches,
+        ) {
+            TaggedSettlement::Landed => {
+                let current = observed
+                    .expect("settle_tagged_mutation returns Landed only when observed_present");
+                WriteSettlement::Applied(current)
+            }
+            TaggedSettlement::Lost => WriteSettlement::NotApplied(observed),
+            TaggedSettlement::Resend => WriteSettlement::Pending(observed),
+            TaggedSettlement::Superseded => WriteSettlement::Unknown(observed),
+        }
+    }
 }
 
-/// Outcome of one send of a [`PreparedWrite`], honoring the monotone doubt latch (`in_doubt`).
+/// Outcome of one send of a [`PreparedWrite`], honoring [`MutationSends`] (`in_doubt`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendOutcome {
     /// This send applied and installed `PreparedWrite::write_id()` under the returned `Tag`.
@@ -523,44 +566,126 @@ pub enum WriteSettlement<T> {
     NotApplied(Option<Identified<T>>),
     /// The mutation had not applied as of this observation: either the exact predecessor
     /// `(tag, write)` is still stored (which cannot recur after any mutation), or a non-deletable
-    /// family (`CreateOnly` / `Cas`) is still absent. An earlier in-flight send may still arrive.
+    /// family (`CreateOnly` / `Cas`) is still absent. While `in_doubt`, an earlier in-flight send
+    /// may still arrive ([`Self::law_outcome`] is `Ambiguous`): resending this exact
+    /// [`PreparedWrite`] is sound under single-send conditional-write atomicity, whereas
+    /// concluding non-application or issuing a different write requires a provider fence proving
+    /// no earlier send can still land.
     Pending(Option<Identified<T>>),
     /// Indistinguishable from read-back alone: the mutation may have applied and been overwritten
     /// or deleted, or another writer may have won first.
     Unknown(Option<Identified<T>>),
 }
 
-/// Pure settlement law for an ambiguous register write against a fresh observation.
-pub fn settle_prepared_write<T>(
-    discipline: WriteDiscipline,
-    precondition: &WritePrecondition,
-    write: WriteId,
-    observed: Option<Identified<T>>,
-) -> WriteSettlement<T> {
-    let can_replace = discipline.allows_replace();
-    let can_delete = discipline.allows_delete();
-    match observed {
-        Some(current) if current.write == write => WriteSettlement::Applied(current),
-        None => match precondition {
-            WritePrecondition::Absent if !can_delete => WriteSettlement::Pending(None),
-            WritePrecondition::Absent | WritePrecondition::Matches { .. } => WriteSettlement::Unknown(None),
-        },
-        Some(current) => match precondition {
-            WritePrecondition::Absent => {
-                if !can_replace && !can_delete {
-                    WriteSettlement::NotApplied(Some(current))
-                } else {
-                    WriteSettlement::Unknown(Some(current))
-                }
+impl<T> WriteSettlement<T> {
+    /// Projects this payload-carrying settlement to its scalar [`TaggedSettlement`] verdict.
+    pub const fn tagged(&self) -> TaggedSettlement {
+        match self {
+            Self::Applied(_) => TaggedSettlement::Landed,
+            Self::NotApplied(_) => TaggedSettlement::Lost,
+            Self::Pending(_) => TaggedSettlement::Resend,
+            Self::Unknown(_) => TaggedSettlement::Superseded,
+        }
+    }
+
+    /// Projects this settlement to Logkeeper's three-way [`logkeeper_law::CasOutcome`] via
+    /// [`settled_tagged_write`]: `Applied` is `Won`, `NotApplied` is `Lost`, and both `Pending`
+    /// and `Unknown` remain `Ambiguous`.
+    pub fn law_outcome(&self) -> logkeeper_law::CasOutcome {
+        settled_tagged_write(self.tagged())
+    }
+}
+
+/// One prepared conditional tagged delete bound to an exact observed `(tag, write)` identity.
+///
+/// Retrying an ambiguous send of the *same* logical delete reuses this `PreparedDelete` so the
+/// target `(tag, write)` stays constant and [`MutationSends`] latches doubt across sends.
+/// Settling against a fresh observation delegates to [`logkeeper_law::settle_tagged_delete`]: a
+/// peer's delete-and-recreate installs a fresh [`WriteId`], so read-back classifies it as
+/// [`DeleteSettlement::Superseded`], never [`DeleteSettlement::Pending`].
+#[derive(Clone, Debug)]
+pub struct PreparedDelete {
+    key: RegisterKey,
+    target_tag: Tag,
+    target_write: WriteId,
+    sends: MutationSends,
+}
+
+impl PreparedDelete {
+    pub fn key(&self) -> &RegisterKey { &self.key }
+    pub fn family(&self) -> RegisterFamily { self.key.1 }
+    pub fn target_tag(&self) -> &Tag { &self.target_tag }
+    pub const fn target_write(&self) -> WriteId { self.target_write }
+    pub const fn in_doubt(&self) -> bool { self.sends.in_doubt() }
+
+    /// Classifies a fresh observation of this register against this prepared delete by delegating
+    /// to [`logkeeper_law::settle_tagged_delete`], preserving the observed [`Identified<T>`]
+    /// payload when present.
+    pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
+        let observed_present = observed.is_some();
+        let predecessor_matches = observed.as_ref().is_some_and(|current| {
+            current.tag == self.target_tag && current.write == self.target_write
+        });
+        match settle_tagged_delete(predecessor_matches, observed_present) {
+            logkeeper_law::DeleteSettlement::Resend => {
+                let current = observed
+                    .expect("settle_tagged_delete returns Resend only when observed_present");
+                DeleteSettlement::Pending(current)
             }
-            WritePrecondition::Matches { tag, write: predecessor } => {
-                if current.write == *predecessor && current.tag == *tag {
-                    WriteSettlement::Pending(Some(current))
-                } else {
-                    WriteSettlement::Unknown(Some(current))
-                }
+            logkeeper_law::DeleteSettlement::Absent => DeleteSettlement::Absent,
+            logkeeper_law::DeleteSettlement::Superseded => {
+                let current = observed
+                    .expect("settle_tagged_delete returns Superseded only when observed_present");
+                DeleteSettlement::Superseded(current)
             }
-        },
+        }
+    }
+}
+
+/// Outcome of one send of a [`PreparedDelete`], honoring [`MutationSends`] (`in_doubt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteSendOutcome {
+    /// This send matched `target_tag` and removed the object.
+    Deleted,
+    /// The object is absent (`404` / `NotFound`). The post-state is absent, though without extra
+    /// history it is unknown whether an earlier in-doubt send of this delete or a rival transition
+    /// (`target -> B -> deleted`) removed it.
+    Absent,
+    /// Definite refusal: no earlier send of this `PreparedDelete` was in doubt, and the provider
+    /// refused the tag precondition (`412`), proving this delete removed nothing.
+    Conflict,
+    /// Unknown outcome: either this send answered `OUTCOME_UNKNOWN`, or an earlier send was
+    /// already in doubt so a later `Conflict` or provider error cannot rule out an intervening
+    /// delete-and-recreate. Call [`Register::settle_delete`] to classify against a fresh read.
+    Unknown,
+}
+
+/// Settlement of an unknown [`PreparedDelete`] against a fresh observation of the register,
+/// carrying the observed [`Identified<T>`] payload where present.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeleteSettlement<T> {
+    /// The exact observed `(tag, write)` targeted by this delete still stands: the delete had not
+    /// landed as of this observation, though while `in_doubt` an earlier send may still arrive.
+    /// Resending this exact [`PreparedDelete`] targets only `(tag, write)`.
+    Pending(Identified<T>),
+    /// The key is absent now. The post-state is absent, though without extra history it is unknown
+    /// whether this delete or a rival transition (`target -> B -> deleted`) removed it.
+    Absent,
+    /// Another `(tag, write)` now occupies the key (for example, this delete landed and a peer
+    /// recreated the key with a fresh `WriteId`, or a rival replaced `target` first). Outcome
+    /// stays unknown and must never be resent.
+    Superseded(Identified<T>),
+}
+
+impl<T> DeleteSettlement<T> {
+    /// Projects this payload-carrying settlement to its scalar
+    /// [`logkeeper_law::DeleteSettlement`] verdict.
+    pub const fn law(&self) -> logkeeper_law::DeleteSettlement {
+        match self {
+            Self::Pending(_) => logkeeper_law::DeleteSettlement::Resend,
+            Self::Absent => logkeeper_law::DeleteSettlement::Absent,
+            Self::Superseded(_) => logkeeper_law::DeleteSettlement::Superseded,
+        }
     }
 }
 
@@ -738,6 +863,12 @@ fn write_error(error: Error) -> Anomaly {
         }
         _ => error.into(),
     }
+}
+
+fn is_outcome_unknown(error: &Anomaly) -> bool {
+    error.is(&rtdb_value::error::Kind::Unavailable(
+        rtdb_value::error::UnavailableKind::OutcomeUnknown,
+    ))
 }
 
 /// The registers of one provider [`RegisterSpace`] (Pass L §3.1, §3.2): every write is a create-only `create` or a
@@ -932,6 +1063,52 @@ impl<T> Register<T> {
         self.store.delete_tagged(key.as_str(), tag).await
     }
 
+    /// Prepares one conditional tagged delete targeting `observed`'s exact `(tag, write)`.
+    pub fn prepare_delete(&self, key: &RegisterKey, observed: &Identified<T>) -> Result<PreparedDelete> {
+        self.check_family(key.1)?;
+        self.require_delete()?;
+        Ok(PreparedDelete {
+            key: key.clone(),
+            target_tag: observed.tag.clone(),
+            target_write: observed.write,
+            sends: MutationSends::default(),
+        })
+    }
+
+    /// Sends one conditional tagged delete attempt for `prepared`.
+    ///
+    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
+    /// and returns [`DeleteSendOutcome::Unknown`]. Once `in_doubt` is latched, a later `Conflict`
+    /// or provider error stays [`DeleteSendOutcome::Unknown`] because an earlier send may have
+    /// deleted the object and a peer may have recreated it; call [`Self::settle_delete`] to
+    /// classify by read-back.
+    pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
+        self.check_family(prepared.key.1)?;
+        self.require_delete()?;
+        match self.store.delete_tagged(prepared.key.as_str(), &prepared.target_tag).await {
+            Ok(DeleteOutcome::Deleted) => {
+                let _ = prepared.sends.record(Sent::Committed);
+                Ok(DeleteSendOutcome::Deleted)
+            }
+            Ok(DeleteOutcome::Missing) => {
+                let _ = prepared.sends.record(Sent::Refused);
+                Ok(DeleteSendOutcome::Absent)
+            }
+            Ok(DeleteOutcome::Conflict) => match prepared.sends.record(Sent::Refused) {
+                Attempt::Refused => Ok(DeleteSendOutcome::Conflict),
+                Attempt::Settle | Attempt::Committed => Ok(DeleteSendOutcome::Unknown),
+            },
+            Err(error) if is_outcome_unknown(&error) => {
+                let _ = prepared.sends.record(Sent::Unknown);
+                Ok(DeleteSendOutcome::Unknown)
+            }
+            Err(error) => match prepared.sends.record(Sent::Refused) {
+                Attempt::Settle => Ok(DeleteSendOutcome::Unknown),
+                Attempt::Refused | Attempt::Committed => Err(error),
+            },
+        }
+    }
+
     pub async fn list_all(&self, prefix: &RegisterPrefix) -> Result<Vec<String>> {
         self.check_family(prefix.1)?;
         self.store.list_all(prefix.as_str()).await
@@ -1018,16 +1195,20 @@ impl<T: DeserializeOwned> Register<T> {
     }
 
     /// Settles an ambiguous [`PreparedWrite`] by reading the register back and applying
-    /// [`settle_prepared_write`].
+    /// [`logkeeper_law::settle_tagged_mutation`] via [`PreparedWrite::settle_observed`].
     pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
         self.check_family(prepared.key.1)?;
         let observed = self.read_identified(&prepared.key).await?;
-        Ok(settle_prepared_write(
-            self.family.write_discipline,
-            &prepared.precondition,
-            prepared.write,
-            observed,
-        ))
+        Ok(prepared.settle_observed(observed))
+    }
+
+    /// Settles an ambiguous [`PreparedDelete`] by reading the register back and applying
+    /// [`logkeeper_law::settle_tagged_delete`] via [`PreparedDelete::settle_observed`].
+    pub async fn settle_delete(&self, prepared: &PreparedDelete) -> Result<DeleteSettlement<T>> {
+        self.check_family(prepared.key.1)?;
+        self.require_delete()?;
+        let observed = self.read_identified(&prepared.key).await?;
+        Ok(prepared.settle_observed(observed))
     }
 }
 
@@ -1042,7 +1223,7 @@ impl<T: Serialize> Register<T> {
             precondition: WritePrecondition::Absent,
             write,
             bytes,
-            in_doubt: false,
+            sends: MutationSends::default(),
             _value: PhantomData,
         })
     }
@@ -1062,7 +1243,7 @@ impl<T: Serialize> Register<T> {
             precondition: observed.as_precondition(),
             write,
             bytes,
-            in_doubt: false,
+            sends: MutationSends::default(),
             _value: PhantomData,
         })
     }
@@ -1082,10 +1263,10 @@ impl<T: Serialize> Register<T> {
 
     /// Sends one conditional write attempt for `prepared`.
     ///
-    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt = true` and returns
-    /// [`SendOutcome::Unknown`]. Once `in_doubt` is latched, any subsequent `Conflict` or provider
-    /// error on a resend of the same `prepared` also stays [`SendOutcome::Unknown`] because an
-    /// earlier send may have applied; call [`Self::settle`] to classify by read-back.
+    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
+    /// and returns [`SendOutcome::Unknown`]. Once `in_doubt` is latched, any subsequent `Conflict`
+    /// or provider error on a resend of the same `prepared` also stays [`SendOutcome::Unknown`]
+    /// because an earlier send may have applied; call [`Self::settle`] to classify by read-back.
     pub async fn send(&self, prepared: &mut PreparedWrite<T>) -> Result<SendOutcome> {
         self.check_family(prepared.key.1)?;
         if matches!(prepared.precondition, WritePrecondition::Matches { .. }) {
@@ -1098,20 +1279,22 @@ impl<T: Serialize> Register<T> {
             }
         };
         match reply {
-            Ok(CasOutcome::Applied(tag)) => Ok(SendOutcome::Applied(tag)),
-            Ok(CasOutcome::Conflict) => {
-                if prepared.in_doubt {
-                    Ok(SendOutcome::Unknown)
-                } else {
-                    Ok(SendOutcome::NotApplied)
-                }
+            Ok(CasOutcome::Applied(tag)) => {
+                let _ = prepared.sends.record(Sent::Committed);
+                Ok(SendOutcome::Applied(tag))
             }
-            Err(error) if error.code == crate::errors::OUTCOME_UNKNOWN => {
-                prepared.in_doubt = true;
+            Ok(CasOutcome::Conflict) => match prepared.sends.record(Sent::Refused) {
+                Attempt::Refused => Ok(SendOutcome::NotApplied),
+                Attempt::Settle | Attempt::Committed => Ok(SendOutcome::Unknown),
+            },
+            Err(error) if is_outcome_unknown(&error) => {
+                let _ = prepared.sends.record(Sent::Unknown);
                 Ok(SendOutcome::Unknown)
             }
-            Err(_) if prepared.in_doubt => Ok(SendOutcome::Unknown),
-            Err(error) => Err(error),
+            Err(error) => match prepared.sends.record(Sent::Refused) {
+                Attempt::Settle => Ok(SendOutcome::Unknown),
+                Attempt::Refused | Attempt::Committed => Err(error),
+            },
         }
     }
 
@@ -1258,82 +1441,69 @@ mod tests {
     }
 
     #[test]
-    fn settle_prepared_write_honors_every_discipline_and_precondition() {
-        let prev_id = WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap();
-        let ours_id = WriteId::from_uuid(uuid::Uuid::from_u128(2)).unwrap();
-        let other_id = WriteId::from_uuid(uuid::Uuid::from_u128(3)).unwrap();
-        let prev_tag = Tag("\"prev\"".into());
-        let ours_tag = Tag("\"ours\"".into());
-        let other_tag = Tag("\"other\"".into());
-
-        let prev = Identified { value: Counter { n: 1 }, tag: prev_tag.clone(), write: prev_id };
-        let ours = Identified { value: Counter { n: 2 }, tag: ours_tag.clone(), write: ours_id };
-        let other = Identified { value: Counter { n: 2 }, tag: other_tag.clone(), write: other_id };
-
-        // Matching our WriteId always proves Applied regardless of discipline or precondition.
-        for discipline in [
+    fn prepared_write_and_delete_settlement_delegate_to_logkeeper_law_and_preserve_payloads() {
+        let store = RegisterStore::in_memory();
+        let create_only_family = RegisterFamily::new(
+            GrantClass::PoolCreateOnly,
             WriteDiscipline::CreateOnly,
-            WriteDiscipline::CreateThenDelete,
-            WriteDiscipline::Cas,
-            WriteDiscipline::CasThenDelete,
-        ] {
-            assert_eq!(
-                settle_prepared_write(discipline, &WritePrecondition::Absent, ours_id, Some(ours.clone())),
-                WriteSettlement::Applied(ours.clone()),
-            );
-            assert_eq!(
-                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(ours.clone())),
-                WriteSettlement::Applied(ours.clone()),
-            );
-        }
-
-        // CreateOnly: Absent -> Pending; other WriteId -> definite NotApplied.
-        assert_eq!(
-            settle_prepared_write::<Counter>(WriteDiscipline::CreateOnly, &WritePrecondition::Absent, ours_id, None),
-            WriteSettlement::Pending(None),
+            crate::register_owner!(),
+            "co-law",
+            2,
         );
-        assert_eq!(
-            settle_prepared_write(WriteDiscipline::CreateOnly, &WritePrecondition::Absent, ours_id, Some(other.clone())),
-            WriteSettlement::NotApplied(Some(other.clone())),
-        );
+        let co_reg: Register<Counter> = store.family(create_only_family);
+        let co_key = co_reg.key("pool-a", &["k"]).unwrap();
+        let prepared_co = co_reg.prepare_create(&co_key, &Counter { n: 2 }).unwrap();
 
-        // Cas (non-deletable, replaceable): Create + None -> Pending; Create + other -> Unknown.
-        assert_eq!(
-            settle_prepared_write::<Counter>(WriteDiscipline::Cas, &WritePrecondition::Absent, ours_id, None),
-            WriteSettlement::Pending(None),
-        );
-        assert_eq!(
-            settle_prepared_write(WriteDiscipline::Cas, &WritePrecondition::Absent, ours_id, Some(other.clone())),
-            WriteSettlement::Unknown(Some(other.clone())),
-        );
+        let ours = Identified { value: Counter { n: 2 }, tag: Tag("\"ours\"".into()), write: prepared_co.write_id() };
+        let other = Identified {
+            value: Counter { n: 2 },
+            tag: Tag("\"other\"".into()),
+            write: WriteId::from_uuid(uuid::Uuid::from_u128(9)).unwrap(),
+        };
 
-        // Deletable families: Create + None or other -> Unknown (create could have landed and been deleted).
-        for discipline in [WriteDiscipline::CreateThenDelete, WriteDiscipline::CasThenDelete] {
-            assert_eq!(
-                settle_prepared_write::<Counter>(discipline, &WritePrecondition::Absent, ours_id, None),
-                WriteSettlement::Unknown(None),
-            );
-            assert_eq!(
-                settle_prepared_write(discipline, &WritePrecondition::Absent, ours_id, Some(other.clone())),
-                WriteSettlement::Unknown(Some(other.clone())),
-            );
-        }
+        let applied = prepared_co.settle_observed(Some(ours.clone()));
+        assert_eq!(applied, WriteSettlement::Applied(ours.clone()));
+        assert_eq!(applied.tagged(), TaggedSettlement::Landed);
+        assert_eq!(applied.law_outcome(), logkeeper_law::CasOutcome::Won);
 
-        // Replace: exact predecessor -> Pending (prev never recurs); any other state -> Unknown.
-        for discipline in [WriteDiscipline::Cas, WriteDiscipline::CasThenDelete] {
-            assert_eq!(
-                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(prev.clone())),
-                WriteSettlement::Pending(Some(prev.clone())),
-            );
-            assert_eq!(
-                settle_prepared_write(discipline, &prev.as_precondition(), ours_id, Some(other.clone())),
-                WriteSettlement::Unknown(Some(other.clone())),
-            );
-            assert_eq!(
-                settle_prepared_write::<Counter>(discipline, &prev.as_precondition(), ours_id, None),
-                WriteSettlement::Unknown(None),
-            );
-        }
+        let lost = prepared_co.settle_observed(Some(other.clone()));
+        assert_eq!(lost, WriteSettlement::NotApplied(Some(other.clone())));
+        assert_eq!(lost.tagged(), TaggedSettlement::Lost);
+        assert_eq!(lost.law_outcome(), logkeeper_law::CasOutcome::Lost);
+
+        let pending = prepared_co.settle_observed(None);
+        assert_eq!(pending, WriteSettlement::Pending(None));
+        assert_eq!(pending.tagged(), TaggedSettlement::Resend);
+        assert_eq!(pending.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
+
+        let cas_reg: Register<Counter> = store.family(TEST_FAMILY);
+        let cas_key = cas_reg.key("pool-a", &["d"]).unwrap();
+        let prev = Identified {
+            value: Counter { n: 1 },
+            tag: Tag("\"prev\"".into()),
+            write: WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap(),
+        };
+        let prepared_replace = cas_reg.prepare_replace(&cas_key, &prev, &Counter { n: 2 }).unwrap();
+        // Equal payload under a distinct WriteId must settle Unknown/Superseded, never Applied.
+        let rival_same_payload = Identified {
+            value: Counter { n: 2 },
+            tag: Tag("\"rival\"".into()),
+            write: WriteId::from_uuid(uuid::Uuid::from_u128(3)).unwrap(),
+        };
+        let superseded = prepared_replace.settle_observed(Some(rival_same_payload.clone()));
+        assert_eq!(superseded, WriteSettlement::Unknown(Some(rival_same_payload.clone())));
+        assert_eq!(superseded.tagged(), TaggedSettlement::Superseded);
+        assert_eq!(superseded.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
+
+        // PreparedDelete keys on exact (tag, write), so a recreated object with a fresh WriteId
+        // (even under an aliased tag) settles Superseded, never Pending/Resend.
+        let delete = cas_reg.prepare_delete(&cas_key, &prev).unwrap();
+        assert_eq!(delete.settle_observed(Some(prev.clone())), DeleteSettlement::Pending(prev.clone()));
+        assert_eq!(delete.settle_observed::<Counter>(None), DeleteSettlement::Absent);
+        let aliased_recreate = Identified { value: Counter { n: 1 }, tag: prev.tag.clone(), write: other.write };
+        let del_superseded = delete.settle_observed(Some(aliased_recreate.clone()));
+        assert_eq!(del_superseded, DeleteSettlement::Superseded(aliased_recreate));
+        assert_eq!(del_superseded.law(), logkeeper_law::DeleteSettlement::Superseded);
     }
 
     #[tokio::test]

@@ -973,6 +973,67 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
 }
 
 #[test]
+fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
+    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+    };
+
+    let faults = FaultPlan::empty()
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("create".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: CallFault::LoseAck,
+        })
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("create".into()),
+            detail: None,
+            occurrence: Occurrence::At(1),
+            fault: CallFault::LoseAck,
+        })
+        .with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("delete_tagged".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: CallFault::LoseAck,
+        });
+    let effects = DeterministicEffects::new(Seed(7), faults).unwrap();
+    let (opened, _) = MemoryBlobStore::new("control-settle")
+        .open_decorated(&StorageRoot::root(), |inner| {
+            Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+        })
+        .unwrap();
+    let records = ControlRecords::on(RegisterStore::new(opened.registers));
+    effects.block_on(async {
+        let pool = Pool::new("p-settle");
+        let domain = Domain::new("d-settle");
+        records.bind_pool_domain(&pool, &domain).await.unwrap();
+        assert_eq!(records.pool_domain(&pool).await.unwrap(), Some(domain));
+
+        let receipt_key = ReceiptKey { issued_at_millis: 2_000, principal: "bob".into(), key: "r1".into() };
+        let fingerprint = [0x99; 32];
+        let record = ReceiptRecord {
+            request_fingerprint: fingerprint,
+            planned: Some(Db(Uuid::from_u128(9))),
+            fork_expires_at: None,
+            drop_plan: None,
+            outcome: None,
+            issued_at_millis: 2_000,
+        };
+        assert!(records.begin_receipt(&pool, &receipt_key, &record).await.unwrap().is_ok());
+        records.delete_unfinished_receipt(&pool, &receipt_key, fingerprint).await.unwrap();
+        assert!(records.receipts().read(&records.receipt_key(&pool, &receipt_key).unwrap()).await.unwrap().is_none());
+    });
+}
+
+#[test]
 fn the_single_log_receipt_refuses_retired_restore_members() {
     for name in ["cut", "undone", "cause", "certificate"] {
         let mut stored = serde_json::to_value(one_log_receipt()).unwrap();

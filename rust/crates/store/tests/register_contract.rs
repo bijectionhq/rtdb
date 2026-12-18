@@ -417,7 +417,8 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     assert_eq!(final_obs.write, dropped.write_id());
     assert_eq!(final_obs.value, 30);
 
-    // CreateOnly discipline: rival create settles as definite NotApplied, not Unknown.
+    // CreateOnly discipline: rival create settles as definite NotApplied, not Unknown; absent while
+    // in_doubt stays Pending (law_outcome = Ambiguous) and may resend the exact same PreparedWrite.
     let create_only_family = RegisterFamily::new(
         GrantClass::PoolCreateOnly,
         WriteDiscipline::CreateOnly,
@@ -430,13 +431,133 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     let mut attempt = create_only.prepare_create(&co_key, &1).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(create_only.send(&mut attempt).await.unwrap(), SendOutcome::Unknown);
-    assert_eq!(create_only.settle(&attempt).await.unwrap(), WriteSettlement::Pending(None));
+    assert!(attempt.in_doubt());
+    let pending_co = create_only.settle(&attempt).await.unwrap();
+    assert_eq!(pending_co, WriteSettlement::Pending(None));
+    assert_eq!(pending_co.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
 
     create_only.create(&co_key, &1).await.unwrap().applied().unwrap();
     let winner = create_only.read_identified(&co_key).await.unwrap().unwrap();
     assert_ne!(winner.write, attempt.write_id());
-    assert_eq!(
-        create_only.settle(&attempt).await.unwrap(),
-        WriteSettlement::NotApplied(Some(winner)),
+    let lost_co = create_only.settle(&attempt).await.unwrap();
+    assert_eq!(lost_co, WriteSettlement::NotApplied(Some(winner)));
+    assert_eq!(lost_co.law_outcome(), logkeeper_law::CasOutcome::Lost);
+
+    // CreateOnly retry of the exact same PreparedWrite after an absent Pending observation succeeds
+    // under single-send If-None-Match: * atomicity, and Present(w) settles Applied (Won).
+    let co_retry_key = create_only.key("pool-a", &["retry-once"]).unwrap();
+    let mut retry_attempt = create_only.prepare_create(&co_retry_key, &42).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(create_only.send(&mut retry_attempt).await.unwrap(), SendOutcome::Unknown);
+    assert_eq!(create_only.settle(&retry_attempt).await.unwrap(), WriteSettlement::Pending(None));
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    assert_eq!(create_only.send(&mut retry_attempt).await.unwrap(), SendOutcome::Unknown);
+    let landed_co = create_only.settle(&retry_attempt).await.unwrap();
+    assert_eq!(landed_co.law_outcome(), logkeeper_law::CasOutcome::Won);
+    assert!(matches!(landed_co, WriteSettlement::Applied(current) if current.write == retry_attempt.write_id()));
+}
+
+#[tokio::test]
+async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed_or_pending() {
+    use rtdb_store::register::{
+        DeleteSendOutcome, DeleteSettlement, GrantClass, Register, RegisterFamily, SendOutcome,
+        WriteDiscipline, WriteSettlement,
+    };
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let cas_family = RegisterFamily::new(
+        GrantClass::PoolMutable,
+        WriteDiscipline::CasThenDelete,
+        rtdb_store::register_owner!(),
+        "c15-03-pairs",
+        1,
     );
+    let reg: Register<u64> = store.family(cas_family);
+
+    // Pair 1 (late retry vs fresh write, payload-ABA): w1 writes 20 (in doubt); rival installs
+    // 99 (w2) then rewrites identical payload 20 (w3). Read-back sees (20, w3) -> must settle
+    // Unknown/Superseded (never Applied). Negative control: payload equals 20 while WriteId differs.
+    let aba_key = reg.key("pool-a", &["aba"]).unwrap();
+    reg.create(&aba_key, &10).await.unwrap().applied().unwrap();
+    let base = reg.read_identified(&aba_key).await.unwrap().unwrap();
+    let mut w1 = reg.prepare_replace(&aba_key, &base, &20).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(reg.send(&mut w1).await.unwrap(), SendOutcome::Unknown);
+    assert!(w1.in_doubt());
+
+    let tag_w2 = reg.cas(&aba_key, Some(&base.tag), &99).await.unwrap().applied().unwrap();
+    reg.cas(&aba_key, Some(&tag_w2), &20).await.unwrap().applied().unwrap();
+    let observed_w3 = reg.read_identified(&aba_key).await.unwrap().unwrap();
+    assert_eq!(observed_w3.value, 20, "control: stored payload matches w1's intended value");
+    assert_ne!(observed_w3.write, w1.write_id(), "control: fresh WriteId separates w3 from w1");
+    let settled_aba = reg.settle(&w1).await.unwrap();
+    assert_eq!(settled_aba, WriteSettlement::Unknown(Some(observed_w3)));
+    assert_eq!(settled_aba.tagged(), logkeeper_law::TaggedSettlement::Superseded);
+    assert_eq!(settled_aba.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
+
+    // Pair 2 (delete -> recreate): conditional delete of w is in doubt; peer recreates key with
+    // identical payload 77 under a fresh WriteId w''. Late resend hits Conflict -> must stay
+    // DeleteSendOutcome::Unknown (while in_doubt), and settle_delete must return Superseded(w''),
+    // never Pending/Resend.
+    let del_key = reg.key("pool-a", &["del-recreate"]).unwrap();
+    reg.create(&del_key, &77).await.unwrap().applied().unwrap();
+    let orig = reg.read_identified(&del_key).await.unwrap().unwrap();
+    let mut delete_w = reg.prepare_delete(&del_key, &orig).unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);
+    assert!(delete_w.in_doubt());
+
+    // Before recreation, key is absent -> settles Absent (never Deleted without witnessing).
+    assert_eq!(reg.settle_delete(&delete_w).await.unwrap(), DeleteSettlement::Absent);
+
+    // Peer recreates the key with identical value 77 (fresh WriteId w'').
+    reg.create(&del_key, &77).await.unwrap().applied().unwrap();
+    let recreated = reg.read_identified(&del_key).await.unwrap().unwrap();
+    assert_eq!(recreated.value, 77);
+    assert_ne!(recreated.write, orig.write);
+    assert_ne!(recreated.tag, orig.tag);
+
+    // Resending the in-doubt PreparedDelete hits 412 Conflict, which stays Unknown (never definite
+    // Conflict), and must leave the recreated object intact.
+    assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);
+    faulty.push_fault(WriteFault::BusyRefusal);
+    assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);
+    let settled_del = reg.settle_delete(&delete_w).await.unwrap();
+    assert_eq!(settled_del, DeleteSettlement::Superseded(recreated.clone()));
+    assert_eq!(settled_del.law(), logkeeper_law::DeleteSettlement::Superseded);
+    assert_eq!(reg.read_identified(&del_key).await.unwrap(), Some(recreated));
+
+    // Mirror history: dropped unknown delete leaves exact (tag, write) intact -> Pending(orig),
+    // and resending the same PreparedDelete removes it cleanly.
+    let retry_del_key = reg.key("pool-a", &["del-retry"]).unwrap();
+    reg.create(&retry_del_key, &88).await.unwrap().applied().unwrap();
+    let target = reg.read_identified(&retry_del_key).await.unwrap().unwrap();
+    let mut dropped_del = reg.prepare_delete(&retry_del_key, &target).unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    assert_eq!(reg.send_delete(&mut dropped_del).await.unwrap(), DeleteSendOutcome::Unknown);
+    assert_eq!(reg.settle_delete(&dropped_del).await.unwrap(), DeleteSettlement::Pending(target));
+    assert_eq!(reg.send_delete(&mut dropped_del).await.unwrap(), DeleteSendOutcome::Deleted);
+    assert_eq!(reg.read_identified(&retry_del_key).await.unwrap(), None);
+
+    // Clean single-send Conflict (never in doubt) stays definite DeleteSendOutcome::Conflict.
+    let clean_key = reg.key("pool-a", &["del-clean"]).unwrap();
+    reg.create(&clean_key, &1).await.unwrap().applied().unwrap();
+    let first = reg.read_identified(&clean_key).await.unwrap().unwrap();
+    let mut stale_del = reg.prepare_delete(&clean_key, &first).unwrap();
+    reg.cas(&clean_key, Some(&first.tag), &2).await.unwrap().applied().unwrap();
+    assert_eq!(reg.send_delete(&mut stale_del).await.unwrap(), DeleteSendOutcome::Conflict);
+    assert!(!stale_del.in_doubt());
+
+    // Non-deletable discipline refuses prepare_delete.
+    let non_deletable: Register<u64> = store.family(RegisterFamily::new(
+        GrantClass::PoolCreateOnly,
+        WriteDiscipline::CreateOnly,
+        rtdb_store::register_owner!(),
+        "no-delete",
+        1,
+    ));
+    let nd_key = non_deletable.key("pool-a", &["k"]).unwrap();
+    non_deletable.create(&nd_key, &5).await.unwrap().applied().unwrap();
+    let nd_obs = non_deletable.read_identified(&nd_key).await.unwrap().unwrap();
+    assert!(non_deletable.prepare_delete(&nd_key, &nd_obs).is_err());
 }

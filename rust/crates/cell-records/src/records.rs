@@ -19,8 +19,9 @@ use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{
-    DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
-    RegisterStore, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
+    DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, GrantClass, Owner, Register,
+    RegisterFamily, RegisterKey, RegisterPrefix, RegisterStore, SendOutcome, Tagged, UpdateAction,
+    UpdateOutcome, WriteDiscipline, WriteSettlement,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
@@ -1618,11 +1619,25 @@ impl ControlRecords {
         if let Some(Tagged { value, .. }) = reg.read(&key).await? {
             return confirm(value);
         }
-        match reg.create(&key, &PoolDomainRecord { domain: domain.clone() }).await? {
-            CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => match reg.read(&key).await? {
+        let mut prepared = reg.prepare_create(&key, &PoolDomainRecord { domain: domain.clone() })?;
+        match reg.send(&mut prepared).await? {
+            SendOutcome::Applied(_) => Ok(()),
+            SendOutcome::NotApplied => match reg.read(&key).await? {
                 Some(Tagged { value, .. }) => confirm(value),
                 None => Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} conflicted and then read as absent"))),
+            },
+            SendOutcome::Unknown => match reg.settle(&prepared).await {
+                Ok(WriteSettlement::Applied(_)) => Ok(()),
+                Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
+                Ok(
+                    WriteSettlement::NotApplied(None)
+                    | WriteSettlement::Pending(_)
+                    | WriteSettlement::Unknown(_),
+                )
+                | Err(_) => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{key} create outcome is unsettled"),
+                )),
             },
         }
     }
@@ -1636,14 +1651,27 @@ impl ControlRecords {
     ) -> Result<std::result::Result<Tag, Tagged<ReceiptRecord>>> {
         let reg_key = self.receipt_key(pool, key)?;
         let reg = self.receipts();
-        match reg.create(&reg_key, record).await? {
-            CasOutcome::Applied(tag) => Ok(Ok(tag)),
-            CasOutcome::Conflict => {
+        let mut prepared = reg.prepare_create(&reg_key, record)?;
+        match reg.send(&mut prepared).await? {
+            SendOutcome::Applied(tag) => Ok(Ok(tag)),
+            SendOutcome::NotApplied => {
                 let existing = reg.read(&reg_key).await?.ok_or_else(|| {
                     Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Receipt conflicted and then read as absent")
                 })?;
                 Ok(Err(existing))
             }
+            SendOutcome::Unknown => match reg.settle(&prepared).await {
+                Ok(WriteSettlement::Applied(current)) => Ok(Ok(current.tag)),
+                Ok(
+                    WriteSettlement::NotApplied(_)
+                    | WriteSettlement::Pending(_)
+                    | WriteSettlement::Unknown(_),
+                )
+                | Err(_) => Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    "Receipt create outcome is unsettled",
+                )),
+            },
         }
     }
 
@@ -1670,8 +1698,8 @@ impl ControlRecords {
     }
 
     /// Removes an unfinished receipt created during a race where the watermark moved past `key`,
-    /// deleting conditionally on the observed tag so a concurrent finish between read and delete
-    /// is never removed.
+    /// deleting conditionally on the observed `(tag, write)` identity so a concurrent finish or
+    /// delete-and-recreate between read and delete is never removed.
     pub async fn delete_unfinished_receipt(
         &self,
         pool: &Pool,
@@ -1680,11 +1708,23 @@ impl ControlRecords {
     ) -> Result<()> {
         let reg_key = self.receipt_key(pool, key)?;
         let reg = self.receipts();
-        if let Some(existing) = reg.read(&reg_key).await?
+        if let Some(existing) = reg.read_identified(&reg_key).await?
             && existing.value.request_fingerprint == fingerprint
             && existing.value.outcome.is_none()
         {
-            let _ = reg.delete_tagged(&reg_key, &existing.tag).await?;
+            let mut delete = reg.prepare_delete(&reg_key, &existing)?;
+            match reg.send_delete(&mut delete).await? {
+                DeleteSendOutcome::Deleted | DeleteSendOutcome::Absent | DeleteSendOutcome::Conflict => {}
+                DeleteSendOutcome::Unknown => match reg.settle_delete(&delete).await {
+                    Ok(DeleteSettlement::Absent | DeleteSettlement::Superseded(_)) => {}
+                    Ok(DeleteSettlement::Pending(_)) | Err(_) => {
+                        return Err(Anomaly::from_code(
+                            rtdb_store::errors::OUTCOME_UNKNOWN,
+                            "Unfinished receipt delete outcome is unsettled",
+                        ));
+                    }
+                },
+            }
         }
         Ok(())
     }

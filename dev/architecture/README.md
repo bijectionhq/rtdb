@@ -131,7 +131,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
-- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
+- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's dependency-free `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
