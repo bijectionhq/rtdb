@@ -69,7 +69,23 @@ impl BoundHeads {
                     return Err(Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) }));
                 }
             }
-            typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
+            let mut page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
+            if let Some(cut) = page.cut.as_ref() {
+                let bounds = sealed.fleet_clock_bounds();
+                if !bounds.is_valid() {
+                    return Err(Reason::Unavailable(Empty {}));
+                }
+                page.clock_bounds = Some(if let Some(capability) = self.principal.capability() {
+                    let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+                    rtdb_adapter_api::evidence::clock_bounds::seal(
+                        bounds, cut, capability.cell().as_str(), capability.pool().as_str(), &signer,
+                    ).map_err(|error| refusal(&error))?
+                } else {
+                    rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(bounds)
+                        .map_err(|error| refusal(&error))?
+                });
+            }
+            Ok(page)
         }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
         // released by the authority confirmed then.

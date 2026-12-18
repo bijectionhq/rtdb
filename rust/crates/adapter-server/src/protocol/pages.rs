@@ -519,6 +519,7 @@ pub async fn typed_read_page(
         edep_evidence,
         audit,
         epochs: None,
+        clock_bounds: None,
     })
 }
 

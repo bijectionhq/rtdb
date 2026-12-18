@@ -650,6 +650,12 @@ impl ReplicaHandle {
         self.applied.borrow().clone()
     }
 
+    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
+    /// governing this followed replica's log handle, when seated.
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+        self.db_log.seat().map(|seat| seat.log.fleet_clock_bounds())
+    }
+
 
     pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
         let applied = self.applied.borrow();

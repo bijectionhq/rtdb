@@ -4235,3 +4235,40 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     assert!(super::data::applied(&answer, &database.0).is_err());
     assert!(super::data::fence_noop(&answer, &database.0).is_ok());
 }
+
+#[test]
+fn adapter_read_page_validates_clock_bounds_evidence() {
+    let (register_version, register_digest) = ungrouped_register();
+    let valid_bounds = rtdb_value::lapse::ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
+    let page = proto::ReadPage {
+        cut: Some(cut(1)),
+        complete: true,
+        register_version,
+        register_digest,
+        clock_bounds: Some(rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(valid_bounds).unwrap()),
+        ..Default::default()
+    };
+    assert!(data::read_page(&page, 0, false).is_ok());
+
+    let behind_gt_ahead = proto::ReadPage {
+        clock_bounds: Some(proto::ClockBoundsEvidence {
+            max_behind_us: 2_000_000,
+            max_ahead_us: 1_000_000,
+            max_rate_ppm: 500,
+            seal: Bytes::new(),
+        }),
+        ..page.clone()
+    };
+    assert!(data::read_page(&behind_gt_ahead, 0, false).is_err());
+
+    let excessive_rate = proto::ReadPage {
+        clock_bounds: Some(proto::ClockBoundsEvidence {
+            max_behind_us: 0,
+            max_ahead_us: 1_500_000,
+            max_rate_ppm: 500_000,
+            seal: Bytes::new(),
+        }),
+        ..page
+    };
+    assert!(data::read_page(&excessive_rate, 0, false).is_err());
+}

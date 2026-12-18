@@ -477,6 +477,10 @@ message ReadPage {
   // Present on the first page when the request carried expect_epochs: the structural epochs in force at cut.
   // Absent when expect_epochs checked no epoch and the bounded epoch history no longer reaches back to cut.
   StructuralEpochs epochs = 18;
+  // Authenticated conservative X-7 keeper clock bounds in force for cut's database.
+  // Present on every cut-bearing ReadPage (including Genesis and committed-only reads with no idle beacon);
+  // absent on cut-less FamilySubjects pages.
+  ClockBoundsEvidence clock_bounds = 19;
 }
 
 message ReadReply {

@@ -328,6 +328,12 @@ impl HostedDatabase {
     /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
+    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
+    /// governing this hosted database's serving reads and pins.
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+        self.handle.fleet_clock_bounds()
+    }
+
     pub fn runtime_now(&self) -> Instant { self.monotonic.now().into_tokio() }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.

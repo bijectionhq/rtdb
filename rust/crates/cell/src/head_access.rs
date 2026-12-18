@@ -152,6 +152,12 @@ impl SealedDatabase {
 
     pub fn pinned_floor(&self) -> RestorableFloor { self.pinned_floor }
 
+    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
+    /// governing this terminally sealed database's log handle.
+    pub fn fleet_clock_bounds(&self) -> rtdb_value::lapse::ClockBounds {
+        self.log.fleet_clock_bounds()
+    }
+
     /// The SHA-256 of the stored frame committed at `position` of the sealed history.
     pub async fn frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         self.handle.adapter_frame_digest(position).await

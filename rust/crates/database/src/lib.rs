@@ -190,6 +190,14 @@ impl DatabaseHandle {
     pub fn read_tokens(&self) -> self::read_tokens::ReadTokens {
         self.tokens.clone()
     }
+    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
+    /// governing this database handle across its active replica or writer log.
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+        self.follower
+            .as_ref()
+            .and_then(|followed| followed.replica.fleet_clock_bounds())
+            .or_else(|| self.writes.fleet_clock_bounds())
+    }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();

@@ -8,6 +8,7 @@
 
 pub mod audit;
 pub mod certificate;
+pub mod clock_bounds;
 pub mod floors;
 pub mod globals;
 pub mod publication;

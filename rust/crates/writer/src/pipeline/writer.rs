@@ -1194,6 +1194,19 @@ impl WriterHandle {
 }
 
 impl WriterHandle {
+    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
+    /// governing this database's active log handle, if a seated or fresh-probed log is attached.
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+        if let Some(seat) = self.status.borrow().seat.as_ref() {
+            return Some(seat.log.fleet_clock_bounds());
+        }
+        self.fresh
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|probe| probe.log().fleet_clock_bounds())
+    }
+
     /// Commits a router change on an unsharded seat under the writer and erase-ledger fences of its plan.
     pub async fn commit_router(
         &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,

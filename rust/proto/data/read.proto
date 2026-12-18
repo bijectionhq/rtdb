@@ -39,6 +39,8 @@ message PlaceCensusReply {
   reserved 7;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 8;
+  // Authenticated conservative X-7 keeper clock bounds in force for this census cut.
+  ClockBoundsEvidence clock_bounds = 9;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.

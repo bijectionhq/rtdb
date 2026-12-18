@@ -918,6 +918,7 @@ where
         reply: proto::PinFeedReply {
             database_id: request.reply_id,
             outcome: Some(outcome),
+            clock_bounds: None,
         },
         handed_off: after_handoff,
     })

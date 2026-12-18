@@ -90,6 +90,11 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
             }
         }
     }
+    if let Some(bounds) = &page.clock_bounds
+        && rtdb_adapter_api::evidence::clock_bounds::decode_bounds(bounds).is_err()
+    {
+        return Err(internal("invalid adapter read page"));
+    }
     Ok(())
 }
 

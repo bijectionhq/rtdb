@@ -4138,6 +4138,29 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/rtdb.allium` § Provider contract (External X-1..X-7); Logkeeper `docs/endgame/CONTRACT.md` §9.4; `P7-11-trust-assumption-register`.
 - Verify: none yet.
 
+## P1T-05-wire-clock-bounds-evidence Authenticated fleet ClockBounds on ReadPage, PinFeedReply, PlaceCensusReply (Bijection Phase 1T Lane 05, F06-01)
+
+- status: todo
+- note: Bijection Phase 1T lane 05 wired conservative X-7 fleet clock bounds (`DatabaseLog::fleet_clock_bounds() = policy_floor ∪ observed_clock_bounds`) onto cut-bearing `ReadPage` (including Genesis, ordinary committed reads with no idle beacon, and `SealedRead`), `PinFeedReply` (`Outcome::Recorded`), and `PlaceCensusReply` via `rtdb.data.v1.ClockBoundsEvidence`, sealed by `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` on capability routes (unsealed on configured-principal routes; fail-closed `Unavailable` on missing/invalid bounds or missing signer). No RTDB proof or shell files under `verification/**` were edited (reserved to Codex proof owner); strict implementation-only (nothing compiled, tested, or checked).
+- files:
+  - `rust/proto/data/evidence.proto` (`ClockBoundsEvidence`), `rust/proto/data/read_results.proto` (`ReadPage.clock_bounds = 19`), `rust/proto/data/changes.proto` (`PinFeedReply.clock_bounds = 3`), `rust/proto/data/read.proto` (`PlaceCensusReply.clock_bounds = 9`)
+  - `rust/crates/adapter-api/src/evidence/clock_bounds.rs` (`ClockBoundsSeal`, `decode_bounds`, `encode_unsealed`, `seal`, `verify`, `verify_unsealed`), `rust/crates/adapter-api/src/evidence/mod.rs`
+  - `rust/crates/writer/src/pipeline/writer.rs` (`WriterHandle::fleet_clock_bounds`)
+  - `rust/crates/database/src/replica.rs` (`ReplicaHandle::fleet_clock_bounds`), `rust/crates/database/src/lib.rs` (`DatabaseHandle::fleet_clock_bounds`), `rust/crates/database/src/serving.rs` (`HostedDatabase::fleet_clock_bounds`)
+  - `rust/crates/cell/src/head_access.rs` (`SealedDatabase::fleet_clock_bounds`)
+  - `rust/crates/adapter-server/src/data/adapter.rs` (`Call::clock_bounds_evidence`, `ReadCall::read`), `rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs` (`BoundHeads::sealed_snapshot_read`), `rust/crates/adapter-server/src/data/service.rs` (`DataService::pin_feed`, `DataService::place_census_with_report`), `rust/crates/adapter-server/src/protocol/pages.rs` (`typed_read_page`), `rust/crates/adapter-server/src/verbs.rs` (`verbs::pin_feed`), `rust/crates/adapter-server/src/verbs/data.rs` (`verbs::data::read_page`)
+  - `spec/read.allium`, `spec/history.allium`
+- propositions:
+  1. **Committed-only coverage without idle beacons (`F06-01`):** Every cut-bearing `ReadPage`, recorded `PinFeedReply`, and `PlaceCensusReply` emitted by a seated/fresh-probed writer, follower, or sealed reader carries validated `ClockBoundsEvidence` reflecting `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), never substituting `ClockBounds::DEFAULT` when bounds are absent or invalid.
+  2. **Seal binding and domain separation:** On capability routes, `ClockBoundsSeal` binds `(activation, cell, pool, database_id, cut_position, cut_time_micros, max_behind_us, max_ahead_us, max_rate_ppm)` under distinct domain `"rtdb.data.v1/clock-bounds/v1"`, rejecting tampered bounds, cut swaps, cross-database/cross-pool swaps, activation mismatches, and unsealed payloads; configured-principal routes reject unexpected seals via `verify_unsealed`.
+  3. **Fail-closed on absence or invalid bounds:** Missing `fleet_clock_bounds()`, invalid `ClockBounds`, or missing `PoolSigner` on a capability route returns `Reason::Unavailable`, and `verbs::data::read_page` rejects any `ReadPage` carrying invalid `ClockBoundsEvidence`.
+- regression sources (unexecuted):
+  - `rtdb_adapter_api::evidence::clock_bounds::tests::{clock_bounds_seal_round_trips_for_positive_and_genesis_cuts, clock_bounds_seal_rejects_every_tampered_field_or_wrong_cut_or_key, clock_bounds_rejects_invalid_x7_bounds_on_encode_seal_and_verify}`
+  - `rtdb_adapter_server::verbs::tests::adapter_read_page_validates_clock_bounds_evidence`
+  - `rtdb_adapter_server::data::adapter::tests::races::ordinary_committed_read_emits_conservative_fleet_clock_bounds_without_idle_beacons`
+- maps-to: `spec/read.allium`; `spec/history.allium` (`FeedPin`); Bijection `F06-01`.
+- Verify: `cargo test --locked -p rtdb-adapter-api --lib evidence::clock_bounds::tests && cargo test --locked -p rtdb-adapter-server --lib adapter_read_page_validates_clock_bounds_evidence && cargo test --locked -p rtdb-adapter-server --lib ordinary_committed_read_emits_conservative_fleet_clock_bounds_without_idle_beacons && cargo check --locked -p rtdb-writer -p rtdb-database -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-server --all-targets`.
+
 ## P8-12-stale-shells-and-dependencies Consolidated Codex rebind and retirement queue for drifted RTDB shells, shell_tests, TRACE.md, and Logkeeper dependency shells
 
 - status: todo

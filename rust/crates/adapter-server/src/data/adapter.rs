@@ -386,6 +386,33 @@ impl<D: Serves> Call<D> {
         assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
     }
+
+    /// Encodes (and seals under the capability's pool signer) the conservative X-7 keeper
+    /// clock bounds (`policy_floor ∪ observed_clock_bounds`) governing `cut`'s database.
+    /// Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent;
+    /// configured-principal routes emit unsealed validated bounds.
+    pub(crate) fn clock_bounds_evidence(&self, cut: &proto::Cut) -> Outcome<Option<proto::ClockBoundsEvidence>> {
+        let Some(bounds) = self.database.serving().fleet_clock_bounds() else {
+            return if self.principal.capability().is_some() {
+                Err(Reason::Unavailable(proto::Empty {}))
+            } else {
+                Ok(None)
+            };
+        };
+        if !bounds.is_valid() {
+            return Err(Reason::Unavailable(proto::Empty {}));
+        }
+        let evidence = if let Some(capability) = self.principal.capability() {
+            let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+            rtdb_adapter_api::evidence::clock_bounds::seal(
+                bounds, cut, capability.cell().as_str(), capability.pool().as_str(), &signer,
+            ).map_err(|error| refusal_of(&error))?
+        } else {
+            rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(bounds)
+                .map_err(|error| refusal_of(&error))?
+        };
+        Ok(Some(evidence))
+    }
 }
 
 /// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
@@ -796,6 +823,9 @@ impl ReadCall {
             // A relay forwards this page without substituting its own route.
             for work in &mut page.work {
                 work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
+            }
+            if let Some(cut) = page.cut.as_ref() {
+                page.clock_bounds = self.clock_bounds_evidence(cut)?;
             }
             page.speculative = speculative;
             Ok(page)
@@ -3059,6 +3089,39 @@ mod tests {
             let flushed = verify_audited_read_page(&flushed_page, TENANT.0, None).unwrap();
             assert_eq!(flushed.verified_rows, 2);
             assert!(flushed.cut_version > verified.cut_version);
+        }
+
+        #[tokio::test]
+        async fn ordinary_committed_read_emits_conservative_fleet_clock_bounds_without_idle_beacons() {
+            let registers = rtdb_store::register::RegisterStore::memory();
+            let clock = Arc::new(std::sync::atomic::AtomicI64::new(10));
+            let now = Arc::clone(&clock);
+            let cell = HostedCell::new(Arc::new(move || Timestamp(now.load(std::sync::atomic::Ordering::Relaxed))));
+            let (writer, epoch, _seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+
+            // Ordinary head read with no idle beacon still carries the fleet's conservative X-7 clock bounds.
+            let expected_bounds = writer
+                .fleet_clock_bounds()
+                .expect("seated writer exposes live fleet clock bounds");
+            let req = ReadRequest {
+                database_id: Some(to_wire(TENANT)),
+                queries: Vec::new(),
+                ..Default::default()
+            };
+            let mut chunks = reading(&writer, epoch)
+                .await
+                .checked_read(DecodedRead::try_from(&req).unwrap())
+                .await
+                .unwrap()
+                .chunks;
+            let page = chunks.next().await.unwrap().unwrap();
+            let evidence = page
+                .clock_bounds
+                .as_ref()
+                .expect("ordinary committed ReadPage carries ClockBoundsEvidence");
+            let verified = rtdb_adapter_api::evidence::clock_bounds::verify_unsealed(evidence).unwrap();
+            assert_eq!(verified, expected_bounds);
         }
     }
 }

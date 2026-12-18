@@ -799,11 +799,14 @@ impl DataService {
                 (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
             }
         };
+        let cut = proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) };
+        let clock_bounds = call.clock_bounds_evidence(&cut).map_err(refused)?;
         let mut reply = Response::new(proto::PlaceCensusReply {
-            cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
+            cut: Some(cut),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
             edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog).map_err(pre)?,
+            clock_bounds,
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -1687,7 +1690,14 @@ impl DataService {
                 let bound = call.database_id();
                 let request = DecodedPinFeed::from(&body);
                 let held = verbs::pin_feed(bound, request, |request| call.pin_feed(request));
-                let answered = held.await?;
+                let mut answered = held.await?;
+                if let Some(proto::pin_feed_reply::Outcome::Recorded(cut)) = &answered.reply.outcome {
+                    answered.reply.clock_bounds = call.clock_bounds_evidence(cut)
+                        .map_err(|reason| status_from_refusal(
+                            proto::Refusal::for_verb(Verb::PinFeed, reason, answered.handed_off),
+                            "Pin feed clock bounds unavailable",
+                        ))?;
+                }
                 Ok(answered.reply)
             },
             |mut client, request| async move { client.pin_feed(request).await },

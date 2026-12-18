@@ -555,6 +555,9 @@ message PinFeedReply {
     Cut recorded = 1;
     Refusal refusal = 2;
   }
+  // Authenticated conservative X-7 keeper clock bounds in force when the pin was recorded.
+  // Present when outcome is recorded; absent on refusal.
+  ClockBoundsEvidence clock_bounds = 3;
 }
 
 // Releases a feed pin.

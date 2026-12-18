@@ -530,3 +530,17 @@ message ReadAuditEvidence {
   QuorumAnchor quorum_anchor = 2;
   repeated RowAuditProof row_proofs = 3;
 }
+
+// Authenticated conservative X-7 keeper clock uncertainty bounds
+// (policy_floor union observed_clock_bounds) governing this database's reads,
+// read leases, and named history holds.
+message ClockBoundsEvidence {
+  uint64 max_behind_us = 1;
+  uint64 max_ahead_us = 2;
+  uint32 max_rate_ppm = 3;
+  // COSE_Sign1 envelope by the database pool's PoolSigner under domain
+  // "rtdb.data.v1/clock-bounds/v1", binding (activation, cell, pool,
+  // database_id, cut_position, cut_time_micros, max_behind_us, max_ahead_us,
+  // max_rate_ppm). Empty on configured-principal routes that have no pool signer.
+  bytes seal = 4;
+}
