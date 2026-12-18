@@ -244,11 +244,7 @@ impl super::erasure::ErasureView<'_> {
             erase_backlog: self.database.options.erase_backlog,
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
-            retirement_due: if self.database.options.reclaim.retires_erase_ledger() {
-                self.database.options.due_reporter.clone()
-            } else {
-                None
-            },
+            retirement_due: self.database.options.due_reporter.clone(),
         }
     }
 }

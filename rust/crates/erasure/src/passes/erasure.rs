@@ -720,6 +720,15 @@ impl Collector {
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
+            if let Some(archive) = self.storage.purge_archive()
+                && archive.read(issuer, position).await?.is_some()
+            {
+                if !self.settle_archived(issuer, position).await? {
+                    behind.push((position, entry.erase_by));
+                }
+                outcomes.insert(position, EraseOutcome::default());
+                continue;
+            }
             let closed_units = entry.units.as_slice();
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
             let mut prior = progress.evidence(issuer, position).await?;
@@ -788,7 +797,7 @@ impl Collector {
             }
             content.checkpoint().await?;
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
-            if !self.settle_recovery(&intent).await? {
+            if !self.settle_recovery(issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "A send remains outstanding or recovery has not confirmed the puncture");
                 behind.push((position, entry.erase_by));
@@ -881,7 +890,7 @@ impl Collector {
         if !behind.is_empty() {
             let positions: Vec<u64> = behind.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
-                format!("Outstanding sends or recovery copies still hold {issuer}'s erases at {positions:?}")));
+                format!("Outstanding sends, recovery copies or archived image reviews still hold {issuer}'s erases at {positions:?}")));
         }
         // SHARD-v2 R53, R37: a staged part carrying an erased unit, or a protected payload whose key is not yet retired in both
         // regions, holds the receipt; the timer that ran this pass stays armed and runs it again, and pages near the deadline.
@@ -1002,6 +1011,33 @@ impl Collector {
         }).collect())
     }
 
+    /// The immutable archive bars admission after registration. A sender that
+    /// observed absence can still be paused, even if the old reviews ended.
+    pub(in crate::passes) async fn settle_archived(&self, issuer: Uuid, position: u64) -> Result<bool> {
+        if !self.settle_recovery(issuer, position).await? {
+            return Ok(false);
+        }
+        let store = self.storage.store().as_ref();
+        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        let evidence = records.evidence(issuer, position).await?;
+        if !evidence.covered.contains_key(&issuer) || evidence.audited_masks.is_empty() {
+            return Ok(false);
+        }
+        if !evidence.reader_leases_expired(self.time.witness_scope().await?.lower().0) {
+            return Ok(false);
+        }
+        let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
+        for &member in evidence.covered.keys().chain(&lost) {
+            if !evidence.images_retired(member) {
+                self.review_member_images(member, issuer, position).await?;
+            }
+        }
+        let current = records.evidence(issuer, position).await?;
+        Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled()
+            && current.covered == evidence.covered
+            && current.covered.keys().chain(&lost).all(|member| current.images_retired(*member)))
+    }
+
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records
     /// the set once each settled. Answers whether it did. Runs after this pass's swap and before audit. A
     /// settle that answers afterwards confirms them in the recovery region too; a keyring collection retired counts only
@@ -1011,8 +1047,8 @@ impl Collector {
     /// A recorded keyring the serving region does not hold refuses `rtdb/unit-key-missing`: a keyring is never deleted,
     /// only retired, so its absence is key-home drift, and the key home follows only what the serving region holds,
     /// leaving nothing to confirm the recovery region's copy is gone. The erase stays owed and the pass fails.
-    async fn settle_recovery(&self, intent: &swap::PunctureIntent<'_>) -> Result<bool> {
-        let (marking, domain, issuer, position) = (intent.marking, intent.domain, intent.issuer, intent.position);
+    async fn settle_recovery(&self, issuer: Uuid, position: u64) -> Result<bool> {
+        let domain = self.storage.domain_name();
         let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
         if evidence.recovery_settled() {
             return Ok(true);
@@ -1029,12 +1065,10 @@ impl Collector {
                 }.into()),
             }
         }
-        crate::progress::EraseProgressRecords::new(marking, domain)
-            .write(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
-                keyrings: evidence.keyrings_digest(),
-                lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
-            }).await?;
-        intent.marks.publish().await?;
+        self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
+            keyrings: evidence.keyrings_digest(),
+            lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
+        }).await?;
         let current = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain)
             .evidence(issuer, position).await?;
         Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled())

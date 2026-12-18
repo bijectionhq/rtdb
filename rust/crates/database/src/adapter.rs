@@ -189,8 +189,17 @@ impl DatabaseHandle {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
         let state = records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await?;
+        // Keep collection scheduled across a crash publishing the archive.
+        // A retry can already see reopened debt instead of the original receipt.
+        if let Some(marks) = site.masking_marks()
+            && (matches!(&state, rtdb_typed::purge::ErasureState::Purged { .. })
+                || marks.purge_archive().read(site.database, erased.position()).await?.is_some())
+        {
+            site.arm_erase_collection().await?;
+        }
         if records.archive_settled(erased.position(), &state).await? {
             site.arm_erase_collection().await?;
+            return records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await;
         }
         Ok(state)
     }

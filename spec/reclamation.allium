@@ -276,7 +276,10 @@ rule EraseImageRetirement {
     -- A later registration could only obtain a post-expiry admission sample and cannot send.
     -- Final retirement defers these claims to orphan collection.
     -- Disposal keeps progress through claim reconciliation and closes all remaining targets before sweeping the issuer.
-    -- Ledger retirement checks current regional and image evidence again after the terminal archive bars new swap admission.
+    -- For each archived position collection drives closure, both regional observations, the reader wait and current image review for covered and lost databases.
+    -- This work continues behind an older held position and when ledger removal is disabled.
+    -- A pending review retains the collection due and blocks removal of that position and its suffix.
+    -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
     -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold (`Unregistered`), except a sealed ciphertext page whose publication keyring is confirmed `KeyringRegions::Retired` in both regions (already bound by `RetiredKeyLeases`, and swept by collection).

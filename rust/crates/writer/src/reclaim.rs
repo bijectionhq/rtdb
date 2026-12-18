@@ -49,8 +49,6 @@ pub enum DisposalProgress {
 pub trait WriterReclaim: Send + Sync {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
 
-    fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
-
     /// Deletes what the roots of `log`'s database retired that nothing current in its lineage still reaches, as of
     /// `head`, the head the writer's floor raise returned.
     async fn collect(
@@ -77,8 +75,6 @@ pub trait WriterReclaim: Send + Sync {
 #[async_trait::async_trait]
 pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
-
-    fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.
     async fn collect(

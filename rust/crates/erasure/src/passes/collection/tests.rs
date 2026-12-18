@@ -1109,6 +1109,7 @@ async fn settled_disposing_children_are_pruned_after_crash_retry() {
 
 mod erase_retirement {
     use super::*;
+    use crate::progress::{EraseProgress, EraseProgressRecords};
     use rtdb_erase_ledger::{
         erase_ledger::{self, EraseLedger, MaskingMarks, OwedEntry},
         purge_archive::ArchivedPurge,
@@ -1173,6 +1174,70 @@ mod erase_retirement {
         }
     }
 
+    async fn observed_receipt(cell: &Fixture, position: u64) -> ArchivedPurge {
+        let historical = receipt(cell, position, 0, true).await;
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position);
+        let (keys, writer) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let records = EraseProgressRecords::new(&writer, DOMAIN);
+        let original = EraseProgressRecords::new(&cell.store, DOMAIN).evidence(DATABASE, position).await.unwrap().keyrings_digest();
+        for fact in [
+            EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
+            EraseProgress::Settled { at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest },
+            EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, keyrings: original, lower: 25 },
+        ] {
+            records.write(DATABASE, position, &fact).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+        historical
+    }
+
+    #[tokio::test]
+    async fn archive_racing_a_registered_swap_restarts_closure_and_image_review_before_removal() {
+        use rtdb_keys::{keyrings::{LeafPuncture, ObjectErasure, PublicationKeys}, names::LineageId};
+        use std::num::NonZeroU64;
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        let position = 8;
+        publish_erase(&ledger, &writer, position, &[[1; 32]], Default::default()).await;
+        let historical = observed_receipt(&cell, position).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        let progress = EraseProgressRecords::new(&cell.store, DOMAIN);
+        let lineage = LineageId(DATABASE.into_bytes());
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(cell.store.keys()), lineage));
+        let sealing = cell.store.sealing(Arc::clone(&keys),
+            rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position));
+        let records = EraseProgressRecords::new(&sealing, DOMAIN);
+        let object = ObjectKey::new(format!("~objects/{}/paused", DATABASE.simple())).unwrap();
+        let seal = keys.assign(&object).await.unwrap().seal;
+        let generation = NonZeroU64::new(900_000_000).unwrap();
+        assert!(progress.evidence(DATABASE, position).await.unwrap().images_retired(DATABASE));
+        records.write(DATABASE, position, &EraseProgress::SwapIntent {
+            pass: [1; 16], attempt: [2; 16], send_until: generation, rings: [seal.ring()].into(),
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(archive.read(DATABASE, position).await.unwrap().is_none());
+        archive.archive(DATABASE, position, historical.clone()).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        let edits = [ObjectErasure::puncture(object, seal, LeafPuncture::Whole)];
+        assert!(cell.store.erase(seal.ring(), generation, &edits).await.is_err());
+        let closed = progress.evidence(DATABASE, position).await.unwrap();
+        let until = closed.recovery_in_step[&closed.keyrings_digest()];
+        assert!(until > EXPIRED);
+        assert!(!closed.images_retired(DATABASE));
+        cell.world.lock().unwrap().set_time(until + 1);
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        CollectionRecords::new(&cell.store).write_final_retirement(
+            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
+        ).await.unwrap();
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
+        assert!(progress.evidence(DATABASE, position).await.unwrap().images_retired(DATABASE));
+        assert_eq!(archive.read(DATABASE, position).await.unwrap(), Some(historical));
+    }
+
     #[tokio::test]
     async fn settled_erase_retires_at_keeper_time_with_a_cold_fork_and_keeps_generation_floors() {
         let (cell, ledger, writer) = retirement_fixture();
@@ -1189,7 +1254,7 @@ mod erase_retirement {
         let archive = cell.erasure.purge_archive().unwrap();
         cell.world.lock().unwrap().set_time(EXPIRED - 1);
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
-        let settled = receipt(&cell, position, 0, true).await;
+        let settled = observed_receipt(&cell, position).await;
         archive.archive(DATABASE, position, settled.clone()).await.unwrap();
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());

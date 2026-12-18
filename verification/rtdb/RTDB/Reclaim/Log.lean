@@ -339,6 +339,18 @@ theorem send_before_confirmation {runs : Nat → Run} {targets : List Target}
   exact (runs t.ring).excludes result.closed (registered_covered member)
     (Nat.le_trans before late) base sent
 
+/-- A successful absence read follows publication and precedes the
+create-only archive. Collection inventories after reading that archive.
+The historical receipt may have been computed before registration. -/
+theorem archived_send_before_confirmation {runs : Nat → Run} {targets : List Target}
+    {registered checked archived listed barrier observed landed : Nat} {t : Target} {base : Slot}
+    (published : registered ≤ checked) (absent : checked < archived)
+    (resumed : archived ≤ listed) (inventory : registered ≤ listed → t ∈ targets)
+    (confirmed : Confirmed runs targets barrier observed)
+    (sent : CanLand t.generation base ((runs t.ring).h landed).primary) :
+    landed < barrier := by
+  exact send_before_confirmation confirmed (inventory (by omega)) sent
+
 theorem regions_stay_closed {runs : Nat → Run} {targets : List Target}
     {barrier observed now : Nat} {t : Target}
     (confirmed : Confirmed runs targets barrier observed) (member : t ∈ targets)

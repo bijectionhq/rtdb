@@ -979,7 +979,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
--- With single-owner retirement configured, hosted status arms ordinary collection after archiving, including a retry that finds an occupied archive.
+-- An archive records the historical observation and closes admission for its position.
+-- A pass that observed its absence after publishing the intent can still land until the registered generation is fenced.
+-- Hosted status schedules collection before archive publication and again after it, then reads current settlement for the live reply.
+-- A status retry that sees an occupied archive schedules collection even when a newer intent has reopened settlement.
+-- Erase retries on archived positions resume closure and image review before starting any new work and issue no further swaps for that position.
 -- The due remains live while an eligibility boundary holds the first candidate.
 
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.

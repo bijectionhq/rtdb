@@ -79,7 +79,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53)": "(?s)if let Some\\(swept\\) = outcome\\.swept\\(pass, has_claim\\) \\{.*?\\.write\\(issuer, position, &swept\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;\\s*\\}.*?self\\.settle_recovery\\(&intent\\).*?auditor\\.audit_erased_content"
+        "the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53)": "(?s)if let Some\\(swept\\) = outcome\\.swept\\(pass, has_claim\\) \\{.*?\\.write\\(issuer, position, &swept\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;\\s*\\}.*?self\\.settle_recovery\\(issuer, position\\).*?auditor\\.audit_erased_content"
       }
     }
   ]

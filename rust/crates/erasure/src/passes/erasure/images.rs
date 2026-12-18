@@ -70,8 +70,11 @@ impl Collector {
     /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
     /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
     pub async fn review_images(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<ImageStanding> {
+        self.review_member_images(log.database(), issuer, position).await
+    }
+
+    pub(super) async fn review_member_images(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<ImageStanding> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(Standing::Settled) };
-        let member = log.database();
         if evidence.images_retired(member) {
             return Ok(Standing::Settled);
         }

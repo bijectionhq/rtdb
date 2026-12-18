@@ -33,7 +33,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "the hosted archive precedes arming collection on every settled status retry": "if records\\.archive_settled\\(erased\\.position\\(\\), &state\\)\\.await\\? \\{\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;",
+        "the hosted archive precedes arming collection on every settled status retry": "(?s)marks\\.purge_archive\\(\\)\\.read\\(site\\.database, erased\\.position\\(\\)\\)\\.await\\?\\.is_some\\(\\).*?site\\.arm_erase_collection\\(\\)\\.await\\?;\\s*\\}\\s*if records\\.archive_settled\\(erased\\.position\\(\\), &state\\)\\.await\\? \\{\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;\\s*return records\\.state\\(",
         "only a settled receipt is archived, and its archive is stored before it is reported": "if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*archive\\.archive\\(self\\.issuer, position, receipt\\)\\.await\\?;\\s*Ok\\(true\\)"
       }
     },
@@ -50,7 +50,19 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\)[\\s\\S]*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "(?s)let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*if archived\\.is_some\\(\\) && !collector\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*result\\.pending \\+= 1;\\s*advance = None;\\s*continue;\\s*\\}\\s*let Some\\(enabled\\) = advance else \\{ continue \\};.*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\).*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
+      "require": {
+        "archived retries resume closure and review without another rebuild": "(?s)archive\\.read\\(issuer, position\\)\\.await\\?\\.is_some\\(\\).*?if !self\\.settle_archived\\(issuer, position\\)\\.await\\? \\{\\s*behind\\.push\\(\\(position, entry\\.erase_by\\)\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?if !self\\.settle_recovery\\(issuer, position\\)\\.await\\? \\{\\s*return Ok\\(false\\);.*?if !evidence\\.reader_leases_expired\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0\\).*?frames::lost_databases\\(.*?for &member in evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?self\\.review_member_images\\(member, issuer, position\\)\\.await\\?;.*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == evidence\\.keyrings_digest\\(\\) && current\\.recovery_settled\\(\\).*?current\\.covered\\.keys\\(\\)\\.chain\\(&lost\\)\\.all\\(\\|member\\| current\\.images_retired\\(\\*member\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
+      "require": {
+        "terminal admission reads the archive after complete registration": "(?s)intent\\.record\\(generation, by_ring\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\)\\)\\.await\\?;.*?archive\\.read\\(issuer, erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*\\{\\s*return Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);.*?self\\.storage\\.units\\(\\)\\.erase\\("
       }
     }
   ]
