@@ -373,6 +373,13 @@ enum EventSelection {
     Table,
 }
 
+/// A point has a single owner per (table, iid). Ranges, seeks and receipt
+/// identities can share events and must retain the original traversal order.
+enum ForwardEvents {
+    Points(BTreeMap<Iid, Vec<StoredEvent>>),
+    Shared(Vec<StoredEvent>),
+}
+
 impl EventSelection {
     fn contains(&self, iid: Iid) -> bool {
         match self {
@@ -638,9 +645,12 @@ impl ReadSet {
         if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {
             return Ok(touched);
         }
-        let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
+        let mut events = BTreeMap::new();
         for (table, selection) in self.event_selection(&touched) {
-            let mut held = Some(Vec::new());
+            let mut held = Some(match &selection {
+                EventSelection::Entities(_) if table != receipts_table() => ForwardEvents::Points(BTreeMap::new()),
+                EventSelection::Entities(_) | EventSelection::Table => ForwardEvents::Shared(Vec::new()),
+            });
             for write in staged {
                 let Some(written) = write.tables().get(&table) else { continue };
                 let (Some(batch), Some(kept)) = (written.batch(), held.as_mut()) else {
@@ -650,7 +660,10 @@ impl ReadSet {
                 for (row, header) in batch.headers().iter().enumerate() {
                     if !selection.contains(header.iid) { continue; }
                     if let Some(event) = masked_stored_event(erasures, &table, batch.view().read_event_with_put_columns(row, None)?) {
-                        kept.push(event);
+                        match kept {
+                            ForwardEvents::Points(points) => points.entry(event.iid).or_default().push(event),
+                            ForwardEvents::Shared(all) => all.push(event),
+                        }
                     }
                 }
             }
@@ -661,20 +674,30 @@ impl ReadSet {
         for key in touched {
             match &key {
                 ReadKey::Point { table, iid } => {
-                    let (Some(Some(written)), Some(history)) = (events.get(table), self.points.get_mut(&(table.clone(), *iid))) else {
+                    let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.points.get_mut(&(table.clone(), *iid))) else {
                         residual.insert(key);
                         continue;
                     };
-                    for event in written.iter().filter(|event| event.iid == *iid) {
-                        charge.event(event)?;
-                        history.push(event.clone());
+                    match written {
+                        ForwardEvents::Points(points) => {
+                            if let Some(mut rows) = points.remove(iid) {
+                                for event in &rows { charge.event(event)?; }
+                                history.append(&mut rows);
+                            }
+                        }
+                        ForwardEvents::Shared(all) => {
+                            for event in all.iter().filter(|event| event.iid == *iid) {
+                                charge.event(event)?;
+                                history.push(event.clone());
+                            }
+                        }
                     }
                     newest_first(history);
                 }
                 ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
                     let is_seek = matches!(&key, ReadKey::Seek { .. });
                     let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
-                    let (Some(Some(written)), Some(entries)) = (events.get(table), entries.get_mut(&(table.clone(), lo.clone(), hi.clone()))) else {
+                    let (Some(Some(ForwardEvents::Shared(written))), Some(entries)) = (events.get(table), entries.get_mut(&(table.clone(), lo.clone(), hi.clone()))) else {
                         residual.insert(key);
                         continue;
                     };
@@ -683,7 +706,7 @@ impl ReadSet {
                     }
                 }
                 ReadKey::Receipt { anchor, namespace, key: receipt_key } => {
-                    let (Some(Some(written)), Some(receipt)) =
+                    let (Some(Some(ForwardEvents::Shared(written))), Some(receipt)) =
                         (events.get(&receipts_table()), self.receipts.get_mut(&(*anchor, *namespace, receipt_key.clone())))
                     else {
                         residual.insert(key);

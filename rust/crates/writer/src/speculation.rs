@@ -1681,6 +1681,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hot_point_history_matches_a_fresh_read_with_and_without_a_shared_range() -> Result<()> {
+        use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        head.max_in_flight = 8;
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(head.durable().memory())?;
+        let snapshot = head.decision_snapshot()?;
+        let request = Request::Write(Box::new(guarded_insert()));
+        let (_, keys) = head.read_keys_for(&request, None)?;
+        let mut points: BTreeSet<_> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        assert!(!points.is_empty());
+        for n in 1..=8 {
+            let frame = Frame::at(Version(snapshot.mark.position + n));
+            decide_at(&mut head, &store, frame, &literal_put(n as u8, 1)).await?;
+        }
+        let (written, staged) = head.staged_since(snapshot.mark).unwrap();
+        let now = head.decision_snapshot()?.head;
+        for shared in [false, true] {
+            if shared {
+                points.insert(ReadKey::Range { table: TableRef::new("public", "docs"), lo: vec![], hi: vec![] });
+            }
+            let mut reads = prefetch(&snapshot.head, &buffers, &points, snapshot.head.cut(), &mut admission).await?;
+            let touched = reads.touched(snapshot.mark.position, &written);
+            let residual = reads.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission)?;
+            let fresh = prefetch(&now, &buffers, &points, now.cut(), &mut admission).await?;
+            let mut versions = 0;
+            for key in &points {
+                if let ReadKey::Point { table, iid } = key {
+                    assert!(!residual.contains(key));
+                    let history = reads.point(table, *iid).unwrap();
+                    assert_eq!(history, fresh.point(table, *iid).unwrap());
+                    versions += history.len();
+                }
+            }
+            assert_eq!(versions, 8);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_touched_point_is_brought_forward_in_memory_from_the_staged_write_as_the_head_reads_it() {
         use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
