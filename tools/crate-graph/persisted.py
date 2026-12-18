@@ -519,7 +519,7 @@ def current_id_only(root):
             inventory.require_reads(&self.0)?;
             inventory.require_reads(&admission)?;
             let mut admitted = self.clone();
-            admitted.0.0.extend(admission.0);
+            Arc::make_mut(&mut admitted.0).0.extend(admission.0);
             Ok(admitted)
         '''),
         (snapshots, 'fn fold(&self, section: &Section, inventory: &SchemaInventory) -> Result<Self>',
@@ -527,7 +527,7 @@ def current_id_only(root):
         (snapshots, 'fn restore(snapshot: &Section, inventory: &SchemaInventory) -> Result<Self>', '''
             let admitted = snapshot.decode()?;
             inventory.require_reads(&admitted)?;
-            Ok(Self(admitted))
+            Ok(Self(Arc::new(admitted)))
         '''),
         (frames, 'pub fn decode<T: Schema>(&self) -> Result<T>', '''
             if self.family != T::NAME {

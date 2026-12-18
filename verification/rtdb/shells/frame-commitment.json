@@ -107,8 +107,8 @@
         "rust/crates/unit-store/src/unit.rs"
       ],
       "require": {
-        "the unit open requires the original objects page key": "fn page_key\\(&self, ring: &Keyring, page: u32\\)[^{]+\\{\\s*ring\\.page_key\\(Leaf \\{ object: u32::from\\(self\\.seal\\.object\\), page \\}\\)\\s*\\.map_err\\(\\|error\\| key_error\\(self\\.object, error\\)\\)",
-        "the parsed unit supplies its key locator and binding to the frame opener": "(?s)fn open_with_header\\(.*?let keys = UnitKeys \\{ keyring: UnitKeyring::Read\\(keyring\\), object, seal: header\\.seal \\};.*?Frames::open_body\\(&keys, &binding\\(object, &encode_locator\\(header\\.seal\\)\\), &header\\.frame, chunks\\)"
+        "the unit open requires the original objects page key": "fn page_key\\(&self, ring: &Keyring, page: u32\\)[^{]+\\{\\s*if page == 0 \\{\\s*if let Some\\(cached\\) = self\\.page0\\.get\\(\\) \\{\\s*return Ok\\(cached\\.clone\\(\\)\\);\\s*\\}\\s*let key = ring\\.page_key\\(Leaf \\{ object: u32::from\\(self\\.seal\\.object\\), page: 0 \\}\\)\\s*\\.map_err\\(\\|error\\| key_error\\(self\\.object, error\\)\\)\\?;\\s*let _ = self\\.page0\\.set\\(key\\.clone\\(\\)\\);\\s*return Ok\\(key\\);\\s*\\}\\s*ring\\.page_key\\(Leaf \\{ object: u32::from\\(self\\.seal\\.object\\), page \\}\\)\\s*\\.map_err\\(\\|error\\| key_error\\(self\\.object, error\\)\\)",
+        "the parsed unit supplies its key locator and binding to the frame opener": "(?s)fn open_with_header\\(.*?let keys = UnitKeys \\{ keyring: UnitKeyring::Read\\(keyring\\), object, seal: header\\.seal, page0: std::cell::OnceCell::new\\(\\) \\};.*?Frames::open_body\\(&keys, &binding\\(object, &encode_locator\\(header\\.seal\\)\\), &header\\.frame, chunks\\)"
       }
     },
     {

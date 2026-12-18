@@ -150,7 +150,7 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "repair and coverage examine the same overlays and preserve missing projection evidence": "(?s)pub\\(crate\\) fn index_overlays.*?self\\.visible\\.layers\\(&key\\.table\\)\\.filter\\(\\|layer\\| layer\\.rows\\.row_count\\(\\) > 0 && !layer\\.write\\.as_ref\\(\\)\\.is_some_and\\(\\|write\\| \\{\\s*u64::try_from\\(write\\.tx_key\\(\\)\\.tx_id\\.0\\)\\.is_ok_and\\(\\|at\\| at < key\\.generation\\)\\s*\\}\\)\\)\\s*\\.map\\(\\|layer\\| layer\\.write\\.as_ref\\(\\)\\.and_then\\(\\|write\\| write\\.index\\(\\)\\.get\\(key\\)\\)\\.map\\(Vec::as_slice\\)\\).*?fn covers_overlay_sections\\(&self, key: &SectionKey\\) -> bool \\{\\s*self\\.index_overlays\\(key\\)\\.all\\(\\|section\\| section\\.is_some\\(\\)\\)"
+        "repair and coverage examine the same overlays and preserve missing projection evidence": "(?s)impl LayeredTable \\{\\s*fn index_overlays<'a>\\([\\s\\S]*?u64::try_from\\(write\\.tx_key\\(\\)\\.tx_id\\.0\\)\\.is_ok_and\\(\\|at\\| at < key\\.generation\\)[\\s\\S]*?write\\.index\\(\\)\\.get\\(key\\)\\.map\\(Vec::as_slice\\).*?pub\\(crate\\) fn index_overlays.*?self\\.visible\\.layers\\(&key\\.table\\)\\.flat_map\\(move \\|layer\\| layer\\.index_overlays\\(key\\)\\).*?fn covers_overlay_sections\\(&self, key: &SectionKey\\) -> bool \\{\\s*self\\.index_overlays\\(key\\)\\.all\\(\\|section\\| section\\.is_some\\(\\)\\)"
       }
     },
     {

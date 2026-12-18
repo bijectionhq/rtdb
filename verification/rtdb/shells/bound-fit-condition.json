@@ -24,7 +24,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)": "if rtdb_typed::bound::require_fit_authority\\(submit, request\\.visibility\\.bound_authority\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);\\s*\\}[\\s\\S]*?predecessor\\.definitions = definitions\\(view\\)\\?;[\\s\\S]*?predecessor\\.read_guards"
+        "a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)": "if rtdb_typed::bound::require_fit_authority\\(submit, request\\.visibility\\.bound_authority\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);\\s*\\}[\\s\\S]*?predecessor\\.definitions = definitions_arc\\(view\\)\\?;[\\s\\S]*?predecessor\\.read_guards"
       }
     },
     {
