@@ -45,7 +45,7 @@ impl DatabaseHeads for LogHeads {
     async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<ObservedHead>> {
         match self.0.database(db.0).head().await {
             Ok(head) => Ok(Some(ObservedHead::Head(head))),
-            Err(logkeeper_contract::Refusal::RetiredUnborn { receipt }) => Ok(Some(ObservedHead::RetiredUnborn(receipt))),
+            Err(logkeeper_contract::Refusal::RetiredUnborn { receipt }) => Ok(Some(ObservedHead::RetiredUnborn(*receipt))),
             Err(logkeeper_contract::Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }

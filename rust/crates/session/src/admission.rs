@@ -431,8 +431,9 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
 
     let detached = Anomaly::gone("The original attachment moved");
     assert_eq!(detached.effect(), OutcomeEffect::NotApplied);
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap();
     let receipt = || NativeReceipt {
-        key: vec![7; 16], basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
+        key: key.clone(), basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
         unreadable_by: None, cancelled_deadlines: Vec::new(), admission: None,
     };
@@ -442,7 +443,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     assert_eq!(refusal.retry(), Retry::ResolveFirst);
 
     let confirmed = confirm_transact_reply(receipt(), || Ok(())).unwrap();
-    assert_eq!(confirmed.key, vec![7; 16]);
+    assert_eq!(confirmed.key, key);
     assert_eq!(confirmed.basis, Basis::new([2; 16], 9));
     assert!(matches!(confirmed.outcome, NativeOutcome::Refused(refused) if refused == detached));
 }

@@ -707,7 +707,7 @@ mod tests {
             masks.erase_version(&table, newest.iid, EraseMark {
                 time: newest.system_from, version: newest.version().transaction_version().0, ordinal: newest.ordinal(),
             }, (Timestamp(30), 3));
-            let masked = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
+            let masked = CapturedHead::from(head.state().with_lineage_erasures(Arc::new(masks)));
             assert!(!row_is_visible(&masked, &storage, &row, None).await.unwrap());
         }
     }

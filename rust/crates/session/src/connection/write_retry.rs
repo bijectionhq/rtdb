@@ -408,11 +408,11 @@ mod tests {
         }
     }
 
-    async fn run(writer: &FakeWriter, resolutions: &mut Resolutions) -> Result<(Vec<u8>, Decided)> {
+    async fn run(writer: &FakeWriter, resolutions: &mut Resolutions) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
         run_within(writer, resolutions, None).await
     }
 
-    async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(Vec<u8>, Decided)> {
+    async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
         decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }

@@ -24,7 +24,7 @@ use super::{
 };
 
 /// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
-pub const PLAN_JOIN_ORDER_FEATURE: &str = "typed.plan-join-order";
+pub use rtdb_typed::planning::PLAN_JOIN_ORDER_FEATURE;
 
 /// Maximum encoded protobuf byte budget for one `PlanJoinOrderRequest` (64 KiB,
 /// strictly within `READ_ENVELOPE_BYTES`).

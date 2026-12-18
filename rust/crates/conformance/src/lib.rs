@@ -84,7 +84,7 @@ impl HostedCase {
             Self::UnitBindingAdoption => &["typed.unit-binding-adoption"],
             Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
-            Self::PlanJoinOrder => &[rtdb_adapter_api::typed::planning::PLAN_JOIN_ORDER_FEATURE],
+            Self::PlanJoinOrder => &[rtdb_typed::planning::PLAN_JOIN_ORDER_FEATURE],
         }
     }
 }
