@@ -1,6 +1,8 @@
 //! The public opening and the separate erasable ciphertext in a placed log record.
 
 use bytes::Bytes;
+use crate::sealed_frame::{FrameProof, SealedFrame};
+use crate::writer_seal::WriterSeal;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
 use rtdb_history::{
     fork_filter::ForkFilter,
@@ -145,18 +147,19 @@ pub fn frame_digest(bytes: &[u8]) -> Result<[u8; 32]> {
 pub fn verify_opening(
     segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch, replication: Replication,
 ) -> Result<VerifiedOpening> {
-    let (_, opening) = verify_stored_frame(segment, at, record, batch, replication)?;
+    let (_, opening, _) = verify_stored_frame(segment, at, record, batch, replication)?;
     Ok(opening)
 }
 
 pub(super) fn verify_stored_frame<'a>(
     segment: &SegmentRef, at: Lsn, record: &'a Record, batch: &PlainBatch, replication: Replication,
-) -> Result<(&'a [u8], VerifiedOpening)> {
+) -> Result<(&'a [u8], VerifiedOpening, logkeeper_contract::PlainCommitmentPath)> {
     let StoredFrame { opening, ciphertext } = StoredFrame::decode(&record.bytes)?;
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
-    if opening.header.segment() != segment.id || commit != record.plain_commit
-        || (opening.header.is_genesis() && (path.index != 0 || batch.seal.last != at || segment.genesis.base != at))
+    if !segment.consistent() || opening.header.segment() != segment.id || commit != record.plain_commit
+        || batch.commit(at) != Some(commit)
+        || (opening.header.is_genesis() && (path.index != 0 || batch.seal().last != at || segment.genesis.base != at))
         || opening.header.birth().is_some_and(|birth| {
             birth.database().0 != segment.genesis.db.db.0.to_be_bytes()
                 || (birth.created().is_some()
@@ -165,8 +168,8 @@ pub(super) fn verify_stored_frame<'a>(
     {
         return Err(invalid());
     }
-    let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path, replication).map_err(|_| invalid())?;
-    Ok((ciphertext, verified))
+    let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal(), &path, replication).map_err(|_| invalid())?;
+    Ok((ciphertext, verified, path))
 }
 
 fn invalid() -> Anomaly {
@@ -280,19 +283,19 @@ impl crate::DatabaseLog {
     }
 
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<crate::sealed_frame::SealedFrames> {
-        self.open_frame_batch(segment, at).await.map_err(FrameBatchError::anomaly)
+        self.open_frame_batch(segment, at, None).await.map_err(FrameBatchError::anomaly)
     }
 
-    /// Opens an acknowledged append's original batch after its commit reaches the reader's quorum.
+    /// Opens an acknowledged append's selected opening after its commit reaches the reader's quorum.
     /// The append acknowledgement can precede the writer's commit beacon.
-    pub async fn acknowledged_frame_batch(
+    pub async fn acknowledged_frame(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
-    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
+    ) -> Result<crate::HistoryRead<SealedFrame>> {
         use logkeeper_contract::Refusal;
 
         let mut backoff = crate::retry::Backoff::new();
         loop {
-            match self.open_frame_batch(segment, at).await {
+            match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
                 Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause().await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
@@ -306,12 +309,12 @@ impl crate::DatabaseLog {
     }
 
     /// Opens a frame using only the segment chain and keeper bound selected by `observed`.
-    pub async fn observed_frame_batch(
+    pub async fn observed_frame(
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
-    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
+    ) -> Result<crate::HistoryRead<SealedFrame>> {
         observed.with_seal_read(self.scoped_heads.as_deref(), async {
             match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
-                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_batch_pinned(&segment, at, end).await,
+                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_pinned(&segment, at, end).await,
                 crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
                 crate::HistoryHolding::Lost(loss) => Ok(crate::HistoryRead::Lost(loss)),
             }
@@ -322,7 +325,7 @@ impl crate::DatabaseLog {
     pub async fn retained_frame_batch(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
     ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
-        match self.open_frame_batch(segment, at).await {
+        match self.open_frame_batch(segment, at, segment_end).await {
             Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
             Err(FrameBatchError::Keeper(refusal)) => {
                 self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
@@ -333,10 +336,25 @@ impl crate::DatabaseLog {
         }
     }
 
-    async fn retained_frame_batch_pinned(
+    /// Reads the original frame while the segment still retains it, preserving authentic release vs explicit loss.
+    pub async fn retained_frame(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
-    ) -> Result<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
-        match self.open_frame_batch(segment, at).await {
+    ) -> Result<crate::HistoryRead<SealedFrame>> {
+        match self.open_frame_point(segment, at, segment_end).await {
+            Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
+            Err(FrameBatchError::Keeper(refusal)) => {
+                self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
+                    .await
+                    .map_err(crate::log_anomaly)
+            }
+            Err(FrameBatchError::Opening(error)) => Err(error),
+        }
+    }
+
+    async fn retained_frame_pinned(
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+    ) -> Result<crate::HistoryRead<SealedFrame>> {
+        match self.open_frame_point(segment, at, segment_end).await {
             Ok(batch) => Ok(crate::HistoryRead::Held(batch)),
             Err(FrameBatchError::Keeper(refusal)) => {
                 self.classify_segment_read_refusal(segment, at, segment_end, refusal)
@@ -347,9 +365,9 @@ impl crate::DatabaseLog {
         }
     }
 
-    async fn classify_unpinned_frame_batch_refusal(
+    async fn classify_unpinned_frame_batch_refusal<T>(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_contract::Refusal,
-    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<crate::sealed_frame::SealedFrames>> {
+    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
         let segment_end = if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured) {
             self.fenced_active_end_on_puncture(segment, at).await?
         } else {
@@ -393,16 +411,51 @@ impl crate::DatabaseLog {
         Ok(Some(fenced.last))
     }
 
-    async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn)
+    /// Keep Logkeeper's committed-prefix verification. Decode only the selected RTDB envelope.
+    async fn open_frame_point(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)
+        -> std::result::Result<SealedFrame, FrameBatchError>
+    {
+        if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
+            || !segment.genesis.verify_writer_binding(self.verifier.as_ref())
+        {
+            return Err(invalid().into());
+        }
+        let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
+        let seal = batch.seal();
+        if !seal.holds(at) || end.is_some_and(|end| seal.last > end) {
+            return Err(invalid().into());
+        }
+        let page = self.segments.read(segment, at, 1).await.map_err(FrameBatchError::Keeper)?;
+        if page.committed < at {
+            return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
+        }
+        if page.committed < seal.last { return Err(invalid().into()); }
+        let (_, record) = page.records.first().filter(|(position, _)| *position == at).ok_or_else(invalid)?;
+        let replication = self.verifier.replication();
+        let (_, verified, path) = verify_stored_frame(segment, at, record, &batch, replication)?;
+        Ok(SealedFrame {
+            witness: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) },
+            frame: FrameProof::new(verified.into_opening(), path, replication),
+        })
+    }
+
+    async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)
         -> std::result::Result<crate::sealed_frame::SealedFrames, FrameBatchError>
     {
-        use crate::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
+        use crate::sealed_frame::SealedFrames;
+
+        if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
+            || !segment.genesis.verify_writer_binding(self.verifier.as_ref())
+        {
+            return Err(invalid().into());
+        }
 
         let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
-        let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);
+        if !batch.seal().holds(at) || end.is_some_and(|end| batch.seal().last > end) { return Err(invalid().into()); }
+        let mut next = Lsn(batch.seal().previous_last.0.checked_add(1).ok_or_else(invalid)?);
         let mut openings = Vec::new();
-        while next <= batch.seal.last {
-            let page = self.segments.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
+        while next <= batch.seal().last {
+            let page = self.segments.read(segment, next, (batch.seal().last.0 - next.0 + 1) as usize)
                 .await.map_err(FrameBatchError::Keeper)?;
             if page.committed < next {
                 return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
@@ -413,14 +466,14 @@ impl crate::DatabaseLog {
                 let opening = StoredFrame::decode(&record.bytes)?.opening;
                 if opening.commitment()? != record.plain_commit { return Err(invalid().into()); }
                 openings.push(opening);
-                if next == batch.seal.last { break; }
+                if next == batch.seal().last { break; }
                 next.0 += 1;
             }
-            let expected = next.0 - batch.seal.previous_last.0;
-            if next == batch.seal.last && openings.len() as u64 == expected { break; }
+            let expected = next.0 - batch.seal().previous_last.0;
+            if next == batch.seal().last && openings.len() as u64 == expected { break; }
         }
-        let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal) };
-        Ok(SealedFrames::open(witness, openings, self.verifier.replication())?)
+        let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal()) };
+        Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.replication())?)
     }
 }
 

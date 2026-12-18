@@ -207,13 +207,12 @@ pub(crate) async fn decided_row_deadline_roots(
         },
     };
     let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
-    let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;
-    let commit = batch.commits.get(index).ok_or(Refusal::Corrupted)?;
-    if !batch.seal.verifies_plain_commitment_with_replication(&segment.genesis.header(), append.at, commit, &path, replication) {
+    let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
+    if !batch.seal().verifies_plain_commitment_with_replication(&segment.genesis.header(), append.at, &commit, &path, replication) {
         return Err(Refusal::Corrupted);
     }
-    let commitment = if batch.commits.len() == 1 { *commit } else { batch.seal.plain_root };
-    Ok(if batch.seal.last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
+    let commitment = if batch.commits().len() == 1 { commit } else { batch.seal().plain_root };
+    Ok(if batch.seal().last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
 }
 
 #[cfg(test)]

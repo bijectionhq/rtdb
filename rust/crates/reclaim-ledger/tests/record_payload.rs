@@ -175,7 +175,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
     let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();
     let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(3));
-    let signed = PlainBatch { seal, commits };
+    let signed = PlainBatch::new(seal, commits).unwrap();
     keys.puncture(batch[1].0, &batch[1].2).await.unwrap();
     for (index, (address, original_salt, bytes, header, commit, leaf)) in batch.into_iter().enumerate() {
         let payload = keys.open(address, &header, &commit, &bytes).await.unwrap();
@@ -190,7 +190,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
             let at = Lsn(index as u64 + 1);
             let recomputed = header.commitment(&moved.leaf()).unwrap();
             assert_eq!(recomputed, commit);
-            assert!(signed.seal.verifies_plain_commitment(&genesis.header(), at, &recomputed, &signed.path(at).unwrap()));
+            assert!(signed.seal().verifies_plain_commitment(&genesis.header(), at, &recomputed, &signed.path(at).unwrap()));
         }
     }
 }

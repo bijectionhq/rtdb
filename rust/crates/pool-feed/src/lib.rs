@@ -1217,6 +1217,7 @@ impl PoolFeedVerifier {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
         let floor = before.max(genesis.predecessor_end());
+        let mut current = None::<logkeeper_contract::PlainBatch>;
         let mut through = at;
         while through > floor {
             let from = Lsn((floor.0 + 1).max(through.0.saturating_sub(31)));
@@ -1235,8 +1236,11 @@ impl PoolFeedVerifier {
             }
             through = Lsn(records[0].0.0 - 1);
             for (at, record) in records.iter().rev() {
-                let batch = log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
-                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch, log.verifier.replication())?;
+                if current.as_ref().is_none_or(|batch| !batch.seal().holds(*at)) {
+                    current = Some(log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?);
+                }
+                let batch = current.as_ref().expect("loaded the packet for this position");
+                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, batch, log.verifier.replication())?;
                 if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                     return Ok(WatchTime::Batch(time.0));
                 }

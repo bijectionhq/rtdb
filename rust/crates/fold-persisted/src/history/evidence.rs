@@ -16,19 +16,13 @@ use uuid::Uuid;
 /// checkpoint) or uncommitted; surfaces explicit history loss (`rtdb/history-lost`) and propagates
 /// transient outages fail-closed.
 pub async fn segment_frame(log: &DatabaseLog, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>) -> Result<Option<SealedFrame>> {
-    log.retained_frame_batch(segment, at, segment_end).await?
-        .into_option_or_loss()?
-        .map(|batch| batch.take(at))
-        .transpose()
+    log.retained_frame(segment, at, segment_end).await?.into_option_or_loss()
 }
 
 /// Read the seal from the segment chain of the checked head, preserving authentic release vs explicit loss
 /// and propagating transient keeper or key-home outages fail-closed.
 pub async fn live_frame(log: &DatabaseLog, head: &HeadObservation, at: Lsn) -> Result<Option<SealedFrame>> {
-    log.observed_frame_batch(head, at).await?
-        .into_option_or_loss()?
-        .map(|batch| batch.take(at))
-        .transpose()
+    log.observed_frame(head, at).await?.into_option_or_loss()
 }
 
 pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at: Lsn, replication: Replication) -> Result<Option<SealedFrame>> {

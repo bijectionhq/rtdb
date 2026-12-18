@@ -154,9 +154,8 @@ impl WriteView<'_> {
         let nominated_genesis = nominated.as_ref().map(|(_, segment, _)| segment.genesis.clone());
         if let Some((log, segment, segment_end)) = nominated {
             let frame = match lookup {
-                HomeFrameLookup::Acknowledged => log.acknowledged_frame_batch(&segment, at, segment_end).await?
-                    .into_option_or_loss()?
-                    .map(|batch| batch.take(at)).transpose()?,
+                HomeFrameLookup::Acknowledged => log.acknowledged_frame(&segment, at, segment_end).await?
+                    .into_option_or_loss()?,
                 HomeFrameLookup::Retained | HomeFrameLookup::Parked(_) => segment_frame(log, &segment, at, segment_end).await?,
             };
             if frame.is_some() {
@@ -403,7 +402,7 @@ impl WriteView<'_> {
             if page.records.is_empty() { return Err(invalid_evidence()); }
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
-                if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
+                if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
@@ -503,9 +502,8 @@ impl ArchiveSource {
             if let Some((segment, segment_end)) = segment.filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db)) {
                 nominated_genesis = Some(segment.genesis.clone());
                 let frame = if wait_acknowledged {
-                    seat.log.acknowledged_frame_batch(&segment, at, segment_end).await?
+                    seat.log.acknowledged_frame(&segment, at, segment_end).await?
                         .into_option_or_loss()?
-                        .map(|batch| batch.take(at)).transpose()?
                 } else {
                     segment_frame(&seat.log, &segment, at, segment_end).await?
                 };
@@ -535,8 +533,8 @@ impl ArchiveSource {
         if let Some((segment, segment_end)) = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
             && segment.genesis.db.same_database(&log.db)
         {
-            match log.retained_frame_batch(&segment, at, segment_end).await? {
-                rtdb_log::HistoryRead::Held(batch) => return Ok(Some(batch.take(at)?)),
+            match log.retained_frame(&segment, at, segment_end).await? {
+                rtdb_log::HistoryRead::Held(frame) => return Ok(Some(frame)),
                 rtdb_log::HistoryRead::Released(_) => {
                     nominated_genesis = Some(segment.genesis);
                 }

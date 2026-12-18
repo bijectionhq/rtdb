@@ -1400,6 +1400,7 @@ async fn recovered_cut(
     );
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
+    let mut current = None::<logkeeper_contract::PlainBatch>;
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
         let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
@@ -1412,8 +1413,11 @@ async fn recovered_cut(
         }
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
-            let batch = resume_certification(move || prefix.plain_batch(lsn)).await.map_err(crate::log_error)?;
-            let verified = verify_opening(segment, lsn, &record, &batch, replication)?;
+            if current.as_ref().is_none_or(|batch| !batch.seal().holds(lsn)) {
+                current = Some(resume_certification(move || prefix.plain_batch(lsn)).await.map_err(crate::log_error)?);
+            }
+            let batch = current.as_ref().ok_or_else(malformed)?;
+            let verified = verify_opening(segment, lsn, &record, batch, replication)?;
             if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
             match facts.fence_time(&verified)? {
                 FenceTime::Skip => {}

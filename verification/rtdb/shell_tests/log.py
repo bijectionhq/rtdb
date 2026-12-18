@@ -457,7 +457,7 @@ class LogShellTests(ShellCase):
              "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
              ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-              "                    return Err(self.commitment_fault(segment, at, batch.seal).await),",)),
+              "                    return Err(self.commitment_fault(segment, at, batch.seal()).await),",)),
             ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
              "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",

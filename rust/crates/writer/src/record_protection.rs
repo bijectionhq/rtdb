@@ -343,7 +343,7 @@ mod tests {
         let seal = BatchSeal::sign_batch(
             &signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1),
         );
-        let batch = PlainBatch { seal, commits };
+        let batch = PlainBatch::new(seal, commits).unwrap();
         let segment = SegmentRef::new(genesis);
         let stored = StoredFrame { opening: opening.clone(), ciphertext: &sealed }.encode().unwrap();
         let keeper_record = KeeperRecord::plain(stored, commit);

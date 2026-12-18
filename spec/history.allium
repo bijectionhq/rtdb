@@ -129,6 +129,8 @@
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- An Exact floor carries the same signed position-to-version binding for a Home frame.
+-- Every authenticated frame's original signed span must end within the issuing genesis cutoff, even for an interior request.
+-- A compatible reseal can witness the same body but cannot recreate an earlier acknowledgement.
 -- An archive floor opens its signed Home anchor within the observed physical bound.
 -- Collection takes the physical position for archive retirement from that opening, while its receipt advances the logical version.
 -- Move adoption checks carried floor evidence against the observed database, floor version and moved log extent.

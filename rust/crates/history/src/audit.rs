@@ -587,7 +587,7 @@ mod tests {
         let root = plain_root(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(version - 1), chain, chain, root, at);
-        let path = PlainBatch { seal, commits: vec![commit] }.path(at).unwrap();
+        let path = PlainBatch::new(seal, vec![commit]).unwrap().path(at).unwrap();
         SealedFrame { genesis, seal, opening, path }
     }
 

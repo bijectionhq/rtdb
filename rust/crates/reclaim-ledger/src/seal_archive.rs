@@ -249,7 +249,7 @@ impl<'a> Archive<'a> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
         let range = pack.range;
-        let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1).await? else { return Ok(None); };
+        let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1, SealedFrames::open).await? else { return Ok(None); };
         let SealedFrames { witness, mut frames } = page.pop().ok_or_else(seal_pack::malformed)?;
         let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.is_genesis())
             .ok_or_else(seal_pack::malformed)?;
@@ -287,8 +287,10 @@ impl<'a> Archive<'a> {
     }
 
     async fn cut_in(&self, range: SegmentRange, key: &ObjectKey, at: Lsn) -> Result<Option<SealedFrame>> {
-        let Some(mut page) = self.page(range, key, at, 1).await? else { return Ok(None); };
-        page.pop().ok_or_else(seal_pack::malformed)?.take(at).map(Some)
+        let Some(mut page) = self.page(range, key, at, 1, |seal, frames, replication| {
+            SealedFrame::from_pack(seal, frames, at, replication)
+        }).await? else { return Ok(None); };
+        page.pop().ok_or_else(seal_pack::malformed).map(Some)
     }
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.
@@ -300,7 +302,7 @@ impl<'a> Archive<'a> {
             let range = pack.range;
             let next = Lsn(after.0 + 1);
             if range.first > next || result.len() >= max { break; }
-            let Some(seals) = self.page(range, &self.key(range)?, next, max - result.len()).await? else { break; };
+            let Some(seals) = self.page(range, &self.key(range)?, next, max - result.len(), SealedFrames::open).await? else { break; };
             for seal in seals {
                 let batch = seal.witness.seal.as_ref().ok_or_else(seal_pack::malformed)?;
                 after = batch.last;
@@ -311,14 +313,20 @@ impl<'a> Archive<'a> {
         Ok(result)
     }
 
-    async fn page(&self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize) -> Result<Option<Vec<SealedFrames>>> {
-        match self.read_page(range, key, at, max).await {
+    async fn page<T>(
+        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize,
+        open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
+    ) -> Result<Option<Vec<T>>> {
+        match self.read_page(range, key, at, max, open).await {
             Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
             result => result.map(Some),
         }
     }
 
-    async fn read_page(&self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize) -> Result<Vec<SealedFrames>> {
+    async fn read_page<T>(
+        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize,
+        open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
+    ) -> Result<Vec<T>> {
         let reader = self.store.unit_reader(key).await?;
         let header = seal_pack::Header::decode(&reader.read(0..seal_pack::HEADER_BYTES).await?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
@@ -345,7 +353,7 @@ impl<'a> Archive<'a> {
                     .ok_or_else(seal_pack::malformed)?;
                 slot.decode(bytes)
             }).collect::<Result<_>>()?;
-            SealedFrames::open(seal, frames, self.replication)
+            open(seal, frames, self.replication)
         }).collect()
     }
 

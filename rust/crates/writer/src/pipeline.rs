@@ -590,10 +590,10 @@ impl WriterCore {
                     let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
                         .into_segment_or_loss()?
                         .ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    let batch = seat.log.acknowledged_frame_batch(&segment, at, segment_end).await?
+                    let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
                         .into_option_or_loss()?
                         .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
-                    let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(batch)?;
+                    let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
                     registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }
             }

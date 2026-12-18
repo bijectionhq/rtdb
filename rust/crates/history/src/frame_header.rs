@@ -883,7 +883,8 @@ impl FrameOpening {
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
         let commitment = self.commitment()?;
-        Ok(self.header.segment() == genesis.id() && genesis.well_formed_with_replication(replication)
+        Ok(self.header.segment() == genesis.id() && seal.last <= genesis.last_allowed
+            && genesis.well_formed_with_replication(replication)
             && seal.verifies_plain_commitment_with_replication(&genesis.header(), at, &commitment, path, replication))
     }
 }
@@ -1219,7 +1220,7 @@ mod tests {
         let root = plain_root(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
-        let path = PlainBatch { seal, commits: vec![commit] }.path(at).unwrap();
+        let path = PlainBatch::new(seal, vec![commit]).unwrap().path(at).unwrap();
         crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
     }
 

@@ -819,7 +819,7 @@ impl SegmentLog {
             let mut records = Vec::with_capacity(page.records.len());
             let mut batch = None::<logkeeper_contract::PlainBatch>;
             for (at, record) in page.records {
-                if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
+                if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
                     batch = Some(match seat.log.segments.plain_batch(segment, at).await {
                         Ok(batch) => batch,
                         Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
@@ -1185,7 +1185,7 @@ impl SegmentLog {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
             Ok(opening) => Ok(opening),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal()).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
@@ -1223,7 +1223,7 @@ impl SegmentLog {
         }
         match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts(), purpose).await {
             Ok(plain) => Ok(plain),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal()).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
@@ -1234,8 +1234,8 @@ impl SegmentLog {
         &self, at: Lsn, record: &'a KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<(commitment::StoredFrame<'a>, &dyn commitment::RecordProtection)> {
         let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {
-            Ok((ciphertext, verified)) => commitment::StoredFrame { opening: verified.into_opening(), ciphertext },
-            Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
+            Ok((ciphertext, verified, _)) => commitment::StoredFrame { opening: verified.into_opening(), ciphertext },
+            Err(_) => return Err(self.commitment_fault(segment, at, batch.seal()).await),
         };
         let header = &frame.opening.header;
         let Some(protection) = self.protection.as_deref() else {
@@ -1246,7 +1246,7 @@ impl SegmentLog {
                 Ok(_) => (),
                 Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
                     return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),
-                Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
+                Err(_) => return Err(self.commitment_fault(segment, at, batch.seal()).await),
             }
         }
         Ok((frame, protection))
@@ -2457,7 +2457,7 @@ mod tests {
         let root = plain_root(at, [commit].into_iter()).unwrap();
         let chain = chain_base(segment.id);
         let seal = BatchSeal::sign_batch(&signer, segment.id, at, Lsn(0), chain, chain, root, at);
-        let batch = PlainBatch { seal, commits: vec![commit] };
+        let batch = PlainBatch::new(seal, vec![commit]).unwrap();
         let stored = commitment::StoredFrame { opening, ciphertext: b"payload" }.encode().unwrap();
         let record = KeeperRecord::plain(stored, commit);
         let protection = Arc::new(ProbeProtection::default());
@@ -2471,15 +2471,15 @@ mod tests {
 
         let mut bad_commit = record.clone();
         bad_commit.plain_commit[0] ^= 1;
-        let mut bad_seal = batch;
-        bad_seal.seal = BatchSeal::sign_batch(&Signer::from_seed(&[2; 32]), segment.id, at, Lsn(0), chain, chain, root, at);
+        let foreign = BatchSeal::sign_batch(&Signer::from_seed(&[2; 32]), segment.id, at, Lsn(0), chain, chain, root, at);
+        let bad_seal = PlainBatch::new(foreign, vec![commit]).unwrap();
         assert!(matches!(log.open_frame(at, &bad_commit, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
         assert!(matches!(log.open_frame(at, &record, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(protection.faults.load(Ordering::Relaxed), 2);
 
         let installed = Arc::new(ProbeProtection { rejects_contents: true, ..ProbeProtection::default() });
         let log = log.with_record_protection(installed.clone());
-        let batch = PlainBatch { seal, commits: vec![commit] };
+        let batch = PlainBatch::new(seal, vec![commit]).unwrap();
         assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }
@@ -2504,7 +2504,7 @@ mod tests {
         let root = plain_root(at, [commit].into_iter()).unwrap();
         let chain = chain_base(segment.id);
         let seal = BatchSeal::sign_batch(&signer, segment.id, at, Lsn(0), chain, chain, root, at);
-        let batch = PlainBatch { seal, commits: vec![commit] };
+        let batch = PlainBatch::new(seal, vec![commit]).unwrap();
         let stored = commitment::StoredFrame { opening, ciphertext: b"operation" }.encode().unwrap();
         let record = KeeperRecord::plain(stored, commit);
         let protection = Arc::new(ProbeProtection {

@@ -150,15 +150,12 @@ impl Forks<'_> {
                 && let Some(seat) = self.database.db_log.seat()
                 && let Some((segment, segment_end)) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?.into_segment_or_loss()?
             {
-                let batch = seat.log.acknowledged_frame_batch(&segment, at_lsn, segment_end).await?
+                let selected = seat.log.acknowledged_frame(&segment, at_lsn, segment_end).await?
                     .into_option_or_loss()?
                     .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
-                let seal = batch.witness.seal.ok_or_else(invalid_restore)?;
-                let index = at_lsn.0.checked_sub(seal.previous_last.0 + 1).ok_or_else(invalid_restore)? as usize;
-                let frame = batch.frames.get(index).cloned().ok_or_else(invalid_restore)?;
                 let last_restore = rtdb_log::sealed_frame::SealedRestore {
-                    sealed: batch.witness,
-                    frame,
+                    sealed: selected.witness,
+                    frame: selected.frame,
                     opening,
                 };
                 last_restore.verify(&seat.log.db, seat.log.facts())?;
@@ -1313,13 +1310,10 @@ impl ForkHistory<'_> {
         if at > self.database.state().head {
             return Err(birth_evidence_missing());
         }
-        let (segment, segment_end) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?
-            .into_segment_or_loss()?
-            .ok_or_else(birth_evidence_missing)?;
-        let batch = log.retained_frame_batch(&segment, at, segment_end).await?
+        let frame = log.observed_frame(observed, at).await?
             .into_option_or_loss()?
             .ok_or_else(birth_evidence_missing)?;
-        SealedBirth::from_batch(batch)
+        SealedBirth::from_frame(frame)
     }
 
     /// Resolves an administrative TIME on the same surviving version line used by reads and forks.

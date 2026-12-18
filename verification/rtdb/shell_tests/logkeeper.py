@@ -168,6 +168,12 @@ class LogkeeperShellTests(ShellCase):
              "self.history.push_commit(record.plain_commit);", "self.history.push_commit([0; 32]);"),
             ("trimmed and held commitments resolve at their original positions",
              "low.checked_sub(self.genesis.base.0)", "low.checked_sub(self.base.0)"),
+            ("point and ordered paths share the span checked tree",
+             "if digest != seal.plain_root {", "if false {"),
+            ("point and ordered paths share the span checked tree",
+             "self.path_at_index(self.seal.plain_index(at)?)", "self.path_at_index(0)"),
+            ("the opening checks signature position and signed root",
+             "self.last > genesis.last_allowed", "false"),
             ("the signed leaf hashes the position and commitment",
              "hash.update(at.0.to_be_bytes());", ""),
             ("the opening checks signature position and signed root",
@@ -289,7 +295,7 @@ class LogkeeperShellTests(ShellCase):
         for law, original, changed in (
             (packet, "seal.last != self.last()", "seal.last < self.last()"),
             (packet, "batch.path(pos)", "batch.path(self.at())"),
-            (packet, "batch.commits[(pos.0 - self.at().0) as usize]", "batch.commits[0]"),
+            (packet, "batch.commit(pos)", "batch.commit(self.at())"),
             (cut, "if *end < self.last() {", "if false {"),
             (cut, "self.packet_position(origin, &batch, self.at(), replication)?;", ""),
         ):

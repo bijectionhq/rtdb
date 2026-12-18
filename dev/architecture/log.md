@@ -37,6 +37,17 @@ It consults the current Cold head only after a store miss or when no store is at
 Cancellation drops the future and releases its permit, and saturation reports unavailability.
 The request retains its verifier through completion and checks the independently decoded basis, including declared loss.
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
+A live point obtains one validated Logkeeper commitment vector and asks for one record at the requested LSN.
+For n commitments the vector contains 32n digest bytes plus the seal, before framing.
+Logkeeper still asks each contacted keeper for up to the committed remainder clipped to max(page size, 4096) and verifies the returned records, starting chain, covering seals and any partial packet prefix.
+Byte caps, racing keepers and retries affect actual transfer.
+Fenced certification keeps its own suffix walk.
+Backwards clock scans reuse a packet only within the same segment and certification scope.
+RTDB decodes one stored envelope and retains one path (8-byte index, one count byte and 32 bytes per sibling, at most 12 siblings) plus opening and witness.
+A pack has no path table, so a cut reads the header, genesis, index, seal window, packet offsets and all packet openings before constructing one path.
+Whole seal history still binds every opening and emits all paths.
+The tree costs linear hashing once per packet, with logarithmic path copying per emitted proof.
+No keyless operation recovers erased business bytes or upgrades a compatible later signature into an earlier acknowledgement.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
 The `logkeeper-contract` entry in [Cargo.lock](../../Cargo.lock) selects the release whose `docs/endgame/CONTRACT.md` defines the admitted contract and formats.

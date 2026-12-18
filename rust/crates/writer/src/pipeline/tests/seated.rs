@@ -600,7 +600,7 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
     assert_same_batch_seal(&acknowledged.witness, &original.witness);
     assert_eq!(acknowledged.frame, original.frame);
 
-    assert!(handle.observed_frame_batch(&stale_observed, at).await.is_err());
+    assert!(handle.observed_frame(&stale_observed, at).await.is_err());
 
     let mut tampered = retained;
     tampered.frame.opening.record_leaf[0] ^= 1;
@@ -691,7 +691,7 @@ async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence()
     else {
         panic!("parked segment with live key must report Undropped {{ key: Live }}");
     };
-    let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal;
+    let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal();
     let committed = Checkpoint::committed(&segment, checkpoint.through, checkpoint.chain, checkpoint.root, checkpoint.last_masking, seal);
     assert_eq!(
         handle.probe_parked_retirement(&committed).await.unwrap(),
