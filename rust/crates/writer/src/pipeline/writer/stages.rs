@@ -203,7 +203,7 @@ mod tests {
             claims: VerifiedClaims::default(),
             origin: Origin::Local(reply),
             prefetched: None,
-            offered: None,
+            timing: None,
             force_stamped: false,
             preparation: Preparation::Pinned,
         }

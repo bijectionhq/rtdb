@@ -294,6 +294,11 @@ The node's `burstCapacity` bounds the single-owner writer's drained, staged and 
 A completed burst reports total and longest intake staging time, capacity waits, and time selecting with an outstanding append, including wakeups for controls and new work.
 The sum of outstanding group lifetimes divided by burst duration gives time-weighted occupancy.
 A resend contributes another group and its writes to the send counters, while an admission counts once.
+On the commit target, admission_to_reply_us includes channel reservation, caller prefetch and the entire offer-to-reply interval.
+The first dequeue ends queue_us and begins service_us, which includes refreshes, rewinds and projection up to the reply handoff for each successfully projected batchable write.
+On the burst target, decided_to_submit_us starts at the oldest staged decision still in the group and ends when the actor starts submitting it.
+It includes preparation and any preceding busy attempts.
+The actor reports submit_us for the successful send, reply_group_us for delivering the published group's replies, and rewind_us and rebuild_reads_us separately after a definite wall refusal.
 The longest staging intake is a head-of-line indicator and can include useful CPU work.
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
 `completion_to_observation_us` measures the interval from a submit task's completed WAL result to the writer observing it at the front of the queue, using the seat's monotonic clock.

@@ -288,8 +288,8 @@ struct Work {
     origin: Origin,
     /// The write's reads, prefetched by its caller at the writer's last published snapshot ([`WriterHandle::order`]).
     prefetched: Option<Prefetched>,
-    /// From the start of channel admission to the first decision attempt, including backpressure.
-    offered: Option<Tick>,
+    /// Monotonic time from channel offer through refreshes and ordered service.
+    timing: Option<submission_time::WriteTime>,
 }
 
 /// A write's reads as its caller prefetched them on its own task at a [`DecisionSnapshot`] of the speculative head, and
@@ -462,9 +462,7 @@ impl Work {
     }
 
     fn observe_queue(&mut self, now: Tick) {
-        if let Some(offered) = self.offered.take() {
-            tracing::debug!(target: "rtdb::writer::commit", queue_us = now.saturating_duration_since(offered).as_micros() as u64);
-        }
+        if let Some(timing) = &mut self.timing { timing.dequeue(now); }
     }
 
     fn key(&self) -> TxKey {
@@ -973,7 +971,7 @@ impl WriterHandle {
         }
         let (reply, result) = oneshot::channel();
         let origin = origin(reply);
-        let mut work = Work { request, claims, origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Initial };
+        let mut work = Work { request, claims, origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial };
         let started = self.monotonic.now();
         let slot = self.input.reserve().await.map_err(|_| pipeline_closed())?;
         let preparing = self.monotonic.now();
@@ -984,10 +982,11 @@ impl WriterHandle {
             }
         }
         let offered = self.monotonic.now();
-        work.offered = Some(offered);
+        work.timing = submission_time::WriteTime::offered(offered);
         slot.send(Submission::Write(work));
         let reply = result.await.map_err(|_| pipeline_closed())?;
         tracing::debug!(target: "rtdb::writer::commit",
+            admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
             channel_us = preparing.saturating_duration_since(started).as_micros() as u64,
             offer_to_reply_us = self.monotonic.now().saturating_duration_since(offered).as_micros() as u64);
@@ -1185,10 +1184,10 @@ impl WriterHandle {
         let mut ready = Vec::new();
         for (request, origin) in writes {
             let claims = self.verify_claims(&request, None).await;
-            let mut work = Work { request, claims, origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Initial };
+            let mut work = Work { request, claims, origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial };
             assert!(work.batchable());
             work.prefetched = self.prefetch(&work).await.unwrap();
-            work.offered = Some(self.monotonic.now());
+            work.timing = Some(submission_time::WriteTime::Queued(self.monotonic.now()));
             ready.push(work);
         }
         for work in ready {

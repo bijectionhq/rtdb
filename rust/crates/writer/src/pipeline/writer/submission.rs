@@ -497,6 +497,7 @@ async fn drive(
                 tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes = encoded_group_bytes as u64,
                     effective_depth = effective_depth as u64, pending_groups = flight.len() as u64);
             }
+            let submitting = clock.now();
             let (writer_epoch, sending) = {
                 let authority = stage.authority().expect("Ready stage holds authority");
                 (authority.writer_epoch, authority.send(batch, AppendKind::Submits).await)
@@ -506,6 +507,12 @@ async fn drive(
                     let group_size = waiters.len();
                     time.sent(group_size, flight.len() + 1);
                     let sent_at = clock.now();
+                    if tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG) {
+                        let oldest = waiters.iter().filter_map(|work| work.timing?.ready()).min();
+                        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                            through = through.0, group_size, submit_us = (sent_at - submitting).as_micros() as u64,
+                            decided_to_submit_us = oldest.map(|at| submitting.saturating_duration_since(at).as_micros() as u64));
+                    }
                     flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through });
                     FrontierEvent::Submitted.report(database, submitted(&flight));
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
@@ -706,6 +713,7 @@ async fn drive(
                                 work
                             }).collect();
                         tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
+                        let rewinding = clock.now();
                         if let Err(error) = database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await {
                             side.withdraw().await;
                             fail(database, status, &mut staged, &mut joined, retry, AttemptError::BeforeAppend(error)).await;
@@ -714,6 +722,9 @@ async fn drive(
                         status.publish(database);
                         let retry_start = clock.now();
                         prepare_rewound(database, &mut retry).await;
+                        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                            rewind_us = (retry_start - rewinding).as_micros() as u64,
+                            rebuild_reads_us = (clock.now() - retry_start).as_micros() as u64, retry_writes = retry.len());
                         stage_batch(database, &mut staged, &mut joined, retry, &mut side).await;
                         time.stage(clock.now() - retry_start, 0);
                         publish_decided(database, status, &mut staged);
@@ -784,6 +795,7 @@ async fn drive(
                 stage.clear_to_idle();
             }
         }
+        let replying = clock.now();
         intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions) {
             let result = match receipts.next() {
@@ -797,6 +809,8 @@ async fn drive(
             };
             joined.answer(database, work, result).await;
         }
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+            through = through.0, reply_group_us = (clock.now() - replying).as_micros() as u64);
     }
 }
 
@@ -1358,14 +1372,14 @@ async fn stage(
     database: &WriterCore,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
-    work: Work,
+    mut work: Work,
     decision: Result<Planned>,
 ) {
     match decision {
-        Ok(Planned::Append(write)) => staged.push_back(Staged {
-            work,
-            write,
-        }),
+        Ok(Planned::Append(write)) => {
+            if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
+            staged.push_back(Staged { work, write });
+        }
         Ok(Planned::Answer(receipt)) => joined.answer(database, work, Ok(receipt)).await,
         Err(error) => joined.fail(work, error),
     }
@@ -1405,11 +1419,13 @@ impl JoinedRetries {
                     let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
                     view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
                 }.await;
+                if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
                 retry.origin.reply(database, answer).await;
             }
         }
         let answer = database.write_view().project_receipt(receipt, work.origin.transaction().authority()).await
             .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt);
+        if let Some(timing) = work.timing { timing.report(database.options.monotonic.now()); }
         work.origin.reply(database, answer).await;
     }
 
@@ -1463,7 +1479,7 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Pinned }, result)
+        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned }, result)
     }
 
     #[tokio::test]

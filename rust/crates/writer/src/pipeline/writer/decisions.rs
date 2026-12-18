@@ -1531,7 +1531,7 @@ mod tests {
         let namespace = scope.namespace;
         let work = Work {
             request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
-            prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Initial,
+            prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
         };
         let request = &work.request;
         let prepared = handle.prefetch(&work).await.unwrap().unwrap();

@@ -90,6 +90,50 @@ impl FrontierEvent {
     }
 }
 
+/// The first dequeue starts service. Rebuilding a decision invalidates its
+/// old send timestamp, but never restarts the customer's service interval.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WriteTime {
+    Queued(Tick),
+    Serving(Tick),
+    Decided { since: Tick, ready: Tick },
+}
+
+impl WriteTime {
+    pub(super) fn offered(at: Tick) -> Option<Self> {
+        (tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG)
+            || tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG))
+            .then_some(Self::Queued(at))
+    }
+
+    pub(super) fn dequeue(&mut self, now: Tick) {
+        if let Self::Queued(offered) = *self {
+            tracing::debug!(target: "rtdb::writer::commit", queue_us = micros(now.saturating_duration_since(offered)));
+            *self = Self::Serving(now);
+        }
+    }
+
+    pub(super) fn decide(&mut self, now: Tick) {
+        match *self {
+            Self::Serving(since) | Self::Decided { since, .. } => *self = Self::Decided { since, ready: now },
+            Self::Queued(_) => {}
+        }
+    }
+
+    pub(super) fn ready(self) -> Option<Tick> {
+        match self {
+            Self::Decided { ready, .. } => Some(ready),
+            Self::Queued(_) | Self::Serving(_) => None,
+        }
+    }
+
+    pub(super) fn report(self, now: Tick) {
+        if let Self::Serving(since) | Self::Decided { since, .. } = self {
+            tracing::debug!(target: "rtdb::writer::commit", service_us = micros(now.saturating_duration_since(since)));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct BurstTime {
     pub(super) admitted: usize,
@@ -187,6 +231,21 @@ mod tests {
         assert_eq!(sample(FrontierEvent::Decided, epoch, 99), None);
         assert_eq!(sample(FrontierEvent::Submitted, epoch, 115), None);
         assert_eq!(sample(FrontierEvent::QuorumConfirmed(epoch, Lsn(17)), epoch, 119), None);
+    }
+
+    #[test]
+    fn refresh_and_redecision_keep_the_original_dequeue_and_replace_only_the_decision_time() {
+        let start = Tick::from_std(std::time::Instant::now());
+        let tick = |n| start + Duration::from_micros(n);
+        let mut time = WriteTime::Queued(start);
+        time.dequeue(tick(2));
+        time.dequeue(tick(3));
+        assert_eq!(time, WriteTime::Serving(tick(2)));
+        time.decide(tick(5));
+        assert_eq!(time.ready(), Some(tick(5)));
+        time.dequeue(tick(7));
+        time.decide(tick(11));
+        assert_eq!(time, WriteTime::Decided { since: tick(2), ready: tick(11) });
     }
 
     #[test]
