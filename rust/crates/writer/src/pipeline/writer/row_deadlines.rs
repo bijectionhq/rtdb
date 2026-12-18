@@ -691,7 +691,9 @@ impl DeadlineWriter {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
                     }
                     let upper = ack.stamps.latest().map_or(Timestamp::MAX, Timestamp);
-                    self.seat.witnessed.witnessed(ack.end, ack.stamps);
+                    let faulty = self.seat.log.verifier.replication().clock_fault_tolerance();
+                    let bounds = self.seat.log.clock_bounds();
+                    self.seat.witnessed.witnessed(ack.end, ack.stamps, faulty, bounds);
                     if ack.end != expected {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)));
                     }

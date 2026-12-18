@@ -9,9 +9,12 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{ClockBounds, RealTimeBounds, SegmentRef, Stamps};
+use logkeeper_contract::{
+    BoundedInterval, ClockBounds, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
+};
 use rtdb_value::{
     error::{Anomaly, Result},
+    lapse::WitnessedLower,
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -19,14 +22,46 @@ use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
 use crate::seat::Stand;
 
+/// Suspend-counting timer for online keeper round duration measurement (`D_meas`).
+///
+/// Uses `rtdb_effects::SystemEffects::through_suspend()` (`CLOCK_BOOTTIME` on Linux,
+/// `CLOCK_MONOTONIC` on Apple) so a host VM suspend/live-migration mid-round is
+/// included in `round_duration_us`, falling back to `std::time::Instant` on
+/// platforms without a boot clock (Phase 8 Lane 05, C15-08).
+pub(crate) struct RoundTimer {
+    boot_start: Option<Duration>,
+    instant_start: std::time::Instant,
+}
+
+impl RoundTimer {
+    pub(crate) fn start() -> Self {
+        use rtdb_effects::Monotonic as _;
+        Self {
+            boot_start: rtdb_effects::SystemEffects::new().through_suspend(),
+            instant_start: std::time::Instant::now(),
+        }
+    }
+
+    pub(crate) fn elapsed_us(&self) -> u64 {
+        use rtdb_effects::Monotonic as _;
+        let instant_elapsed = self.instant_start.elapsed();
+        let elapsed = match (self.boot_start, rtdb_effects::SystemEffects::new().through_suspend()) {
+            (Some(start), Some(end)) => end.saturating_sub(start).max(instant_elapsed),
+            _ => instant_elapsed,
+        };
+        u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+    }
+}
+
 /// A keeper-witnessed `[lower, upper]` true-time interval in microseconds since
-/// the Unix epoch, already widened by explicit X-7 [`ClockBounds`]:
+/// the Unix epoch, already widened ONCE by explicit X-7 [`ClockBounds`]:
 /// - `lower` (`earliest_end_us = a[n - 1 - f] - max_ahead_us`) is a sound true-time
 ///   lower bound on the round's end (`lower <= t_end`);
 /// - `upper` (`latest_begin_us = a[f] + max_behind_us`) is a sound true-time
 ///   upper bound on the round's start (`t_begin <= upper`).
 ///
-/// Its constructor is private to `rtdb-log` and reachable only by verifying a
+/// Carries its [`EvidenceOrigin`] (`Online` measured vs `Offline`). Its
+/// constructor is private to `rtdb-log` and reachable only by verifying a
 /// keeper answer under X-7 cluster consistency. No host wall clock, monotonic
 /// tick, or raw `Timestamp` converts into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,22 +69,28 @@ pub struct Witnessed {
     lower: Timestamp,
     upper: Timestamp,
     bounds: ClockBounds,
+    origin: EvidenceOrigin,
 }
 
 impl Witnessed {
-    pub(crate) fn from_verified(lower: Timestamp, upper: Timestamp) -> Result<Self> {
-        Self::from_verified_with_bounds(lower, upper, ClockBounds::DEFAULT)
-    }
-
     pub(crate) fn from_verified_with_bounds(
         lower: Timestamp,
         upper: Timestamp,
         bounds: ClockBounds,
     ) -> Result<Self> {
-        if lower > upper {
-            return Err(unwitnessed("the witnessed lower bound exceeds its upper bound"));
+        Self::from_verified_with_origin(lower, upper, bounds, EvidenceOrigin::Offline)
+    }
+
+    pub(crate) fn from_verified_with_origin(
+        lower: Timestamp,
+        upper: Timestamp,
+        bounds: ClockBounds,
+        origin: EvidenceOrigin,
+    ) -> Result<Self> {
+        if lower > upper || !bounds.is_valid() {
+            return Err(unwitnessed("the witnessed lower bound exceeds its upper bound or has invalid bounds"));
         }
-        Ok(Self { lower, upper, bounds })
+        Ok(Self { lower, upper, bounds, origin })
     }
 
     pub const fn lower(self) -> Timestamp {
@@ -60,9 +101,29 @@ impl Witnessed {
         self.upper
     }
 
+    /// Already-widened Tier 2 [`SafeLowerBound`] (`<= t_end`).
+    pub const fn lower_bound(self) -> SafeLowerBound {
+        SafeLowerBound::from_widened(self.lower.0, self.bounds)
+            .expect("Witnessed validates ClockBounds at construction")
+    }
+
+    /// Already-widened RTDB [`WitnessedLower`] (`<= t_end`).
+    pub const fn witnessed_lower(self) -> WitnessedLower {
+        WitnessedLower::from_safe_lower(self.lower_bound())
+    }
+
     /// The explicit X-7 clock bounds already applied to [`Self::lower`] and [`Self::upper`].
     pub const fn clock_bounds(self) -> ClockBounds {
         self.bounds
+    }
+
+    /// Whether this interval came from a live measured online round or offline verification.
+    pub const fn origin(self) -> EvidenceOrigin {
+        self.origin
+    }
+
+    pub const fn is_online(self) -> bool {
+        matches!(self.origin, EvidenceOrigin::Online { .. })
     }
 }
 
@@ -134,11 +195,11 @@ pub enum Due {
     By(WitnessedDeadline),
 }
 
-/// A single-use stamp round for a request already present when the round began.
+/// A single-use online stamp round for a request already present when the round began.
 /// An old segment cannot keep a writer alive or authorize its successor.
 pub struct PreparedWitness {
     stand: Weak<Stand>,
-    bounds: RealTimeBounds,
+    bounds: OnlineBounds,
 }
 
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
@@ -156,7 +217,7 @@ impl Iterator for PreparedCohort {
     }
 }
 
-type WaitingRoom = OnceCell<Result<RealTimeBounds>>;
+type WaitingRoom = OnceCell<Result<OnlineBounds>>;
 
 /// One monitor per stand. Only waiting callers own the room, one strong reference each.
 /// The async mutex guard hands off the physical round on both completion and cancellation.
@@ -190,9 +251,9 @@ impl WitnessRounds {
         Admission::Wait(room)
     }
 
-    async fn collect<F: Future<Output = Result<RealTimeBounds>>>(
+    async fn collect<F: Future<Output = Result<OnlineBounds>>>(
         &self, challenge: impl FnOnce(usize) -> F,
-    ) -> Result<RealTimeBounds> {
+    ) -> Result<OnlineBounds> {
         match self.enter() {
             Admission::Lead(_guard) => challenge(1).await,
             Admission::Wait(room) => room.get_or_init(|| async {
@@ -232,16 +293,16 @@ impl crate::segment_log::SeatedLog {
         self.writer.stamp_rounds.load(Ordering::Relaxed)
     }
 
-    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<RealTimeBounds> {
+    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<OnlineBounds> {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
-        let started = std::time::Instant::now();
+        let timer = RoundTimer::start();
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        stamps.fresh_real_time_bounds(
+        stamps.online_bounds(
             &stand.segment.genesis.header(),
             nonce,
             self.log.verifier.as_ref(),
@@ -252,7 +313,7 @@ impl crate::segment_log::SeatedLog {
 }
 
 impl PreparedWitness {
-    fn new(stand: &Arc<Stand>, bounds: RealTimeBounds) -> Self {
+    fn new(stand: &Arc<Stand>, bounds: OnlineBounds) -> Self {
         Self { stand: Arc::downgrade(stand), bounds }
     }
 }
@@ -286,22 +347,17 @@ impl KeeperTime {
     }
 
     /// Called by the FIFO owner after observing a verified ceiling append.
-    /// Applies X-7 error bounds (`-max_ahead_us`, `+max_behind_us`) before
-    /// advancing the retained lower bound so fast/restarted clocks on pre-sync
-    /// append stamps never pull `lower()` ahead of true time. Pre-sync append
+    /// Consumes the seat's already-widened [`SafeLowerBound`] without re-widening,
+    /// and updates the local append-ceiling offset ONLY from live online append
+    /// observations (never from post-restart replayed evidence). Pre-sync append
     /// stamps never witness durability.
     pub fn observe_append(&self, local_wall_us: i64) {
-        if let Some(seat) = &self.seat && let Some(time) = seat.witnessed.latest() {
-            let bounds = self.log.clock_bounds();
-            let max_ahead = i64::try_from(bounds.max_ahead_us).unwrap_or(i64::MAX);
-            let max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
-            // An older append can finish behind a newer Stamp. Keep its X-7-safe lower bound only.
-            let _ = self.advance_bounds(
-                time.lo.saturating_sub(max_ahead),
-                time.hi.saturating_add(max_behind),
-                bounds,
-            );
-            seat.writer.observe_append_witness(local_wall_us, time);
+        if let Some(seat) = &self.seat && let Some(latest) = seat.witnessed.latest() {
+            // An older append can finish behind a newer Stamp. Advance only the already-widened lower floor.
+            self.lower.fetch_max(latest.safe_lower().as_micros(), Ordering::Relaxed);
+            if let Some(raw) = latest.online_raw() {
+                seat.writer.observe_append_witness(local_wall_us, raw);
+            }
         }
     }
 
@@ -314,41 +370,38 @@ impl KeeperTime {
         if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?) || stand.fence_seen() || stand.unknown_seen() {
             return None;
         }
-        self.advance_real(sample.bounds).ok()
+        self.advance_online(sample.bounds).ok()
     }
 
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
         let bounds = seat.stamp_round(&seat.stand(), 1).await?;
-        self.advance_real(bounds)
+        self.advance_online(bounds)
     }
 
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
     pub async fn witness_scope(&self) -> Result<Witnessed> {
-        let started = std::time::Instant::now();
+        let timer = RoundTimer::start();
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
-        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let bounds = witnessed.real_time_bounds(
+        let round_duration_us = timer.elapsed_us();
+        let bounds = witnessed.online_bounds(
             &self.log.db.cell,
             self.log.verifier.as_ref(),
             round_duration_us,
             self.log.clock_bounds(),
         ).map_err(unwitnessed)?;
-        self.advance_real(bounds)
+        self.advance_online(bounds)
     }
 
-    fn advance_real(&self, rtb: RealTimeBounds) -> Result<Witnessed> {
-        let (lo, hi) = rtb.enclosing_interval();
-        self.advance_bounds(lo, hi, rtb.bounds)
-    }
-
-    fn advance_bounds(&self, lo: i64, hi: i64, bounds: ClockBounds) -> Result<Witnessed> {
+    fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {
+        let bounded: BoundedInterval = online.into_bounded_interval();
+        let (lo, hi) = bounded.enclosing_interval();
         let lower = self.lower.fetch_max(lo, Ordering::Relaxed).max(lo);
         if lower > hi {
             return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
         }
-        Witnessed::from_verified_with_bounds(Timestamp(lower), Timestamp(hi), bounds)
+        Witnessed::from_verified_with_origin(Timestamp(lower), Timestamp(hi), bounded.clock_bounds(), bounded.origin())
     }
 }
 
@@ -388,11 +441,8 @@ mod tests {
         assert!(poll!(&mut first).is_pending());
         let subscribe = || rounds.collect(|members| async move {
             assert_eq!(members, 2);
-            Ok(RealTimeBounds {
-                earliest_end_us: 10,
-                latest_begin_us: 20,
-                bounds: ClockBounds::DEFAULT,
-            })
+            logkeeper_contract::quorum_online_bounds(&[10, 20], 0, 10, ClockBounds::EXACT)
+                .map_err(unwitnessed)
         });
         let mut cancelled = Box::pin(subscribe());
         let mut leader = Box::pin(subscribe());
@@ -408,7 +458,7 @@ mod tests {
 
     #[test]
     fn witnessed_deadline_judges_past_not_yet_and_undetermined() {
-        let now = Witnessed::from_verified(Timestamp(100), Timestamp(150)).unwrap();
+        let now = Witnessed::from_verified_with_bounds(Timestamp(100), Timestamp(150), ClockBounds::DEFAULT).unwrap();
         assert_eq!(WitnessedDeadline::from_micros(99).judge(now), Verdict::Past);
         assert_eq!(WitnessedDeadline::from_micros(100).judge(now), Verdict::Past);
         assert_eq!(WitnessedDeadline::from_micros(101).judge(now), Verdict::Undetermined);
@@ -418,18 +468,18 @@ mod tests {
 
     #[test]
     fn witnessed_deadline_after_adds_to_upper_bound_and_rejects_overflow() {
-        let now = Witnessed::from_verified(Timestamp(100), Timestamp(200)).unwrap();
+        let now = Witnessed::from_verified_with_bounds(Timestamp(100), Timestamp(200), ClockBounds::DEFAULT).unwrap();
         let deadline = WitnessedDeadline::after(now, Duration::from_micros(50)).unwrap();
         assert_eq!(deadline, WitnessedDeadline::from_micros(250));
         assert_eq!(deadline.judge(now), Verdict::NotYet);
 
-        let high = Witnessed::from_verified(Timestamp(i64::MAX - 5), Timestamp(i64::MAX)).unwrap();
+        let high = Witnessed::from_verified_with_bounds(Timestamp(i64::MAX - 5), Timestamp(i64::MAX), ClockBounds::DEFAULT).unwrap();
         assert!(WitnessedDeadline::after(high, Duration::from_micros(1)).is_err());
     }
 
     #[test]
     fn witnessed_rejects_inverted_interval() {
-        let err = Witnessed::from_verified(Timestamp(200), Timestamp(100)).unwrap_err();
+        let err = Witnessed::from_verified_with_bounds(Timestamp(200), Timestamp(100), ClockBounds::DEFAULT).unwrap_err();
         assert_eq!(err.code.name, "rtdb.clock/unwitnessed");
     }
 

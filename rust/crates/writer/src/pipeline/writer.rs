@@ -370,11 +370,10 @@ impl Work {
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
         let append_witness = seat.is_some_and(|seat| {
-            let bounds = seat.log.clock_bounds();
-            let max_ahead = i64::try_from(bounds.max_ahead_us).unwrap_or(i64::MAX);
-            let max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
-            let lower = seat.witnessed.latest()
-                .map_or(Timestamp::MIN, |witness| Timestamp(witness.lo.saturating_sub(max_ahead)))
+            let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
+            // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
+            let lower = seat.witnessed.latest_safe_lower()
+                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
                 .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
             let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind));
             self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
@@ -416,9 +415,12 @@ impl Work {
             _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
         };
         let append_witness = cohort.seat.as_ref().is_some_and(|seat| {
-            let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+            let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
+            // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
+            let lower = seat.witnessed.latest_safe_lower()
+                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
                 .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
-            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
+            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind));
             self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
         });
         let stamp = async {
@@ -2726,13 +2728,10 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
         let mut meta = self.database.head().meta.as_ref().clone();
-        if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
-            let max_ahead_us = seat.log.clock_bounds().max_ahead_us;
-            seat.witnessed
-                .pending_lower()
-                .map(|raw| rtdb_value::lapse::safe_folded_lower(Timestamp(raw), max_ahead_us))
-        }) {
-            meta = meta.witnessed(lo);
+        // Both `meta.witnessed_lo()` and `pending_lower()` are already widened once, so this
+        // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3).
+        if let Some(lo) = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()) {
+            meta = meta.witnessed(Timestamp(lo.as_micros()));
         }
         if let Some(enrollment) = pin.original_at {
             let held = meta.pin(&pin.name)

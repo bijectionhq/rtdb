@@ -121,9 +121,9 @@ pub struct Committed {
     opened_before_publish: bool,
     /// Whether a catalog publication was applied that neither the opened root nor a later `RootPublish` names.
     unrooted_publication: bool,
-    /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
-    /// state resumes its time.
-    pub witnessed: Option<logkeeper_contract::TimeWitness>,
+    /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
+    /// this state resumes its offline floor (`WitnessedTime::resume`).
+    pub witnessed: Option<logkeeper_contract::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
@@ -363,7 +363,7 @@ struct PreparedFold {
     cut: Option<PendingCut>,
     opened_before_publish: bool,
     unrooted_publication: bool,
-    witnessed: Option<logkeeper_contract::TimeWitness>,
+    witnessed: Option<logkeeper_contract::DurableTimeFact>,
 }
 
 impl<'a> ApplyCandidate<'a> {
@@ -374,7 +374,7 @@ impl<'a> ApplyCandidate<'a> {
             expected_fork_filter_digest: prefix.expected_fork_filter_digest,
             root_publishes: prefix.root_publishes.clone(), root_catalog: prefix.root_catalog.clone(),
             cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish,
-            unrooted_publication: prefix.unrooted_publication, witnessed: prefix.witnessed.clone(),
+            unrooted_publication: prefix.unrooted_publication, witnessed: prefix.witnessed,
         };
         Self { prefix, previous: Some(previous) }
     }
@@ -1275,13 +1275,16 @@ impl Committed {
 
     fn fold_witnesses(&mut self, entry: &Entry<Record>) -> Result<()> {
         for folded in &entry.witnessed {
-            let witness = folded.interval();
-            // The lower bound never falls, as the writer that folded it kept it.
-            let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
+            let fact = folded.durable_fact();
+            // The already-widened lower bound never falls, as the writer that folded it kept it.
+            self.witnessed = Some(match self.witnessed {
+                Some(prev) => prev.max_floor(fact),
+                None => fact,
+            });
             // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
             // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
-            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
+            let safe_lo = Timestamp(folded.safe_lower().as_micros());
+            self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;
         }
         Ok(())
     }
@@ -1326,10 +1329,13 @@ impl Committed {
         let mut witness_lo = candidate.prefix.transactions.head().meta.witnessed_lo();
         for frame in frames.iter() {
             for folded in &frame.entry.witnessed {
-                let witness = folded.interval();
-                let lo = candidate.prefix.witnessed.as_ref().map_or(witness.lo, |prev| prev.lo.max(witness.lo));
-                candidate.prefix.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
-                witness_lo = Some(witness_lo.map_or(Timestamp(witness.lo), |prev| prev.max(Timestamp(witness.lo))));
+                let fact = folded.durable_fact();
+                candidate.prefix.witnessed = Some(match candidate.prefix.witnessed {
+                    Some(prev) => prev.max_floor(fact),
+                    None => fact,
+                });
+                let safe_lo = Timestamp(folded.safe_lower().as_micros());
+                witness_lo = Some(witness_lo.map_or(safe_lo, |prev| prev.max(safe_lo)));
             }
         }
         let last_frame_meta = frames.last().expect("checked non-empty").meta;

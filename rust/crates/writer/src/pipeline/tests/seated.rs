@@ -2469,7 +2469,7 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
 }
 
 async fn witnessed_lower(database: &WriterCore) -> rtdb_value::timestamp::Timestamp {
-    rtdb_value::timestamp::Timestamp(database.seat.witnessed.latest().unwrap().lo)
+    rtdb_value::timestamp::Timestamp(database.seat.witnessed.latest_safe_lower().unwrap().as_micros())
 }
 
 #[tokio::test]

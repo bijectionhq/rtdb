@@ -17,7 +17,11 @@ use std::time::Duration;
 
 use crate::timestamp::Timestamp;
 
-pub use logkeeper_law::{DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM, LEASE_PRECISION_US};
+pub use logkeeper_law::{
+    BoundedInterval, ClockBounds, DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM,
+    DeadlineVerdict, DurableTimeFact, EvidenceOrigin, IrreversibleDeadline, LEASE_PRECISION_US,
+    OfflineBounds, OnlineBounds, RawSignedRange, SafeLowerBound, SignedReading,
+};
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 fn micros_up(duration: Duration) -> u64 {
@@ -29,29 +33,97 @@ fn micros_down(duration: Duration) -> u64 {
     u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
+/// Tier 1 (RTDB adapter): a raw, unmargined keeper lower-bound timestamp.
+///
+/// Cannot be passed to [`lapsed_deadline`] without widening ONCE via
+/// [`Self::widen_once`] or [`Self::widen_saturating`] into a [`WitnessedLower`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RawSignedLower(Timestamp);
+
+impl RawSignedLower {
+    pub const fn from_raw(raw: Timestamp) -> Self {
+        Self(raw)
+    }
+
+    pub const fn as_raw_timestamp(self) -> Timestamp {
+        self.0
+    }
+
+    /// Single one-way widening under validated X-7 [`ClockBounds`]: subtracts
+    /// `bounds.max_ahead_us` once via [`SignedReading::lower_bound`].
+    pub const fn widen_once(self, bounds: ClockBounds) -> Option<WitnessedLower> {
+        let Some(reading) = SignedReading::new(self.0.0, bounds) else {
+            return None;
+        };
+        match reading.lower_bound() {
+            Ok(safe) => Some(WitnessedLower::from_safe_lower(safe)),
+            Err(_) => None,
+        }
+    }
+
+    /// Saturating single one-way widening by `max_ahead_us` when `raw` may be
+    /// near `i64::MIN` (such as synthetic small-timestamp fixtures).
+    pub fn widen_saturating(self, max_ahead_us: u64) -> WitnessedLower {
+        let delta = i64::try_from(max_ahead_us).unwrap_or(i64::MAX);
+        WitnessedLower(Timestamp(self.0.0.saturating_sub(delta)))
+    }
+}
+
+/// Tier 2/3 (RTDB adapter): a true-time-safe keeper-witnessed lower bound
+/// (`earliest_end_us <= t_end`) that has ALREADY been widened ONCE.
+///
+/// No method exists to subtract `max_ahead_us` a second time, making double
+/// error margins unrepresentable by construction (Phase 8 Lane 05, C15-07).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WitnessedLower(Timestamp);
+
+impl WitnessedLower {
+    pub const fn from_safe_lower(bound: SafeLowerBound) -> Self {
+        Self(Timestamp(bound.as_micros()))
+    }
+
+    pub const fn from_durable_fact(fact: DurableTimeFact) -> Self {
+        Self(Timestamp(fact.safe_lower_us()))
+    }
+
+    /// Restores a lower bound that was ALREADY widened once before persistence
+    /// (for example `HeadWitness` or an `RTE\x03` folded witness).
+    pub const fn from_persisted_widened(widened: Timestamp) -> Self {
+        Self(widened)
+    }
+
+    pub const fn as_timestamp(self) -> Timestamp {
+        self.0
+    }
+
+    pub const fn as_micros(self) -> i64 {
+        self.0.0
+    }
+
+    pub const fn max_floor(self, other: Self) -> Self {
+        if self.0.0 >= other.0.0 { self } else { other }
+    }
+}
+
+/// Typed one lapse law: true iff a widened-once [`WitnessedLower`] is present
+/// and at or past `deadline`. Silence (`None`) never lapses.
+///
+/// Passing a raw [`RawSignedLower`] or bare [`Timestamp`] fails to compile:
+///
+/// ```compile_fail
+/// use rtdb_value::lapse::{IrreversibleDeadline, RawSignedLower, lapsed_deadline};
+/// use rtdb_value::timestamp::Timestamp;
+/// let raw = RawSignedLower::from_raw(Timestamp(100));
+/// let _ = lapsed_deadline(IrreversibleDeadline::at(100), Some(raw));
+/// ```
+pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<WitnessedLower>) -> bool {
+    logkeeper_law::irreversible_expiry_reached(deadline.as_micros(), witnessed_lo.map(WitnessedLower::as_micros))
+}
+
 /// Whether the lease ending at `deadline` has lapsed under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
 /// lower bound on now (`earliest_end_us <= t_end`) the caller holds (`logkeeper_law::irreversible_expiry_reached`).
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     logkeeper_law::irreversible_expiry_reached(deadline.0, witnessed_lo.map(|lo| lo.0))
-}
-
-/// Converts a raw folded keeper lower bound `raw_lower` into a true-time-safe lower bound by subtracting the X-7
-/// `max_ahead_us` envelope (`saturating_sub`). Do NOT apply this to an already-widened `rtdb_log::Witnessed::lower()`.
-pub fn safe_folded_lower(raw_lower: Timestamp, max_ahead_us: u64) -> Timestamp {
-    let delta = i64::try_from(max_ahead_us).unwrap_or(i64::MAX);
-    Timestamp(raw_lower.0.saturating_sub(delta))
-}
-
-/// Whether `deadline` has lapsed under a **raw** folded keeper lower bound `raw_lower` after subtracting `max_ahead_us`.
-/// Silence (`None`) never lapses.
-pub fn lapsed_with_margin(deadline: Timestamp, raw_lower: Option<Timestamp>, max_ahead_us: u64) -> bool {
-    lapsed(deadline, raw_lower.map(|lo| safe_folded_lower(lo, max_ahead_us)))
-}
-
-/// Effective true-time-safe retry floor derived from a database's folded `witnessed_lo` under `max_ahead_us`:
-/// shared by admission (`admit_key`) and reclamation (`maintenance`, quiet files, redacted receipts, Control bindings).
-pub fn effective_retry_floor(folded_witnessed_lo: Option<Timestamp>, max_ahead_us: u64) -> Option<Timestamp> {
-    folded_witnessed_lo.map(|lo| safe_folded_lower(lo, max_ahead_us))
 }
 
 /// The deadline of a lease taken at `start` for `duration`, saturating at the end of time.
@@ -119,21 +191,31 @@ mod tests {
     }
 
     #[test]
-    fn raw_folded_lower_subtracts_max_ahead_margin_before_lapsing() {
-        let deadline = Timestamp(10_000_000);
-        assert!(!lapsed_with_margin(deadline, None, DEFAULT_MAX_AHEAD_US));
-        // Raw keeper lower bound at deadline is still within the 1.5s ahead margin: does not lapse.
-        assert!(!lapsed_with_margin(deadline, Some(deadline), DEFAULT_MAX_AHEAD_US));
-        assert!(!lapsed_with_margin(
-            deadline,
-            Some(Timestamp(deadline.0 + DEFAULT_MAX_AHEAD_US as i64 - 1)),
-            DEFAULT_MAX_AHEAD_US,
-        ));
-        assert!(lapsed_with_margin(
-            deadline,
-            Some(Timestamp(deadline.0 + DEFAULT_MAX_AHEAD_US as i64)),
-            DEFAULT_MAX_AHEAD_US,
-        ));
+    fn raw_signed_lower_widens_once_before_lapsing_an_irreversible_deadline() {
+        let bounds = ClockBounds::DEFAULT;
+        let deadline = IrreversibleDeadline::at(10_000_000);
+        assert!(!lapsed_deadline(deadline, None));
+
+        // Raw keeper lower bound at deadline is still within the 1.5s ahead margin: does not lapse once widened.
+        let at_deadline = RawSignedLower::from_raw(Timestamp(10_000_000)).widen_once(bounds).unwrap();
+        assert_eq!(at_deadline.as_micros(), 8_500_000);
+        assert!(!lapsed_deadline(deadline, Some(at_deadline)));
+
+        let one_before = RawSignedLower::from_raw(Timestamp(10_000_000 + DEFAULT_MAX_AHEAD_US as i64 - 1))
+            .widen_once(bounds)
+            .unwrap();
+        assert!(!lapsed_deadline(deadline, Some(one_before)));
+
+        let at_margin = RawSignedLower::from_raw(Timestamp(10_000_000 + DEFAULT_MAX_AHEAD_US as i64))
+            .widen_once(bounds)
+            .unwrap();
+        assert_eq!(at_margin.as_micros(), 10_000_000);
+        assert!(lapsed_deadline(deadline, Some(at_margin)));
+
+        // DurableTimeFact preserves widened_lo directly without double subtraction.
+        let fact = DurableTimeFact::from_persisted(at_margin.as_micros(), None, bounds).unwrap();
+        assert_eq!(WitnessedLower::from_durable_fact(fact), at_margin);
+        assert!(lapsed_deadline(deadline, Some(WitnessedLower::from_durable_fact(fact))));
     }
 
     #[test]

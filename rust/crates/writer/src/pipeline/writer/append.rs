@@ -122,20 +122,14 @@ async fn encode_group(
 }
 
 impl Authority {
-    /// The newest true-time-safe keeper-witnessed lower bound on now (subtracting the seat's X-7
-    /// `clock_bounds().max_ahead_us` from raw append-stamp time): a before-T write is known late once
-    /// it reaches T, with no clock of this node's read. `MIN` before anything was witnessed, which
-    /// refuses nothing early.
+    /// The newest already-widened true-time-safe keeper-witnessed lower bound on now:
+    /// a before-T write is known late once it reaches T, with no clock of this node's read.
+    /// `MIN` before anything was witnessed, which refuses nothing early.
     pub(in crate::pipeline) fn witnessed_lower(&self) -> Timestamp {
         self.db_log
             .seat()
-            .and_then(|seat| {
-                let max_ahead_us = seat.log.clock_bounds().max_ahead_us;
-                seat.witnessed
-                    .latest()
-                    .map(|witness| rtdb_value::lapse::safe_folded_lower(Timestamp(witness.lo), max_ahead_us))
-            })
-            .unwrap_or(Timestamp::MIN)
+            .and_then(|seat| seat.witnessed.latest_safe_lower())
+            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
     }
 
     /// Compact Schema-ID WAL batch codec sharing this writer's schema registry and segment emission tracker.
@@ -591,7 +585,7 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let mut anchors = Vec::new();
         for write in &writes {
-            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.interval().lo))));
+            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.safe_lower().as_micros()))));
             let version = stream.version(write.at)?.0;
             anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
         }
@@ -1069,9 +1063,12 @@ mod tests {
         authority.refresh_published(writer.write_view()).unwrap();
 
         let seat = authority.db_log.seat().unwrap();
-        let raw_lo = seat.witnessed.latest().expect("append records witness").lo;
+        let latest = seat.witnessed.latest().expect("append records witness");
+        assert!(latest.is_online());
+        let raw_lo = latest.online_raw().expect("online append retains raw reading").lo;
         let max_ahead = seat.log.clock_bounds().max_ahead_us;
-        let safe_lo = rtdb_value::lapse::safe_folded_lower(Timestamp(raw_lo), max_ahead);
+        let safe_lo = Timestamp(latest.safe_lower().as_micros());
+        assert_eq!(safe_lo.0, raw_lo - i64::try_from(max_ahead).unwrap());
         assert_eq!(authority.witnessed_lower(), safe_lo);
         assert!(safe_lo.0 < raw_lo);
 
@@ -1091,5 +1088,54 @@ mod tests {
             authority.prepare(vec![past_safe], 0).await,
             Err(AttemptError::Local(ref err)) if err.code.name == crate::errors::SHARD_LATE_NAME
         ));
+    }
+
+    /// F15-P8-3 negative control: writer prediction (`pending_lower()`) and the
+    /// subsequent deterministic fold (`replay.rs`) consume the exact same
+    /// already-widened `SafeLowerBound`, so a pin whose expiry lies in
+    /// `(widened_lo, raw_lo]` is held by both.
+    #[tokio::test]
+    async fn pending_lower_prediction_matches_deterministic_fold_across_x7_margin() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+
+        // Install a pin whose expiry (9_500_000) sits between widened (8_500_000) and raw (10_000_000).
+        let pin = rtdb_fold_persisted::sections::HistoryPin {
+            name: "f15-p8-3".into(),
+            time: 0,
+            expires: 9_500_000,
+            after: None,
+            original_at: None,
+            cursor_started: None,
+        };
+        let pin_section = rtdb_value::schema::Framed::encode(&pin).unwrap().into_untyped();
+        let mut pin_write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        pin_write.entry.sections = rtdb_history::Entry::single(&pin_section).unwrap();
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![pin_write], 0).await else {
+            panic!("append pin")
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        authority.refresh_published(writer.write_view()).unwrap();
+
+        let seat = authority.db_log.seat().unwrap();
+        let pending = seat.witnessed.pending_lower().expect("unfolded witness pending");
+        assert_eq!(pending.as_micros(), 8_500_000);
+
+        // Writer prediction using `pending_lower()` holds the pin.
+        let predicted = writer.head().meta.witnessed(Timestamp(pending.as_micros()));
+        assert!(predicted.pin("f15-p8-3").is_some());
+
+        // Subsequent commit folds the pending witness deterministically and still holds the pin.
+        let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![carrier], 0).await else {
+            panic!("append carrier")
+        };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
+        assert!(writer.head().meta.pin("f15-p8-3").is_some(), "deterministic fold agrees with writer prediction");
     }
 }

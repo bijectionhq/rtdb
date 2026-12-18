@@ -12,7 +12,7 @@ pub(in crate::transact) fn retry_adapter(
     let log = LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id()));
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
     let retained = match stored.as_ref() {
-        row if row.expired(&request.key, retention, meta.witnessed_lo()) => RetainedReceipt::Expired,
+        row if row.expired(&request.key, retention, meta.effective_retry_floor()) => RetainedReceipt::Expired,
         Retained::Expired { .. } => RetainedReceipt::Expired,
         // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },

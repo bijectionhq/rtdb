@@ -129,6 +129,31 @@ mod tests {
     }
 
     #[test]
+    fn folding_a_widened_lower_bound_keeps_a_pin_when_raw_reaches_expiry_under_max_ahead() -> Result<()> {
+        let bounds = rtdb_value::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
+        let expires = 10_000_000_i64;
+        let held = pin(&DbHead::genesis([1; 16]), "cursor", 0, expires)?;
+
+        // Raw keeper reading at `expires` widens once to `expires - 1.5s < expires`: pin stays held (F15-P8-2).
+        let raw_at_expiry = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(expires))
+            .widen_once(bounds)
+            .unwrap();
+        let folded_early = held.witnessed(raw_at_expiry.as_timestamp());
+        assert!(folded_early.pin("cursor").is_some());
+        assert_eq!(folded_early.witnessed_lower(), Some(raw_at_expiry));
+        assert_eq!(folded_early.effective_retry_floor(), Some(raw_at_expiry.as_timestamp()));
+
+        // Once the widened lower bound reaches `expires`, the pin lapses cleanly with zero double margin.
+        let raw_past_margin = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(expires + bounds.max_ahead_us as i64))
+            .widen_once(bounds)
+            .unwrap();
+        let folded_expired = folded_early.witnessed(raw_past_margin.as_timestamp());
+        assert_eq!(folded_expired.pin("cursor"), None);
+        assert_eq!(folded_expired.effective_retry_floor(), Some(Timestamp(expires)));
+        Ok(())
+    }
+
+    #[test]
     fn a_pin_name_is_reusable_at_expiry_and_release_removes_elapsed_pins() -> Result<()> {
         let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
         let expired = held.witnessed(Timestamp(10));

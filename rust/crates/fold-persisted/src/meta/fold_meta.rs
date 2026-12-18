@@ -316,19 +316,25 @@ impl DbHead {
     pub fn limits(&self) -> HeadLimits { self.index.limits }
     pub fn head(&self) -> Cut { self.index.cut }
 
-    /// The newest keeper-witnessed lower bound on now this fold holds.
+    /// The newest already-widened true-time-safe keeper lower bound on now this fold holds.
+    ///
+    /// Every producer (`WitnessedTime::witnessed`, `frame_idle_beacon`, `FoldedWitness`) widens
+    /// raw keeper readings ONCE under its X-7 `ClockBounds` before folding here, so callers
+    /// consume this value directly and MUST NOT subtract `max_ahead_us` a second time.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.index.witness.0 }
 
-    /// True-time-safe expiry lower bound derived from the folded keeper witness under X-7 `max_ahead_us`:
-    /// subtracts `max_ahead_us` so fast keepers or restarted-keeper reservations cannot trigger premature expiry.
-    pub fn safe_expiry_lower(&self, max_ahead_us: u64) -> Option<Timestamp> {
-        self.witnessed_lo().map(|lo| rtdb_value::lapse::safe_folded_lower(lo, max_ahead_us))
+    /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
+    pub fn witnessed_lower(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
+        self.index.witness.0.map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)
     }
 
-    /// Canonical true-time-safe retry floor for receipt reclamation and admission under the default X-7 envelope
-    /// (`rtdb_value::lapse::DEFAULT_MAX_AHEAD_US`).
+    /// Canonical true-time-safe retry floor for receipt admission, status, and reclamation.
+    ///
+    /// Because `DbHead.index.witness` already stores the widened-once true-time lower bound,
+    /// admission (`admit_key`), status (`anchored_tx_status`), and reclamation share this one
+    /// floor without double-subtracting `max_ahead_us` (Phase 8 Lane 05, F15-P8-2 / F15-P8-4).
     pub fn effective_retry_floor(&self) -> Option<Timestamp> {
-        rtdb_value::lapse::effective_retry_floor(self.witnessed_lo(), rtdb_value::lapse::DEFAULT_MAX_AHEAD_US)
+        self.witnessed_lo()
     }
     pub(crate) fn lineage(&self) -> &Lineage { &self.index.lineage }
     pub(crate) fn erasure(&self) -> &Erasure { &self.index.erasure }

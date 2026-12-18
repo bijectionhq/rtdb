@@ -278,7 +278,7 @@ fn check_idle_witness(
     if let Some(lo) = header.idle_witness()
         && (!matches!(record, Record::Beacon) || !sections.is_empty()
             || !witnesses.last().is_some_and(|sample| sample.through == at)
-            || witnesses.iter().map(|folded| folded.interval().lo).max() != Some(lo.0))
+            || witnesses.iter().map(|folded| folded.safe_lower().as_micros()).max() != Some(lo.0))
     {
         return Err(invalid_idle_witness());
     }

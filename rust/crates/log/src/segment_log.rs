@@ -344,16 +344,20 @@ impl<R> Entry<R> {
 }
 
 /// A fresh checked keeper round for one database's idle Beacon, carrying its
-/// verified X-7 true-time bounds.
+/// verified X-7 online true-time bounds.
 pub struct IdleTimeSample {
     database: uuid::Uuid,
     stamps: Stamps,
-    real_time: logkeeper_contract::RealTimeBounds,
+    online: logkeeper_contract::OnlineBounds,
 }
 
 impl IdleTimeSample {
     pub fn lower(&self) -> rtdb_value::timestamp::Timestamp {
-        rtdb_value::timestamp::Timestamp(self.real_time.earliest_end_us)
+        rtdb_value::timestamp::Timestamp(self.online.earliest_end_us())
+    }
+
+    pub fn lower_bound(&self) -> logkeeper_contract::SafeLowerBound {
+        self.online.lower_bound()
     }
 }
 
@@ -740,16 +744,17 @@ impl SegmentLog {
     }
 
     /// Samples the seated log's keepers for an on-demand Beacon, validating
-    /// X-7 clock bounds and cluster consistency before returning.
+    /// X-7 clock bounds and cluster consistency using a suspend-counting round
+    /// timer before returning.
     pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let segment = seat.segment();
-        let started = std::time::Instant::now();
+        let timer = crate::time::RoundTimer::start();
         let stamps = seat.log.fresh_stamps(&segment).await?;
-        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let round_duration_us = timer.elapsed_us();
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
-        let real_time = stamps.fresh_real_time_bounds(
+        let online = stamps.online_bounds(
             &segment.genesis.header(),
             nonce,
             seat.log.verifier.as_ref(),
@@ -774,7 +779,7 @@ impl SegmentLog {
                 return Err(invalid_entry());
             }
         }
-        Ok(IdleTimeSample { database: self.database, stamps, real_time })
+        Ok(IdleTimeSample { database: self.database, stamps, online })
     }
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
@@ -787,12 +792,14 @@ impl SegmentLog {
             return Err(crate::no_writer());
         }
         let stand = seat.stand();
-        let max_ahead = i64::try_from(seat.log.clock_bounds().max_ahead_us).unwrap_or(i64::MAX);
+        let bounds = seat.log.clock_bounds();
+        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         let mut rounds = seat.witnessed.unfolded_rounds(at);
         let mut lo = sample.lower().0;
         for round in &rounds {
-            if let Some(earliest) = round.stamps.earliest() {
-                lo = lo.max(earliest.saturating_sub(max_ahead));
+            let times: Vec<i64> = round.stamps.stamps.iter().map(|s| s.at_us).collect();
+            if let Ok(append_lo) = logkeeper_contract::quorum_offline_lower(&times, faulty, bounds) {
+                lo = lo.max(append_lo.as_micros());
             }
         }
         rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
@@ -865,11 +872,12 @@ impl SegmentLog {
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
             }
             HeaderInput::Idle { time, rounds, tail } => {
+                let bounds = seat.log.clock_bounds();
                 let encode = |digest| {
                     let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: rounds.clone(),
                         time: ContinuingTime::Idle(time), coordinates, digest,
                         commitment: HeaderCommitment::idle_tail(tail.clone()) });
-                    header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref()).ok_or_else(invalid_entry)?;
+                    header.checked_idle_witness_with_bounds(&genesis.header(), lsn, seat.log.verifier.as_ref(), bounds).ok_or_else(invalid_entry)?;
                     Ok(header)
                 };
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
@@ -925,7 +933,12 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         if frame.opening.header.idle_witness().is_some() {
             let seat = self.seated_on()?;
-            if frame.opening.header.checked_idle_witness(&segment.genesis.header(), at, seat.log.verifier.as_ref()).is_none() {
+            if frame.opening.header.checked_idle_witness_with_bounds(
+                &segment.genesis.header(),
+                at,
+                seat.log.verifier.as_ref(),
+                seat.log.clock_bounds(),
+            ).is_none() {
                 return Err(SegmentLogError::Corrupted);
             }
         }
@@ -1061,6 +1074,8 @@ impl SegmentLog {
         let holds = !deferred.is_empty();
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
         let quorum = Acknowledgement { seat: Arc::clone(&writer), verifier: Arc::clone(&seat.log.verifier), max_wall_us };
+        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
+        let clock_bounds = seat.log.clock_bounds();
         let outcome = async move {
             let quorum: &dyn Acknowledges = &quorum;
             let mut landed = Landed::default();
@@ -1115,7 +1130,7 @@ impl SegmentLog {
                 landed.drain(quorum, &mut inflight).await
             }.await;
             let completed = writer.append_tick();
-            CompletedAppend { writer, witnessed, landed, result, completed }
+            CompletedAppend { writer, witnessed, faulty, clock_bounds, landed, result, completed }
         };
         Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
     }
@@ -1205,6 +1220,8 @@ async fn delivery(at: Lsn, expected: Lsn, pending: logkeeper_contract::Pending) 
 pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
     witnessed: Arc<crate::WitnessedTime>,
+    faulty: usize,
+    clock_bounds: logkeeper_contract::ClockBounds,
     landed: Landed,
     result: std::result::Result<(), AppendFailure>,
     completed: rtdb_effects::Tick,
@@ -1218,7 +1235,7 @@ impl CompletedAppend {
 
     /// Fold even the committed prefix of a failed batch before returning its exact error.
     pub fn observe(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
-        self.landed.observe(&self.witnessed, self.result)
+        self.landed.observe(&self.witnessed, self.faulty, self.clock_bounds, self.result)
     }
 }
 
@@ -1303,13 +1320,17 @@ impl Landed {
     }
 
     fn observe(
-        self, time: &crate::WitnessedTime, result: std::result::Result<(), AppendFailure>,
+        self,
+        time: &crate::WitnessedTime,
+        faulty: usize,
+        bounds: logkeeper_contract::ClockBounds,
+        result: std::result::Result<(), AppendFailure>,
     ) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
         let head = self.last.as_ref().map(|last| (last.through, last.stamps.clone()));
         for CommittedGroup { at, through, stamps } in self.prefix.into_iter().chain(self.last) {
             time.committed(at, through);
             if let Some(stamps) = stamps {
-                time.witnessed(through, stamps);
+                time.witnessed(through, stamps, faulty, bounds);
             }
         }
         result?;
@@ -1417,9 +1438,10 @@ fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -
     bytes.extend_from_slice(&epoch.to_be_bytes());
     bytes.extend_from_slice(&count.to_be_bytes());
     for folded in witnessed {
+        let (lo, hi) = folded.wire_bounds();
         bytes.extend_from_slice(&folded.through.0.to_be_bytes());
-        bytes.extend_from_slice(&folded.bounds.lo.to_be_bytes());
-        bytes.extend_from_slice(&folded.bounds.hi.to_be_bytes());
+        bytes.extend_from_slice(&lo.to_be_bytes());
+        bytes.extend_from_slice(&hi.to_be_bytes());
     }
     bytes.extend_from_slice(record);
     Ok(bytes)
@@ -1447,10 +1469,8 @@ fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])>
         let through = Lsn(u64::from_be_bytes(take(&mut rest)?));
         let lo = i64::from_be_bytes(take(&mut rest)?);
         let hi = i64::from_be_bytes(take(&mut rest)?);
-        if lo > hi {
-            return Err(invalid_entry());
-        }
-        witnessed.push(crate::FoldedWitness { through, bounds: logkeeper_contract::TimeWitness { lo, hi } });
+        let folded = crate::FoldedWitness::from_persisted(through, lo, hi).ok_or_else(invalid_entry)?;
+        witnessed.push(folded);
     }
     Ok((epoch, witnessed, rest))
 }
@@ -1471,7 +1491,11 @@ pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Frame
 }
 
 fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWitness> + '_ {
-    header.idle_rounds().iter().map(|round| crate::FoldedWitness::from_stamps(round.through, &round.stamps))
+    let folded = header.idle_witness().zip(header.idle_rounds().last()).and_then(|(lo, fresh)| {
+        let bound = logkeeper_contract::SafeLowerBound::from_widened(lo.0, logkeeper_contract::ClockBounds::DEFAULT)?;
+        Some(crate::FoldedWitness::from_idle_lower(fresh.through, bound))
+    });
+    folded.into_iter()
 }
 
 pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
@@ -1780,7 +1804,7 @@ mod tests {
             drain.await.unwrap();
         }
         assert_eq!(time.latest(), None);
-        assert_eq!(landed.observe(&time, Ok(())).unwrap().0, Lsn(3));
+        assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, Ok(())).unwrap().0, Lsn(3));
         assert_eq!(time.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
     }
 
@@ -1799,7 +1823,7 @@ mod tests {
         let mut landed = Landed::default();
         let result = landed.drain(&Shape::QUORUM, &mut inflight).await;
         assert_eq!(time.latest(), None);
-        assert_eq!(landed.observe(&time, result),
+        assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, result),
             Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
@@ -1813,7 +1837,7 @@ mod tests {
             if empty { stamps.stamps.clear(); }
             let ack = logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() };
             let result = landed.group(&Shape { max_wall_us: Some(19), ..Shape::QUORUM }, Lsn(1), Lsn(1), Ok(ack));
-            assert_eq!(landed.observe(&time, result), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+            assert_eq!(landed.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, result), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(time.latest(), None);
         }
     }
@@ -1824,7 +1848,7 @@ mod tests {
         let refusal = || Err(WriteError::Definite(Refusal::Full));
         let mut empty = Landed::default();
         let failed = empty.group(&Shape::QUORUM, Lsn(1), Lsn(1), refusal());
-        assert_eq!(empty.observe(&time, failed), Err(AppendFailure::Definite(SegmentLogError::Full)));
+        assert_eq!(empty.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, failed), Err(AppendFailure::Definite(SegmentLogError::Full)));
         assert_eq!(time.latest(), None);
 
         let mut split = Landed::default();
@@ -1832,7 +1856,7 @@ mod tests {
         split.group(&Shape::QUORUM, Lsn(1), Lsn(1), Ok(logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() })).unwrap();
         let failed = split.group(&Shape::QUORUM, Lsn(2), Lsn(2), refusal());
         assert_eq!(time.latest(), None);
-        assert_eq!(split.observe(&time, failed), Err(AppendFailure::Unknown(SegmentLogError::Full)));
+        assert_eq!(split.observe(&time, 1, logkeeper_contract::ClockBounds::DEFAULT, failed), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 
@@ -1915,17 +1939,20 @@ mod tests {
     #[test]
     fn an_entry_folds_intervals_without_writing_stamps_or_merging_append_groups() {
         use crate::signed_time::test_stamps;
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
         let witnessed = vec![
-            crate::FoldedWitness::from_stamps(Lsn(3), &test_stamps(Lsn(3), 700, 1_000)),
-            crate::FoldedWitness::from_stamps(Lsn(5), &test_stamps(Lsn(5), 1_100, 1_550)),
+            crate::FoldedWitness::from_stamps_with_bounds(Lsn(3), &test_stamps(Lsn(3), 10_000_700, 10_001_000), 1, bounds),
+            crate::FoldedWitness::from_stamps_with_bounds(Lsn(5), &test_stamps(Lsn(5), 10_001_100, 10_001_550), 1, bounds),
         ];
+        assert_eq!(witnessed[0].safe_lower().as_micros(), 8_500_700);
+        assert_eq!(witnessed[1].safe_lower().as_micros(), 8_501_100);
         let encoded = encode_entry(7, &witnessed, b"record").unwrap();
         assert_eq!(encoded.len() - b"record".len(), 16 + 2 * 24);
         assert_eq!(encode_entry(7, &witnessed[..1], b"").unwrap().len(), 40);
         assert_eq!(decode_entry(&encoded).unwrap(), (7, witnessed, &b"record"[..]));
         assert!(decode_entry(&encoded[..20]).is_err());
         let mut malformed = encoded;
-        malformed[24..32].copy_from_slice(&2_000i64.to_be_bytes());
+        malformed[24..32].copy_from_slice(&20_000_000i64.to_be_bytes());
         assert!(decode_entry(&malformed).is_err());
         malformed[3] = 2;
         assert!(decode_entry(&malformed).is_err());
@@ -1957,9 +1984,12 @@ mod tests {
             IdleRound { through, stamps: Stamps { segment: segment.id(), nonce, stamps } }
         };
         let at = Lsn(9);
-        let fresh = round(&genesis, at, Lsn(8), Some([8; 32]), 1_000);
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let raw_lo = 10_001_000_i64;
+        let widened_lo = raw_lo - i64::try_from(bounds.max_ahead_us).unwrap();
+        let fresh = round(&genesis, at, Lsn(8), Some([8; 32]), raw_lo);
         let header = |idle_rounds, commitment| FrameHeader::Continuing(ContinuingHeader {
-            segment: genesis.id(), idle_rounds, time: ContinuingTime::Idle(Timestamp(1_000)),
+            segment: genesis.id(), idle_rounds, time: ContinuingTime::Idle(Timestamp(widened_lo)),
             coordinates: FrameCoordinates::default(), digest: [9; 32], commitment,
         });
         let singleton = header(vec![fresh.clone()], None);
@@ -1968,13 +1998,13 @@ mod tests {
         prefix.extend(genesis.id().0.to_be_bytes());
         prefix.extend([9; 32]);
         prefix.push(1);
-        prefix.extend(1_000_i64.to_be_bytes());
+        prefix.extend(widened_lo.to_be_bytes());
         prefix.extend(0_u32.to_be_bytes());
         assert!(singleton_bytes.starts_with(&prefix));
         assert_eq!(singleton_bytes.len(), 618);
         assert_eq!(FrameHeader::decode(&singleton_bytes).unwrap(), singleton);
 
-        let append = round(&genesis, Lsn(8), Lsn(8), None, 700);
+        let append = round(&genesis, Lsn(8), Lsn(8), None, raw_lo - 300);
         let same_segment = header(vec![append, fresh.clone()], None);
         let encoded = same_segment.encode().unwrap();
         assert_eq!(encoded.len(), 975);
@@ -1983,14 +2013,15 @@ mod tests {
         let stored = commitment::StoredFrame { opening, ciphertext }.encode().unwrap();
         assert_eq!(stored.len() - ciphertext.len(), 1_023);
         assert_eq!(FrameHeader::decode(&encoded).unwrap(), same_segment);
-        assert_eq!(same_segment.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(1_000)));
+        assert_eq!(same_segment.checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), Some(Timestamp(widened_lo)));
+        assert_eq!(same_segment.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(widened_lo)));
         for stamp in &fresh.stamps.stamps {
             let cert = &stamp.signature.chain()[0];
             assert_eq!(encoded.windows(cert.len()).filter(|bytes| *bytes == cert.as_slice()).count(), 1);
         }
 
         let prior = SegmentHeader { base: Lsn(1), nonce: 2, ..genesis.clone() };
-        let old_round = round(&prior, Lsn(2), Lsn(2), None, 500);
+        let old_round = round(&prior, Lsn(2), Lsn(2), None, raw_lo - 500);
         let tail = HeaderCommitment::idle_tail([(prior.id(), prior.clone())].into_iter().collect());
         let rolled = header(vec![old_round.clone(), fresh.clone()], tail.clone());
         let rolled_bytes = rolled.encode().unwrap();
@@ -1998,21 +2029,26 @@ mod tests {
         assert_eq!(rolled_bytes.len(), encoded.len() + 4 + prior.bytes().len());
         let decoded = FrameHeader::decode(&rolled_bytes).unwrap();
         assert_eq!(decoded, rolled);
-        assert_eq!(decoded.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(1_000)));
+        assert_eq!(decoded.checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), Some(Timestamp(widened_lo)));
+
+        // An un-widened raw timestamp fails checked_idle_witness_with_bounds under DEFAULT bounds.
+        let FrameHeader::Continuing(mut raw_unwidened) = singleton.clone() else { unreachable!() };
+        raw_unwidened.time = ContinuingTime::Idle(Timestamp(raw_lo));
+        assert_eq!(FrameHeader::Continuing(raw_unwidened).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
 
         let mut corrupt = fresh.clone();
         corrupt.stamps.stamps[0].chain[0] ^= 1;
-        assert_eq!(header(vec![old_round, corrupt], tail).checked_idle_witness(&genesis, at, &identities), None);
+        assert_eq!(header(vec![old_round, corrupt], tail).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
         let FrameHeader::Continuing(mut high) = singleton else { unreachable!() };
-        high.time = ContinuingTime::Idle(Timestamp(1_300));
-        assert_eq!(FrameHeader::Continuing(high).checked_idle_witness(&genesis, at, &identities), None);
-        let already_accepted = round(&genesis, at, at, Some([8; 32]), 1_000);
-        assert_eq!(header(vec![already_accepted], None).checked_idle_witness(&genesis, at, &identities), None);
+        high.time = ContinuingTime::Idle(Timestamp(widened_lo + 300));
+        assert_eq!(FrameHeader::Continuing(high).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
+        let already_accepted = round(&genesis, at, at, Some([8; 32]), raw_lo);
+        assert_eq!(header(vec![already_accepted], None).checked_idle_witness_with_bounds(&genesis, at, &identities, bounds), None);
 
         let plain = encode_entry(7, &[], b"record").unwrap();
         assert_eq!(plain.len() - b"record".len(), 16);
         let folded = unframe_frame_payload(&plain, &decoded).unwrap().witnessed;
-        assert_eq!(folded.iter().map(|witness| witness.interval().lo).collect::<Vec<_>>(), vec![500, 1_000]);
+        assert_eq!(folded.iter().map(|witness| witness.safe_lower().as_micros()).collect::<Vec<_>>(), vec![widened_lo]);
         let duplicate = encode_entry(7, &folded, b"record").unwrap();
         assert!(unframe_frame_payload(&duplicate, &decoded).is_err());
     }

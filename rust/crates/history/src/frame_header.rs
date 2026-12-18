@@ -505,21 +505,50 @@ impl FrameHeader {
         }
     }
 
+    /// Verifies an idle Beacon header's signed rounds under `ClockBounds::DEFAULT`.
+    /// Prefer [`Self::checked_idle_witness_with_bounds`] when the segment's
+    /// configured [`logkeeper_contract::ClockBounds`] is available.
     pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
+        self.checked_idle_witness_with_bounds(genesis, at, verifier, logkeeper_contract::ClockBounds::DEFAULT)
+    }
+
+    /// Verifies an idle Beacon header's signed rounds and checks that its
+    /// authenticated `ContinuingTime::Idle` lower bound equals the exact X-7
+    /// widened lower bound (`a[n - 1 - f] - bounds.max_ahead_us`) across the
+    /// fresh round and every unfolded append round.
+    pub fn checked_idle_witness_with_bounds(
+        &self,
+        genesis: &SegmentHeader,
+        at: Lsn,
+        verifier: &dyn IdentityVerifier,
+        bounds: logkeeper_contract::ClockBounds,
+    ) -> Option<Timestamp> {
         let Self::Continuing(next) = self else { return None };
         let lo = self.idle_witness()?;
         let (fresh, appends) = self.idle_rounds().split_last()?;
         let tail = next.idle_tail();
-        (self.segment() == genesis.id()
-            && fresh.check(genesis, at, verifier)
-            && appends.windows(2).all(|pair| pair[0].through < pair[1].through)
-            && appends.iter().all(|round| {
-                let segment = round.stamps.segment;
-                let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) };
-                header.is_some_and(|header| round.check_append(genesis, header, at, verifier))
-            })
-            && self.idle_rounds().iter().filter_map(|round| round.stamps.earliest()).max() == Some(lo.0))
-            .then_some(lo)
+        if self.segment() != genesis.id()
+            || !fresh.check(genesis, at, verifier)
+            || !appends.windows(2).all(|pair| pair[0].through < pair[1].through)
+        {
+            return None;
+        }
+        let fresh_nonce = fresh.stamps.nonce.as_ref()?;
+        let mut proven = fresh
+            .stamps
+            .offline_bounds(genesis, fresh_nonce, verifier, bounds)
+            .ok()?
+            .earliest_end_us();
+        for round in appends {
+            let segment = round.stamps.segment;
+            let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) }?;
+            if !round.check_append(genesis, header, at, verifier) {
+                return None;
+            }
+            let append_lo = round.stamps.append_lower_bound(header, verifier, bounds).ok()?.as_micros();
+            proven = proven.max(append_lo);
+        }
+        (proven == lo.0).then_some(lo)
     }
 
     /// The version, header variant and hiding digest precede the time and coordinate flags.

@@ -1045,7 +1045,7 @@ impl SeatLifecycle<'_> {
         } else {
             self.database.erasure_work().refresh_ledgers().await?;
         }
-        self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
+        self.database.seat.witnessed.resume(self.database.state().witnessed);
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }

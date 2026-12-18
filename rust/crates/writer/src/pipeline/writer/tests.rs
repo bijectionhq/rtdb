@@ -42,11 +42,12 @@ async fn open_write_uses_only_append_stamps_and_advances_keeper_time() {
     let before = clock.lower();
     let receipt = writer.transact(put(1, 1, "plain")).await.unwrap();
     let witness = seat.witnessed.latest().unwrap();
+    let raw = witness.online_raw().expect("live append retains raw witness");
     assert_eq!(seat.stamp_rounds(), rounds);
-    assert_eq!(witness.lo, 10_000);
+    assert_eq!(raw.lo, 10_000);
     assert!(clock.lower() > before);
-    assert_eq!(clock.lower(), Timestamp(witness.lo));
-    assert!(receipt.system_time >= Timestamp(witness.hi));
+    assert_eq!(clock.lower(), Timestamp(witness.safe_lower().as_micros()));
+    assert!(receipt.system_time >= Timestamp(raw.hi));
 }
 
 #[tokio::test]

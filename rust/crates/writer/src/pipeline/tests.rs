@@ -469,7 +469,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "witnessed")).await.unwrap();
-    assert!(writer.seat.witnessed.latest().is_some_and(|append| append.lo < 5_000));
+    assert!(writer.seat.witnessed.latest_safe_lower().is_some_and(|append| append.as_micros() < 5_000));
 
     cell.logs.set_time(5_000);
     let keepers = writer.seat.phase.writer().unwrap().keeper_time.clone();

@@ -175,7 +175,7 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &RetryIdentity, namespace: Op
 /// embedded host answers the same (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
-    if let Some(horizon) = key.horizon().filter(|_| key.expired(meta.witnessed_lo())) {
+    if let Some(horizon) = key.horizon().filter(|_| key.expired(meta.effective_retry_floor())) {
         return Ok(Some(Retained::Expired { horizon }));
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
@@ -324,7 +324,7 @@ impl TransactState {
             if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) { return Ok(()); }
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            if Retained::Body(&stored).expired(key, retention, meta.witnessed_lo()) { return Err(expired_publication()); }
+            if Retained::Body(&stored).expired(key, retention, meta.effective_retry_floor()) { return Err(expired_publication()); }
             if stored.publication_intent.is_none() {
                 return Err(crate::ledger::retry_unverifiable(stored.receipt.basis.position()));
             }
@@ -341,7 +341,7 @@ impl TransactState {
             let Some(retained) = find_receipt(reads, key, None)? else { return Ok(None); };
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let expired = retained.as_ref().expired(key, retention, meta.witnessed_lo());
+            let expired = retained.as_ref().expired(key, retention, meta.effective_retry_floor());
             // A redacted row still occupies the key when its authenticated intent is unavailable.
             let step = match &retained {
                 Retained::Body(stored) => stored.decide(expired, stored.publication_intent, intent),
@@ -401,7 +401,7 @@ impl TransactState {
             // An expired key refuses `KeyExpired`, never the miss that asks for another Transact.
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let expired = retained.as_ref().expired(key, retention, meta.witnessed_lo());
+            let expired = retained.as_ref().expired(key, retention, meta.effective_retry_floor());
             if let (Retained::Redacted { system_time, .. }, ReceiptMatch::AdapterFingerprint(_)) = (&retained, wanted)
                 && expired
             {

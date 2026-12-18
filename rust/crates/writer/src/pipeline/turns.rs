@@ -288,7 +288,9 @@ impl super::WriterCore {
     pub fn succeed_reservations(&self, succession: Succession) { self.turns.succeed(succession); }
 
     pub(super) fn reservation_now(&self) -> Timestamp {
-        let lower = self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo));
+        let lower = self.db_log.seat()
+            .and_then(|seat| seat.witnessed.latest_safe_lower())
+            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
         Timestamp(self.options.wall.now().as_micros()).max(lower)
     }
 
@@ -300,7 +302,9 @@ impl super::WriterCore {
         let wall = Arc::clone(&self.options.wall);
         let witnessed = self.db_log.seat().map(|seat| Arc::clone(&seat.witnessed));
         let clock: TurnClock = Arc::new(move || {
-            let lower = witnessed.as_ref().and_then(|witnessed| witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo));
+            let lower = witnessed.as_ref()
+                .and_then(|witnessed| witnessed.latest_safe_lower())
+                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
             Timestamp(wall.now().as_micros()).max(lower)
         });
         self.turns.authority(cut.basis.database_id(), incarnation, clock)

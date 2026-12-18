@@ -2001,3 +2001,83 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(missing.code, crate::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
     Ok(())
 }
+
+/// F15-P8-4 negative control: `anchored_tx_status` and `admit_key` share the one
+/// already-widened `meta.effective_retry_floor()` and agree for raw readings
+/// inside `[horizon, horizon + max_ahead_us)`.
+#[tokio::test]
+async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Result<()> {
+    let budget = Arc::new(rtdb_budget::memory::MemoryBudget::new(64 << 20));
+    let buffers = rtdb_unit_store::memory::buffers();
+    let base = HeadState::empty([42; 16], Arc::clone(&budget))?;
+    let bounds = rtdb_value::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
+    let horizon = Timestamp(10_000_000);
+    let key = RetryIdentity::bounded(horizon, b"adapter-f15-p8-4").unwrap();
+    let fingerprint = [0x55; 32];
+
+    let cut = TimedCut { basis: Cut::new([42; 16], 1), system_time: Timestamp(5_000_000) };
+    let stored = StoredReceipt {
+        key: key.clone(),
+        receipt: Receipt {
+            basis: cut.basis,
+            system_time: cut.system_time,
+            outcome: Outcome::Applied { writes: 1, delta: vec![] },
+            adapter: Some(rtdb_format::transaction::AdapterReceipt {
+                principal: [0x11; 32],
+                manifest: None,
+                work: None,
+                fences: None,
+            }),
+            reservation_guard: None,
+            extension: None,
+            admission: None,
+            cancelled_deadlines: Vec::new(),
+        },
+        fingerprint,
+        receipt_namespace: None,
+        publication_intent: None,
+        anchor: Place::Home,
+    };
+    let row = stored.row(None, &BTreeSet::new())?;
+    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+        base.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
+    )?;
+    row.append(cut, &mut buffer)?;
+    let write = buffer.stage()?;
+    let live = base.live().apply(&write)?;
+    let meta = Arc::new(base.meta.advance(cut)?);
+
+    // Case 1: raw keeper reading equals `horizon`, which widens ONCE to `horizon - 1.5s < horizon`.
+    // Both `admit_key` and `anchored_tx_status` must agree the key is still live.
+    let safe_before = rtdb_value::lapse::RawSignedLower::from_raw(horizon)
+        .widen_once(bounds)
+        .unwrap();
+    let live_meta = Arc::new(meta.witnessed(safe_before.as_timestamp()));
+    assert_eq!(live_meta.effective_retry_floor(), Some(safe_before.as_timestamp()));
+    assert!(crate::ledger::admit_key(&key, safe_before.as_timestamp(), live_meta.effective_retry_floor(), live_meta.history_window()).is_ok());
+    let live_head = HeadState::from_parts((**base.catalog()).clone(), live_meta, live.clone(), base.snapshot().lineage_keys().clone())?;
+    let live_state = TransactState::new(live_head, Arc::clone(&budget))
+        .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
+    let keys = BTreeSet::from([TransactState::anchored_receipt_read_key(&key, None, Place::Home)]);
+    let mut admission = read_admission(4 << 20)?;
+    let reads = prefetch(live_state.head(), &buffers, &keys, live_state.cut(), &mut admission).await?;
+    let wanted = ReceiptMatch::AdapterFingerprint(fingerprint);
+    assert!(live_state.anchored_tx_status(&reads, &key, None, Place::Home, wanted).is_ok());
+
+    // Case 2: raw keeper reading reaches `horizon + max_ahead_us`, widening ONCE to `horizon`.
+    // Both `admit_key` and `anchored_tx_status` now agree on KeyExpired.
+    let safe_at = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(horizon.0 + bounds.max_ahead_us as i64))
+        .widen_once(bounds)
+        .unwrap();
+    let expired_meta = Arc::new(meta.witnessed(safe_at.as_timestamp()));
+    assert_eq!(expired_meta.effective_retry_floor(), Some(horizon));
+    assert!(crate::ledger::admit_key(&key, safe_at.as_timestamp(), expired_meta.effective_retry_floor(), expired_meta.history_window()).is_err());
+    let expired_head = HeadState::from_parts((**base.catalog()).clone(), expired_meta, live, base.snapshot().lineage_keys().clone())?;
+    let expired_state = TransactState::new(expired_head, budget)
+        .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
+    let mut admission2 = read_admission(4 << 20)?;
+    let reads2 = prefetch(expired_state.head(), &buffers, &keys, expired_state.cut(), &mut admission2).await?;
+    let err = expired_state.anchored_tx_status(&reads2, &key, None, Place::Home, wanted).unwrap_err();
+    assert_eq!(err.code, crate::errors::KEY_EXPIRED);
+    Ok(())
+}

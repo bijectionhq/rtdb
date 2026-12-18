@@ -200,7 +200,14 @@ mod tests {
 
     #[test]
     fn a_collection_receipt_waits_for_the_persisted_lease_deadline() {
-        let now = |micros| crate::Witnessed::from_verified(Timestamp(micros), Timestamp(micros)).unwrap();
+        let now = |micros| {
+            crate::Witnessed::from_verified_with_bounds(
+                Timestamp(micros),
+                Timestamp(micros),
+                logkeeper_contract::ClockBounds::DEFAULT,
+            )
+            .unwrap()
+        };
         let mut annex = HeadAnnex { floor: RestorableFloor { position: 11, time_micros: None }, ..HeadAnnex::default() };
         assert!(record_release(&mut annex, 12, now(0)).is_err());
         assert!(record_release(&mut annex, 7, now(0)).unwrap());
