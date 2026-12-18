@@ -6359,3 +6359,12 @@ The composed loss successor of "Revision R critical successor genesis" had no pr
 * A predecessor drop requires a tiled journal prefix, including the barrier itself. A missing keeper description cannot substitute for regional tombstones. Collection stops at outstanding leases.
 * The exact unit set replaces bulk pages. The admission gate checks each written unit at moved ancestor marks. The retirement commitment includes each digest.
 * Idle and receipt advancement recheck authority after sampling. A receipt requires both committed and published coverage. Replay folds per-answer offline bounds and keeps the widest required policy.
+
+### Phase 11 composition boundaries
+
+* The append and group shells require the verified observation for the exact sending opening. Historical settlement does not mint a pending clock sample. Terminal disposal reads the policy with the retained lower. A stronger floor invalidates a weaker observation.
+* Window admission follows lookup of the typed identity. The canonical request binds its own window. Joined retries compare both digests. Anchored adapter lookup additionally requires an unexpired matching body and the recorded admission.
+* Row deadline settlement passes active key custody into the scoped read. A loss remains a refusal. Only the authenticated end and commitment select the next roots.
+* Staging disposal follows the exact attempt through transfer or durable cancellation. A foreign receipt, an absent member in Writing or a failed provider probe supplies no release evidence.
+
+These are source bindings. The gate and mutation suite still need independent execution.

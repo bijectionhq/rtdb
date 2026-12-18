@@ -195,21 +195,21 @@ class WriterShellTests(ShellCase):
 
     def test_native_retry_cutoff_mutants(self):
         self.check_rejected_replacements(
-            "window-pending", "Native passes the supplied retry cutoff even without a time window",
-            "not_after: request.not_after_micros.map(Timestamp),", ("not_after: None,",),
+            "window-pending", "Native decodes the typed retry key independently of the transaction window",
+            "Timestamp(bounded.horizon_micros)", ("Timestamp(0)",),
         )
         for law, original, mutant in (
-            ("retained Native comparison uses the original horizon while fresh canonical bytes keep the request horizon",
-             "Window { not_after, ..self.window }", "self.window"),
+            ("the retry fingerprint uses the explicit digest or the canonical request",
+             "self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())", "Sha256::digest(canonical.as_bytes()).into()"),
             ("the selected window enters the canonical transaction bytes",
-             "window: Some(window(&timing)),", "window: Some(window(&request.window)),"),
-            ("ordered retries compare at the horizon in the original receipt",
-             "request.retained_retry_fingerprint(stored.receipt.not_after)?", "request.retained_retry_fingerprint(request.window.not_after)?"),
-            ("retained and joined retries both reuse the original horizon",
-             "if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {",
-             "if stored.fingerprint != request.retained_retry_fingerprint(request.window.not_after)? {"),
-            ("retained and joined retries both reuse the original horizon",
-             "retry.retained_retry_fingerprint(self.not_after)?", "retry.retained_retry_fingerprint(retry.window.not_after)?"),
+             "window: Some(window(&request.window)),", "window: None,"),
+            ("ordered retries compare the retained body before key admission",
+             "request.retry_fingerprint(&request.canonical_request()?)", "stored.fingerprint"),
+            ("retained and joined retries compare their own canonical fingerprints",
+             "if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {",
+             "if false {"),
+            ("retained and joined retries compare their own canonical fingerprints",
+             "let requested = retry.retry_fingerprint(&retry.canonical_request()?);", "let requested = original.retry_fingerprint(&original.canonical_request()?);"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
@@ -1078,7 +1078,12 @@ class WriterShellTests(ShellCase):
              "settle_reservation(&self.log, Some((seat, self.append))).await?;", ""),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "row-deadline-head", "scoped settlement supplies active key custody before clearing the append",
+            "Some(active.segment_keys().as_ref())", ("None",),
+        )
         for original, replacement in (
+            ("crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),", "crate::HistoryRead::Lost(_) => return Err(Refusal::Busy),"),
             ("batch.seal.last == append.at && commitment == append.commitment", "commitment == append.commitment"),
             ("else { batch.seal.plain_root }", "else { *commit }"),
         ):

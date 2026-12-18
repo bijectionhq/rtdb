@@ -3194,17 +3194,16 @@ class TransactionShellTests(ShellCase):
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "if stored.fingerprint != fingerprint {", ("if false {",)),
+             "stored.decide(expired, Some(stored.fingerprint), fingerprint)", ("stored.decide(expired, Some(fingerprint), fingerprint)",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {\n                    return Err(unknown_receipt());",
-             ("if false {\n                    return Err(unknown_receipt());",)),
+             "retained.as_ref().expired(key, retention, meta.effective_retry_floor())", ("false",)),
             ("the read-only database port carries the exact request fingerprint to anchored status",
              "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission }",
-             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after, admission }",
-              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission: None }")),
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, admission }",
+              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission: None }")),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
