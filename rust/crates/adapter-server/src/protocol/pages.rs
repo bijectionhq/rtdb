@@ -134,7 +134,13 @@ async fn project_change_window<A>(
                 TableRead::Places(ranges) => ranges,
             }
         };
-        let columns = if keyed.is_some() { None } else {
+        let columns = if let Some((_, interest)) = keyed {
+            let selection = &interest.rows.selection;
+            selection.check_projection(&tables[name].def).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
+            let mut columns = Some(std::collections::BTreeSet::new());
+            selection.include_fields(&mut columns);
+            columns
+        } else {
             read.interests.scan_columns(name, scope, &tables[name].def)?
         };
         let request = AdapterChangesRequest {
@@ -770,6 +776,7 @@ mod tests {
             async fn keyed_touches(&self, request: AdapterChangesRequest, interest: &KeyedInterest) -> Outcome<AdapterChanges> {
                 assert_eq!(interest.place(), b"home");
                 assert_eq!(interest.rows.key, KeySelector::RowId);
+                assert_eq!(request.columns, Some(Default::default()));
                 self.0.touches(request).await
             }
         }
@@ -780,7 +787,9 @@ mod tests {
         assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
         interests.register_target(21, Target::Keyed(KeyedInterest {
             rows: typed_wire::changes::keyed::KeyedRows {
-                selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
+                selection: rtdb_typed::interest::Selection {
+                    projection: ChangeProjection::Ids, ..selection("items", &[b"home"])
+                }, lane_range: range, key: KeySelector::RowId, binding: None,
             },
             lane,
         }), 21, None).unwrap();

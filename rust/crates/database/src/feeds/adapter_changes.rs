@@ -12,10 +12,10 @@
 //! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
 //! newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
 
-use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeInclusive}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key};
-use rtdb_value::id::RowIids;
+use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use super::events::{Access, EventPosition, Marker, admits_reader};
 use rtdb_value::coord::Version;
@@ -26,7 +26,7 @@ use crate::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
-    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef}, ordered::StructFields, place::{place_key_range, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 /// What a key's touch did at its position.
@@ -122,6 +122,35 @@ impl AdapterChangesRequest {
     }
 }
 
+/// A caller can reuse its admission across owner windows. A dropped or failed window
+/// must return only the bytes it charged, including a partially projected predecessor.
+struct PendingTouches<'a> {
+    budget: &'a mut ReadBudget,
+    prior: u64,
+    complete: bool,
+    observe: bool,
+}
+
+impl<'a> PendingTouches<'a> {
+    fn new(budget: &'a mut ReadBudget, scope: &ReaderScope) -> Self {
+        Self {
+            prior: budget.0.charged(), budget, complete: false,
+            observe: matches!(scope, ReaderScope::Unrestricted),
+        }
+    }
+}
+
+impl Drop for PendingTouches<'_> {
+    fn drop(&mut self) {
+        let bytes = self.budget.0.charged().saturating_sub(self.prior);
+        if !self.complete { self.budget.0.release(bytes); }
+        if self.observe {
+            tracing::debug!(target: "rtdb::operator::physical_read",
+                admitted_touch_bytes = bytes, complete = self.complete, "feed touch projection");
+        }
+    }
+}
+
 /// A point route admitted by the historical owner scan at its original receipt.
 /// The IID is used only to fetch history and never leaves the owner projection.
 pub struct KeyedOwnerReceipt {
@@ -161,6 +190,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified);
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
     let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
+    let mut receipt_memory = budget.projection()?;
     let mut receipts = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
@@ -174,6 +204,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
             window.frontier = Some(last.position);
             break;
         }
+        receipt_memory.charge((4 * size_of::<KeyedOwnerReceipt>()) as u64)?;
         receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid, access });
     }
     if through.version() < window.through.basis.version() {
@@ -200,6 +231,9 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         basis: Basis::new(current.basis.database_id(), request.after), system_time: window.after_time,
     };
     head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
+    let mut pending = PendingTouches::new(budget, &request.scope);
+    let budget = &mut *pending.budget;
+    let mut scratch = budget.projection()?;
     let mut by_row = BTreeMap::<Iid, BTreeSet<EventPosition>>::new();
     let mut addressed = BTreeMap::new();
     for KeyedOwnerReceipt { position, iid, access } in receipts {
@@ -208,33 +242,30 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         {
             continue;
         }
-        budget.charge((std::mem::size_of::<KeyedOwnerReceipt>() + std::mem::size_of::<EventPosition>()) as u64)?;
+        scratch.charge((384 + size_of::<KeyedOwnerReceipt>() + size_of::<EventPosition>()) as u64)?;
         if addressed.insert(position, access).is_some() {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
         }
         by_row.entry(iid).or_default().insert(position);
     }
-    if by_row.is_empty() { return Ok((Vec::new(), Vec::new())); }
-    let histories = storage.feed_point_histories(head, table, by_row.keys().copied(), &request.scope, budget).await?;
+    if by_row.is_empty() {
+        pending.complete = true;
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let histories = storage.feed_point_histories(head, table, by_row.keys().copied(), request.columns.as_ref(), &request.scope, &mut scratch).await?;
     let erasures = RangeErasures::new(head, order, table);
     let mut positions = BTreeMap::new();
     let mut erase_times = BTreeMap::new();
     let mut touches = Vec::new();
     for (iid, selected) in by_row {
         let events = histories.point(table, iid)?;
-        let Some(key) = events.iter().find_map(|event| match &event.operation {
-            StoredOperation::Put(cells) => match cells.get("_id") {
-                Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Some(key.as_slice()),
-                _ => None,
-            },
-            _ => None,
-        }) else { continue; };
+        let Some(key) = feed_put_key(events)? else { continue; };
         let includes = |at| selected.range(EventPosition { at: Version(at), key: [0; 32] }..).next()
             .is_some_and(|position| position.at.0 == at);
         let includes_time = |time| window.after_time <= time && time <= window.through.system_time;
         let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });
         project_row_touches(
-            head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
+            head, storage, request, budget, key, events, &erasures, &mut scratch, &mut positions, &mut erase_times,
             through, &includes, &includes_time, &selected_receipt, time_at, &mut touches,
         ).await?;
     }
@@ -244,10 +275,11 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         if !is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)
             && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
         {
-            budget.charge((std::mem::size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
+            budget.charge((4 * size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
             markers.push(Marker { position, table: table.clone() });
         }
     }
+    pending.complete = true;
     Ok((touches, markers))
 }
 
@@ -681,53 +713,62 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head.check_erasure_pending(from, &[table.clone()]).await?;
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-    let set = storage.feed_range_histories(head, table, ranges, scope, budget).await?;
+    let mut pending = PendingTouches::new(budget, &request.scope);
+    let budget = &mut *pending.budget;
+    let mut scratch = budget.projection()?;
+    let set = storage.feed_range_histories(head, table, ranges, cells, request.columns.as_ref(), scope, &mut scratch).await?;
     let all = set.rows();
-    budget.charge(all.len().saturating_mul(96) as u64)?;
+    scratch.charge(all.len().saturating_mul(256) as u64)?;
     let named = all.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut erase_times = BTreeMap::new();
     let mut touches = Vec::new();
     let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
     let erasures = RangeErasures::new(head, &order.meta, table);
-    let row_iids = head.row_iids(table);
+    let row_iids = head.fold().snapshot().row_iids(table)?;
     let withheld = false;
-    for (lo, hi) in ranges {
-        let held = set.selected(lo, hi.as_deref().unwrap_or_default());
-        for (key, events) in held {
-            if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
-                continue;
-            }
-            if latest_erasures.contains_key(key.as_slice()) { continue; }
-            let latest = project_row_touches(
-                head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
-                through, &includes, &includes_time, &within_frontier, time_at, &mut touches,
-            ).await?;
-            if !events.is_empty() { latest_erasures.insert(key.as_slice(), latest); }
+    for (key, events) in all {
+        if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
+            continue;
         }
+        let latest = project_row_touches(
+            head, storage, request, budget, key, events, &erasures, &mut scratch, &mut positions, &mut erase_times,
+            through, &includes, &includes_time, &within_frontier, time_at, &mut touches,
+        ).await?;
+        latest_erasures.insert(key.as_slice(), latest);
+    }
+    for (lo, hi) in ranges {
+        if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+        let mut range_memory = budget.projection()?;
+        range_memory.charge(lo.len().saturating_mul(4) as u64)?;
         // A ledger erase with no readable key can affect this range only if its IID can belong to it.
         // Erase within the requested bounds and put the range's surviving rows again in the same batch.
-        let possible_iids = possible_erasure_iids(&row_iids, lo, hi.as_deref());
+        let possible_iids = feed_iid_bounds(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
-        let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid)
-            && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())));
-        let range_erases: BTreeSet<_> = erasures.boundaries()
-            .filter_map(|(iid, at)| (needs_range_erase(&iid) && includes(at)).then_some(at))
-            .collect();
+        let mut range_erases = BTreeSet::new();
+        for (iid, at) in erasures.boundaries(possible_iids.clone()) {
+            if !named.contains(&iid) && includes(at)
+                && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())))
+                && !range_erases.contains(&at)
+            {
+                range_memory.charge(96)?;
+                range_erases.insert(at);
+            }
+        }
         if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(possible_iids.start().cell()))
             || !cells.contains(rtdb_value::cell::Cell::At(possible_iids.end().cell()))) && !range_erases.is_empty()
         {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
         for at in range_erases {
-            let t_e = erase_time(&mut erase_times, time_at, at).await?;
+            let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
             let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
             let visible = match (scope, split_key(lo)) {
                 (ReaderScope::Scoped { .. }, Some((place, _))) => {
                     place_key_range(place).is_some_and(|(_, place_end)| {
-                        place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| hi <= end))
+                        place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| !hi.is_empty() && hi <= end))
                     }) && readable_address(head, table, lo, t_e, position, scope)
                 }
                 (ReaderScope::Scoped { .. }, None) => false,
@@ -735,6 +776,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             };
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
+                charge_touch(budget, lo, range_end.len())?;
                 touches.push(AdapterTouch {
                     masked_before: false, transition_cut: None, admission: None,
                     at, event_key: receipt, key: lo.clone(),
@@ -742,13 +784,14 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 });
             }
             if point || !visible { continue; }
-            for (key, events) in held {
+            for (key, events) in set.selected(lo, range_end) {
                 let Some(event) = events.iter().find(|event| event_at_or_before(event, t_e, position)) else { continue };
                 if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))
                     || erasures.hides(event) { continue; }
                 let receipt = change_event_key(table, ChangeEventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
                 if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
+                charge_touch(budget, key, 0)?;
                 let change = AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time };
                 touches.push(AdapterTouch {
                     masked_before: false, transition_cut: None, admission: None,
@@ -761,13 +804,20 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
+    pending.complete = true;
     Ok(touches)
+}
+
+/// Include capacity growth and sorting space before allocating the touch or its address.
+fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> Result<()> {
+    budget.charge(key.len().saturating_add(end).saturating_add(4 * size_of::<AdapterTouch>()) as u64)
 }
 
 /// Apply the same erasure, authorization, valid-time and before-image rules to one stored row history.
 async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
-    key: &[u8], events: &[StoredEvent], erasures: &RangeErasures<'_>, positions: &mut BTreeMap<Timestamp, u64>,
+    key: &[u8], events: &[StoredEvent], erasures: &RangeErasures<'_>,
+    scratch: &mut ReadBudget, positions: &mut BTreeMap<Timestamp, u64>,
     erase_times: &mut BTreeMap<u64, Timestamp>, through: u64, includes: &(impl Fn(u64) -> bool + Sync),
     includes_time: &(impl Fn(Timestamp) -> bool + Sync), within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
@@ -775,13 +825,17 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let (table, scope) = (&request.table, &request.scope);
     let withheld = false;
     let Some(newest) = events.first() else { return Ok(None); };
+    let mut row_memory = budget.projection()?;
+    // The change list borrows events. Prior-image slicing keeps only interval boundaries
+    // and references, even when a single source is split across several valid slices.
+    row_memory.charge(events.len().saturating_mul(1024) as u64)?;
     let erase_end = || Some([key, &[0u8][..]].concat());
     // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
     let mut latest = None;
     for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
         let at = match recorded_position(event) {
             Some(at) => at,
-            None => position_at(head, storage, positions, event.system_from).await?,
+            None => position_at(head, storage, positions, scratch, event.system_from).await?,
         };
         latest = latest.max(Some(at).filter(|at| *at <= through));
     }
@@ -790,6 +844,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         if at > through { continue; }
         latest = latest.max(Some(at));
         if includes(at) {
+            row_memory.charge(128)?;
             boundaries.entry(at).and_modify(|held| *held |= repair).or_insert(repair);
         }
     }
@@ -816,12 +871,14 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         let at = match stamped.or(recorded) {
             Some(at) => at,
-            None => position_at(head, storage, positions, event.system_from).await?,
+            None => position_at(head, storage, positions, scratch, event.system_from).await?,
         };
         let receipt = writer_change_key(table, event.header());
         if !request.retains_event(at, receipt) { continue; }
         if !within_frontier(at, receipt) { continue; }
         let disclose_redaction = redaction_disclosed(scope.for_table(visibility_at_change(head, table, event.system_from, Some(at)).is_some()));
+        let end = if matches!(event.operation, StoredOperation::Erase) { key.len().saturating_add(1) } else { 0 };
+        charge_touch(budget, key, end)?;
         let change = match &event.operation {
             StoredOperation::Put(_) if hidden && disclose_redaction => AdapterChange::ErasedImage,
             StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedDelete,
@@ -839,12 +896,13 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }) {
             continue;
         }
-        let time = erase_time(erase_times, time_at, at).await?;
+        let time = erase_time(erase_times, scratch, time_at, at).await?;
         let position = Some(at);
         let visible = (repair && readable_address(head, table, key, time, position, scope))
             || readable_before(head, table, events, time, position, scope);
         let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
         if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
+            charge_touch(budget, key, key.len().saturating_add(1))?;
             touches.push(AdapterTouch {
                 masked_before: false, transition_cut: None, admission: None,
                 at, event_key: erase_receipt, key: key.to_vec(),
@@ -860,6 +918,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             && readable_at(head, table, survivor, time, position, scope)
             && let StoredOperation::Put(cells) = &survivor.operation
         {
+            charge_touch(budget, key, 0)?;
             let cells = request.retained_image(cells, budget)?;
             touches.push(AdapterTouch {
                 masked_before: false, transition_cut: None, admission: None,
@@ -907,6 +966,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 masked_before = images.masked;
                 for (valid, image) in images.readable {
                     let Some(cells) = image else { continue; };
+                    budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
                     let cells = request.retained_image(cells, budget)?;
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
                 }
@@ -930,8 +990,9 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
         }
         let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete))
-            .then(|| event.admission.clone()).flatten();
-        if let Some(admission) = &admission { budget.charge(admission.encoded().len() as u64)?; }
+            .then_some(event.admission.as_ref()).flatten();
+        if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
+        let admission = admission.cloned();
         // The visibility of this result must not distinguish hidden history from absence.
         // In particular a scoped redaction projects as a delete even when masked_before is false.
         let local = Basis::new(head.cut().basis.database_id(), at);
@@ -977,28 +1038,6 @@ fn clear_history(events: &[StoredEvent], index: usize, local: Basis, readable: u
 fn redaction_disclosed(access: RowAccess<'_>) -> bool {
     use rtdb_value::time::EventOp;
     rtdb_fold_persisted::erasure::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
-}
-
-
-/// A point names one IID, and a range contained in a key-placed table's place is confined to that place's IID prefix.
-/// Without either bound, the ledger IID alone cannot rule any key out of the range.
-fn possible_erasure_iids(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> RangeInclusive<Iid> {
-    let place = split_key(lo).map(|(place, _)| place);
-    if hi.is_some_and(|hi| hi.strip_suffix(&[0]) == Some(lo)) {
-        let locality = place.map(|place| EntityId::Binary(place.to_vec()));
-        if let Some(iid) = row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref()) {
-            return iid..=iid;
-        }
-    }
-    if row_iids.class().placed_by_key_place()
-        && let Some(place) = place
-        && let Some((_, end)) = place_key_range(place)
-        && end.as_deref().is_none_or(|end| hi.is_some_and(|hi| hi <= end))
-        && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
-    {
-        return Iid::placed(prefix, &Iid::MIN.0)..=Iid::placed(prefix, &Iid::MAX.0);
-    }
-    Iid::MIN..=Iid::MAX
 }
 
 enum ChangeWindow {
@@ -1196,19 +1235,23 @@ async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
 
 /// Reads the receiving line's time for the positioned cut once per page.
 async fn erase_time<Fut: Future<Output = Result<Timestamp>> + Send>(
-    times: &mut BTreeMap<u64, Timestamp>, time_at: &(impl Fn(u64) -> Fut + Sync), at: u64,
+    times: &mut BTreeMap<u64, Timestamp>, scratch: &mut ReadBudget, time_at: &(impl Fn(u64) -> Fut + Sync), at: u64,
 ) -> Result<Timestamp> {
     match times.entry(at) {
         std::collections::btree_map::Entry::Occupied(held) => Ok(*held.get()),
-        std::collections::btree_map::Entry::Vacant(slot) => Ok(*slot.insert(time_at(at).await?)),
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            scratch.charge(128)?;
+            Ok(*slot.insert(time_at(at).await?))
+        }
     }
 }
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.
 async fn position_at(
-    head: &CapturedHead, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
+    head: &CapturedHead, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, scratch: &mut ReadBudget, time: Timestamp,
 ) -> Result<u64> {
     if let Some(position) = positions.get(&time) { return Ok(*position); }
+    scratch.charge(128)?;
     let position = storage.batch_written_at(head, time).await?;
     positions.insert(time, position);
     Ok(position)
@@ -1218,7 +1261,7 @@ async fn position_at(
 mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
-    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key};
+    use rtdb_value::{id::{EntityId, KEY_PLACE_COLUMN, PlacementClass, RowIids}, place::row_key};
 
     #[test]
     fn retained_images_charge_only_selected_payloads_before_copying() {
@@ -1331,6 +1374,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn projected_place_history_keeps_both_label_definitions_and_private_masks_at_a_clock_tie() -> Result<()> {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
+        use rtdb_value::{labels::{LabelScope, Visibility}, position::{TransactionKey, TxId}, unit_digest::UnitDigest};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let table = TableRef::new("app", "inventory");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            4 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let mut meta = base.fold().meta.as_ref().clone();
+        for version in [1, 2] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(20) };
+            let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(8 << 20))?;
+            batch.declare_placement(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })?;
+            let basis = Basis::new(database, version as u64);
+            let cut = rtdb_value::coord::TimedCut { basis, system_time: Timestamp(20) };
+            let column = if version == 1 { "old_label" } else { "new_label" };
+            meta = meta.advance(cut)?.define(table.clone(), BranchTable {
+                visibility: Some(Visibility { column: column.into() }), ..BranchTable::default()
+            }, Timestamp::MIN)?;
+            for place in [b"a", b"b"] {
+                batch.put_byte_key(table.clone(), StructFields::from([
+                    ("_id".into(), Value::Binary(row_key(place, b"lamp"))),
+                    (KEY_PLACE_COLUMN.into(), Value::Binary(place.to_vec())),
+                    (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
+                    ("old_label".into(), Value::Binary(vec![1])),
+                    ("new_label".into(), Value::Binary(vec![2])),
+                    (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(vec![version as u8])])),
+                    ("score".into(), Value::I64(7)),
+                    ("notes".into(), Value::Binary(vec![0; 128 << 10])),
+                ]), Interval::ALL)?;
+            }
+            rows.apply(&batch.stage()?)?;
+        }
+        let head = CapturedHead::from(base.fold().clone().with_snapshot(rows.snapshot()).with_meta(Arc::new(meta)));
+        let key = row_key(b"a", b"lamp");
+        let mut request = AdapterChangesRequest {
+            columns: Some(["score".into()].into()), table: table.clone(),
+            ranges: vec![place_key_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
+            after: 1, after_event: None, scan_events: None, through: Some(2),
+            scope: ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() }),
+        };
+        let time = |_| async { Ok(Timestamp(20)) };
+        let mut budget = ReadBudget::new(64 << 10)?;
+        let touches = collect_touches(&head, &storage, &request, &mut budget,
+            1, Timestamp(20), 2, Timestamp(20), None, &time, head.fold(), None).await?;
+        let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
+        assert_eq!(edit.key, key);
+        assert!(!edit.visible);
+        assert_eq!(edit.before.len(), 1);
+        assert_eq!(edit.before[0].1.get("score"), Some(&Value::I64(7)));
+        assert!(!edit.before[0].1.contains_key("notes"));
+        assert!(!edit.before[0].1.contains_key("old_label"));
+        assert!(edit.transition_cut.is_none());
+
+        request.scope = ReaderScope::Unrestricted;
+        let mut masks = LineageErasures::default();
+        masks.close_units([UnitDigest::of(&[1]).0], Timestamp(30));
+        let masked = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
+        let mut budget = ReadBudget::new(64 << 10)?;
+        let touches = collect_touches(&masked, &storage, &request, &mut budget,
+            1, Timestamp(20), 2, Timestamp(20), None, &time, masked.fold(), None).await?;
+        let [edit] = touches.as_slice() else { panic!("one update over a closed unit") };
+        assert!(edit.masked_before && edit.before.is_empty() && edit.transition_cut.is_none());
+        request.columns = None;
+        let mut budget = ReadBudget::new(64 << 10)?;
+        assert!(collect_touches(&head, &storage, &request, &mut budget,
+            1, Timestamp(20), 2, Timestamp(20), None, &time, head.fold(), None).await.is_err());
+        assert_eq!(budget.0.charged(), 0);
+        budget.charge(42)?;
+        let pending = PendingTouches::new(&mut budget, &request.scope);
+        pending.budget.charge(64)?;
+        drop(pending);
+        assert_eq!(budget.0.charged(), 42);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_keyed_owner_projects_only_routed_receipts_with_ordinary_before_images() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
@@ -1347,6 +1471,7 @@ mod tests {
             let mut put = |id| batch.put_byte_key(table.clone(), StructFields::from([
                 ("_id".into(), Value::Binary(row_key(b"queue", &[id]))),
                 ("value".into(), Value::I64(version)),
+                ("notes".into(), Value::Binary(vec![0; 32 << 10])),
             ]), Interval::ALL).unwrap();
             put(b'z');
             if let Some(iid) = delete {
@@ -1373,9 +1498,9 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(2), through: Some(3), scope: ReaderScope::Unrestricted,
+            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(2), through: Some(3), scope: ReaderScope::Unrestricted,
         };
-        let mut budget = storage.read_budget().unwrap();
+        let mut budget = ReadBudget::new(48 << 10).unwrap();
         let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut budget,
             KeyedOwnerWindow { after_time: Timestamp::MIN, through, frontier: Some(position) }, [second, deleted],
             &|at| async move { Ok(Timestamp(at as i64 * 10)) }, &head.fold().meta,
@@ -1383,6 +1508,7 @@ mod tests {
         assert!(markers.is_empty());
         let [touch, deletion] = touches.as_slice() else { panic!("the two routed receipts") };
         assert_eq!(touch.key, row_key(b"queue", b"a"));
+        assert!(!touch.before[0].1.contains_key("notes"));
         assert_eq!(touch.before[0].1.get("value"), Some(&Value::I64(1)));
         assert!(matches!(&touch.change, AdapterChange::Put { cells, .. } if cells.get("value") == Some(&Value::I64(2))));
         assert_eq!((deletion.at, deletion.event_key), (position.at.0, position.key));
@@ -1438,7 +1564,7 @@ mod tests {
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &[delete.clone(), latest.clone(), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
+                &[delete.clone(), latest.clone(), row(1, put(7))], &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
                 3, &|at| at == 3 || redacted && at == 2, &|_| false, &|_, _| true,
                 &|_| async { Ok(Timestamp(50)) }, &mut touches,
             ).await.unwrap();
@@ -1502,7 +1628,7 @@ mod tests {
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &events, &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
+                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
                 2, &|at| at == 2, &|_| false, &|_, _| true,
                 &|_| async { Ok(Timestamp(50)) }, &mut touches,
             ).await.unwrap();
@@ -1691,7 +1817,7 @@ mod tests {
         let erasures = RangeErasures::new(&head, &meta, &table);
 
         assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false), (8, true)]);
-        assert_eq!(erasures.boundaries().collect::<Vec<_>>(), vec![(iid, 3), (iid, 8)]);
+        assert_eq!(erasures.boundaries(iid..=iid).collect::<Vec<_>>(), vec![(iid, 3), (iid, 8)]);
     }
 
     #[test]
@@ -1819,10 +1945,10 @@ mod tests {
         let (lo, hi) = place_key_range(b"a").unwrap();
         let a = iid_at(&rows, b"a", b"row");
         let b = iid_at(&rows, b"b", b"row");
-        let bounds = possible_erasure_iids(&rows, &lo, hi.as_deref());
+        let bounds = feed_iid_bounds(&rows, &lo, hi.as_deref());
         assert!(bounds.contains(&a));
         assert!(!bounds.contains(&b));
-        let wider = possible_erasure_iids(&rows, &lo, None);
+        let wider = feed_iid_bounds(&rows, &lo, None);
         assert!(wider.contains(&b));
     }
 
@@ -1832,14 +1958,14 @@ mod tests {
         let lo = row_key(b"a", b"row");
         let hi = [lo.as_slice(), &[0]].concat();
         let iid = iid_at(&rows, b"a", b"row");
-        assert_eq!(possible_erasure_iids(&rows, &lo, Some(&hi)), iid..=iid);
+        assert_eq!(feed_iid_bounds(&rows, &lo, Some(&hi)), iid..=iid);
     }
 
     #[test]
     fn an_unplaced_table_iid_leaves_place_membership_unresolved() {
         let rows = row_iids(PlacementClass::Home);
         let (lo, hi) = place_key_range(b"a").unwrap();
-        assert_eq!(possible_erasure_iids(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
+        assert_eq!(feed_iid_bounds(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
     }
 
 }

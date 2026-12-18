@@ -1096,8 +1096,11 @@ entity TypedChangeFeed {
     -- typed.change-transition is optional per ordinary point edit under a table-complete reader scope.
     -- Only a retained, unmasked local writer edit with one whole-address history and clear atemporal images qualifies.
     -- At head, point and range feed reads include historical files and cold runs under the same admission.
-    -- One captured table and admission share the full history pass over the distinct routed or nominated identities.
-    -- Range nomination reads identity and mask columns first and the full pass must recover the nominated puts at their original addresses.
+    -- One captured table and admission share a history pass over distinct routed or nominated identities within the owner cells.
+    -- Keyed receipts and exact typed addresses with determined placement can route directly.
+    -- Other ranges nominate by identity and mask. History recovers the nominated puts at their original addresses.
+    -- Both passes use the captured catalog and same resolved cold runs. Matching counts cannot establish missing coverage.
+    -- Narrow history retains all selected, matching, historical visibility and mask inputs and the original event envelope.
     -- Lost sources, inconsistent addresses or exhausted admission refuse the read without a partial result.
     -- Each original interval retains its own ledger repairs and the same latest erasure on every overlap.
     -- History work counters remain operator-only and neither establish coverage nor replace current writer confirmation.

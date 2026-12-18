@@ -60,6 +60,23 @@ impl From<Arc<BufferPool>> for DatabaseFiles {
     }
 }
 
+/// The future owns this observation across awaits, including a dropped request.
+struct FeedObservation {
+    io: Option<Arc<rtdb_unit_store::cache::ReadIo>>,
+    kind: &'static str,
+    outcome: &'static str,
+    retained_bytes: usize,
+}
+
+impl Drop for FeedObservation {
+    fn drop(&mut self) {
+        if let Some(io) = &self.io {
+            tracing::debug!(target: "rtdb::operator::physical_read", ?io, kind = self.kind,
+                outcome = self.outcome, retained_bytes = self.retained_bytes, "feed history");
+        }
+    }
+}
+
 impl DatabaseFiles {
     /// Supplies files to a query or resolution engine at its existing typed entry point.
     pub fn engine_files(&self) -> &Arc<BufferPool> {
@@ -124,29 +141,30 @@ impl DatabaseFiles {
 
     /// One observed view shares the captured read's cache, admission and cancellation.
     /// No storage counters enter a change frame or a restricted reader's diagnostics.
-    fn feed_storage(&self, scope: &ReaderScope) -> (Arc<BufferPool>, Option<Arc<rtdb_unit_store::cache::ReadIo>>) {
-        if matches!(scope, ReaderScope::Unrestricted)
+    fn feed_storage(&self, scope: &ReaderScope, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
+        let (storage, io) = if matches!(scope, ReaderScope::Unrestricted)
             && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG)
         {
             let (storage, io) = self.0.observe_io();
             (storage, Some(io))
         } else {
             (Arc::clone(&self.0), None)
-        }
+        };
+        (storage, FeedObservation { io, kind, outcome: "cancelled", retained_bytes: 0 })
     }
 
     pub(crate) async fn feed_point_histories(
         &self, head: &CapturedHead, table: &TableRef, entities: impl ExactSizeIterator<Item = Iid>,
-        scope: &ReaderScope, budget: &mut ReadBudget,
+        columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
-        let (storage, io) = self.feed_storage(scope);
-        let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0).await?;
-        let points = reader.points(entities).await?;
-        if let Some(io) = io {
-            tracing::debug!(target: "rtdb::operator::physical_read", ?io,
-                retained_bytes = points.bytes(), "keyed feed history");
-        }
-        Ok(points)
+        let (storage, mut observation) = self.feed_storage(scope, "keyed");
+        let result = async {
+            let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
+            reader.points(entities).await
+        }.await;
+        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
+        observation.retained_bytes = result.as_ref().map_or(0, |points| points.bytes());
+        result
     }
 
     fn range_keys(table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> BTreeSet<ReadKey> {
@@ -155,18 +173,20 @@ impl DatabaseFiles {
         }).collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn feed_range_histories(
         &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
+        cells: Option<rtdb_domain::cell::CellRange>, columns: Option<&BTreeSet<String>>,
         scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
-        let (storage, io) = self.feed_storage(scope);
-        let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0).await?;
-        let histories = reader.ranges(ranges).await?;
-        if let Some(io) = io {
-            tracing::debug!(target: "rtdb::operator::physical_read", ?io,
-                retained_bytes = histories.bytes(), "range feed history including identity nomination");
-        }
-        Ok(histories)
+        let (storage, mut observation) = self.feed_storage(scope, "range");
+        let result = async {
+            let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
+            reader.ranges(ranges, cells).await
+        }.await;
+        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
+        observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
+        result
     }
 
     pub async fn range_histories(

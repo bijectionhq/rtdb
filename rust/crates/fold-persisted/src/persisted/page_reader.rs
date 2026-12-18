@@ -1130,6 +1130,36 @@ pub struct RoutedPages {
 }
 
 impl RoutedPages {
+    /// Only nomination may exclude pages by put keys. Deletes and predecessor slices in the
+    /// history pass follow their IID even when the page contains no keys at all.
+    pub(super) async fn retain_feed_keys(
+        &mut self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, keys: &[(&[u8], &[u8])],
+    ) -> Result<()> {
+        if self.pages.is_empty() || keys.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty()) {
+            return Ok(());
+        }
+        let loaded;
+        let metadata = if let Some(full) = &self._full {
+            full
+        } else {
+            loaded = read_metadata(&self.file.storage, trie.metadata_key(), Some(trie), memory).await?;
+            &loaded
+        };
+        // One physical page can have several leaves. Every leaf must rule it out.
+        let _scratch = memory.reserve(self.pages.len().saturating_mul(96))?;
+        let mut admitted = BTreeMap::new();
+        for node in metadata.file.nodes() {
+            let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+            if !self.pages.contains_key(data_page_index) { continue; }
+            let stats = columns.statistics()?;
+            let possible = stats.root_column("_id").and_then(|column| column.byte_bounds())
+                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi)));
+            *admitted.entry(*data_page_index).or_insert(false) |= possible;
+        }
+        self.pages.retain(|page, _| admitted.get(page).copied().unwrap_or(true));
+        Ok(())
+    }
+
     /// Reduce a point selection using complete physical membership before any data page reads.
     /// A legacy route without exact blocks keeps all its pages.
     pub async fn retain_matching(
@@ -1543,6 +1573,7 @@ pub(super) async fn visit_routed_rows(
     let points = match selected {
         EventSelection::Span(lo, hi) => lo == hi,
         EventSelection::Selected(_) => true,
+        EventSelection::Intervals { iids, .. } => iids != [(Iid::MIN, Iid::MAX)],
     };
     if points && routed.membership.is_some() {
         let mut evidence = learning.take();
@@ -1552,6 +1583,7 @@ pub(super) async fn visit_routed_rows(
             match selected {
                 EventSelection::Span(lo, hi) => block.meets(lo, hi),
                 EventSelection::Selected(keys) => block.intersects(keys),
+                EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| block.meets(lo, hi)),
             }
         }).await?;
     }

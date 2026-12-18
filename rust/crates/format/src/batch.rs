@@ -603,6 +603,43 @@ impl EventBatch {
         self.read_event_with_put_columns(row, None)
     }
 
+    /// Reserve the owned event before decoding, including the envelope even on a projected page.
+    /// The caller holds the lease until the event is discarded or charged to its retained result.
+    pub fn reserve_event_read(
+        &self, row: usize, columns: Option<&[String]>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Arc<MemoryReservation>> {
+        let header = self.header(row)?;
+        let mut bytes = size_of::<StoredEvent>() + 512;
+        for data in [self.entity_key(row)?, self.admission_at(row), self.units_at(row)].into_iter().flatten() {
+            bytes = bytes.checked_add(data.len()).ok_or_else(event_size)?;
+        }
+        if header.op == EventOp::Put {
+            let (field, array, offset) = self.operation(row)?;
+            if self.put_type.get().is_none() {
+                bytes = bytes.checked_add(rtdb_columnar::estimate_read_schema_bytes(field)?).ok_or_else(event_size)?;
+            }
+            if let Some(columns) = columns {
+                let put = array.as_any().downcast_ref::<StructArray>().filter(|put| offset < put.len())
+                    .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
+                for name in columns {
+                    let Some(index) = put.fields().iter().position(|field| field.name() == name) else { continue };
+                    let child = &put.fields()[index];
+                    let cell = if child.data_type() == &DataType::Null && !child.is_nullable() {
+                        size_of::<Value>()
+                    } else {
+                        rtdb_columnar::estimate_read_cell_bytes(child, put.column(index).as_ref(), offset)?
+                    };
+                    bytes = bytes.checked_add(cell).and_then(|n| n.checked_add(name.len()))
+                        .and_then(|n| n.checked_add(256)).ok_or_else(event_size)?;
+                }
+            } else {
+                bytes = bytes.checked_add(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), offset)?)
+                    .ok_or_else(event_size)?;
+            }
+        }
+        memory.reserve(bytes)
+    }
+
     /// Reads the event header and only the selected cells of a put. None reads the entire document.
     pub fn read_event_with_put_columns(&self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
         let header = self.header(row)?;

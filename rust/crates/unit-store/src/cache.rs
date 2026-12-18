@@ -89,11 +89,21 @@ pub struct ReadIo {
     routed_files: AtomicU64,
     visited_pages: AtomicU64,
     decoded_page_bytes: AtomicU64,
+    live_route_bytes: AtomicU64,
+    identity_rows: AtomicU64,
+    history_rows: AtomicU64,
+    identity_event_bytes: AtomicU64,
+    history_event_bytes: AtomicU64,
+    discarded_history_bytes: AtomicU64,
     materialized_event_bytes: AtomicU64,
     unmeasured_events: AtomicU64,
 }
 
 impl ReadIo {
+    pub fn identity_rows(&self) -> u64 { self.identity_rows.load(Ordering::Relaxed) }
+    pub fn history_rows(&self) -> u64 { self.history_rows.load(Ordering::Relaxed) }
+    pub fn history_event_bytes(&self) -> u64 { self.history_event_bytes.load(Ordering::Relaxed) }
+    pub fn discarded_history_bytes(&self) -> u64 { self.discarded_history_bytes.load(Ordering::Relaxed) }
     pub fn routed_files(&self) -> u64 { self.routed_files.load(Ordering::Relaxed) }
     pub fn visited_pages(&self) -> u64 { self.visited_pages.load(Ordering::Relaxed) }
 
@@ -173,6 +183,36 @@ impl BufferPool {
         if let Some(io) = &self.io {
             io.visited_pages.fetch_add(1, Ordering::Relaxed);
             io.decoded_page_bytes.fetch_add(bytes() as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// Logical size of live directory entries and headers examined, including misses.
+    pub fn record_live_route(&self, bytes: usize) {
+        if let Some(io) = &self.io {
+            io.live_route_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// Count a selected source row before even its decode reservation can fail.
+    pub fn record_feed_visit(&self, identity: bool) {
+        if let Some(io) = &self.io {
+            let counter = if identity { &io.identity_rows } else { &io.history_rows };
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn record_feed_event(&self, identity: bool, bytes: impl FnOnce() -> Option<usize>) {
+        if let Some(io) = &self.io {
+            let counter = if identity { &io.identity_event_bytes } else { &io.history_event_bytes };
+            self.record_materialized_event(|| bytes().inspect(|size| {
+                counter.fetch_add(*size as u64, Ordering::Relaxed);
+            }));
+        }
+    }
+
+    pub fn record_discarded_history(&self, bytes: usize) {
+        if let Some(io) = &self.io {
+            io.discarded_history_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
         }
     }
 

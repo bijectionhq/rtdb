@@ -11,8 +11,13 @@ const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 /// Existing Arrow buffers retain their own reservations; sum this bound before reading multiple cells.
 pub fn estimate_read_value_bytes(field: &Field, array: &dyn Array, row: usize) -> Result<usize> {
     if field.data_type() != array.data_type() { return Err(layout()); }
+    add(estimate_read_schema_bytes(field)?, estimate_read_cell_bytes(field, array, row)?)
+}
+
+/// Temporary schema construction when several selected cells share one layout.
+pub fn estimate_read_schema_bytes(field: &Field) -> Result<usize> {
     let (schema, depth) = schema_bytes(field, false)?;
-    add(mul(mul(schema, depth)?, 4)?, estimate_read_cell_bytes(field, array, row)?)
+    mul(mul(schema, depth)?, 4)
 }
 
 /// Bounds the owned result of reading one cell through a `ColumnReader`, whose schema is derived once per column.

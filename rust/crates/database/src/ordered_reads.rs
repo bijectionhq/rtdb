@@ -173,8 +173,8 @@ impl<'a> RangeErasures<'a> {
         Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()) }
     }
 
-    pub fn boundaries(&self) -> impl Iterator<Item = (Iid, u64)> + '_ {
-        self.masks.boundaries(self.table).into_iter().flatten().flat_map(move |(&iid, boundaries)| {
+    pub fn boundaries(&self, range: std::ops::RangeInclusive<Iid>) -> impl Iterator<Item = (Iid, u64)> + '_ {
+        self.masks.boundaries(self.table).into_iter().flat_map(move |entries| entries.range(range.clone())).flat_map(move |(&iid, boundaries)| {
             boundaries.iter().filter_map(move |boundary| {
                 self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0))
             })

@@ -342,12 +342,16 @@ pub(super) async fn section_histories(
 pub enum EventSelection<'a> {
     Span(Iid, Iid),
     Selected(&'a [Iid]),
+    /// Sorted, disjoint inclusive routing intervals for a union of typed places.
+    Intervals { iids: &'a [(Iid, Iid)], keys: &'a [(&'a [u8], &'a [u8])] },
 }
 
 impl EventSelection<'_> {
     pub(crate) fn meets(self, first: Iid, last: Iid) -> bool {
         match self {
             Self::Span(lower, upper) => first <= upper && lower <= last,
+            Self::Intervals { iids, .. } => iids.get(iids.partition_point(|(_, hi)| *hi < first))
+                .is_some_and(|(lo, _)| *lo <= last),
             Self::Selected(iids) => iids.get(iids.partition_point(|iid| *iid < first))
                 .is_some_and(|iid| *iid <= last),
         }

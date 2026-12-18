@@ -1,98 +1,305 @@
 use super::*;
+use rtdb_value::{id::{Place, RowIids}, place::{place_key_range, split_key}};
 
-/// A feed reads every retained version of one captured owner table, even at head.
-/// Selection and projection at individual receipt positions belong to the caller.
+/// One captured typed table. The admission keeps only the completed history on success.
 pub struct FeedReader<'a> {
     reader: Reader<'a>,
     table: &'a TableRef,
     charge: Charge<'a>,
+    columns: Option<Vec<String>>,
+    identity: Vec<String>,
+    _projection: Arc<MemoryReservation>,
+}
+
+impl Drop for FeedReader<'_> {
+    fn drop(&mut self) {
+        if self.charge.bytes != 0 {
+            self.reader.storage.record_discarded_history(self.charge.bytes);
+            self.charge.admission.release(self.charge.bytes as u64);
+        }
+    }
+}
+
+struct FeedSources {
+    cold: Vec<CatalogTrie>,
+    _scratch: Arc<MemoryReservation>,
+}
+
+fn missing_source() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_PAGE, "The captured feed lacks its retained table source")
 }
 
 impl<'a> FeedReader<'a> {
     pub async fn open(
-        head: &impl ReadBasis, storage: &'a Arc<BufferPool>, table: &'a TableRef, admission: &'a mut Admission,
+        head: &crate::HeadState, storage: &'a Arc<BufferPool>, table: &'a TableRef, admission: &'a mut Admission,
+        requested: Option<&BTreeSet<String>>,
     ) -> Result<Self> {
-        let missing = head.unresident([table]);
+        // A cold-only catalog entry also satisfies TrieCatalog::holds. Reopen the authoritative
+        // warm leaf even on a resident hit so neither pass can silently lose its closed files.
         let resident;
-        let head = if missing.is_empty() { head } else {
-            resident = head.make_resident(&missing).await?;
+        let head = if head.catalog().flushed(table).is_some() && head.catalog().retirement(table).is_none() {
+            resident = head.make_resident(std::slice::from_ref(table)).await?;
             &resident
-        };
+        } else { head };
         let memory = Arc::clone(admission.reservation().budget());
+        let reader = Reader::history(head, storage, Arc::clone(&memory))?;
+        let snapshot = &reader.snapshot;
+        if snapshot.cold_archive(table) != head.cold_archive(table).filter(|archive| !archive.is_empty())
+            || (snapshot.table_entry(table).is_none() && (snapshot.cold_archive(table).is_some()
+                || snapshot.trie_catalog().has_current_tries(table)))
+        {
+            return Err(missing_source());
+        }
+
+        use rtdb_typed::model::{EXPIRES, PLACE, UNITS};
+        let identity_names = || std::iter::once("_id")
+            .chain(unit_mask_columns(snapshot.lineage_erasures(), table).iter().copied());
+        let names = || identity_names()
+            .chain([PLACE, UNITS, EXPIRES, rtdb_format::SystemColumn::WrittenBasis.name()])
+            .chain(head.meta.visibility_columns(table))
+            .chain(requested.into_iter().flatten().map(String::as_str));
+        let add = |bytes: usize, name: &str| bytes.saturating_add(size_of::<String>()).saturating_add(name.len());
+        let mut bytes = identity_names().fold(0, add);
+        if requested.is_some() { bytes = names().fold(bytes, add); }
+        let projection = memory.reserve(bytes)?;
+        let mut identity = Vec::with_capacity(identity_names().count());
+        identity.extend(identity_names().map(str::to_owned));
+        let columns = requested.map(|_| {
+            let mut columns = Vec::with_capacity(names().count());
+            columns.extend(names().map(str::to_owned));
+            columns.sort_unstable();
+            columns.dedup();
+            columns
+        });
         Ok(Self {
-            reader: Reader::history(head, storage, memory)?,
-            table,
+            reader, table, columns, identity, _projection: projection,
             charge: Charge { admission, bytes: 0 },
         })
     }
 
-    /// Keep a point's indexed live lookup and point-route pruning. For two or more
-    /// identities share a single walk of every relevant persisted and live source.
-    async fn histories(&mut self, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
-        let mut retain = |event: &StoredEvent| self.charge.hold(feed_event_bytes(event)?);
-        match iids {
-            [] => Ok(Vec::new()),
-            [iid] => Ok(vec![self.reader.events(self.table, (*iid, *iid), &mut retain).await?]),
-            _ => self.reader.selected_histories(self.table, iids, &mut retain).await,
+    /// Resolve authenticated cold successors once, before nomination. Both walks borrow the
+    /// same descriptors and warm snapshot. An unknown partition still participates.
+    async fn sources(&self, selected: EventSelection<'_>) -> Result<FeedSources> {
+        let snapshot = &self.reader.snapshot;
+        let warm = snapshot.trie_catalog().iter_tries(self.table).count();
+        let manifests = snapshot.cold_archive(self.table).map_or(0, |archive| archive.manifests.len());
+        let mut bytes = warm.saturating_mul(4 * size_of::<&CatalogTrie>())
+            .saturating_add(manifests.saturating_mul(256));
+        let mut scratch = self.reader.memory.reserve(bytes)?;
+        let cold = crate::persisted::cold_manifests::matching_cold_tries(
+            snapshot, self.reader.storage, &self.reader.memory, self.table, self.reader.effective_cold_window(),
+            |entry| {
+                let (lo, hi) = rtdb_format::metadata::iid_path::path_range(entry.trie_key.part())?;
+                if !selected.meets(lo, hi) || entry.iids.is_some_and(|range| {
+                    let (lo, hi) = range.bounds();
+                    !selected.meets(lo, hi)
+                }) { return Ok(false); }
+                bytes = bytes.saturating_add(4 * size_of::<CatalogTrie>() + 1024);
+                grow(&mut scratch, bytes)?;
+                Ok(true)
+            }, None,
+        ).await?;
+        Ok(FeedSources { cold, _scratch: scratch })
+    }
+
+    async fn histories(&mut self, sources: &FeedSources, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
+        if iids.is_empty() { return Ok(Vec::new()); }
+        let mut histories = vec![Vec::new(); iids.len()];
+        let charge = &mut self.charge;
+        self.reader.visit_feed(self.table, selection(iids), &sources.cold, self.columns.as_deref(),
+            &self.identity, &mut |event| {
+                let index = iids.binary_search(&event.iid).map_err(|_| inconsistent_key())?;
+                let events = &mut histories[index];
+                charge.hold(feed_event_bytes(&event)?)?;
+                if events.len() == events.capacity() {
+                    let more = events.len().max(1);
+                    charge.hold(more.saturating_mul(size_of::<StoredEvent>()))?;
+                    events.reserve_exact(more);
+                }
+                events.push(event);
+                Ok(())
+            }).await?;
+        for events in &mut histories {
+            let _sort = self.reader.memory.reserve(events.len().saturating_mul(size_of::<StoredEvent>()))?;
+            newest_first(events);
         }
+        Ok(histories)
     }
 
     pub async fn points(mut self, entities: impl ExactSizeIterator<Item = Iid>) -> Result<ReadSet> {
-        let _scratch = self.reader.memory.reserve(entities.len().saturating_mul(size_of::<Iid>()))?;
+        let _scratch = self.reader.memory.reserve(entities.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
         let mut iids = entities.collect::<Vec<_>>();
         iids.sort_unstable();
         iids.dedup();
-        let histories = self.histories(&iids).await?;
         let mut set = ReadSet::new(self.reader.cut);
+        if iids.is_empty() { return Ok(set); }
+        let sources = self.sources(selection(&iids)).await?;
+        let histories = self.histories(&sources, &iids).await?;
         for (iid, events) in iids.into_iter().zip(histories) {
-            self.charge.hold(96 + self.table.schema.len() + self.table.table.len())?;
+            self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
             set.points.insert((self.table.clone(), iid), events);
         }
-        set.bytes = self.charge.bytes;
+        set.bytes = std::mem::take(&mut self.charge.bytes);
         Ok(set)
     }
 
-    /// Nominate the union once. Keep the original bounds for ledger erases and repairs.
-    pub async fn ranges(mut self, bounds: &[(Vec<u8>, Option<Vec<u8>>)]) -> Result<FeedRanges> {
-        let mut keys = BTreeMap::<Iid, Nomination>::new();
-        let mut held = 0usize;
+    /// Keep the original bounds for ledger erases and repairs. Only typed byte addresses
+    /// with a known placement can bypass identity nomination.
+    pub async fn ranges(
+        mut self, bounds: &[(Vec<u8>, Option<Vec<u8>>)], owner: Option<rtdb_domain::cell::CellRange>,
+    ) -> Result<FeedRanges> {
+        let owner = owner.unwrap_or(rtdb_domain::cell::CellRange::ALL);
+        let owner = rtdb_domain::cell::CellRange::new(owner.start, owner.end)?;
+        let first = Iid((u128::from(owner.start) << 64).to_be_bytes());
+        let last = Iid((((owner.end_wide() - 1) << 64) | u128::from(u64::MAX)).to_be_bytes());
+        let mut held = bounds.len().saturating_mul(128)
+            .saturating_add(bounds.iter().map(|(lo, _)| lo.len()).max().unwrap_or(0).saturating_mul(4));
         let mut scratch = self.reader.memory.reserve(held)?;
+        let row_iids = self.reader.snapshot.row_iids(self.table)?;
+        let mut routes = Vec::with_capacity(bounds.len());
+        let mut intervals = Vec::with_capacity(bounds.len());
+        for (lo, hi) in bounds {
+            let hi = hi.as_deref().unwrap_or_default();
+            if !hi.is_empty() && lo.as_slice() >= hi { continue; }
+            let route = feed_iid_bounds(&row_iids, lo, Some(hi));
+            let (lower, upper) = (first.max(*route.start()), last.min(*route.end()));
+            if lower > upper { continue; }
+            routes.push((lower, upper));
+            intervals.push((lo.as_slice(), hi));
+        }
+        merge_routes(&mut routes);
+        intervals.sort_unstable();
+        intervals.dedup_by(|next, previous| {
+            if !previous.1.is_empty() && next.0 > previous.1 { return false; }
+            if !previous.1.is_empty() && (next.1.is_empty() || next.1 > previous.1) { previous.1 = next.1; }
+            true
+        });
+        if routes.is_empty() { return Ok(FeedRanges { rows: Vec::new(), bytes: 0 }); }
+        let points = routes.iter().all(|(lo, hi)| lo == hi);
+        let mut keys = BTreeMap::<Iid, Nomination>::new();
         let table = self.table;
-        let charge = &mut self.charge;
-        self.reader.visit_identities(table, |iid, bytes| {
-            let key = match bytes {
-                Some(key) => key,
-                None if bounds.iter().all(|(lo, hi)| lo.is_empty() && hi.as_deref().is_none_or(<[u8]>::is_empty)) => &iid.0,
-                None => return Err(unordered_id(table)),
+        let mut iids = Vec::with_capacity(routes.len());
+        if points { iids.extend(routes.iter().map(|(iid, _)| *iid)); }
+        let selection = if points { selection(&iids) } else { EventSelection::Intervals { iids: &routes, keys: &intervals } };
+        let sources = self.sources(selection).await?;
+        if !points {
+            let charge = &mut self.charge;
+            self.reader.visit_feed(table, selection, &sources.cold, Some(&self.identity), &self.identity,
+                &mut |event| {
+                    let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+                    let iid = event.iid;
+                    let id = cells.get("_id").ok_or_else(inconsistent_key)?;
+                    let key = match key_bytes(id) {
+                        Some(key) => key,
+                        None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => &iid.0,
+                        None => return Err(unordered_id(table)),
+                    };
+                    if !contains(&intervals, key) { return Ok(()); }
+                    if let Some(previous) = keys.get_mut(&iid) {
+                        if previous.key.as_slice() != key { return Err(inconsistent_key()); }
+                        previous.puts = previous.puts.checked_add(1).ok_or_else(inconsistent_key)?;
+                    } else {
+                        held = held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
+                        grow(&mut scratch, held)?;
+                        charge.hold(key.len())?;
+                        keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
+                    }
+                    Ok(())
+                }).await?;
+            iids.extend(keys.keys().copied());
+        }
+        let histories = self.histories(&sources, &iids).await?;
+        self.charge.hold(iids.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
+        let mut rows = Vec::with_capacity(iids.len());
+        for (iid, events) in iids.into_iter().zip(histories) {
+            let key = if points {
+                let Some(key) = feed_put_key(&events)? else {
+                    // With no readable put the ledger alone can name the erase.
+                    let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
+                    for event in &events { discarded = discarded.saturating_add(feed_event_bytes(event)?); }
+                    drop(events);
+                    self.reader.storage.record_discarded_history(discarded);
+                    self.charge.bytes -= discarded;
+                    self.charge.admission.release(discarded as u64);
+                    continue;
+                };
+                if !contains(&intervals, key) { return Err(inconsistent_key()); }
+                self.charge.hold(key.len())?;
+                key.to_vec()
+            } else {
+                let nomination = keys.remove(&iid).ok_or_else(inconsistent_key)?;
+                nomination.confirm(iid, &events)?;
+                nomination.key
             };
-            if !bounds.iter().any(|(lo, hi)| lo.as_slice() <= key
-                && hi.as_deref().is_none_or(|end| end.is_empty() || key < end))
-            {
-                return Ok(());
-            }
-            if let Some(previous) = keys.get_mut(&iid) {
-                if previous.key.as_slice() != key { return Err(inconsistent_key()); }
-                previous.puts = previous.puts.checked_add(1).ok_or_else(inconsistent_key)?;
-                return Ok(());
-            }
-            held = held.saturating_add(96 + size_of::<Iid>());
-            grow(&mut scratch, held)?;
-            charge.hold(key.len().saturating_add(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
-            keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
-            Ok(())
-        }).await?;
-
-        let iids = keys.keys().copied().collect::<Vec<_>>();
-        let histories = self.histories(&iids).await?;
-        let mut rows = Vec::with_capacity(keys.len());
-        for ((iid, nomination), events) in keys.into_iter().zip(histories) {
-            nomination.confirm(iid, &events)?;
-            rows.push((nomination.key, events));
+            rows.push((key, events));
         }
         rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
         if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(inconsistent_key()); }
-        Ok(FeedRanges { rows, bytes: self.charge.bytes })
+        Ok(FeedRanges { rows, bytes: std::mem::take(&mut self.charge.bytes) })
     }
+}
+
+fn selection(iids: &[Iid]) -> EventSelection<'_> {
+    match iids {
+        [iid] => EventSelection::Span(*iid, *iid),
+        _ => EventSelection::Selected(iids),
+    }
+}
+
+pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool {
+    let end = intervals.partition_point(|&(lo, _)| lo <= key);
+    intervals[..end].last().is_some_and(|&(_, hi)| hi.is_empty() || key < hi)
+}
+
+fn merge_routes(routes: &mut Vec<(Iid, Iid)>) {
+    routes.sort_unstable();
+    routes.dedup_by(|next, previous| {
+        if next.0 > previous.1 { return false; }
+        previous.1 = previous.1.max(next.1);
+        true
+    });
+}
+
+pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
+    let mut key = None;
+    for event in events {
+        if let StoredOperation::Put(cells) = &event.operation {
+            let Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) = cells.get("_id") else {
+                return Err(inconsistent_key());
+            };
+            if key.replace(bytes.as_slice()).is_some_and(|held| held != bytes.as_slice()) {
+                return Err(inconsistent_key());
+            }
+        }
+    }
+    Ok(key)
+}
+
+/// A point names one IID, and a range contained in a key-placed table's place is confined to that place's IID prefix.
+/// Without either bound, the ledger IID alone cannot rule any key out of the range.
+pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std::ops::RangeInclusive<Iid> {
+    let table = row_iids.table_iids().table();
+    if !rtdb_typed::model::typed_table(&table.schema, &table.table) || table.is_legal_hold() {
+        return Iid::MIN..=Iid::MAX;
+    }
+    let hi = hi.filter(|end| !end.is_empty());
+    let place = split_key(lo).map(|(place, _)| place);
+    if (row_iids.locality_column().is_none() || row_iids.class().placed_by_key_place())
+        && hi.is_some_and(|hi| hi.strip_suffix(&[0]) == Some(lo)) {
+        let locality = place.map(|place| EntityId::Binary(place.to_vec()));
+        if let Some(iid) = row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref()) {
+            return iid..=iid;
+        }
+    }
+    if row_iids.class().placed_by_key_place()
+        && let Some(place) = place
+        && let Some((_, end)) = place_key_range(place)
+        && end.as_deref().is_none_or(|end| hi.is_some_and(|hi| hi <= end))
+        && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
+    {
+        return Iid::placed(prefix, &Iid::MIN.0)..=Iid::placed(prefix, &Iid::MAX.0);
+    }
+    Iid::MIN..=Iid::MAX
 }
 
 struct Nomination {
@@ -173,6 +380,7 @@ mod tests {
         for (ordinal, id) in [b'a', b'c'].into_iter().enumerate() {
             let cells = |score| StructFields::from([
                 ("_id".into(), Value::Binary(vec![id])), ("score".into(), Value::I64(score)),
+                ("notes".into(), Value::Binary(vec![id; 128 << 10])),
             ]);
             batch.put_byte_key(table.clone(), cells(3), Interval::ALL).unwrap();
             prior.push(StoredEvent {
@@ -187,6 +395,7 @@ mod tests {
         prior.sort_by_key(|event| event.iid);
         let fields = StructFields::from([
             ("_id".into(), Value::Binary(Vec::new()).logical_type()), ("score".into(), Value::I64(0).logical_type()),
+            ("notes".into(), Value::Binary(Vec::new()).logical_type()),
         ]);
         let page = build_event_batch(&prior, Some(fields), None).unwrap();
         let data = write_file(&page.schema(), std::slice::from_ref(&page)).unwrap();
@@ -216,15 +425,18 @@ mod tests {
         let mut archive = ColdArchiveRoot::default();
         let summary = put_cold_manifest(&store, ObjectKey::new("~objects/cold/products.rcm").unwrap(), &manifest).await.unwrap();
         archive.push_summary(summary).unwrap();
+        let missing_table = base.with_cold_archive(table.clone(), archive.clone()).unwrap();
         let head = base.with_snapshot(live);
         let cold = head.with_cold_archive(table.clone(), archive.clone()).unwrap();
         for captured in [&closed, &cold] {
             let (storage, io) = pool.observe_io();
             let mut admission = Admission::typed_read(&memory).unwrap();
-            let points = FeedReader::open(captured, &storage, &table, &mut admission).await.unwrap()
+            let points = FeedReader::open(captured, &storage, &table, &mut admission, None).await.unwrap()
                 .points([c, a, c].into_iter()).await.unwrap();
             assert_eq!((io.routed_files(), io.visited_pages()), (1, 1));
             assert_eq!(points.bytes() as u64, admission.charged());
+            let full_bytes = io.history_event_bytes();
+            assert!(full_bytes >= 4 * (128 << 10));
             for iid in [a, c] {
                 let events = points.point(&table, iid).unwrap();
                 assert_eq!(events.iter().map(|event| event.system_from).collect::<Vec<_>>(), [Timestamp(300), Timestamp(100)]);
@@ -232,9 +444,10 @@ mod tests {
             let (storage, io) = pool.observe_io();
             let mut admission = Admission::typed_read(&memory).unwrap();
             let bounds = [(b"a".to_vec(), Some(b"c".to_vec())), (b"c".to_vec(), None), (b"a".to_vec(), None)];
-            let ranges = FeedReader::open(captured, &storage, &table, &mut admission).await.unwrap().ranges(&bounds).await.unwrap();
+            let ranges = FeedReader::open(captured, &storage, &table, &mut admission, None).await.unwrap().ranges(&bounds, None).await.unwrap();
             assert_eq!((io.routed_files(), io.visited_pages()), (2, 2));
             assert_eq!(ranges.bytes() as u64, admission.charged());
+            assert_eq!((io.identity_rows(), io.history_rows()), (4, 4));
             let nomination = Nomination { key: b"a".to_vec(), puts: 2 };
             let events = points.point(&table, a).unwrap();
             assert!(nomination.confirm(a, &events[..1]).is_err());
@@ -246,15 +459,71 @@ mod tests {
             assert_eq!(rows[0].1.as_slice(), points.point(&table, a).unwrap());
             assert_eq!(rows[1].1.as_slice(), points.point(&table, c).unwrap());
             assert!(std::ptr::eq(&rows[1], &ranges.selected(b"c", &[])[0]));
+
+            let columns = BTreeSet::from(["score".to_owned()]);
+            let point = |key| (vec![key], Some(vec![key, 0]));
+            for (bounds, count) in [(vec![point(b'a')], 1), (vec![point(b'c'), point(b'a'), point(b'c')], 2)] {
+                let (storage, io) = pool.observe_io();
+                let mut admission = Admission::typed_read(&memory).unwrap();
+                let narrow = FeedReader::open(captured, &storage, &table, &mut admission, Some(&columns)).await.unwrap()
+                    .ranges(&bounds, None).await.unwrap();
+                assert_eq!((io.routed_files(), io.visited_pages()), (1, 1));
+                assert_eq!((io.identity_rows(), io.history_rows()), (0, count * 2));
+                assert!(io.history_event_bytes() < full_bytes / 4);
+                assert!(narrow.bytes() < points.bytes() / 4);
+                assert_eq!(narrow.rows().len() as u64, count);
+                for (key, events) in narrow.rows() {
+                    let mut expected = ranges.selected(key, &[])[0].1.clone();
+                    for event in &mut expected {
+                        let StoredOperation::Put(cells) = &mut event.operation else { panic!("put") };
+                        let _ = cells.remove("notes");
+                    }
+                    assert_eq!(events, &expected);
+                }
+            }
+
+            let (storage, io) = pool.observe_io();
+            let mut admission = Admission::typed_read(&memory).unwrap();
+            let narrow = FeedReader::open(captured, &storage, &table, &mut admission, Some(&columns)).await.unwrap()
+                .ranges(&[(b"c".to_vec(), Some(b"d".to_vec())), (b"a".to_vec(), Some(b"b".to_vec()))], None).await.unwrap();
+            assert_eq!(narrow.rows().len(), 2);
+            assert_eq!((io.identity_rows(), io.history_rows()), (4, 4));
+            assert!(io.history_event_bytes() < full_bytes / 4);
         }
+
+        let storage = Arc::new(pool);
+        let mut admission = Admission::typed_read(&memory).unwrap();
+        assert!(FeedReader::open(&missing_table, &storage, &table, &mut admission, None).await.is_err());
+        assert_eq!(admission.charged(), 0);
+
+        let limited = MemoryBudget::new(64 << 10);
+        let mut admission = Admission::typed_read(&limited).unwrap();
+        let (observed, io) = storage.observe_io();
+        let reader = FeedReader::open(&head, &observed, &table, &mut admission, None).await.unwrap();
+        assert!(reader.points([a].into_iter()).await.is_err());
+        assert_eq!((io.history_rows(), io.history_event_bytes()), (1, 0));
+        assert_eq!(limited.used_bytes(), 0);
+        let columns = BTreeSet::from(["score".to_owned()]);
+        let reader = FeedReader::open(&head, &observed, &table, &mut admission, Some(&columns)).await.unwrap();
+        let projected = reader.points([a].into_iter()).await.unwrap();
+        assert_eq!(projected.point(&table, a).unwrap().len(), 1);
+        assert_eq!(admission.charged(), projected.bytes() as u64);
+
+        let mut admission = Admission::typed_read(&memory).unwrap();
+        admission.charge(42).unwrap();
+        let mut partial = FeedReader::open(&head, &observed, &table, &mut admission, None).await.unwrap();
+        partial.charge.hold(128).unwrap();
+        drop(partial);
+        assert_eq!(io.discarded_history_bytes(), 128);
+        assert_eq!(admission.charged(), 42);
 
         archive.manifests[0].manifest_sha256[0] ^= 1;
         let broken = head.with_cold_archive(table.clone(), archive).unwrap();
         let mut admission = Admission::typed_read(&memory).unwrap();
-        let storage = Arc::new(pool);
-        let reader = FeedReader::open(&broken, &storage, &table, &mut admission).await.unwrap();
+        let reader = FeedReader::open(&broken, &storage, &table, &mut admission, None).await.unwrap();
         assert!(reader.points([a, c].into_iter()).await.is_err());
-        let reader = FeedReader::open(&broken, &storage, &table, &mut admission).await.unwrap();
-        assert!(reader.ranges(&[(Vec::new(), None)]).await.is_err());
+        let reader = FeedReader::open(&broken, &storage, &table, &mut admission, None).await.unwrap();
+        assert!(reader.ranges(&[(Vec::new(), None)], None).await.is_err());
+        assert_eq!(admission.charged(), 0);
     }
 }
