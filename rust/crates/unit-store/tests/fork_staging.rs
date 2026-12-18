@@ -557,8 +557,14 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         stall: Arc<AtomicBool>,
         fence: Arc<AtomicBool>,
         reading: Arc<Notify>,
-        lose_payment: Arc<AtomicBool>,
+        pause_payment: AtomicBool,
+        lose_retry_reply: AtomicBool,
         paid: Arc<Notify>,
+        before_payment: Arc<Notify>,
+        resume_payment: Arc<Notify>,
+        pause_page: Arc<AtomicBool>,
+        between_pages: Arc<Notify>,
+        resume_page: Arc<Notify>,
     }
 
     #[async_trait::async_trait]
@@ -566,8 +572,15 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
         async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
         async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+            if self.pause_payment.swap(false, Ordering::SeqCst) {
+                self.before_payment.notify_one();
+                self.resume_payment.notified().await;
+                assert!(matches!(self.inner.replace(key, tag, bytes).await?, ReplaceOutcome::Conflict));
+                self.lose_retry_reply.store(true, Ordering::SeqCst);
+                return Ok(ReplaceOutcome::Conflict);
+            }
             let outcome = self.inner.replace(key, tag, bytes).await?;
-            if self.lose_payment.swap(false, Ordering::SeqCst) {
+            if self.lose_retry_reply.swap(false, Ordering::SeqCst) {
                 assert!(matches!(outcome, ReplaceOutcome::Replaced(_)));
                 self.paid.notify_one();
                 return std::future::pending().await;
@@ -579,7 +592,11 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
         async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
         async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
-            self.inner.list_page(prefix, continuation, limit, ctx).await
+            if continuation.is_some() && self.pause_page.swap(false, Ordering::SeqCst) {
+                self.between_pages.notify_one();
+                self.resume_page.notified().await;
+            }
+            self.inner.list_page(prefix, continuation, limit.min(1), ctx).await
         }
         async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
         async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
@@ -610,7 +627,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
                 return std::future::pending().await;
             }
             if self.stall.load(Ordering::SeqCst) && observed.is_some() {
-                self.lose_payment.store(true, Ordering::SeqCst);
+                self.pause_payment.store(true, Ordering::SeqCst);
             }
             Ok(observed)
         }
@@ -622,10 +639,17 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let fence = Arc::new(AtomicBool::new(false));
     let reading = Arc::new(Notify::new());
     let paid = Arc::new(Notify::new());
+    let before_payment = Arc::new(Notify::new());
+    let resume_payment = Arc::new(Notify::new());
+    let between_pages = Arc::new(Notify::new());
+    let resume_page = Arc::new(Notify::new());
+    let pause_page = Arc::new(AtomicBool::new(false));
     let (opened, _) = blob
         .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider {
             inner, stall: stall.clone(), fence: fence.clone(), reading: reading.clone(),
-            lose_payment: Arc::new(AtomicBool::new(false)), paid: paid.clone(),
+            pause_payment: AtomicBool::new(false), lose_retry_reply: AtomicBool::new(false), paid: paid.clone(),
+            before_payment: before_payment.clone(), resume_payment: resume_payment.clone(),
+            pause_page: pause_page.clone(), between_pages: between_pages.clone(), resume_page: resume_page.clone(),
         }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
@@ -714,13 +738,25 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
 
     let expected = ExpectedObject { sha256: sha256(&delayed_bytes), length: Some(delayed_bytes.len() as u64) };
     blob.transfer_fork(&token, StagePayload::Bytes(delayed_bytes), expected).await.unwrap();
-    tokio::select! {
-        result = resumed.drain(attempt, &units) => panic!("payment reply returned {result:?}"),
-        _ = paid.notified() => {}
+    {
+        let mut payment = std::pin::pin!(resumed.drain(attempt, &units));
+        tokio::select! {
+            result = &mut payment => panic!("payment did not pause {result:?}"),
+            _ = before_payment.notified() => {}
+        }
+        stall.store(false, Ordering::SeqCst);
+        assert_eq!(restarted.drain(attempt, &units).await.unwrap(),
+            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
+        stall.store(true, Ordering::SeqCst);
+        resume_payment.notify_one();
+        tokio::select! {
+            result = &mut payment => panic!("payment reply returned {result:?}"),
+            _ = paid.notified() => {}
+        }
     }
     let resumed = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
     let row = resumed.observe(attempt).await.unwrap().unwrap();
-    assert!(matches!(row.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == attached.id));
+    assert!(matches!(row.value, ForkStagingPhase::LogicallyClosed { after, .. } if after == sibling.id));
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     assert!(resumed.drain(attempt, &units).await.is_err());
     stall.store(false, Ordering::SeqCst);
@@ -741,8 +777,24 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert!(writer.finish().await.is_err());
     assert!(resumed.has_writers().await.unwrap());
 
+    let first = Uuid::from_u128(0x9980);
+    resumed.start(resumed.prepare(first, 50).await.unwrap()).await.unwrap().finish().await.unwrap();
+    let old = resumed.observe_identified(first).await.unwrap().unwrap();
+    pause_page.store(true, Ordering::SeqCst);
+    let mut scan = std::pin::pin!(resumed.has_writers());
+    tokio::select! {
+        result = &mut scan => panic!("scan ended before the debt page {result:?}"),
+        _ = between_pages.notified() => {}
+    }
+    restarted.settle_identified(first, &old).await.unwrap();
+    let late = Uuid::from_u128(0x9970);
+    let late_writer = restarted.start(restarted.prepare(late, 50).await.unwrap()).await.unwrap();
+    resume_page.notify_one();
+    assert!(scan.await.unwrap());
     fence.store(true, Ordering::SeqCst);
     assert_eq!(resumed.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+    assert!(resumed.has_writers().await.unwrap());
+    late_writer.finish().await.unwrap();
     assert!(!resumed.has_writers().await.unwrap());
     assert!(resumed.physical_obligations().await.unwrap().is_empty());
     let finished = resumed.observe_identified(attempt).await.unwrap().unwrap();

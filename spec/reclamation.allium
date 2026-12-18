@@ -391,6 +391,12 @@ rule DestroyDisposedGenerationSeries {
     -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
     -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.
+    -- After reading the storage fence, check every staging attempt of this domain and child before sampling lineage, coverage, roots or inventory for destruction.
+    -- A pre-fence writer remains visible until completion, including when a late attachment enters its open row during the scan.
+    -- An attempt starting behind the cursor after the fence cannot pass storage admission.
+    -- Provider pagination must cover every key continuously present across the scan even if settled entries disappear between pages.
+    -- Restart at the first page on every verdict, including the final grant after sweeping.
+    -- A parent releasing a pin keeps the child's tombstone until DisposalReady is durable even if birth and lineage are already absent.
     -- The scan sees the actual conditional replacement after restart, including a payment whose reply was lost.
     -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.

@@ -2,7 +2,6 @@
 //! arms fork expiry and edge collection, stages uploads under a fork-staging attempt, and adopts the child's
 //! `Cold{ForkRoot}` head without binding a pool name yet (`Attach` binds it).
 
-use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -144,7 +143,7 @@ impl Seats {
         let staged = self
             .write_fork_staging(child, |staging| async move {
                 let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent).await?;
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, Some(staging)).await
+                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging).await
             })
             .await;
         let (root, basis) = match staged {
@@ -466,17 +465,14 @@ impl Seats {
         child: Db,
         cold: RootImage,
         selection: Option<&(ForkFilter, u64, i64)>,
-        staging: Option<WritingForkStaging>,
+        staging: WritingForkStaging,
     ) -> Result<(Bytes, RootBasis)> {
         let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let objects: Arc<UnitStore> = match staging {
-            Some(staging) => Arc::new(storage.units().with_fork_staging(staging)),
-            None => Arc::clone(buffers.object_store()),
-        };
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness().await?;
-        match rtdb_fold_persisted::durable_roots::put_birth_root(objects.as_ref(), child.0, &cold, Some(witnessed)).await {
+        staging.ensure_open().await?;
+        let objects = storage.units().with_fork_staging(staging);
+        match rtdb_fold_persisted::durable_roots::put_birth_root(&objects, child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 if let Some((filter, position, time_micros)) = selection
@@ -746,16 +742,16 @@ impl Seats {
             None => None,
         };
         let from = ForkFrom::Position(cut_position);
-        let cold = self.write_fork_staging(child, |staging| {
-            self.ordinary_fork_image(parent, child, from, window, selection, staging, move_parent)
-        }).await?;
-        self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
+        self.write_fork_staging(child, |staging| async move {
+            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), move_parent).await?;
+            self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
+        }).await
     }
 
     /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
     /// pool-level collection item) before admitting any storage write, with a keeper-witnessed expiry deadline (never
-    /// host wall clock), then checks after publishing `Writing` that no disposition owns the reservation. A disposer
-    /// that closes the reservation either sees this attempt or wins before it touches storage. If `write` fails, the
+    /// host wall clock), then checks both disposition and storage disposal after publishing `Writing`.
+    /// Register cleanup can forget an attached disposition but cannot reopen disposed storage. If `write` fails, the
     /// staging attempt closes immediately (`abort`) so collection drains without waiting for expiry.
     pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
@@ -775,6 +771,10 @@ impl Seats {
         let admission = async {
             if self.records.fork_disposition(&self.pool, child).await?.is_some() {
                 return Err(Anomaly::gone("The fork reservation has a disposition"));
+            }
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.databases.opener().store().as_ref());
+            if records.fork_staging_closed(child.0).await? {
+                return Err(Anomaly::gone("The fork child is retiring"));
             }
             Ok(())
         }.await;

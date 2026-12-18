@@ -586,8 +586,11 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
+    collection.forget_left_child(DATABASE, CHILD).await.unwrap();
+    assert!(collection.is_disposed(CHILD).await.unwrap());
     Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD, None).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
+    assert!(collection.fork_staging_closed(CHILD).await.unwrap());
 }
 
 #[tokio::test]
@@ -884,6 +887,88 @@ fn the_archive_compacts_its_retired_prefix_and_preserves_a_gap_above_it() {
 
     assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(9, 12)]).through_end(12), Coverage::Known);
     assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(10, 12)]).through_end(12), Coverage::Unknown);
+}
+
+#[tokio::test]
+async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh_inventory() {
+    use super::disposal_evidence::{Ending, verdict};
+    use rtdb_blob::{ForkUploadId, sha256};
+    use rtdb_reclaim::{AwaitReason, DisposalVerdict};
+    use rtdb_store::{
+        fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{DrainOutcome, ForkStaging}},
+        register::{Db, RegisterStore},
+    };
+    use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::SpaceId;
+
+    struct PaySibling<'a>(&'a ForkStaging, Uuid, &'a UnitStore);
+
+    #[async_trait::async_trait]
+    impl ForkUploadSettler for PaySibling<'_> {
+        async fn settle_fork_upload(&self, upload: &ForkUpload) -> rtdb_blob::error::Result<UploadReceipt> {
+            let receipt = self.2.settle_fork_upload(upload).await?;
+            assert_eq!(self.0.drain(self.1, self.2).await.unwrap(),
+                DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
+            Ok(receipt)
+        }
+    }
+
+    let (cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    let reopen = || cell.erasure.fork_staging(Db(CHILD)).unwrap();
+    let stages = reopen();
+    for id in 1..=128 {
+        let prepared = stages.prepare(Uuid::from_u128(id), 50).await.unwrap();
+        stages.start(prepared).await.unwrap().finish().await.unwrap();
+    }
+    let other = cell.erasure.fork_staging(Db(DATABASE)).unwrap();
+    let attempt = Uuid::from_u128(129);
+    let _unrelated = other.start(other.prepare(attempt, 50).await.unwrap()).await.unwrap();
+    let (opened, _) = cell.raw.0.open_with_retirement(&StorageRoot::root()).unwrap();
+    let foreign = ForkStaging::new(&RegisterStore::new(opened.registers), "elsewhere", Db(CHILD)).unwrap();
+    let _foreign = foreign.start(foreign.prepare(attempt, 50).await.unwrap()).await.unwrap();
+    let first = stages.start(stages.prepare(attempt, 50).await.unwrap()).await.unwrap();
+    let last = Uuid::from_u128(130);
+    let writer = stages.start(stages.prepare(last, 50).await.unwrap()).await.unwrap();
+    let key = ObjectKey::new(format!("~objects/{}/fork", CHILD.simple())).unwrap();
+    for id in [131, 132, 133] {
+        if id == 133 {
+            records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
+            assert!(records.fork_staging_closed(CHILD).await.unwrap());
+        }
+        let upload = ForkUpload {
+            id: ForkUploadId(Uuid::from_u128(id)), key: key.clone(), length: 4,
+            digest: sha256(b"same"), fence: ForkUploadFence::Unarmed,
+        };
+        writer.admit(&upload).await.unwrap();
+        let token = cell.raw.0.allocate_fork(&Raw::at(&key), upload.id, upload.length).await.unwrap();
+        let allocated = writer.record_allocation(&upload, token).await.unwrap();
+        writer.authorize(&allocated).await.unwrap();
+    }
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let observe = || verdict(&reclamation, CHILD, Ending::Recorded);
+    let held = DisposalVerdict::Await(AwaitReason::ForkStagingActive);
+    assert_eq!(observe().await.unwrap(), held);
+    first.finish().await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, key).await.unwrap();
+    writer.abort().await.unwrap();
+    assert_eq!(stages.drain(last, &PaySibling(&stages, last, store.as_ref())).await.unwrap(),
+        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+    let remaining = reopen().physical_obligations().await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, ForkUploadId(Uuid::from_u128(133)));
+    assert!(!reopen().has_open_writers().await.unwrap());
+    assert_eq!(observe().await.unwrap(), held);
+    assert!(matches!(reclamation.forget_ended(CHILD, None).await.unwrap().1,
+        super::DisposalProgress::Remaining { .. }));
+    assert!(records.is_disposed(CHILD).await.unwrap());
+    assert_eq!(reopen().drain(last, store.as_ref()).await.unwrap(), DrainOutcome::Finished);
+    assert_eq!(observe().await.unwrap(), DisposalVerdict::Sweep);
+    records.release_claim_key(claim.claim_key()).await.unwrap();
+    let DisposalVerdict::Gone(grant) = observe().await.unwrap() else { panic!("missing grant") };
+    assert_eq!(grant.space(), SpaceId::catalog(CHILD.into()));
+    assert!(other.has_writers().await.unwrap());
+    assert!(foreign.has_writers().await.unwrap());
 }
 
 #[tokio::test]

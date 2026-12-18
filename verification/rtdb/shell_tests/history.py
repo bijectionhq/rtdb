@@ -2432,7 +2432,7 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
-        finish = "collection.delete_root_register(db_id).await?;"
+        finish = "self.delete_root_register_with_leases(db_id).await?;"
         law = "fork staging writers precede any disposal pass deletion"
         remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() })),"
         self.check_rejected_replacements(

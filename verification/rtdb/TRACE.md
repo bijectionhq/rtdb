@@ -485,7 +485,13 @@ The external staging register blocks physical collection independently of RootRe
 Fork.gone_after_turn and disposal_restart feed the recovered queue through has_writers to Kernel.gone_only_with_complete_evidence.
 The driver in erasure/src/passes/collection/disposal_evidence.rs reads all attempts for that child through fork_uploads_in_flight before reclaim/src/disposal.rs calls disposal_step.
 The custody-destroy, reclaim-wiring and disposal-tombstone shells own that path.
-The comparison assumes a complete scan of the same child after the turn and no further payment before observation.
+The single-turn comparison assumes a complete scan of the same child after the turn and no further payment before observation.
+Fork.grant_requires_payments covers changing pages for the tombstoned path under Fork.Covers, the provider premise that each continuously blocking attempt appears during a complete scan.
+Fork.Pages.missing_page separates an apparent end from completeness and Fork.Pages.restarted_grant takes a fresh scan after settlement.
+Seats::write_fork_staging checks storage closure after announcing Writing, even after removal of the routing disposition.
+CollectionRecords::forget_left_child keeps the last tombstone until permanent readiness.
+Reader::observe_disposal samples inventory after the attempt scan, so payment that ends a writer cannot leave an older empty inventory as the final observation.
+A page holds at most 128 entries and a negative result requires exhaustion across all pages.
 The queue abstracts away concurrent exact removals, which may shorten the prefix but cannot insert new ids.
 The staging-disposal shell binds these steps and the five-second outer timeout.
 Provider truth, unique single-use handles, stable reads, X-1 digest binding, X-2 conditional storage and X-3 durable restart remain premises.

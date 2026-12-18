@@ -107,6 +107,11 @@
 -- Upload cancellation distinguishes fenced `Revoked`, fenced `AlreadyEnded { completed: Option<BlobMeta> }` (with `completed: Some(meta)` when THIS exact single-use upload committed on any provider), and `Unconfirmed` whenever the provider cannot rule out a racing or delayed write (non-owned S3 `AbortMultipartUpload`, non-owned Azure `discard_uncommitted` or zero-byte tokens, and contradictory GCS `2xx` cancel with no owned object); a GCS `404` naming a missing bucket stays `Error::Remote` and never establishes session termination.
 -- Fork-staged unit publication publishes its `ClaimName` in `UnitStore::sealer` before staging, verifies that its `WritingForkStaging` attempt is open, and checks pre-existing immutable content via `settle_immutable` and tag-stable `get_tagged` read-back before allocating a provider upload handle, preserving immutable dedup on retries across unfenced providers without allocating superfluous handles; if an older completion races between pre-allocate `head` and `transfer_fork`, a fenced provider converges via tag-stable `verify_occupied` while an unfenced provider fails closed (`Error::Closed`) and retains the attached handle in `ForkStaging`.
 -- Fork staging format 8 caps simultaneous live slots at 64 and refuses excess admission before allocating a provider handle.
+-- Both ordinary and two-phase fork preparation arm the attempt's due, publish Writing and only then read the reservation disposition and storage closure before invoking the writer.
+-- Read final retirement, tombstones and permanent DisposalReady in that order for the same child in the storage domain.
+-- Any one closes admission even after the control plane forgets an attached disposition.
+-- A failed read refuses the callback and an unstarted Preparing row cannot transfer.
+-- Birth object publication stays within the attempt and checks Writing again after acquiring its time witness.
 -- The domain, child and fresh attempt name the register, whose ordered slots bind unique operation, relative key, size and digest.
 -- UnitSpace verifies the native token's provider namespace, qualified key and operation on allocation, transfer, cancellation and completion.
 -- Each operation names one single-use allocation and is never recycled, including after a lost allocation reply.
@@ -144,6 +149,7 @@
 -- A sibling receipt cannot pay even when target, length and digest coincide.
 -- Losing the visit before the conditional payment leaves the same slot eligible for another reservation.
 -- Losing a landed replacement reply leaves its effect durable and the cursor valid even if the reserved id is gone.
+-- On contention the payment retries from the new row, preserving a concurrent reservation's cursor and every other slot still owed.
 -- Restart reads the register again and never interprets a missing reply as proof of either outcome.
 -- Under successful reservations any surviving id is selected within 64 turns even if siblings disappear.
 -- Payment additionally needs terminal evidence and a successful exact register update in the same visit or a matching late transfer.

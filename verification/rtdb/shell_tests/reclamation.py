@@ -160,6 +160,8 @@ class ReclamationShellTests(ShellCase):
         law = "a child tombstone stays while the parent names the child"
         children = " || lineage::has_child(self.store, parent, child).await?"
         self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
+        ready = " || self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?.is_none()"
+        self.check_rejected_replacements("disposal-tombstone", law, ready, ("",))
 
     def test_disposal_preserves_the_child_manifest_and_retries_the_tombstone(self):
         for law, original, replacement in (
@@ -312,8 +314,8 @@ class ReclamationShellTests(ShellCase):
             ("a stored owner reference causes the typed owner-reference refusal",
              "if lineage::has_owner_references(store, owner).await? {", "if false {"),
             ("disposal checks owner references before deregistering roots",
-             "refuse_owner_references(store, db_id).await?;\n        collection.delete_root_register(db_id).await?;",
-             "collection.delete_root_register(db_id).await?;\n        refuse_owner_references(store, db_id).await?;"),
+             "refuse_owner_references(store, db_id).await?;\n        self.delete_root_register_with_leases(db_id).await?;",
+             "self.delete_root_register_with_leases(db_id).await?;\n        refuse_owner_references(store, db_id).await?;"),
             ("the owner-reference probe reads the retired lineage directory and treats a listed entry as present",
              'format!("{}/{}/references", Register::Lineage.root(), owner.simple())',
              'format!("{}/{}/children", Register::Lineage.root(), owner.simple())'),
@@ -762,6 +764,12 @@ class ReclamationShellTests(ShellCase):
 
     def test_reclaim_wiring_decides_every_removal_in_the_kernel_over_projected_coverage(self):
         shell = "reclaim-wiring"
+        self.check_rejected_replacements(
+            shell, "admission and sweep evidence are read from storage",
+            "let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(database).await?;",
+            ("let has_fork_staging_writers = false;",
+             "let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(other).await?;"),
+        )
         for law, original, replacement in (
             ("every production removal decides through decide_object_removal over the projected coverage",
              "Ok(decision) => return Ok(decision),\n                Err(missing) => self.supply(missing, key).await?,",

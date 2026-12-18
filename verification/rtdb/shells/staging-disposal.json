@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
+      "require": {
+        "storage closure survives attached disposition cleanup": "pub async fn fork_staging_closed\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*Ok\\(self\\.has_final_retirement\\(database\\)\\.await\\? \\|\\| self\\.disposal_admitted\\(database\\)\\.await\\?\\)\\s*\\}[\\s\\S]*?pub async fn disposal_admitted\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*(?://[^\\n]*\\n\\s*)*Ok\\(self\\.is_disposed\\(database\\)\\.await\\?\\s*\\|\\| self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\?\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/store/src/fork_upload/staging.rs"],
+      "require": {
+        "only full child page exhaustion clears staging": "pub async fn has_writers\\(&self\\) -> Result<bool> \\{\\s*let mut cursors = rtdb_blob::object::ListingCursors::default\\(\\);\\s*let mut continuation = None;\\s*loop \\{\\s*let \\(page, next\\) = self\\.register\\.scan_page\\(&self\\.prefix, continuation\\.as_ref\\(\\), 128\\)\\.await\\?;\\s*cursors\\.observe\\(next\\.as_ref\\(\\), None\\)\\.map_err\\(\\|_\\| staging_pending\\(\\)\\)\\?;\\s*for key in &page \\{\\s*if self\\.register\\.read\\(key\\)\\.await\\?\\.is_some_and\\(\\|row\\| row\\.value\\.has_writers\\(\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*\\}\\s*let Some\\(next\\) = next else \\{ return Ok\\(false\\); \\};\\s*continuation = Some\\(next\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/blob/src/spaces.rs"],
       "require": {
         "a transfer receipt binds the handle and exact bytes after terminal evidence": "pub fn into_publication\\(\\s+self, token: \\&ForkUploadToken, key: \\&ObjectKey, digest: \\[u8; 32\\], size: u64,\\s+\\) \\-> Option<Published> \\{\\s+\\(\\&self\\.token == token \\&\\& \\&self\\.key == key \\&\\& self\\.published\\.digest == digest\\s+\\&\\& self\\.published\\.size == size\\)\\.then_some\\(self\\.published\\)\\s+\\}[\\s\\S]*?\\) \\-> Result<ForkTransfer> \\{\\s+self\\.check_fork_token\\(key, id, token\\)\\?;\\s+let expected = ExpectedObject \\{ sha256: digest, length: Some\\(size\\) \\};\\s+let published = match self\\.0\\.store\\.transfer_fork\\(token, payload, expected\\)\\.await\\? \\{\\s+CreateOutcome::Created\\(tag\\) => Published \\{ digest, size, tag, version: None \\},\\s+CreateOutcome::Occupied => \\{\\s+if self\\.0\\.store\\.cancel_fork\\(token\\)\\.await\\? != ForkCancellation::Fenced \\{\\s+return Err\\(Error::Closed\\(\"fork upload could not be fenced after a concurrent write\"\\.into\\(\\)\\)\\);\\s+\\}\\s+verify_occupied\\(self\\.0\\.store\\.as_ref\\(\\), token\\.key\\(\\), digest, size\\)\\.await\\?\\s+\\}\\s+\\};\\s+Ok\\(ForkTransfer \\{ token: token\\.clone\\(\\), key: key\\.clone\\(\\), published \\}\\)"
@@ -11,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&due, self\\.node\\.as_str\\(\\), Some\\(\\&token\\)\\)\\.await\\?;\\s+let writing = stages\\.start\\(preparing\\)\\.await\\?;\\s+let admission = async \\{\\s+if self\\.records\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Err\\(Anomaly::gone\\(\"The fork reservation has a disposition\"\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}\\.await;\\s+if let Err\\(error\\) = admission \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+return Err\\(error\\);\\s+\\}\\s+match write\\(writing\\.clone\\(\\)\\)\\.await \\{\\s+Ok\\(staged\\) => \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+Ok\\(staged\\)\\s+\\}\\s+Err\\(error\\) => \\{\\s+let _ = writing\\.abort\\(\\)\\.await;\\s+Err\\(error\\)\\s+\\}\\s+\\}"
+        "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&due, self\\.node\\.as_str\\(\\), Some\\(\\&token\\)\\)\\.await\\?;\\s+let writing = stages\\.start\\(preparing\\)\\.await\\?;\\s+let admission = async \\{\\s+if self\\.records\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Err\\(Anomaly::gone\\(\"The fork reservation has a disposition\"\\)\\);\\s+\\}\\s+let records = rtdb_reclaim_ledger::collection::CollectionRecords::new\\(self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\)\\);\\s+if records\\.fork_staging_closed\\(child\\.0\\)\\.await\\? \\{\\s+return Err\\(Anomaly::gone\\(\"The fork child is retiring\"\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}\\.await;\\s+if let Err\\(error\\) = admission \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+return Err\\(error\\);\\s+\\}\\s+match write\\(writing\\.clone\\(\\)\\)\\.await \\{\\s+Ok\\(staged\\) => \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+Ok\\(staged\\)\\s+\\}\\s+Err\\(error\\) => \\{\\s+let _ = writing\\.abort\\(\\)\\.await;\\s+Err\\(error\\)\\s+\\}\\s+\\}"
       }
     },
     {
@@ -46,9 +58,9 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal waits before removing objects or tags of any unresolved staging": "match\\s*disposal_evidence::verdict\\(self,\\s*db_id,\\s*Ending::Recorded\\)\\.await\\?\\s*\\{\\s*DisposalVerdict::Await\\(_\\)\\s*\\|\\s*DisposalVerdict::Retire\\(_\\)\\s*=>\\s*return\\s*Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\),[\\s\\S]*?DisposalVerdict::Sweep\\s*\\|\\s*DisposalVerdict::Gone\\(_\\)\\s*=>\\s*\\{\\}\\s*\\}[\\s\\S]*?refuse_owner_references\\(store,\\s*db_id\\)\\.await\\?;\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
+        "disposal waits before removing objects or tags of any unresolved staging": "match\\s*disposal_evidence::verdict\\(self,\\s*db_id,\\s*Ending::Recorded\\)\\.await\\?\\s*\\{\\s*DisposalVerdict::Await\\(_\\)\\s*\\|\\s*DisposalVerdict::Retire\\(_\\)\\s*=>\\s*return\\s*Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\),[\\s\\S]*?DisposalVerdict::Sweep\\s*\\|\\s*DisposalVerdict::Gone\\(_\\)\\s*=>\\s*\\{\\}\\s*\\}[\\s\\S]*?refuse_owner_references\\(store,\\s*db_id\\)\\.await\\?;\\s*self\\.delete_root_register_with_leases\\(db_id\\)\\.await\\?;",
         "the shared collection gate checks the exact child's staging custody": "async fn fork_uploads_in_flight\\(&self, db: Uuid\\) -> Result<bool> \\{\\s*self\\.storage\\.fork_staging\\(rtdb_store::register::Db\\(db\\)\\)\\?\\.has_writers\\(\\)\\.await\\s*\\}",
-        "retirement keeps upload tags while fork staging is unresolved": "let keep_upload_tags = self\\.fork_uploads_in_flight\\(db\\)\\.await\\?;[\\s\\S]*?self\\.settle_records\\(&mut family, db, records, keep_upload_tags\\)\\.await\\?;"
+        "retirement keeps upload tags while fork staging is unresolved": "if self\\.fork_uploads_in_flight\\(db\\)\\.await\\? \\{\\s*return Ok\\(Collected \\{ deleted: 0, pending: 1 \\}\\);\\s*\\}\\s*let records = collection\\.retirements\\(db\\)\\.await\\?;[\\s\\S]*?self\\.settle_records\\(&mut family, db, records\\)\\.await\\?;"
       }
     },
     {

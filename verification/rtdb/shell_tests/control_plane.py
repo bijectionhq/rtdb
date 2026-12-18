@@ -2402,12 +2402,30 @@ class ControlPlaneShellTests(ShellCase):
         )
         shell = "staging-disposal"
         self.check_rejected_replacements(
+            shell, "the staging timer is durable before admission and the write precedes its completion",
+            "if records.fork_staging_closed(child.0).await? {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "storage closure survives attached disposition cleanup",
+            "self.has_final_retirement(database).await? || self.disposal_admitted(database).await?",
+            ("self.disposal_admitted(database).await?", "self.is_disposed(database).await?"),
+        )
+        self.check_rejected_replacements(
+            shell, "only full child page exhaustion clears staging",
+            "if self.register.read(key).await?.is_some_and(|row| row.value.has_writers()) {",
+            ("if self.register.read(key).await?.is_some_and(|row| row.value.has_open_writers()) {",),
+        )
+        self.check_rejected_replacements(
+            shell, "only full child page exhaustion clears staging",
+            "continuation = Some(next);", ("return Ok(false);",), occurrences=3,
+        )
+        self.check_rejected_replacements(
             shell, "settlement evidence is scoped to the complete allocation or attachment",
             "&self.upload == expected", ("self.upload.digest == expected.digest",),
         )
         self.check_rejected_replacements(
             shell, "retirement keeps upload tags while fork staging is unresolved",
-            "let keep_upload_tags = self.fork_uploads_in_flight(db).await?;", ("let keep_upload_tags = false;",),
+            "if self.fork_uploads_in_flight(db).await? {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, "history collection waits for the same unresolved fork staging",

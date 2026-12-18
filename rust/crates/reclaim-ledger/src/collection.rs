@@ -2218,6 +2218,13 @@ impl<'a> CollectionRecords<'a> {
         Ok(!self.tombstones(database).await?.is_empty())
     }
 
+    /// Read in handoff order. A loss can wait on lineage with just its final retirement.
+    /// The sweep removes that record under a tombstone, and removes the last tombstone
+    /// only after publishing permanent readiness. Routing records may already be gone.
+    pub async fn fork_staging_closed(&self, database: Uuid) -> Result<bool> {
+        Ok(self.has_final_retirement(database).await? || self.disposal_admitted(database).await?)
+    }
+
     /// Whether this database identity has been admitted for disposal, including after its tombstone is gone.
     pub async fn disposal_admitted(&self, database: Uuid) -> Result<bool> {
         // Completion is prepared before the last tombstone is deleted and remains durable afterward.
@@ -2374,13 +2381,15 @@ impl<'a> CollectionRecords<'a> {
         delete_missing_ok(self.store, &CollectionKey::RetiredKeyLeases { database }.encode()?).await
     }
 
-    /// Deletes the tombstone of a disposed `child` once `parent`'s lineage manifest and birth record no longer name it.
+    /// Parent pin release can race the disposer. Even an unlinked child needs a
+    /// permanent storage fence before losing its last tombstone.
     pub async fn forget_left_child(&self, parent: Uuid, child: Uuid) -> Result<()> {
         let observed = self.tombstones(child).await?;
         if observed.is_empty()
             || lineage::has_child(self.store, parent, child).await?
             || lineage::exists(self.store, child).await?
             || lineage_secrets::has_birth(self.store, child).await?
+            || self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?.is_none()
         {
             return Ok(());
         }
@@ -2808,6 +2817,28 @@ mod tests {
         assert_eq!(settled.state, SegmentRetirementState::Settled(deadline));
         assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, settled)]);
         assert!(reopened.segment_retirements(Uuid::from_u128(4)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fork_staging_stays_closed_across_disposal_handoffs() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let ending = DisposalEnd::DeclaredLoss;
+        assert!(!records.fork_staging_closed(db).await.unwrap());
+        records.write_final_retirement(&FinalRetirement::from_keys(db, ending, []).unwrap()).await.unwrap();
+        assert!(!records.disposal_admitted(db).await.unwrap());
+        assert!(records.fork_staging_closed(db).await.unwrap());
+        records.write_tombstone(db, None, ending).await.unwrap();
+        records.delete_final_retirement(db).await.unwrap();
+        assert!(records.fork_staging_closed(db).await.unwrap());
+        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
+        let reopened = CollectionRecords::new(&store);
+        assert!(reopened.fork_staging_closed(db).await.unwrap());
+        assert!(reopened.finish_disposal(db).await.unwrap().is_some());
+        assert!(reopened.fork_staging_closed(db).await.unwrap());
+        assert!(!reopened.fork_staging_closed(Uuid::from_u128(2)).await.unwrap());
     }
 
     #[tokio::test]

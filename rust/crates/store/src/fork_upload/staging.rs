@@ -402,6 +402,9 @@ impl ForkStaging {
         }
     }
 
+    /// A negative result covers continuously present writers under this domain and child.
+    /// Start at the beginning on every call. Only a caller that has already fenced admission
+    /// can use exhaustion to rule out new transfers behind the provider continuation.
     pub async fn has_writers(&self) -> Result<bool> {
         let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
@@ -707,6 +710,21 @@ mod tests {
         let mut wrong = left[0].clone();
         wrong.fence = left[1].fence.clone();
         assert!(reopen().resolve(attempt, &wrong).await.is_err());
+        let held = &left[1];
+        let other_token = ForkUploadToken::mint(
+            held.id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), vec![99],
+        );
+        for changed in [
+            ForkUpload { key: ObjectKey::new("collection/other").unwrap(), ..held.clone() },
+            ForkUpload { fence: ForkUploadFence::Attached(other_token), ..held.clone() },
+            ForkUpload { digest: [0; 32], ..held.clone() },
+            ForkUpload { length: 2, ..held.clone() },
+        ] {
+            let receipt = Provider.settle_fork_upload(held).await.unwrap();
+            assert!(receipt.into_outcome(&changed).is_none());
+            assert!(reopen().resolve(attempt, &changed).await.is_err());
+        }
+        assert_eq!(reopen().physical_obligations().await.unwrap(), left);
         let interrupted = Interrupted(tokio::sync::Notify::new());
         let stage = reopen();
         tokio::select! {

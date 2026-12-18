@@ -563,6 +563,237 @@ theorem disposal_restart :
       observe (settleTurn Slot.attached payment [h]) = .gone 1 := by
   decide
 
+/-! The terminal read spans register versions. Times below are positions in
+the storage history, not host timestamps. The first three positions mark
+publication of final retirement, tombstone and permanent DisposalReady.
+Even if the predecessor is removed immediately on each handoff, a preparer
+which passes all three fresh reads announced Writing before retirement. -/
+structure Fence where
+  retirement : Nat
+  tombstone : Nat
+  ready : Nat
+
+def passes (f : Fence) (writing first second third : Nat) : Prop :=
+  writing ≤ first ∧ first ≤ second ∧ second ≤ third ∧
+  ¬ (f.retirement ≤ first ∧ first < f.tombstone) ∧
+  ¬ (f.tombstone ≤ second ∧ second < f.ready) ∧ third < f.ready
+
+theorem announced_before_retirement {f : Fence} {writing first second third : Nat}
+    (ok : passes f writing first second third) : writing < f.retirement := by
+  unfold passes at ok
+  omega
+
+-- A handle is counted once, at its final authority (allocation only or attached).
+-- Its trials are the conditional updates at its operation id on successive bases.
+-- Writer completion and due recovery can both appear in this history.
+structure Debt where
+  handle : Handle
+  attached : Bool
+  trials : List (Nat × Resolution)
+
+def Debt.slot (d : Debt) : Slot :=
+  if d.attached then .attached d.handle else .allocated d.handle
+
+def Debt.paid (d : Debt) (t : Nat) : Bool :=
+  d.trials.any fun trial => decide (trial.1 ≤ t) && removes d.handle d.slot trial.2
+
+theorem payment_witness (d : Debt) (t : Nat) :
+    d.paid t = true ↔ ∃ trial ∈ d.trials, trial.1 ≤ t ∧
+      trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+      trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
+  simp [Debt.paid, List.any_eq_true, resolve_turn]
+
+-- Before the drain CAS (or a successful empty finish), even an empty
+-- Writing or Draining row holds. Afterwards only the unpaid set matters.
+-- A time beyond the observed prefix represents an unreached transition.
+structure Attempt where
+  writing : Nat
+  drained : Nat
+  uploads : List Debt
+
+def Attempt.blocks (a : Attempt) (t : Nat) : Bool :=
+  decide (a.writing ≤ t) && (decide (t < a.drained) || a.uploads.any fun d => !d.paid t)
+
+theorem continuous_writer {a : Attempt} {t u : Nat} (started : a.writing ≤ t)
+    (earlier : t ≤ u) (held : a.blocks u = true) : a.blocks t = true := by
+  simp only [Attempt.blocks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    List.any_eq_true, Bool.not_eq_true'] at held ⊢
+  refine ⟨started, ?_⟩
+  rcases held.2 with openRow | ⟨d, member, unpaid⟩
+  · exact Or.inl (Nat.lt_of_le_of_lt earlier openRow)
+  · refine Or.inr ⟨d, member, ?_⟩
+    cases paid : d.paid t with
+    | false => rfl
+    | true =>
+      obtain ⟨trial, found, time, exactSlot⟩ := (payment_witness d t).mp paid
+      have later := (payment_witness d u).mpr ⟨trial, found, Nat.le_trans time earlier, exactSlot⟩
+      rw [later] at unpaid
+      contradiction
+
+abbrev Attempts := Nat → Kernel.Db → Nat → Option Attempt
+
+structure Page where
+  domain : Nat
+  child : Kernel.Db
+  reads : List (Nat × Nat) -- attempt id, fresh row read position
+  next : Option Nat
+
+-- Only the exhaustive branch can give negative evidence. Failed or
+-- interrupted calls have no terminal page. Zero denotes the empty token.
+def exhausted (domain : Nat) (child : Kernel.Db) (seen : List Nat) : List Page → Bool
+  | [] => false
+  | p :: rest =>
+    decide (p.domain = domain ∧ p.child = child ∧ p.reads.length ≤ 128) &&
+      match p.next with
+      | none => rest.isEmpty
+      | some token =>
+        decide (token ≠ 0 ∧ token ∉ seen) && exhausted domain child (token :: seen) rest
+
+def reads (pages : List Page) := pages.flatMap Page.reads
+
+def observed (book : Attempts) (domain : Nat) (child : Kernel.Db) (pages : List Page) : Bool :=
+  (reads pages).any fun r =>
+    match book domain child r.1 with
+    | none => false
+    | some a => a.blocks r.2
+
+-- Additional provider premise: changing pages may omit transient keys,
+-- but a key present throughout must occur at least once. No snapshot,
+-- stable ordering or identical page boundaries across retries are needed.
+def Covers (book : Attempts) (domain : Nat) (child : Kernel.Db)
+    (pages : List Page) (start stop : Nat) : Prop :=
+  ∀ id a, book domain child id = some a →
+    (∀ t, start ≤ t → t ≤ stop → a.blocks t = true) →
+    ∃ t, (id, t) ∈ reads pages ∧ start ≤ t ∧ t ≤ stop
+
+-- Project just the recorded, tombstoned path in forget_ended. The other
+-- evidence, in particular inventory, is read after the staging pass.
+def terminal (book : Attempts) (domain : Nat) (pages : List Page) (e : Kernel.Evidence) :
+    Option Kernel.Verdict :=
+  if e.tombstone && exhausted domain e.ending.database [] pages then
+    some (Kernel.verdict { e with hasForkStagingWriters := observed book domain e.ending.database pages })
+  else none
+
+theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List Page}
+    {e : Kernel.Evidence} {db : Kernel.Db} {f : Fence} {start stop : Nat}
+    (fenced : f.retirement ≤ start) (span : start ≤ stop)
+    (listed : Covers book domain e.ending.database pages start stop)
+    (grant : terminal book domain pages e = some (.gone db))
+    {id : Nat} {a : Attempt} (row : book domain db id = some a)
+    {first second third : Nat} (admitted : passes f a.writing first second third) :
+    a.drained ≤ stop ∧ ∀ d ∈ a.uploads, ∃ trial ∈ d.trials, trial.1 ≤ stop ∧
+      trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+      trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
+  unfold terminal at grant
+  split at grant
+  · obtain ⟨same, _, _, _, clear, _⟩ :=
+      Kernel.gone_only_with_complete_evidence (Option.some.inj grant)
+    change db = e.ending.database at same
+    change observed book domain e.ending.database pages = false at clear
+    rw [same] at row
+    have prior := Nat.le_trans (Nat.le_of_lt (announced_before_retirement admitted)) fenced
+    have finished : a.blocks stop = false := by
+      cases held : a.blocks stop with
+      | false => rfl
+      | true =>
+        have active := fun t (lo : start ≤ t) (hi : t ≤ stop) =>
+          continuous_writer (Nat.le_trans prior lo) hi held
+        obtain ⟨t, seen, lo, hi⟩ := listed id a row active
+        have busy : observed book domain e.ending.database pages = true := by
+          unfold observed
+          apply List.any_eq_true.mpr
+          exact ⟨(id, t), seen, by simp [row, active t lo hi]⟩
+        rw [busy] at clear
+        contradiction
+    have started := Nat.le_trans prior span
+    simp [Attempt.blocks, started, List.any_eq_false] at finished
+    exact ⟨finished.1, fun d mem => (payment_witness d stop).mp (finished.2 d mem)⟩
+  · cases grant
+
+-- A refused stale base does not consume an operation. A new base can
+-- contain a newer cursor or fewer siblings and must still match this slot.
+theorem retry_after_conflict (h : Handle) (fresh : Option Slot) (reply : Payment) :
+    let d : Debt := ⟨h, true, [(4, owned h .refused),
+      (6, ⟨.attached h, .concurrent h, fresh, reply⟩)]⟩
+    d.paid 5 = false ∧ (d.paid 6 = true ↔ fresh = some (.attached h) ∧ reply.landed = true) := by
+  intro d
+  have refused : removes h (.attached h) (owned h .refused) = false := by
+    simp [removes, owned, Payment.landed]
+  simp [d, Debt.paid, Debt.slot, refused, exact_removal]
+
+namespace Pages
+
+def original : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
+def sibling : Handle := { original with operation := 10, token := 11 }
+
+-- Attempt 2 finishes on page one. In attempt 4 the first transfer wins
+-- after cancellation stalled. A different reservation wins the first CAS.
+-- The final fence pays the sibling only on the later scan.
+def debtRow : Attempt := ⟨2, 6, [
+  ⟨original, true, [(8, owned original .refused), (10, owned original .appliedReplyLost)]⟩,
+  ⟨sibling, true, [
+    (9, ⟨.attached sibling, .readBack .allocationReleased true true, some (.attached sibling), .interrupted⟩),
+    (13, ⟨.attached sibling, .readBack .fenced true true, some (.attached sibling), .applied⟩)]⟩]⟩
+
+def book : Attempts := fun domain child id =>
+  if domain = 3 ∧ child = 1 then
+    if id = 2 then some ⟨1, 7, []⟩ else if id = 4 then some debtRow else none
+  else none
+
+def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop none with tombstone := true }
+def first : Page := ⟨3, 1, [(2, 8)], some 77⟩
+def second : Page := ⟨3, 1, [(4, 11)], none⟩
+def restart : Page := ⟨3, 1, [(4, 14)], none⟩
+def short : List Page := [{ first with next := none }]
+
+theorem changed_page :
+    terminal book 3 [first] e = none ∧
+    terminal book 3 [first, { second with domain := 7 }] e = none ∧
+    terminal book 3 [first, { second with child := 2 }] e = none ∧
+    terminal book 3 [first, { second with next := some 77 }, restart] e = none ∧
+    terminal book 3 [first, second] e = some (.await .forkStagingActive) ∧
+    terminal book 3 [restart] { e with remainingObjects := true } = some .sweep ∧
+    terminal book 3 [restart] e = some (.gone 1) := by
+  decide
+
+-- Exhaustion alone cannot detect an omitted continuous key. The same
+-- example with a lying terminal page violates the listing premise.
+theorem missing_page :
+    terminal book 3 short e = some (.gone 1) ∧ ¬ Covers book 3 1 short 8 11 := by
+  refine ⟨by decide, ?_⟩
+  intro listed
+  have active : ∀ t, 8 ≤ t → t ≤ 11 → debtRow.blocks t = true := by
+    intro t lo hi
+    exact continuous_writer (show debtRow.writing ≤ t from Nat.le_trans (by decide) lo) hi (by decide)
+  obtain ⟨t, member, _⟩ := listed 4 debtRow rfl active
+  simp [short, reads, first] at member
+
+theorem restarted_grant :
+    ∀ d ∈ debtRow.uploads, ∃ trial ∈ d.trials, trial.1 ≤ 14 ∧
+      trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+      trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
+  have listed : Covers book 3 1 [restart] 12 14 := by
+    intro id a row live
+    by_cases earlier : id = 2
+    · have eq : (⟨1, 7, []⟩ : Attempt) = a := by simpa [book, earlier] using row
+      subst a
+      have held := live 12 (by decide) (by decide)
+      simp [Attempt.blocks] at held
+    by_cases current : id = 4
+    · subst id
+      exact ⟨14, by decide, by decide, by decide⟩
+    simp [book, earlier, current] at row
+  exact (grant_requires_payments (book := book) (domain := 3) (pages := [restart])
+    (start := 12) (stop := 14) (e := e) (db := 1) (f := ⟨4,5,16⟩)
+    (id := 4) (a := debtRow) (first := 3) (second := 3) (third := 3)
+    (by decide) (by decide) listed (by decide) rfl (by simp [passes])).2
+
+theorem late_attempt :
+    ¬ passes ⟨4,5,12⟩ 9 10 11 12 ∧ ¬ passes ⟨4,5,12⟩ 14 15 16 17 := by
+  simp [passes]
+
+end Pages
+
 inductive Claim
   | attaching
   | expired

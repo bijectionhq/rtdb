@@ -59,9 +59,13 @@ impl DisposalRead for Reader<'_, '_> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let manifest = lineage::lineage(store, database).await?;
         let tombstones = records.tombstones(database).await?;
         let retirement = records.final_retirement(database).await?;
+        // A writer announces itself before checking these storage fences. After a fence,
+        // scan for the earlier attempts before sampling anything their last transfer can
+        // change. An empty inventory sampled before a successful payment could be stale.
+        let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(database).await?;
+        let manifest = lineage::lineage(store, database).await?;
         let admission = if let Some(tombstone) = tombstones.first() {
             if tombstones.iter().any(|other| other.ending() != tombstone.ending() || other.parent() != tombstone.parent())
                 || retirement.as_ref().is_some_and(|record| record.ending != tombstone.ending())
@@ -123,7 +127,7 @@ impl DisposalRead for Reader<'_, '_> {
             coverage,
             newest_root: generations.newest_root(),
             has_root_register: records.read_root_register(database).await?.is_some(),
-            has_fork_staging_writers: self.reclamation.fork_uploads_in_flight(database).await?,
+            has_fork_staging_writers,
             lineage: LineageEvidence {
                 parent: manifest.parent(),
                 has_live_children: manifest.has_live_children(),

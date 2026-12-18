@@ -26,6 +26,17 @@ For example, a failed rewrite at position 7 can leave another catalog at 7 that 
 Collection checks even equal and newer owner catalogs before retiring the input, including catalog-owned index sections.
 An unreadable catalog interrupts settlement.
 While fork staging has writers the collector reports pending work.
+The child announces Writing before checking final retirement, disposal tombstones and permanent readiness, in that order.
+The disposer reads its fence before listing attempts, then samples lineage, generations and owned inventory after that scan.
+This order catches an upload that finished during pagination and left a claim or object to sweep.
+The parent writer releasing a fork pin also requires readiness before removing the child's tombstone.
+Deleting a routing disposition cannot reopen storage.
+Each negative scan needs all pages of that child's domain register prefix and fresh reads of their entries.
+The listing must include continuously present keys despite concurrent deletion or insertion of other keys.
+Pages request 128 entries, with a retained set of continuation tokens for cycle refusal.
+The total work depends on all returned attempts, including finished rows awaiting cleanup.
+The due worker settles one operation independently of the scan, with at most 64 slots per attempt and a five-second provider wait per reservation.
+Expired time, completed inherited erases and a drained sibling cannot pay another handle.
 Claimed ordinary inputs wait for upload collection to resolve the claims, including log-tail coverage by a published registration or a durable checkpoint.
 A pending registration alone cannot discharge replay.
 Ordinary and final retirement visit sealed successors before their recorded objects.
