@@ -111,7 +111,7 @@ async fn concurrent_bounded_key_writes_survive_clock_advance_and_rebind() {
     let writer = Arc::new(WriterHandle::new(database));
     cell.at(10_000);
     // Seed table and establish initial witness.
-    let mut seed = put(0, 0, "seed");
+    let mut seed = put(200, 0, "seed");
     seed.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), seed.key.as_bytes()).unwrap();
     writer.transact(seed).await.unwrap();
 

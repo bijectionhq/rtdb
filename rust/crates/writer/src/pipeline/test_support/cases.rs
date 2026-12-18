@@ -106,7 +106,8 @@ macro_rules! writer_case_helpers {
                 adapter: None,
                 request_digest: None,
                 request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-                key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+                // A retry identity is never all zeros; a zero key would alias another test key.
+                key: rtdb_value::retry_identity::RetryIdentity::perpetual([std::num::NonZeroU8::new(key).expect("test keys start at 1").get(); 16]).unwrap(),
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],

@@ -1823,7 +1823,7 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.options.row_deadline_store = None;
         cell.at(1_000);
-        writer.apply_transaction(&put(0, 0, "seed")).await.unwrap();
+        writer.apply_transaction(&put(200, 0, "seed")).await.unwrap();
         let authority = writer.authority().unwrap();
         let pipeline = writer.write_view().new_pipeline().unwrap();
         writer.seat.phase.writer_mut().unwrap().pipeline = pipeline;
@@ -1867,9 +1867,14 @@ mod tests {
         for (work, receipt) in works.into_iter().zip(receipts) {
             joined.answer(&writer, work, Ok(receipt)).await;
         }
-        assert_eq!(d_reply.await.unwrap().unwrap().0.system_time, Timestamp(10_000));
-        assert_eq!(e_reply.await.unwrap().unwrap().0.system_time, Timestamp(11_000));
-        assert_eq!(c_reply.await.unwrap().unwrap().0.system_time, Timestamp(20_000));
+        // Each ready write keeps the witness it was prepared with; only the miss takes a
+        // fresh one at 20s. The clock policy floor widens every interval by the same amount.
+        let at = |reply: Timestamp, stamp: i64| reply.0 - stamp;
+        let d = at(d_reply.await.unwrap().unwrap().0.system_time, 10_000);
+        let e = at(e_reply.await.unwrap().unwrap().0.system_time, 11_000);
+        let c = at(c_reply.await.unwrap().unwrap().0.system_time, 20_000);
+        assert!(d >= 0);
+        assert_eq!((d, e), (c, c));
     }
 
     #[tokio::test]
@@ -1946,8 +1951,11 @@ mod tests {
         cell.at(20_000);
         let second = cohort.witness().await.unwrap();
         assert!(cohort.witness().await.is_none());
-        assert_eq!(clock.consume(first).unwrap().upper(), Timestamp(10_000));
-        assert_eq!(clock.consume(second).unwrap().upper(), Timestamp(10_000));
+        // Both members consume the one round taken at 10s: the same interval, whatever
+        // width the clock policy floor gives it, and not a second round at 20s.
+        let (first, second) = (clock.consume(first).unwrap(), clock.consume(second).unwrap());
+        assert_eq!((first.lower(), first.upper()), (second.lower(), second.upper()));
+        assert!(first.lower() <= Timestamp(10_000) && Timestamp(10_000) <= first.upper());
     }
 
     #[test]
@@ -2722,6 +2730,7 @@ mod tests {
         });
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );
@@ -2850,7 +2859,7 @@ mod tests {
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
         // Commit a seed write so subsequent commits form a contiguous retained interval.
-        database.apply_transaction(&put(0, 0, "seed")).await.unwrap();
+        database.apply_transaction(&put(200, 0, "seed")).await.unwrap();
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let basis = database.seat.phase.writer().unwrap().pipeline.generation();
 
