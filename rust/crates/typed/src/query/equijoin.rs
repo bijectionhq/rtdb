@@ -16,7 +16,7 @@ use crate::{
     workspace::{fields_bytes, with_scratch},
 };
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
-use std::{cmp::Ordering, collections::BTreeMap, ops::Range};
+use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, ops::Range};
 
 /// Admitted slots per side and pairs per page in one invocation.
 pub const SIDE_LIMIT: usize = 1024;
@@ -240,6 +240,12 @@ impl Column {
     }
 }
 
+/// Evaluate a relationship's match predicate on one `(left_tuple, candidate_right)` pair.
+pub fn eval_on_pair(predicate: &TuplePredicate<Column>, left: &JoinedRow, right: &JoinedRow) -> Result<bool> {
+    let read = |column: &Column| column.of(left, Some(right));
+    predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)
+}
+
 /// A measure over joined pairs. `Count` counts pairs, including a left or
 /// anti row without a partner. Sums take integer fields only.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -254,6 +260,11 @@ pub enum JoinedMeasure {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ComputedMeasure {
     Count,
+    /// Non-null value count (`Int64`, 0 when empty or all-null).
+    CountNonNull(ScalarExpr<Column>),
+    /// Distinct non-null value count (`Int64`, 0 when empty or all-null) under
+    /// relation-IR value equality (cross-scale decimals equal, binary64 float order).
+    CountDistinct(ScalarExpr<Column>),
     /// Exact integer sum (`Int64` or `Null`).
     Sum(ScalarExpr<Column>),
     /// Exact floating sum (`Float64` or `Null`).
@@ -279,9 +290,13 @@ impl ComputedMeasure {
     fn expr(&self) -> Option<&ScalarExpr<Column>> {
         match self {
             Self::Count => None,
-            Self::Sum(expr) | Self::FloatSum(expr) | Self::DecimalSum { expr, .. } | Self::Min(expr) | Self::Max(expr) => {
-                Some(expr)
-            }
+            Self::CountNonNull(expr)
+            | Self::CountDistinct(expr)
+            | Self::Sum(expr)
+            | Self::FloatSum(expr)
+            | Self::DecimalSum { expr, .. }
+            | Self::Min(expr)
+            | Self::Max(expr) => Some(expr),
         }
     }
 }
@@ -328,7 +343,11 @@ pub struct JoinReduction {
     mode: Mode,
     by: Vec<ScalarExpr<Column>>,
     measures: Vec<ComputedMeasure>,
-    /// Tested on each pair before its group is admitted.
+    /// Tested on each `(left, candidate_right)` pair BEFORE deciding whether
+    /// the candidate matches (so a rejected right row never suppresses a `Left`
+    /// or `Anti` unmatched emission or triggers a `Semi` match).
+    on_predicate: Option<TuplePredicate<Column>>,
+    /// Tested on each emitted pair after matching and before its group is admitted.
     matching: Option<TuplePredicate<Column>>,
     empty: Vec<MeasureFold>,
     groups: BTreeMap<Vec<Value>, Vec<MeasureFold>>,
@@ -365,6 +384,8 @@ impl JoinReduction {
         for measure in &measures {
             match measure {
                 ComputedMeasure::Count => empty.push(MeasureFold::Count(Some(0))),
+                ComputedMeasure::CountNonNull(_) => empty.push(MeasureFold::CountNonNull(Some(0))),
+                ComputedMeasure::CountDistinct(_) => empty.push(MeasureFold::CountDistinct { seen: BTreeSet::new(), bytes: 0 }),
                 ComputedMeasure::Sum(_) | ComputedMeasure::FloatSum(_) => empty.push(MeasureFold::Sum(LinearSum::default())),
                 ComputedMeasure::DecimalSum { scale, .. } => {
                     if *scale > MAX_DECIMAL_PRECISION {
@@ -378,7 +399,18 @@ impl JoinReduction {
         }
         // The empty key's one group is bounded by the query's measures alone.
         let groups = if by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
-        Ok(Self { mode, by, measures, matching: None, empty, groups, limit })
+        Ok(Self { mode, by, measures, on_predicate: None, matching: None, empty, groups, limit })
+    }
+
+    /// Require candidate right partners to satisfy `predicate` before matching.
+    /// Unlike [`Self::matching`], a right partner that fails `on_predicate` is
+    /// treated as non-matching (so under `Left` or `Anti` a left row whose
+    /// candidates all fail emits unmatched, and under `Semi` it emits nothing).
+    /// May reference `Side::Right` columns on every join mode including `Semi` and `Anti`.
+    pub fn on_predicate(mut self, predicate: TuplePredicate<Column>) -> Result<Self> {
+        predicate.check()?;
+        self.on_predicate = (!predicate.is_trivial()).then_some(predicate);
+        Ok(self)
     }
 
     /// Fold only the pairs that pass `predicate`. It runs after matching, so it never turns a matched left row into an
@@ -399,46 +431,17 @@ impl JoinReduction {
 
     /// Fold one pair, given its left row and its partner's row, if any.
     fn pair(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<bool> {
-        let read = |column: &Column| column.of(left, right);
-        if let Some(predicate) = &self.matching
-            && !predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)?
-        {
-            return Ok(true);
-        }
-        let mut measured = Vec::with_capacity(self.measures.len());
-        for measure in &self.measures {
-            let value = match measure.expr() {
-                None => None,
-                Some(expr) => Some(expr.eval(&read).map_err(ScalarError::into_anomaly)?),
-            };
-            match (measure, &value) {
-                (ComputedMeasure::Sum(_), Some(value)) if !matches!(value, Value::Null | Value::Int64(_)) => {
-                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
-                }
-                (ComputedMeasure::FloatSum(_), Some(value)) if !matches!(value, Value::Null | Value::Float64(_)) => {
-                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined floating sum takes a float field"));
-                }
-                (ComputedMeasure::DecimalSum { scale, .. }, Some(value))
-                    if !matches!(value, Value::Null) && !matches!(value, Value::Decimal { scale: s, .. } if s == scale) =>
-                {
-                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined decimal sum takes a decimal of its declared scale"));
-                }
-                _ => {}
-            }
-            measured.push(value);
-        }
-        let key: Vec<Value> = self
-            .by
-            .iter()
-            .map(|expr| expr.eval(&read).map_err(ScalarError::into_anomaly))
-            .collect::<Result<_>>()?;
-        let Some(group) = admit_group(&mut self.groups, key.iter(), &self.empty, self.limit, budget)? else {
-            return Ok(false);
-        };
-        for (fold, value) in group.iter_mut().zip(&measured) {
-            fold.push(value.as_ref().filter(|value| !value.is_null()), LiveRows::ONE, budget)?;
-        }
-        Ok(true)
+        fold_pair(
+            &self.by,
+            &self.measures,
+            self.matching.as_ref(),
+            &self.empty,
+            &mut self.groups,
+            self.limit,
+            left,
+            right,
+            budget,
+        )
     }
 
     /// Fold every pair of one settled window, in left-major order. Each
@@ -458,10 +461,54 @@ impl JoinReduction {
         with_scratch(budget, run_workspace(right_keys.len()), |budget| {
             let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
             let mut enumerated = 0;
-            for pair in pairs(self.mode, &index, left_keys.len()) {
-                enumerated += 1;
-                if !self.pair(left_rows[pair.left], pair.right.map(|ordinal| &right_rows[ordinal]), budget)? {
-                    return Ok(Fold::OverBound);
+            if let Some(on_pred) = self.on_predicate.as_ref() {
+                for ordinal in 0..left_keys.len() {
+                    let run = index.run(ordinal);
+                    let mut matched_any = false;
+                    for nth in 0..run.len() {
+                        let Some(right_ord) = run.get(nth) else { break };
+                        enumerated += 1;
+                        if eval_on_pair(on_pred, left_rows[ordinal], &right_rows[right_ord])? {
+                            matched_any = true;
+                            match self.mode {
+                                Mode::Inner | Mode::Left => {
+                                    if !fold_pair(
+                                        &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                                        &mut self.groups, self.limit, left_rows[ordinal],
+                                        Some(&right_rows[right_ord]), budget,
+                                    )? {
+                                        return Ok(Fold::OverBound);
+                                    }
+                                }
+                                Mode::Semi => {
+                                    if !fold_pair(
+                                        &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                                        &mut self.groups, self.limit, left_rows[ordinal], None, budget,
+                                    )? {
+                                        return Ok(Fold::OverBound);
+                                    }
+                                    break;
+                                }
+                                Mode::Anti => break,
+                            }
+                        }
+                    }
+                    if !matched_any && matches!(self.mode, Mode::Left | Mode::Anti) {
+                        enumerated += 1;
+                        if !fold_pair(
+                            &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                            &mut self.groups, self.limit, left_rows[ordinal], None, budget,
+                        )? {
+                            return Ok(Fold::OverBound);
+                        }
+                    }
+                }
+            } else {
+                for pair in pairs(self.mode, &index, left_keys.len()) {
+                    enumerated += 1;
+                    if !self.pair(left_rows[pair.left], pair.right.map(|ordinal| &right_rows[ordinal]), budget)? {
+                        return Ok(Fold::OverBound);
+                    }
                 }
             }
             Ok(Fold::Folded(Receipt { strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated, replayed: 0 }))
@@ -474,9 +521,15 @@ impl JoinReduction {
     /// this page. A left or anti row without partners folds only once the
     /// run ended empty; a semi row folds once, at its first partner, so a
     /// semi or anti caller stops after one partner. Returns the pairs folded.
+    ///
+    /// Refuses if [`Self::on_predicate`] is configured; use [`Self::run_matched`]
+    /// to track per-left-row match state across pages.
     pub fn run(
         &mut self, left: &[&JoinedRow], partners: &[JoinedRow], before: usize, ended: bool, budget: &mut impl Admission,
     ) -> Result<Fold<usize>> {
+        if self.on_predicate.is_some() {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "A join with an on-predicate requires run_matched"));
+        }
         if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT
             || (matches!(self.mode, Mode::Semi | Mode::Anti) && (before > 0 || partners.len() > 1))
         {
@@ -501,12 +554,145 @@ impl JoinReduction {
         Ok(Fold::Folded(folded))
     }
 
+    /// Fold one page of candidate right partners against `left`, tracking per-slot
+    /// match state in `matched` across pages so [`Self::on_predicate`] decides
+    /// `Inner`/`Left`/`Semi`/`Anti` matching identically to a single full scan.
+    pub fn run_matched(
+        &mut self,
+        left: &[&JoinedRow],
+        partners: &[JoinedRow],
+        matched: &mut [bool],
+        ended: bool,
+        budget: &mut impl Admission,
+    ) -> Result<Fold<usize>> {
+        if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT || matched.len() != left.len() {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
+        }
+        let mut folded = 0usize;
+        let existence = matches!(self.mode, Mode::Semi | Mode::Anti);
+        for (slot, &row) in left.iter().enumerate() {
+            if !(existence && matched[slot]) {
+                for partner in partners {
+                    folded += 1;
+                    let ok = match self.on_predicate.as_ref() {
+                        Some(pred) => eval_on_pair(pred, row, partner)?,
+                        None => true,
+                    };
+                    if ok {
+                        matched[slot] = true;
+                        match self.mode {
+                            Mode::Inner | Mode::Left => {
+                                if !fold_pair(
+                                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                                    &mut self.groups, self.limit, row, Some(partner), budget,
+                                )? {
+                                    return Ok(Fold::OverBound);
+                                }
+                            }
+                            Mode::Semi => {
+                                if !fold_pair(
+                                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                                    &mut self.groups, self.limit, row, None, budget,
+                                )? {
+                                    return Ok(Fold::OverBound);
+                                }
+                                break;
+                            }
+                            Mode::Anti => break,
+                        }
+                    }
+                }
+            }
+            if ended && !matched[slot] && matches!(self.mode, Mode::Left | Mode::Anti) {
+                folded += 1;
+                if !fold_pair(
+                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
+                    &mut self.groups, self.limit, row, None, budget,
+                )? {
+                    return Ok(Fold::OverBound);
+                }
+            }
+        }
+        Ok(Fold::Folded(folded))
+    }
+
     /// The groups in key order.
     pub fn finish(self) -> Vec<Group> {
         self.groups.into_iter().map(|(key, measures)| Group {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
+
+    /// The groups in key order, releasing transient accumulator bytes (such as
+    /// [`ComputedMeasure::CountDistinct`] sets) back to `budget`.
+    pub fn finish_releasing(self, budget: &mut impl Admission) -> Vec<Group> {
+        self.groups.into_iter().map(|(key, measures)| Group {
+            key,
+            measures: measures.into_iter().map(|measure| measure.finish_releasing(budget)).collect(),
+        }).collect()
+    }
+
+    /// Drop unfinished reduction state and release transient accumulator bytes.
+    pub fn release(mut self, budget: &mut impl Admission) {
+        for measures in self.groups.values_mut() {
+            for measure in measures {
+                measure.release_transient(budget);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fold_pair(
+    by: &[ScalarExpr<Column>],
+    measures: &[ComputedMeasure],
+    matching: Option<&TuplePredicate<Column>>,
+    empty: &[MeasureFold],
+    groups: &mut BTreeMap<Vec<Value>, Vec<MeasureFold>>,
+    limit: usize,
+    left: &JoinedRow,
+    right: Option<&JoinedRow>,
+    budget: &mut impl Admission,
+) -> Result<bool> {
+    let read = |column: &Column| column.of(left, right);
+    if let Some(predicate) = matching
+        && !predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)?
+    {
+        return Ok(true);
+    }
+    let mut measured = Vec::with_capacity(measures.len());
+    for measure in measures {
+        let value = match measure.expr() {
+            None => None,
+            Some(expr) => Some(expr.eval(&read).map_err(ScalarError::into_anomaly)?),
+        };
+        match (measure, &value) {
+            (ComputedMeasure::Sum(_), Some(value)) if !matches!(value, Value::Null | Value::Int64(_)) => {
+                return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
+            }
+            (ComputedMeasure::FloatSum(_), Some(value)) if !matches!(value, Value::Null | Value::Float64(_)) => {
+                return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined floating sum takes a float field"));
+            }
+            (ComputedMeasure::DecimalSum { scale, .. }, Some(value))
+                if !matches!(value, Value::Null) && !matches!(value, Value::Decimal { scale: s, .. } if s <= scale) =>
+            {
+                return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined decimal sum takes a decimal of its declared scale"));
+            }
+            _ => {}
+        }
+        measured.push(value);
+    }
+    let key: Vec<Value> = by
+        .iter()
+        .map(|expr| expr.eval(&read).map_err(ScalarError::into_anomaly))
+        .collect::<Result<_>>()?;
+    let Some(group) = admit_group(groups, key.iter(), empty, limit, budget)? else {
+        return Ok(false);
+    };
+    for (fold, value) in group.iter_mut().zip(&measured) {
+        fold.push(value.as_ref().filter(|value| !value.is_null()), LiveRows::ONE, budget)?;
+    }
+    Ok(true)
 }
 
 /// A bounded, workspace-charged intermediate right relation sorted by its join key.
@@ -516,6 +702,7 @@ pub struct MaterializedRight {
     keys: Vec<Option<JoinKey>>,
     rows: Vec<JoinedRow>,
     held: u64,
+    unkeyed: bool,
 }
 
 impl MaterializedRight {
@@ -573,7 +760,31 @@ impl MaterializedRight {
             keys.push(key);
             sorted.push(row);
         }
-        Ok(Self { keys, rows: sorted, held: bytes })
+        Ok(Self { keys, rows: sorted, held: bytes, unkeyed: false })
+    }
+
+    /// Materialize an unkeyed right relation for a bounded non-equi / theta join.
+    /// Preserves original input order and charges every row to `budget` before holding.
+    pub fn new_unkeyed(rows: Vec<JoinedRow>, max_rows: usize, budget: &mut impl Admission) -> Result<Self> {
+        if rows.len() > max_rows {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Intermediate right relation exceeds row bound"));
+        }
+        let mut kept = Vec::with_capacity(rows.len());
+        let mut bytes = 0u64;
+        for row in rows {
+            let entry_bytes = (size_of::<JoinedRow>() as u64).saturating_add(fields_bytes(&row) as u64);
+            if let Err(error) = budget.charge(entry_bytes) {
+                budget.release(bytes);
+                return Err(error);
+            }
+            bytes = bytes.saturating_add(entry_bytes);
+            kept.push(row);
+        }
+        Ok(Self { keys: Vec::new(), rows: kept, held: bytes, unkeyed: true })
+    }
+
+    pub fn is_unkeyed(&self) -> bool {
+        self.unkeyed
     }
 
     pub fn len(&self) -> usize {
@@ -602,6 +813,9 @@ impl MaterializedRight {
 
     /// Emit up to `limit` pairs against `left_keys` from `from`, in left-major, right-input order.
     pub fn page_pairs(&self, mode: Mode, left_keys: &[Option<JoinKey>], from: Resume, limit: usize) -> Result<Page> {
+        if self.unkeyed {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "An unkeyed materialized right relation requires page_pairs_filtered"));
+        }
         if left_keys.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
         }
@@ -636,21 +850,141 @@ impl MaterializedRight {
         Ok(Page { pairs, resume: None, receipt })
     }
 
+    /// Emit up to `limit` pairs against `left_rows` (and `left_keys` when keyed),
+    /// applying optional `on_predicate` before deciding `Inner`/`Left`/`Semi`/`Anti`
+    /// matching. Supports both keyed joins with `on_predicate` and unkeyed non-equi joins.
+    pub fn page_pairs_filtered(
+        &self,
+        mode: Mode,
+        left_keys: &[Option<JoinKey>],
+        left_rows: &[JoinedRow],
+        on_predicate: Option<&TuplePredicate<Column>>,
+        from: Resume,
+        limit: usize,
+    ) -> Result<Page> {
+        if left_rows.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit)
+            || (!self.unkeyed && left_keys.len() != left_rows.len())
+        {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid join window"));
+        }
+        if let Some(predicate) = on_predicate {
+            predicate.check()?;
+        }
+        let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale join position");
+        if from != Resume::default() && from.left >= left_rows.len() {
+            return Err(stale());
+        }
+        let mut receipt = Receipt {
+            strategy: if self.unkeyed { JoinStrategy::Nested } else { JoinStrategy::Seek },
+            workspace_bytes: 0,
+            enumerated: 0,
+            replayed: 0,
+        };
+        let mut pairs = Vec::with_capacity(limit);
+        for ordinal in from.left..left_rows.len() {
+            let range = if self.unkeyed {
+                0..self.rows.len()
+            } else {
+                match &left_keys[ordinal] {
+                    Some(key) => self.range_for(key),
+                    None => 0..0,
+                }
+            };
+            let skip = if ordinal == from.left { from.emitted } else { 0 };
+            if matches!(mode, Mode::Semi | Mode::Anti) {
+                let mut any_match = false;
+                for slot in range {
+                    let matched = match on_predicate {
+                        Some(predicate) => eval_on_pair(predicate, &left_rows[ordinal], &self.rows[slot])?,
+                        None => true,
+                    };
+                    if matched {
+                        any_match = true;
+                        break;
+                    }
+                }
+                let count = usize::from(if mode == Mode::Semi { any_match } else { !any_match });
+                if skip > 0 && skip >= count {
+                    return Err(stale());
+                }
+                for nth in skip..count {
+                    if pairs.len() == limit {
+                        return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
+                    }
+                    pairs.push(Pair { left: ordinal, right: None });
+                    receipt.enumerated += 1;
+                }
+            } else {
+                let mut matched_slots: Vec<usize> = Vec::new();
+                for slot in range {
+                    let matched = match on_predicate {
+                        Some(predicate) => eval_on_pair(predicate, &left_rows[ordinal], &self.rows[slot])?,
+                        None => true,
+                    };
+                    if matched {
+                        matched_slots.push(slot);
+                    }
+                }
+                let count = emissions(mode, matched_slots.len());
+                if skip > 0 && skip >= count {
+                    return Err(stale());
+                }
+                for nth in skip..count {
+                    if pairs.len() == limit {
+                        return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
+                    }
+                    pairs.push(Pair { left: ordinal, right: matched_slots.get(nth).copied() });
+                    receipt.enumerated += 1;
+                }
+            }
+        }
+        Ok(Page { pairs, resume: None, receipt })
+    }
+
     /// Fold one window of left rows directly into `reduction` against this materialized right relation.
+    /// Supports both keyed and unkeyed right relations, and honors `reduction.on_predicate` when set.
     pub fn fold_into(
         &self, reduction: &mut JoinReduction, left_keys: &[Option<JoinKey>], left_rows: &[&JoinedRow],
         budget: &mut impl Admission,
     ) -> Result<Fold<usize>> {
-        if left_keys.len() > SIDE_LIMIT || left_keys.len() != left_rows.len() {
+        if left_rows.len() > SIDE_LIMIT || (!self.unkeyed && left_keys.len() != left_rows.len()) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
         }
         let existence = matches!(reduction.mode, Mode::Semi | Mode::Anti);
+        let has_on = reduction.on_predicate.is_some();
         let mut total = 0usize;
-        for (key, &row) in left_keys.iter().zip(left_rows) {
-            let slice = match key {
-                Some(key) => self.run_for(key),
-                None => &[],
+        for (idx, &row) in left_rows.iter().enumerate() {
+            let slice = if self.unkeyed {
+                &self.rows[..]
+            } else {
+                match &left_keys[idx] {
+                    Some(key) => self.run_for(key),
+                    None => &[],
+                }
             };
+            if has_on {
+                let mut matched = [false];
+                if slice.is_empty() {
+                    match reduction.run_matched(&[row], &[], &mut matched, true, budget)? {
+                        Fold::Folded(pairs) => total += pairs,
+                        Fold::OverBound => return Ok(Fold::OverBound),
+                    }
+                    continue;
+                }
+                let mut before = 0usize;
+                for chunk in slice.chunks(SIDE_LIMIT) {
+                    let ended = before + chunk.len() == slice.len();
+                    match reduction.run_matched(&[row], chunk, &mut matched, ended, budget)? {
+                        Fold::Folded(pairs) => total += pairs,
+                        Fold::OverBound => return Ok(Fold::OverBound),
+                    }
+                    before += chunk.len();
+                    if existence && matched[0] {
+                        break;
+                    }
+                }
+                continue;
+            }
             if slice.is_empty() {
                 match reduction.run(&[row], &[], 0, true, budget)? {
                     Fold::Folded(pairs) => total += pairs,
@@ -1145,5 +1479,185 @@ mod tests {
         ]);
         right.release(budget);
         assert!(budget.charged() < held);
+    }
+
+    #[test]
+    fn count_distinct_and_count_non_null_respect_decimal_equality_float_order_and_budget() {
+        use super::ComputedMeasure;
+        use crate::{model::F64, query::tuple_expr::ScalarExpr};
+
+        let left_rows: Vec<Row> = vec![
+            BTreeMap::from([
+                ("g".into(), Value::Utf8("a".into())),
+                ("dec".into(), Value::Decimal { scale: 1, unscaled: 125 }), // 12.5
+                ("flt".into(), Value::Float64(F64(-0.0))),
+                ("tag".into(), Value::Utf8("x".into())),
+            ]),
+            BTreeMap::from([
+                ("g".into(), Value::Utf8("a".into())),
+                ("dec".into(), Value::Decimal { scale: 2, unscaled: 1250 }), // 12.50 == 12.5
+                ("flt".into(), Value::Float64(F64(0.0))), // -0.0 < +0.0 distinct in binary64 order
+                ("tag".into(), Value::Null),
+            ]),
+            BTreeMap::from([
+                ("g".into(), Value::Utf8("a".into())),
+                ("dec".into(), Value::Null),
+                ("flt".into(), Value::Float64(F64(f64::NAN))),
+                ("tag".into(), Value::Utf8("x".into())),
+            ]),
+            BTreeMap::from([
+                ("g".into(), Value::Utf8("b".into())),
+                ("dec".into(), Value::Null),
+                ("flt".into(), Value::Null),
+                ("tag".into(), Value::Null),
+            ]),
+        ];
+        let budget = &mut Workspace::default();
+        let by = vec![ScalarExpr::Column(Column { side: Side::Left, name: "g".into() })];
+        let measures = vec![
+            ComputedMeasure::Count,
+            ComputedMeasure::CountNonNull(ScalarExpr::Column(Column { side: Side::Left, name: "tag".into() })),
+            ComputedMeasure::CountDistinct(ScalarExpr::Column(Column { side: Side::Left, name: "dec".into() })),
+            ComputedMeasure::CountDistinct(ScalarExpr::Column(Column { side: Side::Left, name: "flt".into() })),
+            ComputedMeasure::CountDistinct(ScalarExpr::Column(Column { side: Side::Left, name: "tag".into() })),
+        ];
+        let mut reduction = JoinReduction::new_expr(Mode::Left, by, measures, 16).unwrap();
+        let refs: Vec<&Row> = left_rows.iter().collect();
+        assert_eq!(reduction.run(&refs, &[], 0, true, budget).unwrap(), Fold::Folded(4));
+        let charged_with_sets = budget.charged();
+        let groups = reduction.finish_releasing(budget);
+        assert!(budget.charged() < charged_with_sets);
+        assert_eq!(groups, vec![
+            Group {
+                key: vec![Value::Utf8("a".into())],
+                measures: vec![Value::Int64(3), Value::Int64(2), Value::Int64(1), Value::Int64(3), Value::Int64(1)],
+            },
+            Group {
+                key: vec![Value::Utf8("b".into())],
+                measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0), Value::Int64(0), Value::Int64(0)],
+            },
+        ]);
+
+        // Global empty group returns 0 for Count, CountNonNull, and CountDistinct.
+        let empty_global = JoinReduction::new_expr(
+            Mode::Left,
+            vec![],
+            vec![
+                ComputedMeasure::Count,
+                ComputedMeasure::CountNonNull(ScalarExpr::Column(Column { side: Side::Left, name: "tag".into() })),
+                ComputedMeasure::CountDistinct(ScalarExpr::Column(Column { side: Side::Left, name: "tag".into() })),
+            ],
+            16,
+        )
+        .unwrap();
+        assert_eq!(
+            empty_global.finish_releasing(budget),
+            vec![Group { key: vec![], measures: vec![Value::Int64(0), Value::Int64(0), Value::Int64(0)] }]
+        );
+
+        // Tight workspace refuses wide distinct values before inserting.
+        let wide: Vec<Row> = (0..16)
+            .map(|i| BTreeMap::from([("s".into(), Value::Utf8(format!("{i:04}{}", "d".repeat(4096))))]))
+            .collect();
+        let wide_refs: Vec<&Row> = wide.iter().collect();
+        let mut tight = Workspace::new(8192);
+        let mut bounded = JoinReduction::new_expr(
+            Mode::Left,
+            vec![],
+            vec![ComputedMeasure::CountDistinct(ScalarExpr::Column(Column { side: Side::Left, name: "s".into() }))],
+            4,
+        )
+        .unwrap();
+        let err = bounded.run(&wide_refs, &[], 0, true, &mut tight).unwrap_err();
+        assert!(err.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        bounded.release(&mut tight);
+        assert_eq!(tight.charged(), 0);
+    }
+
+    #[test]
+    fn on_predicate_decides_left_semi_anti_and_unkeyed_theta_joins() {
+        use super::{ComputedMeasure, MaterializedRight};
+        use crate::query::tuple_expr::{ScalarExpr, ScalarOp};
+
+        let left_rows: Vec<Row> = vec![
+            BTreeMap::from([("id".into(), Value::Int64(1)), ("k".into(), Value::Int64(10)), ("amt".into(), Value::Int64(50))]),
+            BTreeMap::from([("id".into(), Value::Int64(2)), ("k".into(), Value::Int64(10)), ("amt".into(), Value::Int64(5))]),
+        ];
+        let right_rows: Vec<Row> = vec![
+            BTreeMap::from([("k".into(), Value::Int64(10)), ("lim".into(), Value::Int64(20)), ("r".into(), Value::Int64(100))]),
+            BTreeMap::from([("k".into(), Value::Int64(10)), ("lim".into(), Value::Int64(40)), ("r".into(), Value::Int64(200))]),
+        ];
+        // on_predicate: left.amt > right.lim
+        let on_pred = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::Column(Column { side: Side::Left, name: "amt".into() }),
+                ScalarExpr::Column(Column { side: Side::Right, name: "lim".into() }),
+            ],
+        });
+        let left_refs: Vec<&Row> = left_rows.iter().collect();
+        let keys = [Some(10_i64), Some(10_i64)];
+        let budget = &mut Workspace::default();
+
+        // Mode::Left: id=1 matches both right rows (sum r = 300); id=2 fails on_predicate on both -> emits unmatched (r = null, count = 1).
+        let mut left_red = JoinReduction::new_expr(
+            Mode::Left,
+            vec![ScalarExpr::Column(Column { side: Side::Left, name: "id".into() })],
+            vec![ComputedMeasure::Count, ComputedMeasure::Sum(ScalarExpr::Column(Column { side: Side::Right, name: "r".into() }))],
+            16,
+        )
+        .unwrap()
+        .on_predicate(on_pred.clone())
+        .unwrap();
+        assert!(matches!(
+            left_red.window((&keys, &left_refs), (&keys, &right_rows), JOIN_SCRATCH_BYTES, budget).unwrap(),
+            Fold::Folded(_)
+        ));
+        assert_eq!(left_red.finish_releasing(budget), vec![
+            Group { key: vec![Value::Int64(1)], measures: vec![Value::Int64(2), Value::Int64(300)] },
+            Group { key: vec![Value::Int64(2)], measures: vec![Value::Int64(1), Value::Null] },
+        ]);
+
+        // Mode::Semi via multi-page run_matched: id=1 matches on page 1 (emits once); id=2 never matches (omitted).
+        let mut semi_red = JoinReduction::new_expr(
+            Mode::Semi,
+            vec![ScalarExpr::Column(Column { side: Side::Left, name: "id".into() })],
+            vec![ComputedMeasure::Count],
+            16,
+        )
+        .unwrap()
+        .on_predicate(on_pred.clone())
+        .unwrap();
+        let mut matched = [false, false];
+        semi_red.run_matched(&left_refs, &right_rows[..1], &mut matched, false, budget).unwrap();
+        semi_red.run_matched(&left_refs, &right_rows[1..], &mut matched, true, budget).unwrap();
+        assert_eq!(semi_red.finish_releasing(budget), vec![
+            Group { key: vec![Value::Int64(1)], measures: vec![Value::Int64(1)] },
+        ]);
+
+        // Mode::Anti via unkeyed MaterializedRight (pure theta join): only id=2 survives.
+        let unkeyed = MaterializedRight::new_unkeyed(right_rows.clone(), 64, budget).unwrap();
+        assert!(unkeyed.is_unkeyed());
+        let mut anti_red = JoinReduction::new_expr(
+            Mode::Anti,
+            vec![ScalarExpr::Column(Column { side: Side::Left, name: "id".into() })],
+            vec![ComputedMeasure::Count],
+            16,
+        )
+        .unwrap()
+        .on_predicate(on_pred.clone())
+        .unwrap();
+        unkeyed.fold_into(&mut anti_red, &[], &left_refs, budget).unwrap();
+        assert_eq!(anti_red.finish_releasing(budget), vec![
+            Group { key: vec![Value::Int64(2)], measures: vec![Value::Int64(1)] },
+        ]);
+
+        // Paged non-last unkeyed pairing with on_predicate across page boundaries.
+        let p1 = unkeyed.page_pairs_filtered(Mode::Left, &[], &left_rows, Some(&on_pred), Resume::default(), 2).unwrap();
+        assert_eq!(p1.pairs, vec![Pair { left: 0, right: Some(0) }, Pair { left: 0, right: Some(1) }]);
+        let p2 = unkeyed.page_pairs_filtered(Mode::Left, &[], &left_rows, Some(&on_pred), p1.resume.unwrap(), 2).unwrap();
+        assert_eq!(p2.pairs, vec![Pair { left: 1, right: None }]);
+        assert_eq!(p2.resume, None);
+        unkeyed.release(budget);
     }
 }

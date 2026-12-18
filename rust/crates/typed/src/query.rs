@@ -705,10 +705,42 @@ fn admit_group<'g, 'v>(
     }
 }
 
+/// Value wrapper whose `Ord`/`Eq` follows the relation IR's total value order
+/// ([`tuple_expr::compare_values`]): cross-scale decimals compare numerically equal
+/// (`12.5 == 12.50`), floats follow binary64 total order (`-0.0 < +0.0 < +inf < NaN`),
+/// and `Null` is lowest.
+#[derive(Clone, Debug)]
+struct RelationValue(Value);
+
+impl PartialEq for RelationValue {
+    fn eq(&self, other: &Self) -> bool {
+        tuple_expr::compare_values(&self.0, &other.0).is_eq()
+    }
+}
+
+impl Eq for RelationValue {}
+
+impl PartialOrd for RelationValue {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RelationValue {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        tuple_expr::compare_values(&self.0, &other.0)
+    }
+}
+
 #[derive(Clone)]
 enum MeasureFold {
     /// None once a checked addition overflowed.
     Count(Option<i64>),
+    /// Non-null value count; increments only when the measured value is present.
+    CountNonNull(Option<i64>),
+    /// Distinct non-null value count under [`RelationValue`] total order,
+    /// tracking exact transient bytes charged to the request [`Admission`] budget.
+    CountDistinct { seen: BTreeSet<RelationValue>, bytes: u64 },
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
     /// Exact decimal sum at a uniform declared scale; finishes `Null` on overflow or empty.
@@ -724,28 +756,46 @@ impl MeasureFold {
     /// an overflowed count finishes null, never a plausible integer. A
     /// positive count makes an extremum independent of multiplicity.
     ///
-    /// The first floating contributor's exact state and a new extremum are charged before they are allocated; the
-    /// extremum they replace is returned after.
+    /// The first floating contributor's exact state, a new distinct value, and
+    /// a new extremum are charged before they are allocated; a duplicate distinct
+    /// entry or replaced extremum releases its bytes immediately.
     fn push(&mut self, value: Option<&Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
         let count = count.get();
         match (self, value) {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
+            (Self::CountNonNull(total), Some(_)) => *total = total.and_then(|total| total.checked_add(count)),
+            (Self::CountDistinct { seen, bytes }, Some(value)) => {
+                let entry_bytes = (workspace::entry_bytes::<RelationValue, ()>() + value.heap_bytes()) as u64;
+                budget.charge(entry_bytes)?;
+                if seen.insert(RelationValue(value.clone())) {
+                    *bytes = bytes.saturating_add(entry_bytes);
+                } else {
+                    budget.release(entry_bytes);
+                }
+            }
             (Self::Sum(sum), Some(Value::Int64(value))) => sum.add_integer(*value, count),
             (Self::Sum(sum), Some(Value::Float64(value))) => {
                 if sum.retained_bytes() == 0 { budget.charge(size_of::<ExactSum>() as u64)?; }
                 sum.add_float(value.0, count);
             }
             (Self::DecimalSum { scale, total, overflow }, Some(Value::Decimal { scale: value_scale, unscaled })) => {
-                if *value_scale == *scale && !*overflow {
-                    match unscaled
-                        .checked_mul(i128::from(count))
+                if !*overflow {
+                    let rescaled = if *value_scale == *scale {
+                        Some(*unscaled)
+                    } else if *value_scale < *scale {
+                        10i128
+                            .checked_pow(u32::from(*scale - *value_scale))
+                            .and_then(|factor| unscaled.checked_mul(factor))
+                    } else {
+                        None
+                    };
+                    match rescaled
+                        .and_then(|scaled| scaled.checked_mul(i128::from(count)))
                         .and_then(|added| total.unwrap_or(0).checked_add(added))
                     {
                         Some(sum) => *total = Some(sum),
                         None => *overflow = true,
                     }
-                } else if *value_scale != *scale {
-                    *overflow = true;
                 }
             }
             (Self::Min(best), Some(value))
@@ -765,7 +815,8 @@ impl MeasureFold {
 
     fn finish(self) -> Value {
         match self {
-            Self::Count(count) => count.map_or(Value::Null, Value::Int64),
+            Self::Count(count) | Self::CountNonNull(count) => count.map_or(Value::Null, Value::Int64),
+            Self::CountDistinct { seen, .. } => i64::try_from(seen.len()).map_or(Value::Null, Value::Int64),
             Self::Sum(sum) => match sum.total() {
                 Total::Empty => Value::Null,
                 Total::Integer(sum) => integer_sum(sum),
@@ -779,6 +830,33 @@ impl MeasureFold {
                 }
             }
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
+        }
+    }
+
+    /// Finish this accumulator and return any transient state bytes (such as a
+    /// [`Self::CountDistinct`] set) to `budget`.
+    fn finish_releasing(self, budget: &mut impl Admission) -> Value {
+        match self {
+            Self::CountDistinct { seen, bytes } => {
+                let count = i64::try_from(seen.len()).map_or(Value::Null, Value::Int64);
+                drop(seen);
+                if bytes > 0 {
+                    budget.release(bytes);
+                }
+                count
+            }
+            other => other.finish(),
+        }
+    }
+
+    /// Release transient accumulator bytes on early abort without finishing.
+    fn release_transient(&mut self, budget: &mut impl Admission) {
+        if let Self::CountDistinct { seen, bytes } = self {
+            seen.clear();
+            if *bytes > 0 {
+                budget.release(*bytes);
+                *bytes = 0;
+            }
         }
     }
 }
