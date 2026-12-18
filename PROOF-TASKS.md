@@ -3363,6 +3363,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
   RootReference selects the original checkpoint database, position, chain, digest and masking frontier even when flush and park store the same bytes.
   RootRef.matches_exact and materialized_unique concern a checked fetch and publication, conditional on X-1 and honest decoding.
   Neither supplies a missing root, decrypted payload or restored application state.
+  Evidence.Installed.roll accounts for a retained predecessor signer below the installed fence end without assuming an original acknowledgement there.
+  RecoveredImage.three_positions compares replay from birth and two published images of one history.
+  The operational directory omits the original admission sample and last grant.
+  The comparison still requires faithful decoding, protected pages, binding for the compared inputs and suffix access.
 - Phase 12 source assessment (unverified). HistoryRunSteps.authenticated_position binds the full signed packet.
   Reading a repaired slot still requires a verified opening or retained application evidence.
 - Phase 11 source assessment. Conditional. Log/Logkeeper.lean extends an ordered history through explicit installation. database_scope.rs walks linked holdings across pools. Verified page openings, predecessor completeness and regional read availability remain obligations.
