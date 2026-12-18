@@ -684,8 +684,10 @@ impl DeadlineWriter {
             match outcome {
                 Ok(ack) => {
                     self.seat.witnessed.committed(at, ack.end);
-                    let quorum = self.seat.log.verifier.replication().quorum();
-                    if !rtdb_log::segment_log::valid_append(&ack, quorum, max_wall_us) {
+                    let acknowledged = rtdb_log::segment_log::acknowledged(
+                        &self.seat.stand(), self.seat.log.verifier.as_ref(), &ack, max_wall_us,
+                    );
+                    if !acknowledged {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
                     }
                     let upper = ack.stamps.latest().map_or(Timestamp::MAX, Timestamp);

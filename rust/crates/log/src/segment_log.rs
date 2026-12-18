@@ -1060,9 +1060,10 @@ impl SegmentLog {
         }
         let holds = !deferred.is_empty();
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
-        let quorum = seat.log.verifier.replication().quorum();
+        let quorum = Acknowledgement { seat: Arc::clone(&writer), verifier: Arc::clone(&seat.log.verifier), max_wall_us };
         let outcome = async move {
-            let mut landed = Landed { max_wall_us, ..Default::default() };
+            let quorum: &dyn Acknowledges = &quorum;
+            let mut landed = Landed::default();
             let result = async {
                 if sent.len() == 1 && !holds && refused.is_none() {
                     let (at, expected, pending) = sent.pop().expect("one sent group");
@@ -1231,24 +1232,45 @@ struct CommittedGroup {
 /// Keep the common single group inline. Only split batches need storage for a prefix.
 #[derive(Default)]
 struct Landed {
-    max_wall_us: Option<i64>,
     prefix: Vec<CommittedGroup>,
     last: Option<CommittedGroup>,
 }
 
+/// Whether `ack` is acknowledgement evidence for one of this seat's own segments: the capability's segment or one it
+/// rolled off in place, never a predecessor writer's tail segment or another database's. Logkeeper's
+/// [`Appended::verify`](logkeeper_contract::Appended::verify) binds it to that segment's genesis (database, writer
+/// tenure, distinct members), its exact chain at `end` and above it, at least a quorum, and the ceiling.
 /// Check every physical group, including those sent under a row-deadline reservation.
-pub fn valid_append(ack: &logkeeper_contract::Appended, quorum: usize, max_wall_us: Option<i64>) -> bool {
-    let stamps = &ack.stamps;
-    !stamps.stamps.is_empty() && stamps.keepers() >= quorum
-        && stamps.stamps.iter().all(|stamp| stamp.accepted > ack.end || stamp.accepted == ack.end && stamp.chain == ack.chain)
-        && max_wall_us.is_none_or(|ceiling| {
-            logkeeper_contract::TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)).hi <= ceiling
-        })
+pub fn acknowledged(
+    stand: &crate::seat::Stand, verifier: &dyn logkeeper_contract::IdentityVerifier,
+    ack: &logkeeper_contract::Appended, max_wall_us: Option<i64>,
+) -> bool {
+    let id = ack.stamps.segment;
+    stand.owns_segment(id)
+        && std::iter::once(&stand.segment).chain(&stand.tail).find(|segment| segment.id == id)
+            .is_some_and(|segment| ack.verify(&segment.genesis.header(), verifier, max_wall_us))
+}
+
+/// The acknowledgement check of one seat's sent groups, carried into its completion.
+pub(crate) trait Acknowledges: Sync {
+    fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool;
+}
+
+struct Acknowledgement {
+    seat: Arc<crate::seat::Seat>,
+    verifier: Arc<dyn logkeeper_contract::IdentityVerifier>,
+    max_wall_us: Option<i64>,
+}
+
+impl Acknowledges for Acknowledgement {
+    fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool {
+        acknowledged(&self.seat.stand(), self.verifier.as_ref(), ack, self.max_wall_us)
+    }
 }
 
 impl Landed {
     async fn drain(
-        &mut self, quorum: usize, inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
+        &mut self, quorum: &dyn Acknowledges, inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
     ) -> std::result::Result<(), AppendFailure> {
         while let Some((first, last, outcome)) = inflight.next().await {
             self.group(quorum, first, last, outcome)?;
@@ -1258,7 +1280,7 @@ impl Landed {
 
     /// Only a refusal before any committed group can leave the entire claim definitely absent.
     fn group(
-        &mut self, quorum: usize, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
+        &mut self, quorum: &dyn Acknowledges, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
     ) -> std::result::Result<(), AppendFailure> {
         let appended = match outcome {
             Ok(appended) => appended,
@@ -1269,7 +1291,7 @@ impl Landed {
         if let Some(previous) = self.last.take() {
             self.prefix.push(previous);
         }
-        if !valid_append(&appended, quorum, self.max_wall_us) {
+        if !quorum.acknowledges(&appended) {
             self.last = Some(CommittedGroup { at, through, stamps: None });
             return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
         }
@@ -1707,13 +1729,34 @@ mod tests {
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }
 
+    /// The structural part of [`logkeeper_contract::Appended::verify`] for unsigned test stamps: a quorum of distinct
+    /// keepers at or above `end`, the exact chain at `end`, and the ceiling. Signatures, membership and links are
+    /// Logkeeper's `tests/log/witness.rs` regression.
+    struct Shape {
+        quorum: usize,
+        max_wall_us: Option<i64>,
+    }
+
+    impl Shape {
+        const QUORUM: Self = Self { quorum: 2, max_wall_us: None };
+    }
+
+    impl Acknowledges for Shape {
+        fn acknowledges(&self, ack: &logkeeper_contract::Appended) -> bool {
+            let stamps = &ack.stamps;
+            !stamps.stamps.is_empty() && stamps.keepers() == stamps.stamps.len() && stamps.keepers() >= self.quorum
+                && stamps.stamps.iter().all(|stamp| stamp.accepted > ack.end || stamp.accepted == ack.end && stamp.chain == ack.chain)
+                && self.max_wall_us.is_none_or(|ceiling| stamps.stamps.iter().all(|stamp| stamp.at_us <= ceiling))
+        }
+    }
+
     #[tokio::test]
     async fn split_append_polls_past_a_held_reply_but_folds_only_in_order() {
         use logkeeper_contract::{Appended, Pending};
 
         let (release, held) = tokio::sync::oneshot::channel();
         let (started, mut later) = tokio::sync::oneshot::channel();
-        let appended = |end| Appended { end, chain: [7; 32], stamps: crate::signed_time::test_stamps(end, 10, 20) };
+        let appended = |end| Appended { end, chain: [7; 32], stamps: crate::signed_time::test_stamps(end, 10, 20), links: Vec::new() };
         let first = Pending::new(Lsn(1), Lsn(2), Box::pin(async move {
             held.await.unwrap();
             Ok(appended(Lsn(2)))
@@ -1728,7 +1771,7 @@ mod tests {
         let time = crate::WitnessedTime::new();
         let mut landed = Landed::default();
         {
-            let drain = landed.drain(2, &mut inflight);
+            let drain = landed.drain(&Shape::QUORUM, &mut inflight);
             futures::pin_mut!(drain);
             assert!(futures::poll!(&mut drain).is_pending());
             assert_eq!(later.try_recv(), Ok(()));
@@ -1749,12 +1792,12 @@ mod tests {
         for end in [Lsn(1), Lsn(2)] {
             let mut stamps = crate::signed_time::test_stamps(end, 10, 20);
             if end == Lsn(2) { stamps.stamps.truncate(1); }
-            let pending = Pending::new(end, end, Box::pin(async move { Ok(Appended { end, chain: [7; 32], stamps }) }));
+            let pending = Pending::new(end, end, Box::pin(async move { Ok(Appended { end, chain: [7; 32], stamps, links: Vec::new() }) }));
             inflight.push_back(delivery(end, end, pending));
         }
         let time = crate::WitnessedTime::new();
         let mut landed = Landed::default();
-        let result = landed.drain(2, &mut inflight).await;
+        let result = landed.drain(&Shape::QUORUM, &mut inflight).await;
         assert_eq!(time.latest(), None);
         assert_eq!(landed.observe(&time, result),
             Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
@@ -1765,11 +1808,11 @@ mod tests {
     fn an_empty_or_over_ceiling_quorum_never_acknowledges() {
         for empty in [true, false] {
             let time = crate::WitnessedTime::new();
-            let mut landed = Landed { max_wall_us: Some(19), ..Default::default() };
+            let mut landed = Landed::default();
             let mut stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
             if empty { stamps.stamps.clear(); }
-            let ack = logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps };
-            let result = landed.group(2, Lsn(1), Lsn(1), Ok(ack));
+            let ack = logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() };
+            let result = landed.group(&Shape { max_wall_us: Some(19), ..Shape::QUORUM }, Lsn(1), Lsn(1), Ok(ack));
             assert_eq!(landed.observe(&time, result), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(time.latest(), None);
         }
@@ -1780,14 +1823,14 @@ mod tests {
         let time = crate::WitnessedTime::new();
         let refusal = || Err(WriteError::Definite(Refusal::Full));
         let mut empty = Landed::default();
-        let failed = empty.group(2, Lsn(1), Lsn(1), refusal());
+        let failed = empty.group(&Shape::QUORUM, Lsn(1), Lsn(1), refusal());
         assert_eq!(empty.observe(&time, failed), Err(AppendFailure::Definite(SegmentLogError::Full)));
         assert_eq!(time.latest(), None);
 
         let mut split = Landed::default();
         let stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
-        split.group(2, Lsn(1), Lsn(1), Ok(logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps })).unwrap();
-        let failed = split.group(2, Lsn(2), Lsn(2), refusal());
+        split.group(&Shape::QUORUM, Lsn(1), Lsn(1), Ok(logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps, links: Vec::new() })).unwrap();
+        let failed = split.group(&Shape::QUORUM, Lsn(2), Lsn(2), refusal());
         assert_eq!(time.latest(), None);
         assert_eq!(split.observe(&time, failed), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
