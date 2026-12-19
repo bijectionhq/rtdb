@@ -93,20 +93,17 @@ entity LossDeclaration {
     -- A guarantee that needs that bound cites QuorumGoneAfterDeclaration.
     -- A process that verified the certificate counts no answer of the lost segment at all: it reads the segment only through the End, whose settlement answers Lost with the loss frontier (Logkeeper LostClaim.covered, law::claim_survives_loss).
     -- UnendedTailClaimsSettleByFrontier needs no premise: a process that counted answers without the certificate (the lost segment's writer before it reads the End, a reader of its unended tail) may have counted a named member's returning store, and the declared loss settles each claim it read by the frontier, the End's durable point.
-    -- A claim at or below the frontier survives; a claim above it is revoked and raises exactly one incident; nothing read is retracted (Logkeeper Settlement.Frontier.loss_settles, RTDB System/Assumptions/DeclaredLoss unended_tail_reader_settles_by_frontier).
+    -- A claim at or below the frontier survives and a claim above it is revoked, never retracted (Logkeeper Settlement.Frontier.loss_settles, RTDB System/Assumptions/DeclaredLoss unended_tail_reader_settles_by_frontier). RTDB raises no incident for a revoked claim: no reader keeps its served positions of an unended tail (residual R-04a).
     segment: LogSegment
     attested_silent: Set<String>
     admitters_after_attestation: Set<String>
     frontier: Integer
     unended_tail_claims: Set<Integer>
     revoked_claims: Set<Integer>
-    incidents: Set<Integer>
 
     invariant UnendedTailClaimsSettleByFrontier {
         (for p in unended_tail_claims: p > frontier implies revoked_claims.contains(p))
         and (for p in revoked_claims: unended_tail_claims.contains(p) and p > frontier)
-        and (for p in revoked_claims: incidents.contains(p))
-        and (for p in incidents: revoked_claims.contains(p))
     }
 
     invariant LossAttestationSound {
@@ -545,7 +542,8 @@ invariant EncoderIdentity {
 --   A named member that signed refutes the loss, and unnamed members are accounted by recorded fences (LK-10 hev); silence during one round never proves permanent destruction.
 --   X-4 rests on a keeper's id, disk and key living and dying together (Logkeeper deploy/README.md, Keeper lifecycle); it is never an export premise.
 --   Store incarnations reduce it to processes that count answers without the certificate: no signed answer reveals a revocation to a process that never read the End, and a declared loss is needed exactly when the named members alone are a quorum.
---   That residue is a theorem, not a premise (Phase 19 lane 03): the declared loss settles every claim such a process read by its frontier, keeping the claims at or below it and revoking each claim above it with exactly one incident, never a retraction (Logkeeper Settlement.Frontier.loss_settles; RTDB unended_tail_reader_settles_by_frontier; LossDeclaration.UnendedTailClaimsSettleByFrontier).
+--   Which claims of such a process the loss revokes is a theorem (Phase 19 lane 03): exactly those above its frontier, never retracting what was read (Logkeeper Settlement.Frontier.loss_settles; RTDB unended_tail_reader_settles_by_frontier; LossDeclaration.UnendedTailClaimsSettleByFrontier).
+--   Residual R-04a: RTDB raises no incident for them, because no reader keeps its served positions of an unended tail.
 --   A store incarnation tells store creations apart, not copies: a restored copy of a revoked store carries the revoked incarnation, so a holder refuses it and the residue keeps it.
 --   Dropped: a named member that was only partitioned returns and admits an append of the lost segment after End{lost}; DeclaredLoss's drain ends before that acknowledgement.
 -- X-5 Enforced: RTDB effects/src/system.rs through_suspend (Linux CLOCK_BOOTTIME, Apple CLOCK_MONOTONIC; None elsewhere, so no head lease), Logkeeper keeper/src/witness.rs boot_ms (refuses ClockAhead if the boot clock regresses or disappears after its anchor), keyhome/src/clock.rs BootClock, Logkeeper law::clock and law::lease rate_max_elapsed_us with RTDB value/src/lapse.rs delegation.

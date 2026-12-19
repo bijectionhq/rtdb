@@ -38,7 +38,9 @@ the segment only through the `End`, whose settlement answers `Lost` (`LostClaim.
 
 /-- **R-04a as a theorem.** After the declared loss, the reader's record is never retracted; the claim at `p` keeps
 its decision iff the restart image holds it, which for a claim the log held is exactly `p ≤ durable`
-(`Settlement.Frontier.survives_iff`); otherwise it is revoked, and the reader lists exactly one incident for it.
+(`Settlement.Frontier.survives_iff`); otherwise it is revoked, and a reader that kept the record would list exactly one
+incident for it. No RTDB reader keeps its served positions of an unended tail, so RTDB raises none (residual R-04a): the
+theorem decides which claims the loss revokes.
 Rust: `law::claim_survives_loss` computes `LostClaim.covered`, which `rtdb_log::seat::settlement_agrees` reads. -/
 theorem unended_tail_reader_settles_by_frontier {Statement Rec : Type} [DecidableEq Rec]
     (spec : Logkeeper.Settlement.Spec (Nat × Rec)) (reader : Logkeeper.Settlement.Writer Statement (Nat × Rec))
