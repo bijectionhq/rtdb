@@ -37,20 +37,26 @@ pub open spec fn compacts_through(retained_from: int, punctured_through: int, se
     if settled_through < capped { settled_through } else { capped }
 }
 
-/// `retentionHoldActive` on a drop's deadline: a tombstone or a destroyed lineage releases it, and otherwise only a
-/// keeper-witnessed lower bound at or past the deadline lapses it.
+/// `logkeeper_law::witness_passed`'s contract, verbatim (Lean `Logkeeper.WitnessedTime` `Witness.passed`): a
+/// deadline is passed only at a keeper-witnessed floor at or past it, and silence never passes. This kernel imports
+/// nothing, so it states the law's contract instead of calling it: the foreign contract `logkeeper-witness-passed`
+/// (`verification/verus/foreign_contracts/leaves.json`), proved over the shipped rule by Logkeeper's `witnessed_time`
+/// area.
+pub open spec fn witness_passed(floor: Option<i64>, deadline: i64) -> bool {
+    match floor { Some(lo) => deadline <= lo, None => false }
+}
+
+/// `retentionHoldActive` on a drop's deadline: a tombstone or a destroyed lineage releases it, and otherwise it lapses
+/// exactly when the keeper witness has passed the deadline ([`witness_passed`]).
 pub open spec fn hold_until(
     drop_deadline: Option<i64>, tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>,
 ) -> Option<i64> {
     match drop_deadline {
         None => None,
-        Some(deadline) => if tombstone_present || lineage_destroyed {
+        Some(deadline) => if tombstone_present || lineage_destroyed || witness_passed(witness_lower, deadline) {
             None
         } else {
-            match witness_lower {
-                Some(witnessed) => if deadline <= witnessed { None } else { Some(deadline) },
-                None => Some(deadline),
-            }
+            Some(deadline)
         },
     }
 }
@@ -236,7 +242,8 @@ pub fn compact_through(retained_from: u64, punctured_through: u64, settled_throu
 }
 
 /// The retention hold still in force: only a drop's (`dropped_until`), released early by its tombstone or a
-/// whole-database destroy, and otherwise only once a keeper-witnessed lower bound reaches the deadline (law 7).
+/// whole-database destroy, and otherwise only once a keeper-witnessed lower bound reaches the deadline (law 7): the
+/// `logkeeper_law::witness_passed` instance on a floor-only witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == hold_until(dropped_until, tombstone_present, lineage_destroyed, witness_lower),
 ))]

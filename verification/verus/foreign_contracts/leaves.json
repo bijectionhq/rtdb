@@ -1,1 +1,8 @@
-{}
+{
+  "logkeeper-witness-passed": {
+    "model": "rust/crates/reclaim/src/kernel_step.rs",
+    "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/witnessed_time.rs",
+    "contract": "witness_passed(floor, deadline) == match floor { Some(lo) => deadline <= lo, None => false }: a deadline is passed only at a keeper-witnessed floor at or past it, and silence never passes (Lean Logkeeper.WitnessedTime Witness.passed; PassedSound, PassedComplete).",
+    "conformance": "Logkeeper verification/verus/witnessed_time: witness_passed's verus_spec is this contract text; laws passed_is_sound and passed_is_complete; controls passed-one-early and silence-passes."
+  }
+}

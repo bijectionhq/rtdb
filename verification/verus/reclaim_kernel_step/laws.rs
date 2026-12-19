@@ -6,7 +6,7 @@
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
-    hold_until, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
+    hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step,
 };
@@ -209,6 +209,14 @@ pub fn a_witnessed_lower_bound_below_the_deadline_keeps_the_hold(until: i64, low
 {
     let held = retention_hold_step(Some(until), false, false, Some(lower));
     assert(held == Some(until));
+}
+
+/// The Link to Logkeeper's witnessed-time rule: with no tombstone and no destroy, a drop's hold lapses exactly when
+/// `logkeeper_law::witness_passed(witness_lower, until)` holds, so the hold instantiates the one lapse judgement.
+pub fn a_hold_lapses_exactly_when_the_witness_passed_its_deadline(until: i64, witness_lower: Option<i64>) {
+    let held = retention_hold_step(Some(until), false, false, witness_lower);
+    assert((held is None) <==> witness_passed(witness_lower, until));
+    assert((held is Some) ==> held == Some(until));
 }
 
 pub fn a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline(until: i64, witness_lower: Option<i64>) {

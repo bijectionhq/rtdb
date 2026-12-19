@@ -13,6 +13,9 @@
     "--verify-module",
     "link_projection"
   ],
+  "foreign_contracts": [
+    "logkeeper-witness-passed"
+  ],
   "required_functions": {
     "proof::production::project_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::compact_through": "rust/crates/reclaim/src/kernel_step.rs",
@@ -46,6 +49,7 @@
     "proof::laws::a_hold_without_a_keeper_witness_is_kept": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_witnessed_lower_bound_below_the_deadline_keeps_the_hold": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_hold_lapses_exactly_when_the_witness_passed_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_held_database_awaits_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::compaction_stays_below_an_active_pin": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_held_floor_keeps_its_projection_through_compaction": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -303,8 +307,8 @@
         },
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "                None => Some(deadline),",
-          "replace": "                None => None,"
+          "find": "    match floor { Some(lo) => deadline <= lo, None => false }",
+          "replace": "    match floor { Some(lo) => deadline <= lo, None => true }"
         }
       ],
       "expect": [
@@ -352,8 +356,8 @@
         },
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "                Some(witnessed) => if deadline <= witnessed { None } else { Some(deadline) },",
-          "replace": "                Some(witnessed) => None,"
+          "find": "    match floor { Some(lo) => deadline <= lo, None => false }",
+          "replace": "    match floor { Some(_) => true, None => false }"
         }
       ],
       "expect": [
