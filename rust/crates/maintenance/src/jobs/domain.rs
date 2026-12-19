@@ -767,6 +767,8 @@ impl DomainJobs {
                 .map_or(JobReply::NotOffered, JobReply::Built),
             JobKind::ColdOffload { .. } => self.build_cold_offload(&head, erased, request, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::ColdOffloaded),
+            JobKind::ColdRehydration { table, manifest } => self.build_cold_rehydration(db_id, root, &head, table, manifest).await?
+                .map_or(JobReply::NotOffered, JobReply::Built),
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if !matches!(reply, JobReply::NotOffered) {
@@ -1463,6 +1465,51 @@ mod tests {
         let custody = reopened.catalog().erasure_tries(&archive_table).await?;
         assert_eq!(custody.files().len(), 1);
         assert_eq!(custody.files()[0].descriptor.cold_compartment()?, owner);
+
+        // An index whose generation the manifest reaches plans its rehydration; one beyond its newest run does not.
+        let root4 = JobRoot::covering(4, 4, top.digest, Timestamp::MIN, 1);
+        let reached = SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 };
+        let beyond = SectionKey { generation: cold.summary.max_through.0 + 1, ..reached.clone() };
+        let other = SectionKey { table: indexed_table.clone(), ..reached.clone() };
+        assert!(jobs.cold_rehydrations(database, root4, &reopened, &archive_table, &[beyond, other], None).await?.is_empty());
+        let mut planned = jobs.cold_rehydrations(database, root4, &reopened, &archive_table, &[reached], None).await?;
+        assert_eq!(planned.len(), 1);
+        let rehydration = planned.pop().unwrap();
+        let returned = rehydration.cold_rehydration().unwrap();
+        assert_eq!((&returned.table, &returned.summary), (&archive_table, &cold.summary));
+        assert_eq!(rehydration.object_names().filter(|name| *name == cold_data_name).count(), 1);
+        let manifest_name = cold.summary.manifest_key.to_string();
+        let request = JobRequest::cold_rehydration(*database.as_bytes(), root4, offloads[0].ledger.clone(), archive_table.clone(), manifest_name);
+        JobReply::Built(rehydration.clone()).check_request(&request)?;
+        let elsewhere = JobRequest::cold_rehydration(*database.as_bytes(), root2, offloads[0].ledger.clone(), archive_table.clone(), cold.summary.manifest_key.to_string());
+        assert!(JobReply::Built(rehydration.clone()).check_request(&elsewhere).is_err());
+        assert!(JobReply::Built(rehydration.clone()).check_request(&compactions[0]).is_err());
+
+        // The ordered rehydration survives its section codec and refuses any second catalog change.
+        let bytes = CatalogPublish(rehydration.clone()).encode()?;
+        assert_eq!(CatalogPublish::try_decode(&bytes)?.0, rehydration);
+        let mut wire = rehydration.wire().clone();
+        wire.inputs.push(cold_data_name.into());
+        assert!(PublishRecord::try_from(wire).is_err());
+        let mut wire = rehydration.wire().clone();
+        wire.cold_replacement = decoded.wire().cold_replacement.clone();
+        assert!(PublishRecord::try_from(wire).is_err());
+
+        // Rehydration returns the run under the lifetime its offload recorded, and drops the manifest from the archive.
+        let event = CatalogEvent::Publish(rehydration.clone());
+        let rehydrated = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
+        assert!(rehydrated.cold_archive(&archive_table).is_none());
+        assert!(rehydrated.snapshot().cold_archive(&archive_table).is_none());
+        let hot = rehydrated.catalog().tries(&archive_table).await?;
+        assert_eq!(hot.files().iter().map(|file| file.meta.object.name).collect::<Vec<_>>(), vec![cold_data_name]);
+        let (back, held) = (&hot.files()[0], &custody.files()[0]);
+        assert_eq!((back.first, back.admitted, back.producer, back.source_catalog), (held.first, held.admitted, held.producer, held.source_catalog));
+        assert_eq!(back.descriptor, held.descriptor);
+        assert!(rehydrated.step(Version(6), &event).is_err(), "a second rehydration of the same manifest is refused");
+        assert!(prior.make_event_resident(&event).await?.step(Version(5), &event).is_err(),
+            "a head that still holds the run live refuses its rehydration");
+        assert!(jobs.cold_rehydrations(database, root4, &rehydrated, &archive_table,
+            &[SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 }], None).await?.is_empty());
 
         // Disabling cold tier policy suppresses both graduation and offload planning.
         let disabled = jobs.with_cold_tier_policy(None);

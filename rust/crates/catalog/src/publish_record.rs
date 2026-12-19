@@ -268,7 +268,7 @@ pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, Versi
 #[derive(Clone, Debug, PartialEq)]
 pub struct PublishRecord {
     wire: proto::Publication,
-    cold: Option<ColdReplacement>,
+    cold: Option<ColdChange>,
     publication: Publication,
     files: Vec<LiveFile>,
     derivations: Vec<Derivation>,
@@ -535,8 +535,124 @@ impl ColdReplacement {
     }
 }
 
+/// The one exchange between a table's hot catalog and its cold archive a publication may carry.
+#[derive(Clone, Debug, PartialEq)]
+enum ColdChange {
+    Offload(ColdReplacement),
+    Rehydration(ColdRehydration),
+}
+
+/// The inverse of a [`ColdReplacement`]: one manifest of `table`'s cold archive, whose every run returns to the hot catalog
+/// under the descriptor and lifetime its offload recorded, planned at the root `root` covering `through` and `frontier`.
+/// Checked once on construction and on every wire decode; the ordering head checks that `summary` is its archive's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColdRehydration {
+    pub database: [u8; 16],
+    pub table: rtdb_value::id::TableRef,
+    pub root: [u8; 32],
+    pub through: u64,
+    pub frontier: u64,
+    pub manifest: crate::ColdManifest,
+    pub summary: crate::ColdManifestSummary,
+    runs: Vec<RehydratedRun>,
+}
+
+/// One run a [`ColdRehydration`] returns: the live file its offload retired, and the lifetime that file had.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RehydratedRun {
+    pub file: LiveFile,
+    pub first: Version,
+    pub admitted: Version,
+    pub producer: rtdb_value::coord::SpaceId,
+    pub source_catalog: rtdb_value::coord::SpaceId,
+}
+
+impl RehydratedRun {
+    /// The run's data object, the name the hot catalog keys it by.
+    pub fn name(&self) -> ObjectName { self.file.meta().object.name }
+
+    /// The lifetime the run is live under again: its admission, producer and version line as its offload recorded them,
+    /// so it reads, caps and taints exactly as it did before offload.
+    pub fn life(&self) -> crate::publish::Life {
+        crate::publish::Life {
+            admitted: self.admitted, removed: None, first: self.first, producer: self.producer, source_catalog: self.source_catalog,
+        }
+    }
+}
+
+impl ColdRehydration {
+    /// The runs in manifest order.
+    pub fn runs(&self) -> &[RehydratedRun] { &self.runs }
+
+    fn decode(cold: &publication::ColdRehydration, wire: &proto::Publication, p: &Publication) -> Result<Self> {
+        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("rehydration database"))?;
+        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("rehydration root"))?;
+        let through = cold.through.ok_or_else(|| missing("rehydration root position"))?;
+        let frontier = cold.frontier.ok_or_else(|| missing("rehydration frontier"))?;
+        let table = rtdb_value::id::TableRef::new(
+            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("rehydration schema"))?,
+            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("rehydration table"))?,
+        );
+        if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
+            || p.drop_markers_below.is_some() || !wire.derivations.is_empty() || !wire.retirements.is_empty()
+        {
+            return Err(invalid_publication("A cold rehydration carries no other catalog change"));
+        }
+        let bytes = cold.manifest.as_deref().ok_or_else(|| missing("rehydration manifest"))?;
+        let manifest = crate::ColdManifest::decode(bytes)?;
+        let key = rtdb_blob::key::ObjectKey::new(cold.manifest_key.clone().ok_or_else(|| missing("rehydration manifest key"))?)?;
+        key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+            .map_err(|_| invalid_publication("A rehydrated manifest must name a publication object"))?;
+        let summary = manifest.summary(key)?;
+        let runs = manifest.entries.iter().map(|entry| {
+            let (descriptor, source, first) = entry.rehydrated()?;
+            Ok(RehydratedRun {
+                file: LiveFile::new(descriptor)?, first, admitted: source.admitted, producer: source.producer,
+                source_catalog: source.source_catalog,
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        let mut names = std::collections::BTreeSet::new();
+        if runs.iter().any(|run| !names.insert(run.name())) {
+            return Err(invalid_publication("A cold rehydration returns one run twice"));
+        }
+        Ok(Self { database, table, root, through, frontier, manifest, summary, runs })
+    }
+}
+
 impl PublishRecord {
-    pub fn cold_replacement(&self) -> Option<&ColdReplacement> { self.cold.as_ref() }
+    pub fn cold_replacement(&self) -> Option<&ColdReplacement> {
+        match &self.cold {
+            Some(ColdChange::Offload(cold)) => Some(cold),
+            Some(ColdChange::Rehydration(_)) | None => None,
+        }
+    }
+
+    pub fn cold_rehydration(&self) -> Option<&ColdRehydration> {
+        match &self.cold {
+            Some(ColdChange::Rehydration(cold)) => Some(cold),
+            Some(ColdChange::Offload(_)) | None => None,
+        }
+    }
+
+    /// The rehydration of `manifest` of `table`, the `oid`, planned at the root `root` covering `through` and `frontier`
+    /// of the catalog at `base`.
+    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's two, from one planner")]
+    pub fn cold_rehydration_of(
+        table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
+        frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
+    ) -> Result<Self> {
+        Self::try_from(proto::Publication {
+            table_oid: Some(table_oid),
+            base: Some(base.0),
+            cold_rehydration: Some(publication::ColdRehydration {
+                database: Some(database.to_vec()),
+                schema: Some(table.schema.clone()), table: Some(table.table.clone()),
+                root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
+                manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
+            }),
+            ..Default::default()
+        })
+    }
 
     pub fn with_cold_replacement(self, replacement: publication::ColdReplacement) -> Result<Self> {
         let mut wire = self.wire;
@@ -558,6 +674,7 @@ impl PublishRecord {
             horizon: horizon.map(|horizon| horizon.0),
             pruning_horizon: None,
             cold_replacement: None,
+            cold_rehydration: None,
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -583,9 +700,10 @@ impl PublishRecord {
     pub fn files(&self) -> &[LiveFile] { &self.files }
 
     /// Every object this publication adds to its table's catalog: each output file's data, metadata and derived files,
-    /// and each derivation's derived files.
+    /// each derivation's derived files, and every object of each run a rehydration returns.
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
-        self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
+        let rehydrated = self.cold_rehydration().into_iter().flat_map(ColdRehydration::runs).map(|run| &run.file);
+        self.files.iter().chain(rehydrated).flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
             .chain(self.derivations.iter().flat_map(Derivation::object_names))
     }
 
@@ -717,10 +835,15 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
             return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
-        if wire.cold_replacement.is_some() && wire.encoded_len() > 1024 * 1024 {
+        if (wire.cold_replacement.is_some() || wire.cold_rehydration.is_some()) && wire.encoded_len() > 1024 * 1024 {
             return Err(invalid_publication("Cold publication exceeds the single-record budget"));
         }
-        let cold = wire.cold_replacement.as_ref().map(|cold| ColdReplacement::decode(cold, &publication)).transpose()?;
+        let cold = match (&wire.cold_replacement, &wire.cold_rehydration) {
+            (None, None) => None,
+            (Some(cold), None) => Some(ColdChange::Offload(ColdReplacement::decode(cold, &publication)?)),
+            (None, Some(cold)) => Some(ColdChange::Rehydration(ColdRehydration::decode(cold, &wire, &publication)?)),
+            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and rehydrates cold runs")),
+        };
         Ok(Self { wire, cold, publication, files, derivations, retirements })
     }
 }

@@ -1263,6 +1263,14 @@ impl Committed {
                 catalog.retired_at(record, version) && self.transactions.head().cold_archive(&cold.table)
                     .is_some_and(|archive| archive.manifests.contains(&cold.summary))
             }
+            // The root holds every run live under its recorded descriptor, and its archive no longer names the manifest.
+            CatalogEvent::Publish(record) if record.cold_rehydration().is_some() => {
+                let cold = record.cold_rehydration().expect("checked above");
+                matches!(catalog.step(version, event),
+                    Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied))))
+                    && self.transactions.head().cold_archive(&cold.table)
+                        .is_none_or(|archive| !archive.manifests.contains(&cold.summary))
+            }
             _ => matches!(catalog.step(version, event),
                 Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
         })
@@ -1698,6 +1706,11 @@ impl Committed {
                             }
                             // The ordered record embeds the checked manifest. Opening its objects is
                             // a dependency of historical reads and collection, not of receipt recovery.
+                        }
+                        if let Some(cold) = publication.cold_rehydration()
+                            && (self.cut.is_some() || cold.through >= lsn.0)
+                        {
+                            return Err(invalid("Cold rehydration must follow its planning root outside a flush cut"));
                         }
                         if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                             return Err(invalid("A publication drops versions a hold or the history floor still keeps"));

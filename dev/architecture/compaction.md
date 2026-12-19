@@ -58,6 +58,7 @@ Host `maintenance::merge_config` replaces that policy with the configured option
 An analytical reader endpoint does not enable offload.
 `plan_cold_graduation_jobs` offers bounded (`COLD_GRADUATION_REWRITES_PER_PLAN`) single-file `JobRank::ColdGraduation` rewrites for aged warm Arrow IPC historical (`r<date>`) runs carrying a `run_index`, stopping once the replacement cold Parquet output clears `run_index`.
 `DomainJobs::cold_offload_requests` and `JobDispatcher::pass_at` then schedule per-table `JobKind::ColdOffload` work over aged compacted cold runs, call `publish_cold_manifest_offload` to seal and store the immutable `ColdManifest` under the job's publication keyring, and commit `JobReply::ColdOffloaded` via `JobWriter::publish_cold_offload`.
+Offload withholds every table that maintains index sections; a manifest such a table already holds returns to the hot catalog through `JobKind::ColdRehydration`, planned with its sections (see `catalog.md`).
 
 The live compactor observes the units on every final row in `merge/layout.rs`.
 Only a Parquet output whose rows all name the same single unit qualifies for an isolated keyring.

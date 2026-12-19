@@ -27,7 +27,7 @@ pub struct CatalogPublish(pub PublishRecord);
 
 fn cold_commitment(wire: &catalog_pb::Publication) -> Option<Vec<u8>> {
     use sha2::{Digest as _, Sha256};
-    wire.cold_replacement.as_ref().map(|_| Sha256::digest(wire.encode_to_vec()).to_vec())
+    (wire.cold_replacement.is_some() || wire.cold_rehydration.is_some()).then(|| Sha256::digest(wire.encode_to_vec()).to_vec())
 }
 
 impl Schema for CatalogPublish {

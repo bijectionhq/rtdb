@@ -55,6 +55,10 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::COLD_MANIFEST, format!("A cold manifest is malformed: {message}"))
 }
 
+fn unrehydratable(missing: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::COLD_MANIFEST, format!("A cold run without {missing} cannot return to the hot catalog"))
+}
+
 /// Original file and version line required for lineage-scoped erasure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdSource {
@@ -192,6 +196,20 @@ impl ColdRunEntry {
             }
         }
         Ok(keys)
+    }
+
+    /// The descriptor this run returns to the hot catalog under, and the source recording its first version and its
+    /// lifetime there before offload. Refused for a run without its source or first version, and for one read through a
+    /// page-view overlay an erase patched after offload: a published descriptor carries no overlay, so the hot catalog
+    /// would read the patched pages unpatched.
+    pub fn rehydrated(&self) -> Result<(crate::proto::publication::File, &ColdSource, Version)> {
+        let source = self.source.as_ref().ok_or_else(|| unrehydratable("its offload source"))?;
+        let first = self.first.ok_or_else(|| unrehydratable("its first version"))?;
+        if self.page_view.is_some() {
+            return Err(Anomaly::from_code(crate::errors::COLD_MANIFEST,
+                format!("Cold run {} is read through an erase patch overlay and stays cold", self.trie_key)));
+        }
+        Ok((source.file()?, source, first))
     }
 
     /// Replaces this run's in-place Row-Group/page redaction overlay, verifying its base matches `data_key`.

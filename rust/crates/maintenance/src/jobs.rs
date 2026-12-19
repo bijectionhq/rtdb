@@ -140,6 +140,9 @@ pub enum JobKind {
     Sections { key: SectionKey, trie: String },
     /// Offload aged compacted cold runs of `table` from the hot catalog into an immutable `ColdManifest`.
     ColdOffload { table: TableRef },
+    /// Return every run of `table`'s cold manifest `manifest` to the hot catalog, so that section backfill reaches the runs
+    /// of an index the manifest's runs owe sections to.
+    ColdRehydration { table: TableRef, manifest: String },
 }
 
 impl JobKind {
@@ -147,7 +150,8 @@ impl JobKind {
         match self {
             Self::Compaction { table, .. }
             | Self::Artefact { table, .. }
-            | Self::ColdOffload { table } => table,
+            | Self::ColdOffload { table }
+            | Self::ColdRehydration { table, .. } => table,
             Self::Sections { key, .. } => &key.table,
         }
     }
@@ -185,6 +189,11 @@ impl JobRequest {
     /// The request to offload aged compacted cold runs of `table` out of the hot catalog into a `ColdManifest`.
     pub fn cold_offload(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef) -> Self {
         Self { database_id, root, ledger, job: JobKind::ColdOffload { table } }
+    }
+
+    /// The request to return `table`'s cold manifest `manifest` to the hot catalog.
+    pub fn cold_rehydration(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef, manifest: String) -> Self {
+        Self { database_id, root, ledger, job: JobKind::ColdRehydration { table, manifest } }
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
@@ -251,8 +260,18 @@ impl JobReply {
             }
             (Self::Built(_), JobKind::ColdOffload { .. }) | (Self::ColdOffloaded(_), _) =>
                 Err(malformed("Cold offload reply kind does not match request")),
-            (Self::Built(record), _) if record.cold_replacement().is_some() =>
-                Err(malformed("Unexpected cold replacement")),
+            (Self::Built(record), JobKind::ColdRehydration { table, manifest }) => {
+                let root = &request.root;
+                if !record.cold_rehydration().is_some_and(|cold| cold.database == request.database_id && cold.table == *table
+                    && cold.summary.manifest_key.as_str() == manifest.as_str()
+                    && (cold.through, cold.root, cold.frontier) == (root.through, root.digest, root.frontier()))
+                {
+                    return Err(malformed("Cold rehydration names another database, table, manifest or planning root"));
+                }
+                Ok(())
+            }
+            (Self::Built(record), _) if record.cold_replacement().is_some() || record.cold_rehydration().is_some() =>
+                Err(malformed("Unexpected cold replacement or rehydration")),
             (Self::Built(_), _) => Ok(()),
         }
     }

@@ -94,5 +94,9 @@ A missing dependency blocks that observation while the receipt fold and retireme
 An opened pending root can skip this event only with both the exact summary and the input lifetimes closed at that version.
 The selector budgets 512 KiB for runs including source descriptors and overlays, and planning limits table names and ledger entries to 256 KiB.
 The encoded publication is capped at 1 MiB before framing, leaving room under the 4 MiB append bound even without compression.
+A cold rehydration (`PublishRecord::cold_rehydration`, wire `Publication.cold_rehydration`) is the inverse publication: it carries one manifest of the archive and its planning root and no other change.
+`TableCat::publish` re-admits each run under the `ColdSource` its offload recorded (descriptor, admission, producer, source version line, first version), and the head fold drops the summary after `HeadState::check_cold_rehydration` confirms the summary is its archive's own and no restore or cap clips a run.
+A run with no source, or with a page-view overlay an erase patched after offload, has no published descriptor to return under, so its manifest stays cold.
+`ColdArchiveIndex` admits a root only through validating constructors, its checkpoint decode included, so attaching a head's archives to a snapshot cannot fail on a restored or imported checkpoint.
 Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers directly without copying cold manifests or runs, and `ForkCap` clips inherited cold runs identically to hot runs.
 In `rtdb-fold-persisted::persisted::cold_manifests`, present-time OLTP reads skip cold archives completely in memory whenever `max_recency < warm_floor`, while historical `AS OF T` and `[T1, T2]` reads prune summaries in memory and load only overlapping `ColdManifest` objects through `BufferPool`.

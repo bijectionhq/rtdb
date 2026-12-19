@@ -1514,6 +1514,7 @@ impl FlushWriter<'_> {
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
         let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
         let cold = request.record().cold_replacement().cloned();
+        let rehydration = request.record().cold_rehydration().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact && compaction_horizon == horizon {
@@ -1533,6 +1534,11 @@ impl FlushWriter<'_> {
                 }
                 resident.check_cold_archive(&cold)?;
                 resident.catalog().verify_cold_manifest(&cold).await?;
+            }
+            // Unlike an offload, a rehydration reads nothing at its planning root that the ordered head does not check
+            // again here: the exact summary, a restore after the root's frontier and every cap. It stays valid across roots.
+            if let Some(cold) = rehydration {
+                resident.check_cold_rehydration(&cold)?;
             }
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
@@ -2683,6 +2689,10 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
         .collect::<Result<Vec<_>>>()?;
     if let Some(cold) = record.cold_replacement() {
         keys.push(cold.summary.manifest_key.clone());
+        keys.extend(cold.manifest.referenced_objects()?);
+    }
+    // A rehydration uploads nothing: the runs it returns are held from the tail like an offload's until a root names them.
+    if let Some(cold) = record.cold_rehydration() {
         keys.extend(cold.manifest.referenced_objects()?);
     }
     Ok(keys)

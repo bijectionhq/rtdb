@@ -6,11 +6,12 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::Monotonic;
 use rtdb_fold_core::erasure::ErasurePolicy;
 use rtdb_erase_ledger::erase_ledger;
-use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
+use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement, read_cold_manifest};
+use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::{catalog::PageCache, derived_kinds::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}};
 use rtdb_keys::{StorageDomain, lineage::LineageSecrets};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 
 use uuid::Uuid;
 
@@ -71,6 +72,53 @@ impl DomainJobs {
         derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
 
+    /// The rehydration of each cold manifest of `table` at `head` that a key of `keys` maintained on the table reaches
+    /// (only `manifest` where named), planned at `root`: the manifest's runs owe the key sections that backfill cannot
+    /// reach while they are cold. A manifest whose erasure settlement lags the table's last erase waits for it; one with a
+    /// run that cannot return under its recorded descriptor, or that the head would refuse to rehydrate (a restore or an
+    /// inherited cap clips a run), stays cold, and every read of the key keeps refusing `section-missing` while it does.
+    pub(in crate::jobs) async fn cold_rehydrations(
+        &self, db_id: Uuid, root: JobRoot, head: &HeadState, table: &TableRef, keys: &[SectionKey], manifest: Option<&str>,
+    ) -> Result<Vec<PublishRecord>> {
+        let Some(generation) = keys.iter().filter(|key| key.table == *table).map(|key| key.generation).min() else {
+            return Ok(Vec::new());
+        };
+        let catalog = head.catalog();
+        let (Some(archive), Some(entry)) = (head.cold_archive(table), catalog.table_catalog().entry(table)) else {
+            return Ok(Vec::new());
+        };
+        if catalog.retirement(table).is_some() { return Ok(Vec::new()); }
+        let settled = catalog.last_erase(table).unwrap_or(Version(0));
+        let mut records = Vec::new();
+        for summary in archive.manifests.iter().filter(|summary| summary.reaches(generation)
+            && summary.erase_settled_through >= settled
+            && manifest.is_none_or(|named| summary.manifest_key.as_str() == named))
+        {
+            let loaded = read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
+            if loaded.summary(summary.manifest_key.clone())? != *summary {
+                return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
+            }
+            if loaded.entries.iter().any(|run| run.rehydrated().is_err()) { continue; }
+            let record = PublishRecord::cold_rehydration_of(
+                entry.oid, catalog.at(), *db_id.as_bytes(), table, root.digest, root.through, root.frontier(),
+                &summary.manifest_key, &loaded,
+            )?;
+            if record.cold_rehydration().is_some_and(|cold| head.check_cold_rehydration(cold).is_ok()) {
+                records.push(record);
+            }
+        }
+        Ok(records)
+    }
+
+    /// The rehydration `table`'s cold manifest `manifest` at `head` still owes, if `root` offers it.
+    pub(in crate::jobs) async fn build_cold_rehydration(
+        &self, db_id: Uuid, root: JobRoot, head: &HeadState, table: &TableRef, manifest: &str,
+    ) -> Result<Option<PublishRecord>> {
+        let storage = self.section_storage();
+        let maintained = self.maintained(head, &storage, table).await?;
+        Ok(self.cold_rehydrations(db_id, root, head, table, &maintained.keys, Some(manifest)).await?.pop())
+    }
+
     /// The missing index sections at `root`, each published independently.
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
@@ -82,11 +130,20 @@ impl DomainJobs {
         for table in catalog.tables() {
             let table_plan = async {
                 let resident = head.make_resident(std::slice::from_ref(table)).await?;
-                if resident.snapshot().trie_entries(table).is_empty() { return Ok(()); }
+                let cold = resident.cold_archive(table).is_some();
+                if resident.snapshot().trie_entries(table).is_empty() && !cold { return Ok(()); }
                 let maintained = self.maintained(&resident, &storage, table).await?;
-                for key in maintained.keys {
-                    for trie in unsectioned(resident.snapshot(), &key) {
+                for key in &maintained.keys {
+                    for trie in unsectioned(resident.snapshot(), key) {
                         plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+                    }
+                }
+                if cold {
+                    for record in self.cold_rehydrations(db_id, root, &resident, table, &maintained.keys, None).await? {
+                        let Some(rehydration) = record.cold_rehydration() else { continue };
+                        plan.requests.push(JobRequest::cold_rehydration(
+                            *db_id.as_bytes(), root, ledger.clone(), table.clone(), rehydration.summary.manifest_key.to_string(),
+                        ));
                     }
                 }
                 Ok(())

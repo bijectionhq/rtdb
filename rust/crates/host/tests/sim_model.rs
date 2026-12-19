@@ -487,7 +487,8 @@ impl World {
                         let table = match &request.job {
                             rtdb_maintenance::jobs::JobKind::Compaction { table, .. }
                             | rtdb_maintenance::jobs::JobKind::Artefact { table, .. }
-                            | rtdb_maintenance::jobs::JobKind::ColdOffload { table } => table,
+                            | rtdb_maintenance::jobs::JobKind::ColdOffload { table }
+                            | rtdb_maintenance::jobs::JobKind::ColdRehydration { table, .. } => table,
                             rtdb_maintenance::jobs::JobKind::Sections { key, .. } => &key.table,
                         };
                         let tries = head.catalog().tries(table).await;

@@ -427,9 +427,30 @@ impl TableCat {
                 && source.admitted == life.admitted_in(own)))
     }
 
+    /// A cold rehydration is already applied once every run of its manifest is live under the descriptor its offload
+    /// recorded. Otherwise it applies iff it was planned before `at`, none of its runs is live, no merge is pending, whose
+    /// composition would read a run admitted before its `Place` at the cells it moves, and the manifest's erasure
+    /// settlement reaches the table's latest erase, as its offload required. The ordering head checks that the manifest
+    /// is its archive's own and that no cap clips a run (`HeadState::check_cold_rehydration`).
+    fn decide_rehydration(&self, at: Version, p: &Publication, cold: &crate::ColdRehydration, fence: MergeFence<'_>) -> Decision {
+        if cold.runs().iter().all(|run| self.live_entry(&run.name()).is_some_and(|live| live.descriptor() == run.file.descriptor())) {
+            return Decision::AlreadyApplied;
+        }
+        if at <= p.base_version() || cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
+        if let Some(run) = cold.runs().iter().find(|run| self.live_entry(&run.name()).is_some()) {
+            return Decision::OutputNotFresh(run.name());
+        }
+        if let Some((place, _)) = fence.pending().next() { return Decision::MergePending(*place); }
+        if let Some(erase) = self.last_erase && cold.summary.erase_settled_through < erase {
+            return Decision::ErasedSincePlan(erase);
+        }
+        Decision::Applied
+    }
+
     fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord, fence: MergeFence<'_>) -> Decision {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
+        if let Some(cold) = record.cold_rehydration() { return self.decide_rehydration(at, p, cold, fence); }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
         if !output_names.is_empty() && output_names.iter().all(|name| self.life_of(name).is_some())
             && p.inputs.iter().all(|input| self.life_of(input).is_some_and(|life| life.removed.is_some()))
@@ -504,6 +525,7 @@ impl TableCat {
             other => return Err(CatalogRefusal(other)),
         }
         if record.is_derived() { return Ok(self.derive(record)); }
+        if let Some(cold) = record.cold_rehydration() { return Ok(self.rehydrate(cold)); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -722,6 +744,17 @@ impl TableCat {
                     }
                 }
             });
+        }
+        next
+    }
+
+    /// Re-admits every run of `cold` under the descriptor and lifetime its offload recorded, replacing the lifetime the
+    /// offload ended, if collection has not forgotten it: from here the hot catalog reads the run, and the archive no
+    /// longer names its manifest.
+    fn rehydrate(&self, cold: &crate::ColdRehydration) -> Self {
+        let mut next = self.clone();
+        for run in cold.runs() {
+            next.leaves.admit(run.file.clone(), run.life());
         }
         next
     }

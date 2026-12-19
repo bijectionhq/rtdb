@@ -167,6 +167,10 @@ impl JobDispatcher {
                     tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a file's index section failed");
                     Ok(None)
                 }
+                Err(error) if matches!(&request.job, JobKind::ColdRehydration { .. }) => {
+                    tracing::warn!(job = ?request.job, code = %error.code.name, "Rehydrating a cold manifest failed; the next pass plans it again");
+                    Ok(None)
+                }
                 decided => decided.map(Some),
             },
             Ok(Some(JobReply::ColdOffloaded(offload))) => match db_writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await {
