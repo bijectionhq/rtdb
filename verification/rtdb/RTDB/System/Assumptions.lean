@@ -84,36 +84,52 @@ structure Environment where
   monotonicReading : Process → Nat → Nat
   wallReading : Process → Nat → Int
 
-/-- External premises over the composed execution's environment. -/
+/-- External premises over the composed execution's environment. Each field is
+the carrier of the `spec/rtdb.allium` Premise ledger row its comment names; the
+ledger, not this file, states the premise. -/
 structure Assumptions (params : Params) (env : Environment)
     (crashRestart storage objectStore deterministic : Prop) : Prop where
+  /-- X-13 (crash-restart); `spec/rtdb.allium` Premise ledger. -/
   aNode : crashRestart
+  /-- X-3 (synced bytes); `spec/rtdb.allium` Premise ledger. -/
   aStore : storage
+  /-- X-4 (named loss): a keeper's identity and store live and die together; `spec/rtdb.allium` Premise ledger. -/
   aIdentity : ∀ a ∈ env.enrollments, ∀ b ∈ env.enrollments,
     a.identity = b.identity → a.storeId = b.storeId
+  /-- X-10 (fault budget); `spec/rtdb.allium` Premise ledger. -/
   aLoss : ∀ window ∈ env.faultWindows,
     window.members.countP window.unavailable ≤ window.role.faultBudget
+  /-- X-10 (fault budget): a zone failure stays in its zone; `spec/rtdb.allium` Premise ledger. -/
   aDomain : ∀ window ∈ env.faultWindows, ∀ zone keeper,
     window.zoneFailure zone keeper → window.zoneOf keeper = zone
+  /-- X-2 (conditional writes) and X-8 (object publication); `spec/rtdb.allium` Premise ledger. -/
   aObj : objectStore
+  /-- X-9 (key destruction); `spec/rtdb.allium` Premise ledger. -/
   aKeys : (∀ atTime key, env.keys.active atTime key → env.keys.readable atTime key) ∧
     (∀ destroyedAt later key, destroyedAt ≤ later → env.keys.destroyed destroyedAt key →
       ¬ env.keys.readable later key)
+  /-- X-6 (key residency), weakened to a fault budget of stolen governing keys; `spec/rtdb.allium` Premise ledger. -/
   aHistoryKeys : ∀ (role : StreamRole) (signers : List env.crypto.SigningKey),
     (role, signers) ∈ env.governingSigners →
     signers.countP env.crypto.everStolen ≤ role.faultBudget
+  /-- X-11 (principal identity); `spec/rtdb.allium` Premise ledger. -/
   aAuth : ∀ capability request, env.authorization.accepts capability request = true →
     env.authorization.presentedAs request = env.authorization.transportIdentity request ∧
     env.authorization.issuedFor capability (env.authorization.transportIdentity request) request
+  /-- X-12 (encoder identity); `spec/rtdb.allium` Premise ledger. -/
   aDet : deterministic
+  /-- X-1 (cryptography); `spec/rtdb.allium` Premise ledger. -/
   aCrypto : CryptoModel env.crypto
+  /-- X-5 (local clock rate); `spec/rtdb.allium` Premise ledger. -/
   aRate : ∀ process start finish, start ≤ finish →
     env.monotonicReading process start ≤ env.monotonicReading process finish ∧
     RateBound params.rateErrorPpm (finish - start)
       (env.monotonicReading process finish - env.monotonicReading process start)
+  /-- X-7 (keeper time), stated more strongly: every process's wall clock, with no faulty-keeper allowance (ledger divergence, owner Phase 17 lane 03); `spec/rtdb.allium` Premise ledger. -/
   aClock : ∀ process (real : Nat),
     (real : Int) - (params.uncertainty.microseconds : Int) ≤ env.wallReading process real ∧
     env.wallReading process real ≤ (real : Int) + (params.uncertainty.microseconds : Int)
+  /-- X-21 (eventual synchrony); `spec/rtdb.allium` Premise ledger. -/
   aSync : ∀ delivery ∈ env.deliveries, delivery.responsive = true →
     env.stabilizedAt.microseconds ≤ delivery.sent.microseconds →
     ∃ received, delivery.received = some received ∧

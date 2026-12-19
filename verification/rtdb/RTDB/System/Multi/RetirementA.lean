@@ -17,17 +17,19 @@ noncomputable section
     base 4, six catalog files 5–10, RootPublish at 11, live terminal/sibling 12–13,
     claim/mark 14–15).
 
-    Premises:
-    - X-1: authenticated batch seals, collision-free Merkle/chain commitments,
-      and faithful opening codecs (`Archive.cut` returns keyless openings, not
-      encrypted row payload bytes).
-    - X-2: linearizable head observation and tagged root-register publication.
-    - X-3: durable committed log, root objects, pack objects, manifest, and ledger.
-    - X-4: explicit loss exclusion on the queried branch.
-    - X-5: suspend-counting lease clocks are external to these non-lease reads.
-    - X-6: key-home custody, separate pack keys (`packKey ≠ K_S`), and two-region
-      key tombstones for fresh operational reads only.
-    - X-7: keeper time bounds condition the recorded lease deadline and reader floor.
+    Premises, cited by id from the `spec/rtdb.allium` Premise ledger:
+    - X-1 for authenticated batch seals, Merkle and chain commitments and the
+      opening codecs (`Archive.cut` returns keyless openings, not encrypted row
+      payload bytes).
+    - X-2 for tagged root-register publication. Head observation is the LK-9
+      reader rule, not an external premise.
+    - X-3, through LK-4, for the committed log, and X-8 for root objects, pack
+      objects, the manifest and the ledger.
+    - X-9 for two-region key tombstones, for fresh operational reads only.
+      `packKey ≠ K_S` is a hypothesis of this module, not an environment premise.
+    - X-7 for the recorded lease deadline and reader floor.
+    The queried branch carries no declared loss: a scope restriction of this
+    module, not X-4. X-5 is not used, since these reads take no lease.
     No real-time lease-lapse or liveness claim is made. -/
 
 variable {R D : Type}
