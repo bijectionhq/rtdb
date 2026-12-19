@@ -2690,6 +2690,9 @@ mod tests {
                 self.inner.checkpoint(through, root, last_masking)
             }
             fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
+            fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
+                self.inner.settle_live()
+            }
             fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
             fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
             fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
@@ -2940,6 +2943,9 @@ mod tests {
                 self.inner.checkpoint(through, root, last_masking)
             }
             fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
+            fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
+                self.inner.settle_live()
+            }
             fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
             fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
             fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }

@@ -436,9 +436,31 @@ rule RowDeadlineRootsFollowExactAppend {
         roots_published == (through >= reserved_last and exact_append)
 }
 
+rule UnknownAppendSettlesLive {
+    -- Logkeeper `Writer::settle_live` (CONTRACT "Live settlement of a writer's own unknown appends", `law::live_resume`): while its writer holds the capability, a recovery of an unknown append first asks it to judge every batch it sent, in one fresh nonce-bound round of its segment's members, at its frontier, the end of the newest batch it sent (`Seat::recover_append`, `Seat::settle_live`).
+    -- Resumed: a quorum of distinct verified members answered open at exactly the frontier on the writer's chain, and none fenced or beyond it, so by Logkeeper K1 every batch it sent, every unknown claim included, is held by a quorum; the writer continues on the same segment under the same epoch, with no fence.
+    -- A quorum through the earliest retained claim alone never resumes a writer: a later claim may sit on a minority.
+    -- No head CAS happens on this path, so before it resumes the seat re-checks the cell's writer fence, its own cell-write fence, and a head naming its segment at its epoch with its pool, key and node (`Seat::require_live_authority`); a head another writer took marks the stand fenced, and nothing resumes.
+    -- The earliest retained claim must then settle by its request identity within the resumed end, else the seat withdraws `Corrupted`, as on the fence path.
+    -- Resumption installs a new opening of the same segment (`Stand::resumed`): no packet, prefix or witness captured under the unknown outcome becomes current, the head lease restarts only with the next acknowledged append, and the segment's age still runs from its installation.
+    -- Undecided: the round is keeper-witnessed time (`DatabaseLog::witness_settle_round`); the first such round sets a deadline a fixed wait past its witnessed upper bound, kept on the stand across retries (`Stand::undecided`), and only a witnessed lower bound at or past it (`Verdict::Past`) lets the recovery fence by UnknownAppendResealsInPlace.
+    -- Host time only paces the next round; a round that witnesses no time, or that no quorum answered once the wait began, is no advance.
+    -- A wait the attempt's pacing does not finish refuses `Unreachable` without a fence and leaves the deadline for the next attempt.
+    -- While it waits the stand stays unknown and the writer recovering, so nothing that depends on a claim happens: no acknowledgement, publication or dependent append.
+    -- A recovery waits only on witnessed time: given one keeper time round past its deadline (Premise ledger X-20) it fences, with no premise on how the host schedules it (`RTDB.Log.LiveSettle.progress_given_witnessed_advance`).
+    -- `Corrupted` withdraws the seat; a `Fenced` answer, an unanswered round outside a wait, a seat without its capability and every other answer take the fence path at once.
+    when: UnknownAppendSettledLive(seat, previous_epoch, frontier, resumed, resumed_through, quorum_holds_frontier, authority_held, undecided, witnessed_past, fenced)
+    requires:
+        not (resumed and fenced)
+    ensures:
+        seat.epoch == previous_epoch
+        resumed implies (quorum_holds_frontier and authority_held and resumed_through == frontier)
+        (undecided and fenced) implies witnessed_past
+}
+
 rule UnknownAppendResealsInPlace {
     -- R87 SL′ and Logkeeper API-v1 §5.3–§5.4: an unknown append and a loss of authority are separate observations.
-    -- The writer recovers a final end by resealing under the same RTDB epoch.
+    -- When the live path does not resume the writer (UnknownAppendSettlesLive), it recovers a final end by resealing under the same RTDB epoch.
     -- A transient refusal pauses the recovery with bounded exponential backoff, and a spent retry returns the transient refusal without deposing the writer.
     -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
     -- A seal which loses to a different authority deposes the writer.

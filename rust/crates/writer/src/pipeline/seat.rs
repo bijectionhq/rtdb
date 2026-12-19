@@ -33,6 +33,9 @@ pub enum Roll {
     NotDue,
     /// It rolled in place off a segment whose end the roll's fence recovered.
     InPlace(Lsn),
+    /// It settled its unknown appends live, through the end it holds, and kept its segment: a quorum held every batch
+    /// it sent ([`rtdb_log::seat::Recovered::Resumed`]). A roll its segment's age calls for is still owed.
+    Resumed(Lsn),
     /// Its segment may be fenced: it rolled nothing, and seals onward by teardown.
     Fenced,
     /// The roll failed after its fence went out: the seat holds no capability.
@@ -1264,11 +1267,16 @@ impl SeatLifecycle<'_> {
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
                 }
-                outcome => outcome.map(Some),
+                outcome => outcome.map(|end| Some(rtdb_log::seat::Recovered::Rolled { end })),
             }
         };
         match rolled {
-            Ok(Some(end)) => {
+            Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
+                // No segment opened, so no boundary cut or rolled evidence is owed: only the recovering prefix settles.
+                self.database.writes().recover_writer().await?;
+                Ok(Roll::Resumed(through))
+            }
+            Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
                 let opened = async {
                     let head = seat.installed_head().ok_or_else(rtdb_log::no_writer)?;
                     self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;

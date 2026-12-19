@@ -3063,8 +3063,10 @@ mod tests {
         assert!(seat.stand().unknown_seen());
 
         // 2. Dropping a SegmentPending before completion marks the stand unknown immediately.
-        seat.recover_append(&seg_log.seat().unwrap().log, seat.segment().id, head.version.0).await.unwrap();
-        let next_base = seat.segment().genesis.base;
+        let next_base = match seat.recover_append(&seg_log.seat().unwrap().log, seat.segment().id, head.version.0).await {
+            Ok(Some(crate::seat::Recovered::Resumed { through })) => Lsn(through.0 + 1),
+            recovered => panic!("a held append resumes its segment live, not {recovered:?}"),
+        };
         assert!(!seat.stand().unknown_seen());
         let Claim::Sent(pending) = seg_log.send(
             vec![(next_base, KeeperRecord::plain(Bytes::from_static(b"c2"), [2; 32]))],

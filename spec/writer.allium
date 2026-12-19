@@ -595,7 +595,7 @@ rule GroupCommitQueuedWrites {
     -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.
     -- The original requests retain their authority and basis checks and retry in order with fresh Stamp evidence and no proposal.
     -- Other wholly definite failures permit one resend of the prepared suffix per burst.
-    -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.
+    -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once and appends again after it: on its own segment when a quorum holds every batch it sent, else resealing at the end the log settled every batch at (spec/log.allium UnknownAppendSettlesLive, UnknownAppendResealsInPlace).
     -- After replay the next decision sees the settled prefix's receipts and controls, including control frames beyond the last transaction.
     -- The next grant follows both the settled head's version and every durable decision.
     -- Initial seating and resumption both map the physical head on the selected Home line before taking this maximum.
@@ -603,7 +603,8 @@ rule GroupCommitQueuedWrites {
     -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
     -- A recovery that does not finish is retried in the background while the writer holds its seat and before the next write batch is decided, so linearizable reads and idle writers do not stay wedged on an uncommitted tail and a recovering writer never refuses writes as having no writer while it still holds its seat.
-    -- On every schedule a recovering writer owes no boundary cut and has a retry armed that needs no client write, from which a recovered retry serves and a fenced one withdraws (RTDB.System.Multi.Schedule.recovering_armed, retry_progress; Schedule.Control.idle_unarmed, 5a7d4a81c4); that an armed retry eventually runs rests on X-17.
+    -- On every schedule a recovering writer owes no boundary cut and has a retry armed that needs no client write, from which a recovered retry serves and a fenced one withdraws (RTDB.System.Multi.Schedule.recovering_armed, retry_progress; Schedule.Control.idle_unarmed, 5a7d4a81c4).
+    -- Progress is stated given a witnessed time advance: a retry of an unknown append resolves, resumed or fenced, at the first keeper time round past its undecided deadline (RTDB.Log.LiveSettle.progress_given_witnessed_advance, Premise ledger X-20), so no host timer decides when the writer settles; X-17 remains only for an armed retry running at all.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
@@ -800,6 +801,7 @@ rule ReactionToSegmentFenced {
 -- The node residency that seated the writer reads that lifecycle only through its projection `SeatOccupancy` (`WriterStatus::occupancy`), never by re-deriving it from the serving role.
 -- Every failure on the seat ends in withdrawal or in an explicit retry: a definite fence or authorization refusal, a recovery that observes the fence or a moved head, a roll that installed its fresh segment and then failed before its boundary cut, a park's fence and a shutdown withdraw the writer; an interrupted append leaves it recovering with its background retry armed.
 -- No phase strands a seat: a vacated seat is released by the residency holding it, a handed-off seat redirects to its successor, a recovering writer keeps its seat while its retry is armed, and a serving writer whose roll is in flight keeps its seat while it owes the boundary cut, which either serves with nothing owed or fails and withdraws.
+-- Progress of a vacated seat's release is stated per pass: the first residency hygiene pass or failed roll that runs after the seat is vacated releases it (RTDB.Writer.SeatRoll.verdicts_follow_occupancy), whatever the host time; X-17 remains only for such a pass running at all.
 -- Which phase a failure leaves the writer in, over every schedule, is the writer, publication and replay model `RTDB.System.Multi.Schedule` (`settled`, `serving_not_owed`, `recovering_armed`, `retry_progress`, `fence_withdraws`); the residency half, that every verdict over a held seat follows its occupancy, is `RTDB.Writer.SeatRoll` (`failure_settles`, `one_verdict`, `verdicts_follow_occupancy`).
 -- `Schedule.writer_settled` derives the residency half's `WriterSettled` hypothesis at every reachable writer state, `Schedule.roll_resolves` settles a roll in flight, and `Schedule.no_stranded_seat` composes them over every schedule.
 
@@ -834,7 +836,8 @@ rule SeatLifecycleFailureSettles {
     -- A failure on an occupied seat leaves it vacated, handed off, or recovering with its retry armed (writer/src/pipeline/seat.rs SeatLifecycle::roll, writer/src/pipeline/writer/recovery.rs SeatRecoveryMachine, writer/src/pipeline/writer.rs WriterRecoverySchedule).
     -- A roll that installed its fresh segment and failed before its boundary cut withdraws the writer (9f760b4312): the boundary stays owed on a vacated seat, never on a serving one.
     -- A recovery attempt that observes the fence or a moved head withdraws (7b1fb9d5c8); a locally inferred fence withdraws as well, since withdrawal only gives the seat up.
-    -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; that the armed timer fires is X-17 (spec/rtdb.allium Premise ledger), so the law proves the retry armed and regression covers its progress.
+    -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; the law proves the retry armed, and an attempt that runs after a keeper-witnessed time advance past its undecided deadline settles (RTDB.Log.LiveSettle.progress_given_witnessed_advance, X-20).
+    -- That an armed attempt runs at all is X-17 (spec/rtdb.allium Premise ledger); its timing decides nothing, and regression covers it.
     when: SeatFailureObserved(seat)
     requires: seat.occupancy == occupied
     ensures:

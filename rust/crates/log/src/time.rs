@@ -518,6 +518,28 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
 }
 
 impl crate::DatabaseLog {
+    /// Keeper-witnessed time from the round a live settlement of `segment` answered `Undecided` with
+    /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
+    /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
+    pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer) -> Result<Witnessed> {
+        let round_duration_us = timer.elapsed_us()?;
+        if round.segment != segment.id {
+            return Err(unwitnessed("the settlement round names another segment"));
+        }
+        let nonce = round.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
+            .ok_or_else(|| unwitnessed("a settlement round has no challenge"))?;
+        let verified = round.verify_online_round(
+            &segment.genesis.header(),
+            nonce,
+            self.verifier.as_ref(),
+            round_duration_us,
+            self.policy_floor(),
+        ).map_err(unwitnessed)?;
+        self.observe_clock_bounds(verified.signed_bounds());
+        let verified = verified.strengthen_policy(self.policy_floor()).map_err(unwitnessed)?;
+        KeeperTime::new(self).advance_online(verified.online_bounds())
+    }
+
     /// A nonce-bound round of this segment's members, verified by the shared client and at the log boundary.
     pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<Stamps> {
         let stamps = self.segments.stamp(segment).await.map_err(unwitnessed)?;

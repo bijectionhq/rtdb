@@ -287,7 +287,7 @@ impl Writes<'_> {
             seat.witnessed.discard_carried_above(acknowledged);
         }
         match Box::pin(self.database.seat_lifecycle().roll()).await? {
-            crate::Roll::InPlace(_) | crate::Roll::NotDue => Ok(()),
+            crate::Roll::InPlace(_) | crate::Roll::Resumed(_) | crate::Roll::NotDue => Ok(()),
             crate::Roll::Fenced | crate::Roll::Lost => Err(no_writer()),
         }
     }
@@ -420,11 +420,20 @@ impl Writes<'_> {
                     let seat = seat.as_ref().expect("RecoverAppend requires a seat");
                     let from = from.expect("RecoverAppend requires a segment id");
                     match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
-                        Ok(Some(end)) => {
+                        Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
                             if seat.stand().rolled_end(from) != Some(end) {
                                 return Err(no_writer());
                             }
                             installed = Some(end);
+                            step = machine.advance(StepOutcome::AppendRecovered);
+                        }
+                        // A quorum held every batch sent: the writer stays on `from`, and the fresh head it reads must
+                        // reach the end it resumed through.
+                        Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
+                            if seat.segment().id != from {
+                                return Err(no_writer());
+                            }
+                            installed = Some(through);
                             step = machine.advance(StepOutcome::AppendRecovered);
                         }
                         Ok(None) => return Err(no_writer()),
@@ -873,7 +882,7 @@ mod tests {
         assert!(seat.witnessed.has_unfolded(), "rejected reply must not clear carried pending witness W0");
         assert!(db.seat.phase.recovering());
 
-        // Authoritative fenced recovery discovers committed `seed_lsn + 1`, replays its receipt,
+        // Authoritative recovery, live here since the keepers hold the batch, discovers committed `seed_lsn + 1`, replays its receipt,
         // independently confirms W0 was folded inside `seed_lsn + 1`, and settles W0.
         db.writes().recover_writer().await.unwrap();
         let writer = db.seat.phase.serving().unwrap();

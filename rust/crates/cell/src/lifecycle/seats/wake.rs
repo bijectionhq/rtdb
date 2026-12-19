@@ -291,7 +291,7 @@ impl Seats {
         };
         match rolled {
             Roll::InPlace(_) => return Ok(Rolled::InPlace),
-            Roll::NotDue => return Ok(Rolled::Kept),
+            Roll::NotDue | Roll::Resumed(_) => return Ok(Rolled::Kept),
             Roll::Lost => {
                 self.release(db).await;
                 return Ok(Rolled::Released);

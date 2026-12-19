@@ -82,6 +82,12 @@ impl logkeeper_contract::Writer for GatedWriter {
         self.inner.stamps()
     }
 
+    fn settle_live(
+        &self,
+    ) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
+        self.inner.settle_live()
+    }
+
     fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
 
     fn reseal(self: Box<Self>, checkpoint: Option<logkeeper_contract::Checkpoint>)

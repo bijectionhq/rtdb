@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper_contract::{
     AcknowledgedClockBounds, AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
-    DurablePoint, EndCause, Head, HeadVersion, IdentityVerifier, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
+    DurablePoint, EndCause, Head, HeadVersion, IdentityVerifier, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
@@ -126,7 +126,31 @@ pub struct Stand {
     /// The latest send, on the seat's lease clock, of an append a quorum acknowledged, with the clock bounds its
     /// acknowledging members signed.
     acknowledged_send: Arc<Mutex<Option<LeaseSend>>>,
+    /// The keeper-witnessed instant before which [`Seat::recover_append`] does not fence this segment over appends a
+    /// live settlement found undecided: set by the first `Undecided` round, so a retry continues the same wait.
+    undecided: Arc<Mutex<Option<crate::time::WitnessedDeadline>>>,
 }
+
+/// How [`Seat::recover_append`] settled the unknown appends of its segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovered {
+    /// A quorum held every batch the writer sent, through `through`: the writer continues on the same segment, under a
+    /// fresh stand, without a fence (`Writer::settle_live`).
+    Resumed { through: Lsn },
+    /// The segment was fenced and the writer rolled onto a successor whose predecessor ends at `end`.
+    Rolled { end: Lsn },
+}
+
+/// What a live settlement leaves a recovery to do.
+enum LivePath {
+    Resumed(Lsn),
+    Fence,
+}
+
+/// The keeper-witnessed time a recovery waits, from the first `Undecided` round, for an append still in flight to land
+/// at a quorum before it fences: it lets a transient loss settle live. It decides only when the fence comes, never
+/// whether an append is acknowledged, so it bears on progress, not safety.
+const UNDECIDED_WAIT: Duration = Duration::from_secs(2);
 
 /// The send a head lease runs from: the instant, on the seat's lease clock, an append left, and the clock bounds the
 /// members that acknowledged it signed on that acknowledgement. A successor's fence quorum meets those members, so
@@ -187,7 +211,19 @@ impl Stand {
         Self {
             segment, installed_head, tail, own_segments, installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claim: Arc::default(),
-            acknowledged_send: Arc::default(),
+            acknowledged_send: Arc::default(), undecided: Arc::default(),
+        }
+    }
+
+    /// This stand once a live settlement resumed its writer on the same segment: a new opening, so no packet, prefix or
+    /// witness captured under the unknown outcome counts as current, and no head lease until a new append is
+    /// acknowledged. The segment's age still runs from its installation.
+    fn resumed(&self) -> Self {
+        Self {
+            segment: self.segment.clone(), installed_head: self.installed_head.clone(), tail: self.tail.clone(),
+            own_segments: self.own_segments.clone(), installed: self.installed, witnesses: Default::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claim: Arc::default(),
+            acknowledged_send: Arc::default(), undecided: Arc::default(),
         }
     }
 
@@ -991,12 +1027,15 @@ impl Seat {
         }
     }
 
-    /// SL′: settles an unacknowledged append at the end recovered by fencing `from`.
+    /// SL′: settles the unacknowledged appends of `from`, live first ([`Self::settle_live`]): when a quorum holds every
+    /// batch the writer sent, the writer resumes on `from` without a fence ([`Recovered::Resumed`]). Otherwise, once
+    /// keeper-witnessed time passes the wait the first `Undecided` round set, or at once when the live path cannot
+    /// decide, it settles them at the end recovered by fencing `from` ([`Recovered::Rolled`]).
     /// The head CAS preserves `epoch`. An ambiguous reseal can consume the capability, so recover it from the observed
     /// head if that head still belongs to this epoch. The CAS uses that observation and rejects a different head.
     /// The recovered end must agree with the earliest unknown claim's settlement by request identity
     /// ([`Stand::unknown_claim`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
-    pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Lsn>> {
+    pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Recovered>> {
         log.check_cell_writer().await?;
         let mut held = self.held.write().await;
         let stand = self.stand();
@@ -1005,7 +1044,7 @@ impl Seat {
         }
         if stand.segment.id != from {
             return match stand.rolled_end(from) {
-                Some(end) => Ok(Some(end)),
+                Some(end) => Ok(Some(Recovered::Rolled { end })),
                 None if stand.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
                 None => Err(Refusal::Fenced.into()),
             };
@@ -1013,11 +1052,18 @@ impl Seat {
         if !stand.unknown_seen() {
             return Ok(None);
         }
+        if let LivePath::Resumed(through) = self.settle_live(log, &mut held, &stand, epoch).await? {
+            *lock(&self.stand) = Arc::new(stand.resumed());
+            return Ok(Some(Recovered::Resumed { through }));
+        }
         let mut backoff = crate::retry::Backoff::new();
         while let Some(writer) = held.take() {
             let resealed = writer.reseal(None).await;
             match resealed {
-                Ok(fresh) => return self.install_settled(log, &mut held, &stand, fresh, Vec::new()).await.map(Some),
+                Ok(fresh) => {
+                    let end = self.install_settled(log, &mut held, &stand, fresh, Vec::new()).await?;
+                    return Ok(Some(Recovered::Rolled { end }));
+                }
                 Err(failed) => {
                     *held = failed.writer;
                     match failed.error {
@@ -1083,7 +1129,8 @@ impl Seat {
             match log.seal_roll(observed.head.version, *segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
                     let intervening = std::mem::take(&mut *lock(&self.rolled_without_capability));
-                    return self.install_settled(log, &mut held, &stand, writer, intervening).await.map(Some);
+                    let end = self.install_settled(log, &mut held, &stand, writer, intervening).await?;
+                    return Ok(Some(Recovered::Rolled { end }));
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
@@ -1106,6 +1153,92 @@ impl Seat {
                 Err(error) => return self.observed(Err(error)),
             }
         }
+    }
+
+    /// The live path of [`Self::recover_append`], with `held` locked for writing and `stand` unknown.
+    ///
+    /// `Resumed` from the capability's `Writer::settle_live` means a quorum of the segment's members, in one fresh
+    /// round, held every batch the writer sent, so every unknown claim is admitted: the seat resumes once it still holds
+    /// the cell's writer fence and the head names `stand`'s segment at `epoch` ([`Self::require_live_authority`]), and
+    /// the earliest retained claim settles by its request identity within that end ([`settlement_agrees`]).
+    /// `Undecided` waits: the round is keeper-witnessed time ([`DatabaseLog::witness_settle_round`]), judged against the
+    /// deadline the first such round set [`UNDECIDED_WAIT`] after it; host time only paces the next round. Only a `Past`
+    /// verdict fences; a wait this call's pacing does not finish refuses `Unreachable`, leaving the deadline for the
+    /// next recovery. Nothing is acknowledged meanwhile: the stand stays unknown and its writer recovering.
+    /// `Corrupted` withdraws the seat as [`Self::install_settled`] does. Every other answer, and a seat without its
+    /// capability, fences as before.
+    async fn settle_live(
+        &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
+    ) -> WriteResult<LivePath> {
+        let mut pacing = crate::retry::Backoff::new();
+        loop {
+            let Some(writer) = held.as_ref() else { return Ok(LivePath::Fence) };
+            let timer = crate::time::RoundTimer::start();
+            let settled = writer.settle_live().await;
+            match settled {
+                Ok(LiveSettlement::Resumed { through }) => {
+                    self.require_live_authority(log, stand, epoch).await?;
+                    if !settlement_agrees(log, stand, through).await {
+                        held.take();
+                        self.stand().mark_fenced();
+                        self.withdrawn.store(true, Ordering::Release);
+                        return Err(Refusal::Corrupted.into());
+                    }
+                    return Ok(LivePath::Resumed(through));
+                }
+                Ok(LiveSettlement::Undecided { round }) => {
+                    let witnessed = timer.and_then(|timer| log.witness_settle_round(&stand.segment, &round, timer));
+                    // A round that witnesses no time is no advance: it never ends the wait.
+                    if let Ok(now) = witnessed {
+                        let deadline = {
+                            let mut undecided = lock(&stand.undecided);
+                            match *undecided {
+                                Some(deadline) => deadline,
+                                None => {
+                                    // A deadline past the timestamp range is past every instant.
+                                    let Ok(deadline) = crate::time::WitnessedDeadline::after(now, UNDECIDED_WAIT) else {
+                                        return Ok(LivePath::Fence);
+                                    };
+                                    *undecided = Some(deadline);
+                                    deadline
+                                }
+                            }
+                        };
+                        if deadline.judge(now) == crate::time::Verdict::Past {
+                            return Ok(LivePath::Fence);
+                        }
+                    }
+                }
+                Err(WriteError::Definite(Refusal::Corrupted)) => {
+                    held.take();
+                    self.stand().mark_fenced();
+                    self.withdrawn.store(true, Ordering::Release);
+                    return Err(Refusal::Corrupted.into());
+                }
+                // A round no quorum answered, during a wait already begun, is no advance either.
+                Err(WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) if lock(&stand.undecided).is_some() => {}
+                Err(_) => return Ok(LivePath::Fence),
+            }
+            if !pacing.pause().await {
+                return Err(Refusal::Unreachable.into());
+            }
+        }
+    }
+
+    /// The authority a live resumption re-checks once its settlement answered, since no head CAS happens on that path:
+    /// the cell's writer fence, the seat's own cell-write fence, and a head naming `stand`'s segment at `epoch` with
+    /// this writer's pool, key and node. A head another writer took marks the stand fenced.
+    async fn require_live_authority(&self, log: &DatabaseLog, stand: &Stand, epoch: u64) -> WriteResult<()> {
+        log.check_cell_writer().await?;
+        if let Some(authority) = &self.cell_write_fence {
+            observed(stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
+        }
+        let observed = log.observe_head().await?;
+        if !observed.matches_segment_tenure(&stand.segment, epoch, log.scoped_heads.is_some()) {
+            stand.mark_fenced();
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+        }
+        Ok(())
     }
 
     /// [`Self::install_rolled`] for a recovery of `stand`'s segment, then the check that the end its fence recovered agrees
@@ -1325,9 +1458,10 @@ pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis:
     }
 }
 
-/// Whether `end`, the end of `stand`'s segment a roll's fence recovered, agrees with the settlement of the earliest
-/// unknown claim `stand` retained, read by its request identity from the installed successor (`AppendExpectation::settle`,
-/// `logkeeper_law::settle_append`): the claim's own packet when the end covers it, exactly that end before it otherwise.
+/// Whether `end`, the end of `stand`'s segment a roll's fence recovered or a live settlement resumed through, agrees with
+/// the settlement of the earliest unknown claim `stand` retained, read by its request identity from the installed
+/// successor or, on a live head, the segment's members (`AppendExpectation::settle`, `logkeeper_law::settle_append`):
+/// the claim's own packet when the end covers it, exactly that end before it otherwise.
 /// A position alone is not the packet. A settlement the reads cannot reach, or one over a successor that is not the
 /// immediate one (a capability-less recovery that sealed several segments onward), checks nothing and leaves the
 /// fenced end standing.
@@ -1371,8 +1505,8 @@ pub mod test_support {
     use std::sync::{Arc, Mutex};
 
     use logkeeper_contract::{
-        AppendExpectation, Appended, BatchSeal, BoxFuture, Checkpoint, Digest32, Head, Lsn, Pending, ReadResult,
-        Record, ResealFailed, SegmentRef, Stamps, TenureSigner, Versioned, WriteResult, Writer,
+        AppendExpectation, Appended, BatchSeal, BoxFuture, Checkpoint, Digest32, Head, LiveSettlement, Lsn, Pending,
+        ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner, Versioned, WriteResult, Writer,
     };
 
     use super::lock;
@@ -1408,6 +1542,7 @@ pub mod test_support {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
         fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
         fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
             let action = lock(&self.script).pop_front().unwrap_or(AckRewrite::Pass);
@@ -1921,6 +2056,7 @@ mod tests {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
             let pending = self.0.append_with_ceiling(at, records, max_wall_us)?;
             let monotonic = Arc::clone(&self.1);
@@ -2295,6 +2431,7 @@ mod tests {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -2321,6 +2458,7 @@ mod tests {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -3266,20 +3404,139 @@ mod tests {
         seat.stand().mark_unknown_claim(claim);
         assert_eq!(seat.stand().unknown_claim(), Some(claim));
         assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(claim.last())));
+        let unknown = seat.stand();
+        // A quorum holds the writer's frontier on the live head: it resumes there without a fence, on a new opening.
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Resumed { through: claim.last() })));
         assert!(!seat.is_withdrawn());
+        assert_eq!(seat.segment().id, s1.id);
+        assert!(seat.stand().is_current_authority());
+        assert!(!seat.stand().same_opening(&unknown));
         assert_eq!(seat.stand().unknown_claim(), None);
+        assert!(!seat.has_head_lease(Duration::from_secs(1), 0), "a resumption grants no head lease");
 
-        let s2 = seat.segment();
-        assert_ne!(s2.id, s1.id);
-        seat.append(s2.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+        let next = Lsn(claim.last().0 + 1);
+        seat.append(next, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let other = vec![Record::plain(bytes::Bytes::from_static(b"y"), [9; 32])];
-        let forged = AppendExpectation::for_records(s2.id, s2.genesis.base, &other, None).unwrap();
+        let forged = AppendExpectation::for_records(s1.id, next, &other, None).unwrap();
         seat.stand().mark_unknown_claim(forged);
-        // The fence recovers an end through the claim's positions, but another packet sits there.
-        assert_eq!(seat.recover_append(&log, s2.id, 1).await, Err(WriteError::Definite(Refusal::Corrupted)));
+        // The live round reaches the claim's position, but another packet sits there.
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::Definite(Refusal::Corrupted)));
         assert!(seat.is_withdrawn());
         assert!(seat.stand().fence_seen());
+    }
+
+    /// A capability whose live settlement answers as scripted: `Undecided` over a real round of its segment, or a
+    /// `Resumed` through `resume` that the seat must check against its own authority.
+    struct ScriptedSettlement {
+        inner: Box<dyn Writer>,
+        resume: Option<Lsn>,
+    }
+
+    impl Writer for ScriptedSettlement {
+        fn segment(&self) -> &SegmentRef { self.inner.segment() }
+        fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
+        fn stamps(&self) -> BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> {
+            Box::pin(async move {
+                match self.resume {
+                    Some(through) => Ok(LiveSettlement::Resumed { through }),
+                    None => Ok(LiveSettlement::Undecided { round: self.inner.stamps().await? }),
+                }
+            })
+        }
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+            self.inner.append_with_ceiling(at, records, max_wall_us)
+        }
+        fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
+        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+            self.inner.checkpoint(through, root, last_masking)
+        }
+        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+        fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
+        fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
+            self.inner.reseal(checkpoint)
+        }
+    }
+
+    fn database_log(world: &Arc<std::sync::Mutex<MemoryLogWorld>>, handle: MemoryLog, db: &logkeeper_contract::DbRef) -> DatabaseLog {
+        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let state = world.lock().unwrap();
+        crate::PoolLog::over(Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+            .database(uuid::Uuid::from_u128(db.db.0))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_undecided_settlement_fences_only_once_keeper_time_passes_its_wait() {
+        let (world, handle, capability) = hot_writer().await;
+        let verifier = identities(&world);
+        let log = database_log(&world, handle, &capability.segment().db().clone());
+        let seat = Seat::new(Box::new(ScriptedSettlement { inner: capability, resume: None }), Vec::new(), std::time::Instant::now);
+        let s1 = seat.segment();
+        let first = seat.append(s1.genesis.base, record(), AppendKind::Other, verifier).await.unwrap().end();
+        world.lock().unwrap().set_time(1_800_000_000_000_000);
+        let admitted = AppendExpectation::for_records(s1.id, first, &record(), None).unwrap();
+        let undecided = AppendExpectation::for_records(s1.id, Lsn(first.0 + 1), &record(), None).unwrap();
+        seat.stand().mark_unknown_claim(undecided);
+        seat.stand().mark_unknown_claim(admitted);
+
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::Definite(Refusal::Unreachable)));
+        let stand = seat.stand();
+        assert_eq!(stand.segment.id, s1.id, "keeper time stands still, so nothing is fenced");
+        assert!(stand.unknown_seen() && !stand.fence_seen() && !seat.is_withdrawn());
+        assert!(!stand.is_current_authority(), "nothing settles on the stand while it waits");
+        let deadline = lock(&stand.undecided).expect("the first undecided round sets the wait");
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::Definite(Refusal::Unreachable)));
+        assert_eq!(*lock(&seat.stand().undecided), Some(deadline), "a retry continues the same wait");
+
+        world.lock().unwrap().set_time(deadline.as_micros().saturating_add(600_000_000));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: first })));
+        assert_ne!(seat.segment().id, s1.id);
+        assert!(!seat.is_withdrawn());
+    }
+
+    #[tokio::test]
+    async fn a_displaced_seat_never_resumes_on_a_live_settlement() {
+        let (world, handle, capability) = hot_writer().await;
+        let verifier = identities(&world);
+        let db = capability.segment().db().clone();
+        let log = database_log(&world, handle, &db);
+        let old = capability.segment().clone();
+        let seat = Seat::new(
+            Box::new(ScriptedSettlement { inner: capability, resume: Some(old.genesis.base) }), Vec::new(), std::time::Instant::now,
+        );
+        seat.append(old.genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
+        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), db.cell.clone(), db.pool.clone(), Arc::new(NoRoots));
+        world.lock().unwrap().silence([1; 32]);
+        let head = logkeeper_contract::HeadReads::head(&fencer, &db).await.unwrap().expect("a head");
+        let Sealed::Hot { .. } = fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
+        else { panic!("the fencer takes the head") };
+        seat.stand().mark_unknown();
+
+        assert!(matches!(seat.recover_append(&log, old.id, 1).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
+        assert!(seat.stand().fence_seen(), "the seat marks itself displaced, not resumed");
+        assert!(seat.stand().unknown_seen());
+    }
+
+    #[tokio::test]
+    async fn a_live_settlement_never_resumes_past_the_cells_writer_fence() {
+        struct Fenced;
+
+        impl crate::database_scope::CellWriteFence for Fenced {
+            fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
+                Box::pin(async { Err(Refusal::Fenced) })
+            }
+        }
+
+        let (world, handle, capability) = hot_writer().await;
+        let log = database_log(&world, handle, &capability.segment().db().clone());
+        let old = capability.segment().clone();
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now).with_cell_write_fence(Some(Arc::new(Fenced)));
+        seat.stand().mark_unknown();
+
+        assert_eq!(seat.recover_append(&log, old.id, 1).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert!(seat.stand().fence_seen());
+        assert_eq!(seat.segment().id, old.id);
     }
 
     #[tokio::test]
@@ -3334,7 +3591,7 @@ mod tests {
         seat.forget(&[s1.id]);
         assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
         assert_eq!(seat.roll(s1.id, None).await, Ok(end1));
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(end1)));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: end1 })));
 
         // Dropping S2 as well removes the only segment certifying S1's predecessor end: never fabricate S3's predecessor end.
         seat.forget(&[s2.id]);
