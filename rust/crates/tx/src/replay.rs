@@ -1796,24 +1796,15 @@ impl Committed {
                         // boundary whose publication never landed: it publishes again and completes the boundary cut.
                         let cut = self.cut.as_ref().filter(|cut| root_publish.frontier.0 == cut.through()
                             && (!republished || matches!(cut.tip, CutTip::Boundary { .. }))).cloned();
-                        if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
+                        if cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
                             return Err(invalid("The publication names a position other than the one its root covers"));
                         }
-                        // The floor trails the root by the window its own image folded, which is what a replica opening
-                        // from it reads.
-                        let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
-                            (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.head_image_with(self.head_extension, &self.readable_schemas)?
-                                    .ok_or_else(|| invalid("The re-published root records no head"))?;
-                                ((**root).clone(), meta.readable_window())
-                            }
-                            (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
-                            (None, cut) => {
-                                let head = self.transactions.head();
-                                let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
-                                (self.checkpoint_image(head.catalog(), meta)?, meta.readable_window())
-                            }
-                        };
+                        // Every publication is checked against the applied catalog and the fold metadata at its cut
+                        // point (`cut.meta` for a pending cut, else `head.meta`), so later transactions advancing
+                        // `head.meta` while a boundary cut is pending do not reject re-publishing the opened root.
+                        let head = self.transactions.head();
+                        let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
+                        let (mut image, window) = (self.checkpoint_image(head.catalog(), meta)?, meta.readable_window());
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.
                         if image.top_digest(root_publish.through).ok() != Some(root_publish.root) || image.fold_digest(root_publish.through).ok() != Some(root_publish.fold) {
                             return Err(invalid("The publication names a catalog root other than the applied one"));

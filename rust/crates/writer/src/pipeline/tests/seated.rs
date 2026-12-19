@@ -5220,6 +5220,52 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
 }
 
 #[tokio::test]
+async fn a_failed_empty_boundary_root_republishing_the_opened_root_completes_after_concurrent_writes() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "parked")).await.unwrap();
+    let parked = first.seat_lifecycle().park_cold().await.unwrap();
+    let at = parked.root.through;
+    let parked_root_digest = parked.root.root_publish.root;
+    let cold = first.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let woken = wake(&cell, &handle, cold).await;
+    let empty_wake = segment(&handle).await;
+    drop(woken);
+
+    let handle = log.log(&cell, [2; 32], DATABASE);
+    let current = handle.head().await.unwrap();
+    log.silence(KEY);
+    let (won, writer) = seal_hot(&handle, current.version).await;
+    let won = Won::failover(handle.clone(), writer, cell.store.as_ref(), won).await.unwrap();
+    let mut second = writer_database(&cell).await;
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    gate.close();
+    second.flush_cut.upload_gate = Some(gate);
+    second.seat_lifecycle().open_writer(won).await.expect("the claim serves though its boundary root did not publish");
+    let g = segment(&handle).await;
+    assert_eq!(g.genesis.predecessor_end(), at);
+    assert_eq!(first_cut(&second, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: boundary_of(&g), through_tx: None }));
+    assert!(second.state().cut.is_some());
+    assert_eq!(second.state().newest_root().unwrap().root_publish.through.0, at.0);
+    assert_eq!(second.state().newest_root().unwrap().root_publish.root, parked_root_digest);
+
+    second.apply_transaction(&put(2, 2, "served while boundary root pending")).await.unwrap();
+    second.flush_cut.upload_gate = None;
+    second.flush_writer().flush().await.unwrap().expect("completes the pending boundary cut republishing the opened root");
+    assert!(second.state().cut.is_none());
+    assert_eq!(second.state().newest_root().unwrap().root_publish.through.0, at.0);
+    assert_eq!(second.state().newest_root().unwrap().root_publish.root, parked_root_digest);
+    assert!(!log.holds_key(empty_wake.id));
+    assert_eq!(super::visible_docs(&second).await, 2);
+
+    drop(second);
+    let (third, _) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(super::visible_docs(&third).await, 2);
+}
+
+#[tokio::test]
 async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_held_or_stale_owner_keys() {
     use rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint;
     use rtdb_reclaim_ledger::collection::CollectionRecords;

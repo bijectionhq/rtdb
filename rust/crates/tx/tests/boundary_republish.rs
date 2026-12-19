@@ -1,0 +1,226 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use logkeeper_contract::Lsn;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::{TableCatalog, TableMeta, publish::RootPublish};
+use rtdb_fold_persisted::{
+    BaseHead,
+    catalog::{PageCache, roots},
+    history::{DbHead, StagingRoot, StagingRootEdit},
+    meta::HeadLimits,
+    sections::{FlushCut, RootPublish as RootPublishSection, SketchesDropped},
+};
+use rtdb_format::{
+    catalog::entry::{DroppedSketches, TableEntry},
+    log_record::ContinuingRecord as Record,
+    table_keys::TableSlug,
+};
+use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_log::segment_log::Entry;
+use rtdb_tx::replay::Committed;
+use rtdb_value::{
+    coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch},
+    id::TableRef,
+    timestamp::Timestamp,
+};
+use uuid::Uuid;
+
+struct NoneFollowed;
+impl roots::FollowedSuccessors for NoneFollowed {
+    fn of(&self, _: &DbHead) -> Arc<dyn rtdb_catalog::Successors> {
+        Arc::new(rtdb_catalog::NoSuccessors)
+    }
+}
+
+fn test_catalogs() -> roots::Catalogs {
+    let memory = MemoryBudget::new(1 << 24);
+    let store = rtdb_unit_store::memory::writer();
+    roots::Catalogs {
+        head_extension: &BaseHead,
+        monotonic: rtdb_effects::system::monotonic(),
+        erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
+            Arc::clone(&store),
+            "test".into(),
+            Uuid::nil(),
+            None,
+        )),
+        erase_ledger_bytes: 1 << 24,
+        store,
+        cache: PageCache::new(memory.scope_with_limit(1 << 20)),
+        memory,
+        fold_meta_limits: HeadLimits::default(),
+        lineage_keys: rtdb_keys::memory::lineage_keys(),
+        successors: Arc::new(NoneFollowed),
+    }
+}
+
+#[tokio::test]
+async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_or_mutated_roots() {
+    let database = Uuid::from_u128(77);
+    let catalogs = test_catalogs();
+    let empty = roots::empty(database, &catalogs);
+    let table = TableRef::new("public", "docs");
+    let schema = TableCatalog::from_schema(
+        vec![TableEntry { oid: 1, table: table.clone(), slug: TableSlug::for_oid(1) }],
+        BTreeMap::from([(table, TableMeta::default())]),
+    )
+    .unwrap();
+    let root_lsn = RootLsn(7);
+    let system_time = Timestamp(100);
+    let meta = empty
+        .meta
+        .advance(TimedCut {
+            basis: Cut::new(database.into_bytes(), root_lsn.0),
+            system_time,
+        })
+        .unwrap();
+    let window = meta.readable_window();
+    let seeded_catalog = empty
+        .catalog()
+        .with_table_catalog(Arc::new(schema))
+        .with_published(system_time, window, None);
+    let image = seeded_catalog
+        .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
+        .unwrap();
+    let (root, sealed) = roots::write_root(&image, empty.catalog(), root_lsn, &catalogs.store)
+        .await
+        .unwrap();
+    let publish = RootPublish {
+        frontier: Version(root_lsn.0),
+        through: root_lsn,
+        root: root.digest,
+        codec: 1,
+        chain: [9; 32],
+        fold: sealed.fold_digest(root_lsn).unwrap(),
+        t_through: system_time,
+        reader_lease_floor: Timestamp::MIN,
+        writer_history_floor: 0,
+    };
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(2),
+        witnessed: Vec::new(),
+        fork: None,
+        coordinates: FrameCoordinates::default(),
+        record: Record::Beacon,
+        sections,
+    };
+    let advance_head_meta = || {
+        let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY)
+            .at_stage_decision(Timestamp(200), None)
+            .unwrap();
+        rtdb_history::Entry::single(&edit).unwrap()
+    };
+
+    // Pending FlushCut::Boundary { through_tx: None } -> head.meta advances -> RootPublish(R) succeeds.
+    let mut state = Committed::from_root_object(database, &catalogs, window, publish.clone())
+        .await
+        .unwrap();
+    state
+        .apply(
+            Lsn(8),
+            beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+            0,
+        )
+        .await
+        .unwrap();
+    assert!(state.cut.is_some());
+    state.apply(Lsn(9), beacon(advance_head_meta()), 0).await.unwrap();
+    assert!(!state.names_newest_root().unwrap());
+    state
+        .apply(
+            Lsn(10),
+            beacon(rtdb_history::Entry::single(&RootPublishSection(publish.clone())).unwrap()),
+            0,
+        )
+        .await
+        .unwrap();
+    assert!(state.cut.is_none());
+    assert_eq!(state.newest_root().unwrap().at, Lsn(10));
+
+    // Stale cutless re-publication at through != lsn - 1 is refused.
+    let err = state
+        .apply(
+            Lsn(11),
+            beacon(rtdb_history::Entry::single(&RootPublishSection(publish.clone())).unwrap()),
+            0,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+    assert_eq!(
+        err.message.as_deref(),
+        Some("The publication names a position other than the one its root covers"),
+    );
+
+    // Re-publication changing t_through, reader_lease_floor, or writer_history_floor is refused.
+    let mutations = [
+        RootPublish { t_through: Timestamp(101), ..publish.clone() },
+        RootPublish { reader_lease_floor: Timestamp(1), ..publish.clone() },
+        RootPublish { writer_history_floor: 1, ..publish.clone() },
+    ];
+    for mutated in mutations {
+        let mut fresh = Committed::from_root_object(database, &catalogs, window, publish.clone())
+            .await
+            .unwrap();
+        fresh
+            .apply(
+                Lsn(8),
+                beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+                0,
+            )
+            .await
+            .unwrap();
+        let err = fresh
+            .apply(
+                Lsn(9),
+                beacon(rtdb_history::Entry::single(&RootPublishSection(mutated)).unwrap()),
+                0,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+        assert_eq!(
+            err.message.as_deref(),
+            Some("The re-publication changes its root’s system time or reader lease floor"),
+        );
+    }
+
+    // Catalog mutation (SketchesDropped) while boundary cut is pending refuses re-publishing R (no rollback).
+    let mut mutated_catalog = Committed::from_root_object(database, &catalogs, window, publish.clone())
+        .await
+        .unwrap();
+    mutated_catalog
+        .apply(
+            Lsn(8),
+            beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+            0,
+        )
+        .await
+        .unwrap();
+    mutated_catalog
+        .apply(
+            Lsn(9),
+            beacon(
+                rtdb_history::Entry::single(&SketchesDropped {
+                    tables: vec![DroppedSketches { oid: 1, through: 50 }],
+                })
+                .unwrap(),
+            ),
+            0,
+        )
+        .await
+        .unwrap();
+    let err = mutated_catalog
+        .apply(
+            Lsn(10),
+            beacon(rtdb_history::Entry::single(&RootPublishSection(publish)).unwrap()),
+            0,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+    assert_eq!(
+        err.message.as_deref(),
+        Some("The publication names a catalog root other than the applied one"),
+    );
+}
