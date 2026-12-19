@@ -4727,7 +4727,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     let mut submit = |ops: Vec<Mutation>| {
         clock.advance_by(10);
         sent += 1;
-        let mut request = typed_submit(writer.database_id(), 0, ops);
+        let mut request = typed_submit(writer.database_id(), 1, ops);
         request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([vec![0; 12], sent.to_be_bytes().to_vec()].concat()).unwrap();
         let writer = Arc::clone(&writer);
         async move {
