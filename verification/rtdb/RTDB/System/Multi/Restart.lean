@@ -181,7 +181,7 @@ def reopen (s : Survives R A) : Option (View R A × List Table) := do
 def follows (cut : Cut) (head packet : Nat) (prior : Nat × Core.Time) (f : Frame) : Bool :=
   f.segment == cut.successor && f.lsn + cut.offset == f.version && f.version == head + 1 &&
     f.globalThrough == head && f.priorRow == prior.1 && Int.ofNat f.priorTime == prior.2 &&
-    _root_.decide (f.lsn ≤ f.packetEnd) && (packet + 1 == f.lsn || packet == f.packetEnd)
+    Decidable.decide (f.lsn ≤ f.packetEnd) && (packet + 1 == f.lsn || packet == f.packetEnd)
 
 def decisionOK (decode : R → Option (Retained.Tx A)) (f : Frame) (r : R) : Bool :=
   match decode r with
@@ -205,7 +205,7 @@ def ordered (cut : Cut) (decode : R → Option (Retained.Tx A)) (head packet : N
     follows cut head packet prior f &&
       match f.kind with
       | .authorization | .terminal | .sibling =>
-        _root_.decide (cut.through + 1 < f.lsn) && decisionOK decode f r &&
+        Decidable.decide (cut.through + 1 < f.lsn) && decisionOK decode f r &&
           ordered cut decode f.version f.packetEnd (f.version, Int.ofNat f.time) expected rest
       | _ =>
         match expected with
@@ -349,7 +349,7 @@ theorem reopened (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
   have ok : Checked (issue row v) (objectAt row v) (topOf v) ∧
       commit v.material = (topOf v).data ∧ commit v.rows = (topOf v).retry :=
     ⟨promoted row v frontier, rfl, rfl⟩
-  rw [ite_eq_left ok]
+  rw [ite_eq_left ok] <;> rfl
 
 theorem maintenance (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     let v := frozen row decode
@@ -473,7 +473,7 @@ theorem alternate_reopened (row : Nat → R) (decode : R → Option (Retained.Tx
     cases h
   change checkPages s l top v.material v.rows = _
   unfold checkPages
-  rw [ite_eq_left ok]
+  rw [ite_eq_left ok] <;> rfl
 
 theorem alternate_recovered (row : Nat → R) (decode : R → Option (Retained.Tx A))
     (h : AlternateValid row decode) (ledger : Ledger) :
@@ -539,7 +539,7 @@ theorem alternate_joint (row : Nat → R) (decode : R → Option (Retained.Tx A)
     Looking up a position uses the signed range even where the commit
     advertised by an overlapping send trails the previous packet. -/
 def packetEnd {D : Type} (packets : List (_root_.Logkeeper.Ideal.BatchSeal D)) (f : Frame) :=
-  (packets.find? fun p => _root_.decide (p.previousLast < f.lsn ∧ f.lsn ≤ p.last)).map
+  (packets.find? fun p => Decidable.decide (p.previousLast < f.lsn ∧ f.lsn ≤ p.last)).map
     fun p => p.last
 
 open _root_.Logkeeper.Ideal.Export in
@@ -1093,7 +1093,13 @@ theorem corresponding :
       [.original 42 (.applied 42), .original 44 (.applied 44),
        .original 56 (.applied 56), .original 57 (.applied 57)]) := by
   rw [both_readers.1, both_readers.2]
-  exact ⟨NativeHistory.Interpretation.alternateValid, rfl, rfl, rfl, rfl⟩
+  let expected : List (Core.Op Nat) × List (Core.Op Nat) × List (Option (Core.Time × Option Retained.Request)) :=
+    ([effect 10,effect 20], [effect 11],
+      [some (100,some (req 2)), some (120,some (req 3)),
+       some (200,some (req 12)), some (220,some (req 13))])
+  have left : (some (reached atLsn keyed)).map business = some expected := rfl
+  have right : (some (alternateReached alternateAt keyed)).map business = some expected := rfl
+  exact ⟨NativeHistory.Interpretation.alternateValid, left.trans right.symm, right, rfl, rfl⟩
 
 def later (v : View (Option Frame) Nat) (floor : Core.Time) (q : Retained.Query) :=
   (v.rows.step (.floor floor)).observe q 100 true true
