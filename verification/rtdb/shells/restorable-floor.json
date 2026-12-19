@@ -163,7 +163,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "writes without events go directly to the per-database register": "async\\s+fn\\s+commit_head\\(\\&self,\\s+key:\\s+\\&str,\\s+bytes:\\s+Bytes,\\s+condition:\\s+Condition\\)\\s+->\\s+Result<Tag,\\s+RegisterError>\\s+\\{\\s+let outcome = CasOutcome::of_put\\(self\\.store\\.put_if\\(key, bytes\\.clone\\(\\), condition\\)\\.await\\)\\?;"
+        "writes without events go directly to the per-database register": "async\\s+fn\\s+commit_head\\(&self,\\s+key:\\s+&str,\\s+bytes:\\s+Bytes,\\s+condition:\\s+Condition\\)\\s+->\\s+Result<Tag,\\s+RegisterError>\\s+\\{\\s+put_if_exact\\(self\\.store\\.as_ref\\(\\), key, bytes, condition\\)\\.await\\s+\\}"
       }
     },
     {
