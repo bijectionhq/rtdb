@@ -80,6 +80,10 @@ inductive Refusal
   | taintedInput (name : Name) (erase : Pos)
   | markerAboveFloor
   | incompleteBelow (name : Name)
+  /-- A `Removed` record names a live file (Rust `Decision::RemovedLive`); decided by `Bounded.step`. -/
+  | removedLive (name : Name)
+  /-- A floor record above the cut it is recorded at (Rust `Decision::FloorBeyondCut`); decided by `Bounded.step`. -/
+  | floorBeyondCut (requested position : Pos)
   deriving DecidableEq, Repr
 
 inductive Outcome

@@ -137,6 +137,8 @@ private def outcomeText : Outcome → String
     | .taintedInput name position => s!"taintedInput={name},{position}"
     | .markerAboveFloor => "markerAboveFloor"
     | .incompleteBelow name => s!"incompleteBelow={name}"
+    | .removedLive name => s!"removedLive={name}"
+    | .floorBeyondCut requested position => s!"floorBeyondCut={requested},{position}"
 
 private theorem outcomeText_sound (outcome : Outcome) :
     (outcomeText outcome).toList.head? = some 'a' ↔

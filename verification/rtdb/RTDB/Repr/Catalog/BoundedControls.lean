@@ -74,7 +74,7 @@ theorem a_stale_live_entry_does_not_override_its_closed_life :
 
 theorem a_floor_record_cannot_retire_a_future_cut :
     let state : State := { floor := 3 }
-    step state 5 (.noteFloor 6) = (state, .floorBeyondCut 6 5) ∧
+    step state 5 (.noteFloor 6) = (state, .refused (.floorBeyondCut 6 5)) ∧
       (step (step state 5 (.noteFloor 5)).1 6 (.noteFloor 4)).1.floor = 5 := by decide
 
 theorem a_late_plan_still_needs_the_current_erase_mask :

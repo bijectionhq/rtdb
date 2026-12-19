@@ -127,15 +127,8 @@ inductive Record where
   | noteFloor (floor : Pos)
   deriving DecidableEq, Repr
 
-inductive Outcome where
-  | applied
-  | alreadyApplied
-  | refused (cause : Refusal)
-  | removedLive (name : Name)
-  | floorBeyondCut (requested position : Pos)
-  deriving DecidableEq, Repr
-
-def step (state : State) (position : Pos) : Record → State × Outcome
+/-- One step of the bounded catalog, answered by the one catalog outcome (Rust `Decision`). -/
+def step (state : State) (position : Pos) : Record → State × Catalog.Outcome
   | .publication pub =>
     match decideB state position pub with
     | .applied =>
@@ -146,12 +139,12 @@ def step (state : State) (position : Pos) : Record → State × Outcome
   | .removed names =>
     match names.find? state.view.liveNames.contains with
     | none => ({ state with life := state.life.filter (fun entry => !names.contains entry.file.name) }, .applied)
-    | some name => (state, .removedLive name)
+    | some name => (state, .refused (.removedLive name))
   | .batchTouch => ({ state with lastWrite := max state.lastWrite position }, .applied)
   | .noteErase => ({ state with lastErase := some position }, .applied)
   | .noteFloor floor =>
     if floor ≤ position then ({ state with floor := max state.floor floor }, .applied)
-    else (state, .floorBeyondCut floor position)
+    else (state, .refused (.floorBeyondCut floor position))
 
 theorem a_publication_refuses_when_retirement_is_installed (state : State) (position : Pos) (pub : Publication)
     (installed : state.retired.isSome = true) :
@@ -159,7 +152,7 @@ theorem a_publication_refuses_when_retirement_is_installed (state : State) (posi
   simp [step, decideB, installed]
 
 theorem floor_in_future_refuses (state : State) (position floor : Pos) (future : position < floor) :
-    step state position (.noteFloor floor) = (state, .floorBeyondCut floor position) := by
+    step state position (.noteFloor floor) = (state, .refused (.floorBeyondCut floor position)) := by
   simp [step, Nat.not_le.mpr future]
 
 theorem accepted_floor_is_monotone (state : State) (position floor : Pos)
@@ -209,7 +202,7 @@ theorem removed_frame (state : State) (position : Pos) (names : List Name)
 
 theorem removed_live_refused {state : State} {position : Pos} {names : List Name} {name : Name}
     (found : names.find? state.view.liveNames.contains = some name) :
-    name ∈ state.view.liveNames ∧ step state position (.removed names) = (state, .removedLive name) := by
+    name ∈ state.view.liveNames ∧ step state position (.removed names) = (state, .refused (.removedLive name)) := by
   exact ⟨by simpa using List.find?_some found, by simp [step, found]⟩
 
 private def staleCandidate (pub : Publication) (erase : Pos) : Prop :=
