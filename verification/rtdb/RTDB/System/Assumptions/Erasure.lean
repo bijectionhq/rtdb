@@ -56,14 +56,15 @@ never the cutoff. X-7 (the round's soundness) is the only premise. -/
 theorem erase_cutoff_from_stamp
     (shared : Assumptions params env)
     {admission check : KeeperRound} (verified : admission ∈ env.keeperRounds) (checked : check ∈ env.keeperRounds)
+    {w : Logkeeper.WitnessedTime.Witness} (ceiling : w.ceiling = some admission.witnessed.latestBeginUs)
     {floor inflight : Int} {s : Logkeeper.WitnessedTime.Stamp}
-    (stamped : Logkeeper.WitnessedTime.Stamp.assign ⟨none, some admission.witnessed.latestBeginUs⟩ floor = some s)
+    (stamped : Logkeeper.WitnessedTime.Stamp.assign w floor = some s)
     (served : inflightServed (s.time + inflight) check.witnessed.latestBeginUs = true) :
     admission.origin + inflight ≤ s.time + inflight ∧
       s.time = admission.witnessed.latestBeginUs ∧
       check.origin < admission.witnessed.latestBeginUs + inflight := by
   obtain ⟨hc, ht, _⟩ := Logkeeper.WitnessedTime.Stamp.assign_spec stamped
-  have hL : admission.witnessed.latestBeginUs = s.ceiling := Option.some.inj hc
+  have hL : admission.witnessed.latestBeginUs = s.ceiling := Option.some.inj (ceiling.symm.trans hc)
   have upper := (shared.witnessed_round_sound verified).2
   have began := inflight_served_round_began_before_deadline shared checked served
   refine ⟨by omega, by omega, by omega⟩

@@ -202,7 +202,7 @@ theorem retention_armed_above_a_ceiling_never_lapses_early
     (hb' : canon.Bounds w' b' e') (hpassed : canon.passed w' x = true) : b + retention ≤ e' := by
   have h1 := Stamp.ceiling_bounds hb hc
   have h2 := canon_laws.armSound ⟨none, some origin⟩ origin origin retention x
-    (by simp [canon, Witness.Bounds]) harm
+    (Stamp.ceiling_admitted origin) harm
   have h3 := canon_laws.passedSound _ _ _ _ hb' hpassed
   omega
 
