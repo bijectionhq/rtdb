@@ -542,11 +542,27 @@ rule PublishSealedUnit {
     -- UnitStore publishes the sealed unit immutably through its private UnitSpace before returning a PublicationReceipt.
     when: UnitPublished(store, key, digest)
     requires: not store.retired_keys.contains(store.active_key_gen)
-        and (not store.published_objects.contains(key) or store.published_objects[key] == digest)
+        and not store.published_objects.contains(key)
 
     ensures:
         store.published_objects[key] = digest
         store.published_key_gen[key] = store.active_key_gen
+}
+
+rule AdoptSealedUnit {
+    -- A create-only upload that finds its key already holding the same plaintext adopts the stored unit, which keeps the keyring that originally sealed it and never takes the adopter's.
+    -- `UnitStore::existing_stream` names the adopted unit on that original keyring in both key-home regions before returning, and refuses once the keyring is retired, so collection cannot retire it while the adopter goes on to reference the unit.
+    -- The adopter's publication keyring withdraws the name it reserved (`PublicationKeys::adopted`): a publication keyring names only units it sealed, and its emptiness check waits for nothing it does not protect.
+    -- Every sealed write reaches adoption through `UnitStore::put_unit` or `put_unit_stream`: retries, fork staging, filtered fork birth, restore staging and seal-archive packs alike.
+    -- A recovery-image replacement does not adopt: it re-seals the certified plaintext under the replacement's own keyrings, so the source keyring dies with the source custody.
+    -- Law: `RTDB.Erase.KeyringProvenance.adopted_units_keep_their_keyring`, `publication_names_only_what_it_sealed` and `retired_keyring_stays_retired`, with negative controls against 5ce2b273ee's parent and 5ce2b273ee.
+    when: UnitPublished(store, key, digest)
+    requires: store.published_objects.contains(key)
+        and store.published_objects[key] == digest
+        and not store.retired_keys.contains(store.published_key_gen[key])
+
+    ensures:
+        store.published_objects[key] = digest
 }
 
 rule PublishRootImage {

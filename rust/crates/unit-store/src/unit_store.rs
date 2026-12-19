@@ -164,6 +164,13 @@ impl Sealer<'_> {
         Err(lease_ended(name.key()))
     }
 
+    /// Withdraws `key` from this publication's names once its upload adopted `stored`, a unit an earlier upload
+    /// sealed and `UnitStore::existing_stream` named on that unit's own keyring.
+    async fn adopted(&self, key: &ObjectKey, stored: &StoredUnit) {
+        if let Some(sealed) = &stored.sealed {
+            self.keys.adopted(key, sealed.seal).await;
+        }
+    }
 }
 
 /// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
@@ -1031,14 +1038,17 @@ impl UnitStore {
     /// sealed under this store's publication keyring.
     /// A pager can also serve the blocking file and scratch-file sealing jobs.
     pub async fn put_unit(&self, name: &UnitName, pager: &dyn Paging, bytes: Bytes) -> Result<StoredUnit> {
-        let unit = self.sealer(name).await?.seal(name.clone(), pager, &bytes).await?;
+        let sealer = self.sealer(name).await?;
+        let unit = sealer.seal(name.clone(), pager, &bytes).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
             None => {
                 let length = bytes.len() as u64;
                 let digest = sha256(&bytes);
                 drop(bytes);
-                self.existing_stream(name.key(), length, digest).await
+                let adopted = self.existing_stream(name.key(), length, digest).await?;
+                sealer.adopted(name.key(), &adopted).await;
+                Ok(adopted)
             }
         }
     }
@@ -1053,11 +1063,16 @@ impl UnitStore {
 
     async fn put_unit_stream(&self, name: &UnitName, pager: &'static dyn Paging, source: FileSource) -> Result<StoredUnit> {
         let ctx = self.read_ctx.current();
-        let (unit, digest) = self.sealer(name).await?.seal_source(name.clone(), pager, source, &self.local_io, &ctx).await?;
+        let sealer = self.sealer(name).await?;
+        let (unit, digest) = sealer.seal_source(name.clone(), pager, source, &self.local_io, &ctx).await?;
         let length = unit.stored.length;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
-            None => self.existing_stream(name.key(), length, digest).await,
+            None => {
+                let adopted = self.existing_stream(name.key(), length, digest).await?;
+                sealer.adopted(name.key(), &adopted).await;
+                Ok(adopted)
+            }
         }
     }
 
@@ -2381,5 +2396,36 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn an_adopting_publication_names_the_adopted_unit_only_on_its_original_keyring() {
+        let (_, store, _) = cached_store().await;
+        let unit = ObjectKey::new("catalog/01/0000000000000009").unwrap();
+        let own = ObjectKey::new("catalog/01/0000000000000010").unwrap();
+        let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
+
+        let first_keys = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
+        let first = store.untagged_sealing(Arc::clone(&first_keys));
+        let r1 = first.put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone()).await.unwrap()
+            .sealed.expect("unit sealed").seal.ring();
+        let retried = first.put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone()).await.unwrap();
+        assert_eq!(retried.sealed.expect("unit sealed").seal.ring(), r1, "a retry of its own upload keeps its keyring");
+        first_keys.publish().await.unwrap();
+        assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(vec![unit.to_string()]));
+
+        let second_keys = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
+        let second = store.untagged_sealing(Arc::clone(&second_keys));
+        let adopted = second.put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext).await.unwrap();
+        assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
+        second.put_unit(&name(&own), &rtdb_layout::FIXED, Bytes::from_static(b"own-page")).await.unwrap();
+        second_keys.publish().await.unwrap();
+
+        assert_eq!(
+            store.keys().recorded_objects(second_keys.ring()).await.unwrap(),
+            Some(vec![own.to_string()]),
+            "the adopting publication's keyring names what it sealed and not the adopted unit"
+        );
+        assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(vec![unit.to_string()]));
     }
 }

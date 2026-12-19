@@ -680,6 +680,9 @@ impl ObjectErasure {
 struct Objects {
     created: bool,
     ordinals: BTreeMap<String, u16>,
+    /// Names whose upload found the key already holding a unit another keyring sealed: their ordinal stays reserved,
+    /// and this keyring never names them.
+    adopted: BTreeSet<String>,
 }
 
 /// Adopts already-published object ordinals from `held` when opening a shared compartment keyring
@@ -771,6 +774,7 @@ impl PublicationKeys {
         let (ordinal, created) = {
             let mut objects = self.objects.lock().await;
             let name = object.as_str();
+            objects.adopted.remove(name);
             let ordinal = match objects.ordinals.get(name) {
                 Some(ordinal) => *ordinal,
                 None => {
@@ -814,15 +818,29 @@ impl PublicationKeys {
         self.keyrings.fresh_assignment(object, assigned.seal).await
     }
 
+    /// Withdraws `object` from this keyring's names: its upload found the key already holding a unit sealed under
+    /// `original`, which adoption named on that keyring. The ordinal `assign` gave `object` stays reserved and is never
+    /// named, so this keyring names only units it sealed. A unit this keyring sealed itself stays named.
+    pub async fn adopted(&self, object: &ObjectKey, original: UnitSeal) {
+        if original.ring() == self.ring() {
+            return;
+        }
+        self.objects.lock().await.adopted.insert(object.as_str().to_owned());
+    }
+
     /// Records the name of every object `assign` sealed under this keyring, in one keyring update. Its writer calls it
     /// once every object is uploaded and before its `Publish` is appended, so that every published object is named.
+    /// An adopted object is named on its original keyring instead ([`Self::adopted`]).
     /// A publication that sealed nothing writes nothing.
     pub async fn publish(&self) -> Result<()> {
         let objects = self.objects.lock().await;
         if !objects.created {
             return Ok(());
         }
-        let names = objects.ordinals.iter().map(|(name, &ordinal)| (ordinal, name.clone())).collect();
+        let names = objects.ordinals.iter()
+            .filter(|(name, _)| !objects.adopted.contains(*name))
+            .map(|(name, &ordinal)| (ordinal, name.clone()))
+            .collect();
         self.keyrings.publish_names(self.ring(), &names).await
     }
 

@@ -413,6 +413,7 @@ rule DestroyDisposedGenerationSeries {
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
     -- Adopting an existing immutable unit on upload retry records that unit's name on its original keyring in the key home before returning (refusing if that keyring is already retired), so orphan collection never mistakes a keyring whose first writer died before `publish()` for empty while a successor references the adopted unit.
     -- Orphan collection never retires a keyring that protected a reachable object whose upload claim was released in the same pass.
+    -- A publication keyring names only units it sealed: an adopting publication leaves the adopted unit to its original keyring, so the adopter's keyring is retired once its own units are gone, while the original keyring stays live as long as the adopted unit is stored.
     when: GenerationSeriesDestroyed(state, check)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
         and check.tombstone_observed
