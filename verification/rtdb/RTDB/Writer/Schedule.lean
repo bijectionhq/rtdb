@@ -822,7 +822,7 @@ theorem owed_false_of_verify {rs : RS} {e : Entry} (ok : verify rs e = true)
     | tx _ => simp [verify, verifyWith, ho] at ok
     | cut => simp [verify, verifyWith, ho] at ok
     | genesis => exact absurd rfl plain.1
-    | boundary => exact absurd rfl plain.2
+    | boundary => exact absurd rfl plain.2.1
     | publish _ => simp [verify, verifyWith, ho] at ok
     | file _ => simp [verify, verifyWith, ho] at ok
     | sketches => simp [verify, verifyWith, ho] at ok
@@ -2194,13 +2194,10 @@ theorem recorded_step {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Rec
   | .fault => h
   | .lost rp => by
     show Recorded (w.onLost fx rp)
-    unfold W.onLost
+    simp only [W.onLost, k, ite_true]
     split
     · split
-      · split
-        · exact recorded_of (recorded_lands h fx _) rfl rfl rfl
-        · rename_i blind
-          exact absurd k blind
+      · exact recorded_of (recorded_lands h fx _) rfl rfl rfl
       · exact h
     · exact h
   | .catalogRoot => by
