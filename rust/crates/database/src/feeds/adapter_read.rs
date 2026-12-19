@@ -2191,39 +2191,6 @@ struct ColumnarSlice {
     origin: AdapterOrigin,
 }
 
-fn filter_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut BTreeSet<String>) {
-    use rtdb_typed::filter::{Column, Filter};
-    match filter {
-        Filter::Compare { column, .. }
-        | Filter::In { column, .. }
-        | Filter::Prefix { column, .. }
-        | Filter::IsNull(column)
-        | Filter::Contains { column, .. } => {
-            if let Column::Field(name) = column {
-                out.insert(name.clone());
-            }
-        }
-        Filter::Keyset { order, .. } => {
-            for key in order {
-                if let Column::Field(name) = &key.column {
-                    out.insert(name.clone());
-                }
-            }
-        }
-        Filter::And(terms) | Filter::Or(terms) => {
-            for term in terms {
-                filter_referenced_columns(term, out);
-            }
-        }
-        Filter::Not(inner) => filter_referenced_columns(inner, out),
-        Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
-            if let Some(residual) = residual {
-                filter_referenced_columns(residual, out);
-            }
-        }
-    }
-}
-
 fn columnar_timestamp_micros(cell: rtdb_columnar::ArrowCell<'_>) -> Option<i64> {
     use arrow_array::{
         TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray,
@@ -2977,7 +2944,7 @@ async fn eval_primary_columnar(
 
     let mut filter_cols = BTreeSet::new();
     if let Some(filter) = query.predicate.row_filter() {
-        filter_referenced_columns(filter, &mut filter_cols);
+        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
     }
     let needed_cols: Vec<bool> = defined
         .def
@@ -3184,7 +3151,7 @@ pub fn project_event_batch_columnar(
 
     let mut filter_cols = BTreeSet::new();
     if let Some(filter) = filter {
-        filter_referenced_columns(filter, &mut filter_cols);
+        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
     }
     let needed_cols: Vec<bool> = defined
         .def
@@ -4369,7 +4336,7 @@ async fn eval_late_materialize_exists(
 
     let mut filter_cols = BTreeSet::new();
     if let Some(filter) = query.predicate.row_filter() {
-        filter_referenced_columns(filter, &mut filter_cols);
+        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
     }
     let needed_cols: Vec<bool> = defined
         .def
@@ -4543,7 +4510,7 @@ async fn eval_late_materialize_count(
 
     let mut filter_cols = BTreeSet::new();
     if let Some(filter) = query.predicate.row_filter() {
-        filter_referenced_columns(filter, &mut filter_cols);
+        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
     }
     let needed_cols: Vec<bool> = defined
         .def
@@ -5269,7 +5236,7 @@ async fn eval_late_materialize_rows(
     // Determine minimal needed base-table columns for late materialization.
     let mut filter_cols = BTreeSet::new();
     if let Some(filter) = query.predicate.row_filter() {
-        filter_referenced_columns(filter, &mut filter_cols);
+        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
     }
     let needed_cols: Vec<bool> = defined
         .def

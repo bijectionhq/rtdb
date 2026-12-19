@@ -168,7 +168,9 @@ pub enum Filter {
     PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
 }
 
-pub(crate) fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
+/// The fields every reader decodes to evaluate `filter`, including its keyset and place-set residual.
+/// A reader that narrows its decoded columns keeps these, so an absent cell never reads as null.
+pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
     match filter {
         Filter::Compare { column, .. }
         | Filter::In { column, .. }
