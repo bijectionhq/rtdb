@@ -368,8 +368,13 @@ impl PoolDueWork for NodePoolDueWork {
             let progress = EraseProgressRecords::new(&marking, domain);
             let erased_at = Version(after.position);
             let models = erased_models(opener, issuer, after.position, &entry).await?;
-            for witness in writer.retire_erased_routers(erased_at, models).await? {
-                progress.write(issuer.0, after.position, &EraseProgress::RouterRetired(witness)).await?;
+            let retired = writer.retire_erased_routers(erased_at, models).await?;
+            if !retired.is_empty() {
+                // Read after the confirmation, so the retirement is dated no earlier than it happened.
+                let at_micros = KeeperTime::new(&self.log.database(issuer.0)).witness().await?.upper().0;
+                for retirement in retired {
+                    progress.write(issuer.0, after.position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
+                }
             }
             keys.publish().await?;
         }

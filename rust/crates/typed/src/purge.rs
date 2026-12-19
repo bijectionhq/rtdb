@@ -18,8 +18,9 @@ pub enum ErasureState {
         replica_unavailable_regions: BTreeMap<String, Timestamp>,
     },
     /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
-    /// holding the punctures, as observed at `observed`, with what it recorded and the target and legal bound it was
-    /// owed by.
+    /// holding the punctures, with what it recorded and the target and legal bound it was owed by. `observed` is the
+    /// record's time: the latest settlement of its lines ([`PurgeEvidence::record_at`]), never earlier than any line's
+    /// own evidence.
     Purged { erased: Cut, observed: Timestamp, target: Timestamp, erase_by: Timestamp, evidence: PurgeEvidence },
 }
 
@@ -81,9 +82,23 @@ pub struct SurfaceLine {
     pub punctured: u64,
     /// The digest of the evidence the line counts, its settlement time included.
     pub digest: [u8; 32],
-    /// When the surface settled, where it did: the keeper-witnessed time the erase job recorded after its passing
-    /// audit, or for the log the read that found every puncture logged.
+    /// When the surface settled, by the evidence that settled it: the keeper-witnessed upper bound recorded with that
+    /// evidence (the passing audit, each log's frame destruction, each database's image retirement, each router
+    /// retirement), or the erase's commit for the head index mask. `None` while the line is owed.
     pub settled: Option<Timestamp>,
+}
+
+/// One line joined into the rest of a record that waits for its evidence (`Logkeeper.Settlement`; Bijection's
+/// `custody::survivor::purge::join_line`): owed if either is owed, else the later settlement.
+pub fn join_line(line: Option<Timestamp>, rest: Option<Timestamp>) -> Option<Timestamp> {
+    line.zip(rest).map(|(at, later)| at.max(later))
+}
+
+/// The record that waits for its evidence: `None` while any line is owed, else the time of its latest settlement. A
+/// record claiming that something happened is written only from `Some`, and dated by it, so it never precedes a line's
+/// evidence (`Logkeeper.Settlement`'s `inv_run` and `stamp_upper`; Bijection's `custody::survivor::purge::record_at`).
+pub fn record_at(lines: impl IntoIterator<Item = Option<Timestamp>>) -> Option<Timestamp> {
+    lines.into_iter().fold(Some(Timestamp(0)), |rest, line| join_line(line, rest))
 }
 
 /// The durable position that discharged a member database.
@@ -202,6 +217,14 @@ pub struct PurgeEvidence {
     pub retired: Option<Retirement>,
 }
 
+impl PurgeEvidence {
+    /// When the purge settled: [`record_at`] over its surface lines, `None` while any is owed. A pending line carries no
+    /// settlement, and neither does a settled one whose evidence recorded no time.
+    pub fn record_at(&self) -> Option<Timestamp> {
+        record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending)))
+    }
+}
+
 /// The unsigned typed content of an adapter purge receipt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PurgeOutcome {
@@ -224,8 +247,13 @@ pub struct DurablePurge<'a> {
     /// Databases whose frames at or before the erase no holder can read: each segment key is tombstoned in both regions
     /// and its leases are past. Keepers may still hold ciphertext.
     pub frames_destroyed: u64,
+    /// When the last of the log databases' frames was proved destroyed ([`join_line`] over them), `None` while any is
+    /// owed or recorded no time.
+    pub frames_destroyed_at: Option<Timestamp>,
     /// Databases that store no catalog image, census page or unrooted upload from before the erase.
     pub images_retired: u64,
+    /// When the last log database's images were proved retired, `None` while any is owed.
+    pub images_retired_at: Option<Timestamp>,
     pub log_databases: u64,
     /// One for every database not counted in both, in database order.
     pub log_holds: Vec<LogHold>,
@@ -241,7 +269,6 @@ pub struct DurablePurge<'a> {
 /// Attested facts counted by the common receipt projection.
 pub struct PurgeFacts<'a> {
     pub erased: Cut,
-    pub observed: Timestamp,
     pub databases: Vec<DatabaseId>,
     pub held: u64,
     pub backups: u64,
@@ -251,6 +278,8 @@ pub struct PurgeFacts<'a> {
     pub settled: Option<Timestamp>,
     pub audited: &'a BTreeSet<String>,
     pub routers: &'a BTreeSet<RouterRetirement>,
+    /// When the last of `routers` was retired, `None` while any recorded no time; with no router, none is owed.
+    pub routers_at: Option<Timestamp>,
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
     pub durable: Option<DurablePurge<'a>>,
     pub family_mask_digest: Option<[u8; 32]>,
@@ -296,9 +325,12 @@ impl PurgeFacts<'_> {
                     .chain(std::iter::once(durable.images_retired.to_be_bytes().to_vec()))
                     .chain(std::iter::once(b"recovery".to_vec()))
                     .chain(std::iter::once(durable.keyrings.to_vec())));
-                (line(StoreSurface::Log, log_state, 0, durable.frames_destroyed, Some(self.observed)),
-                    line(StoreSurface::Objects, objects_state, 0, durable.punctured, self.settled),
-                    line(StoreSurface::Backups, objects_state, self.backups, 0, self.settled),
+                // Superseded objects, backups and the Replica line are punctured only once every database's images
+                // retired, after the passing audit.
+                let images_at = join_line(self.settled, durable.images_retired_at);
+                (line(StoreSurface::Log, log_state, 0, durable.frames_destroyed, durable.frames_destroyed_at),
+                    line(StoreSurface::Objects, objects_state, 0, durable.punctured, images_at),
+                    line(StoreSurface::Backups, objects_state, self.backups, 0, images_at),
                     key_posture)
             }
             None => (
@@ -313,7 +345,8 @@ impl PurgeFacts<'_> {
             log, objects, backups,
             line(StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
             line(StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
-            line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.observed)),
+            // The erase mask hides the erased versions in the head index from the erase's commit on.
+            line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
         ];
         if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
             let state = if durable.logged == durable.log_databases && durable.landings_judged
@@ -323,14 +356,14 @@ impl PurgeFacts<'_> {
             } else {
                 SurfaceState::Pending
             };
-            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, self.settled);
+            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, join_line(self.settled, durable.images_retired_at));
             replica.digest = digest("replica", &mut [
                 replica.digest.to_vec(), key_posture.to_vec(), durable.logged.to_be_bytes().to_vec(),
             ].into_iter());
             surfaces.push(replica);
         }
         if !self.routers.is_empty() {
-            let mut routers = line(StoreSurface::IndexRouters, SurfaceState::Deleted, self.routers.len() as u64, 0, Some(self.observed));
+            let mut routers = line(StoreSurface::IndexRouters, SurfaceState::Deleted, self.routers.len() as u64, 0, self.routers_at);
             routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(self.routers.iter().map(|retirement| {
                 [retirement.database.as_slice(), retirement.model.as_bytes(), &retirement.retired_at.0.to_be_bytes()].concat()
             })));
@@ -357,17 +390,7 @@ mod tests {
         let none = BTreeSet::new();
         let routers = BTreeSet::new();
         let lines = |logged, frames_destroyed, images_retired| {
-            let evidence = PurgeFacts {
-                erased: Cut { basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
-                observed: Timestamp(90), databases: vec![DatabaseId([1; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
-                settled: Some(Timestamp(80)), audited: &none, routers: &routers, kept_totals: BTreeSet::new(),
-                durable: Some(DurablePurge {
-                    logged, frames_destroyed, images_retired, log_databases: 2, log_holds: Vec::new(), punctured: 1, landed: &none, judged: &none, keyrings: [0; 32],
-                    landings_judged: true, recovery_history: true,
-                    settlement: DurableSettlement { members: Default::default(), key_shredded_positions: [7].into() },
-                }),
-                family_mask_digest: Some([2; 32]),
-            }.evidence();
+            let evidence = facts(&none, &routers, logged, frames_destroyed, images_retired, Some(Timestamp(85)), Some(Timestamp(95))).evidence();
             let state = |surface| evidence.surfaces.iter().find(|line| line.surface == surface).map(|line| (line.state, line.settled.is_some()));
             [StoreSurface::Log, StoreSurface::Objects, StoreSurface::Replica].map(state)
         };
@@ -376,5 +399,39 @@ mod tests {
         assert_eq!(lines(1, 2, 2), [pending, punctured, pending]);
         assert_eq!(lines(2, 2, 2), [punctured, punctured, punctured]);
         assert_eq!(lines(2, 2, 1), [punctured, pending, pending], "one database still stores a census page from before the erase");
+    }
+
+    fn facts<'a>(
+        none: &'a BTreeSet<String>, routers: &'a BTreeSet<RouterRetirement>, logged: u64, frames_destroyed: u64, images_retired: u64,
+        frames_destroyed_at: Option<Timestamp>, images_retired_at: Option<Timestamp>,
+    ) -> PurgeFacts<'a> {
+        PurgeFacts {
+            erased: Cut { basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
+            databases: vec![DatabaseId([1; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
+            settled: Some(Timestamp(80)), audited: none, routers, routers_at: None, kept_totals: BTreeSet::new(),
+            durable: Some(DurablePurge {
+                logged, frames_destroyed, frames_destroyed_at, images_retired, images_retired_at, log_databases: 2,
+                log_holds: Vec::new(), punctured: 1, landed: none, judged: none, keyrings: [0; 32],
+                landings_judged: true, recovery_history: true,
+                settlement: DurableSettlement { members: Default::default(), key_shredded_positions: [7].into() },
+            }),
+            family_mask_digest: Some([2; 32]),
+        }
+    }
+
+    /// The purge is dated by the latest proof of its lines and waits for every one: frames destroyed and images retired
+    /// after the passing audit date it, and a settled line that recorded no time keeps it owed.
+    #[test]
+    fn the_purge_waits_for_every_line_and_is_dated_by_the_latest_proof() {
+        let none = BTreeSet::new();
+        let routers = BTreeSet::new();
+        let at = |frames, images| facts(&none, &routers, 2, 2, 2, frames, images).evidence().record_at();
+        assert_eq!(at(Some(Timestamp(85)), Some(Timestamp(95))), Some(Timestamp(95)));
+        assert_eq!(at(Some(Timestamp(99)), Some(Timestamp(95))), Some(Timestamp(99)), "the frames were destroyed last");
+        assert_eq!(at(Some(Timestamp(20)), Some(Timestamp(30))), Some(Timestamp(80)), "never before the passing audit");
+        assert_eq!(at(None, Some(Timestamp(95))), None, "a destruction that recorded no time is owed");
+        assert_eq!(facts(&none, &routers, 2, 1, 2, Some(Timestamp(85)), Some(Timestamp(95))).evidence().record_at(), None,
+            "a pending Log line is owed");
+        assert_eq!(record_at([]), Some(Timestamp(0)));
     }
 }

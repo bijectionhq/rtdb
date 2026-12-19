@@ -190,14 +190,14 @@ impl DatabaseHandle {
         let Some(committed) = records.committed(erased.position()).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
-        let state = records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await?;
+        let state = records.state(erased, &committed, held, |time| head.pins_before(time)).await?;
         let position = erased.position();
         let Some(dues) = site.erase_dues() else { return Ok(state) };
         let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
         if records.archive_settled(position, &state, dues.arm_after_erase(site.database, review)).await? {
             // Ordered ledger removal has its own invitation, independent of exact review.
             dues.arm_erase_collection(site.database).await?;
-            return records.state(erased, &committed, head.cut().system_time, held, |time| head.pins_before(time)).await;
+            return records.state(erased, &committed, held, |time| head.pins_before(time)).await;
         }
         Ok(state)
     }

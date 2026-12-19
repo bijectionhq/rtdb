@@ -9,7 +9,7 @@ use std::{
 use rtdb_history::erasure_time::{legal_erase_by, purge_target};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind, NotFoundKind},
+    error::{Anomaly, FaultKind, IncorrectKind, Kind, NotFoundKind},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -382,14 +382,15 @@ impl MemoryDatabase {
                 sections += work.sections;
             }
         }
-        let observed = self.cut().system_time.max(settled);
         let issuer = DatabaseId(self.id);
         let databases = std::iter::once(issuer).chain(all_copies.members.keys().copied().filter(|db| *db != issuer)).collect();
         let evidence = PurgeFacts {
-            erased, observed, databases, held: if self.retained(position.0).is_ok() { all_copies.held } else { 0 },
+            erased, databases, held: if self.retained(position.0).is_ok() { all_copies.held } else { 0 },
             backups: self.retention.pins_before(erased.system_time), pages, derived: 0, sections, settled: Some(settled),
-            audited: &BTreeSet::new(), routers: &BTreeSet::new(), kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
+            audited: &BTreeSet::new(), routers: &BTreeSet::new(), routers_at: None, kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
         }.evidence();
+        let observed = evidence.record_at().ok_or_else(|| Anomaly::from_code(
+            Kind::Fault(FaultKind::Internal).code(), "An in-memory purge settles every line with its time"))?;
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 

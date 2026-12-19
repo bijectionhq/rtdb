@@ -93,7 +93,9 @@ impl Collector {
         let covered = evidence.covered_from.get(&member).copied();
         let held = match self.frames_through(log, head.as_ref(), entry.t_e, covered, now).await? {
             Ok(through) => {
-                self.record(issuer, position, &EraseProgress::FramesDestroyed { db: *member.as_bytes(), through }).await?;
+                self.record(issuer, position, &EraseProgress::FramesDestroyed {
+                    db: *member.as_bytes(), through, at_micros: now.upper().0,
+                }).await?;
                 return Ok(Standing::Settled);
             }
             Err(held) => held,

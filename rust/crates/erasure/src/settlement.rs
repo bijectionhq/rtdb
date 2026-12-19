@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
-use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement};
+use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement, record_at};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut, Version},
@@ -81,13 +81,13 @@ impl<'a> ErasureRecords<'a> {
         Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Purged(_)))
     }
 
-    /// The state of the committed erase at `erased`, observed at `observed`.
+    /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
+    /// by the latest of them ([`rtdb_typed::purge::record_at`]); until then it is pending.
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained, and `backups`
     /// counts the history pins taken before a time.
     pub async fn state(
-        &self, erased: Basis, committed: &CommittedErase, observed: Timestamp, held: Option<u64>,
-        backups: impl FnOnce(Timestamp) -> u64,
+        &self, erased: Basis, committed: &CommittedErase, held: Option<u64>, backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<ErasureState> {
         let entry = committed.entry();
         let position = erased.position();
@@ -108,23 +108,33 @@ impl<'a> ErasureRecords<'a> {
             .chain(settlement.members.keys().copied()).collect();
         let databases = std::iter::once(issuer).chain(databases.into_iter().filter(|&db| db != issuer)).collect();
         let count = |holds: fn(&MemberLog) -> bool| purge.logs.values().filter(|log| holds(log)).count() as u64;
-        let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed));
+        let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed.is_some()));
         let log_holds = purge.logs.iter().filter_map(|(&database, log)| log.hold(DatabaseId::from_uuid(database))).collect();
-        let images_retired = count(|log| log.images_retired);
+        let images_retired = count(|log| log.images_retired.is_some());
+        let at = |time: Option<i64>| time.map(Timestamp);
+        let frames_destroyed_at = record_at(purge.logs.values().map(|log| at(log.frames_destroyed)));
+        let images_retired_at = record_at(purge.logs.values().map(|log| at(log.images_retired)));
         let evidence = purge.progress;
+        let routers_at = record_at(routers.iter().map(|retirement| at(evidence.router_retired_at.get(retirement).copied())));
         let evidence = PurgeFacts {
-            erased, observed, databases,
+            erased, databases,
             held: held.unwrap_or(0), backups: backups(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
-            audited: &evidence.audited, routers: &routers, kept_totals,
+            audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
-                logged, frames_destroyed, images_retired, log_databases: purge.logs.len() as u64, log_holds,
+                logged, frames_destroyed, frames_destroyed_at, images_retired, images_retired_at,
+                log_databases: purge.logs.len() as u64, log_holds,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
                 recovery_history: self.store.has_recovery_history(), settlement,
             }),
         }.evidence();
+        // The record that waits for its evidence: a line that is pending, or settled without a recorded time, keeps the
+        // erase pending, and the receipt is dated by its latest line, never before one.
+        let Some(observed) = evidence.record_at() else {
+            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default() });
+        };
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 
@@ -268,8 +278,10 @@ struct MemberPurge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MemberLog {
     logged: bool,
-    frames_destroyed: bool,
-    images_retired: bool,
+    /// When the frames were proved destroyed, `None` while owed or where no time was recorded.
+    frames_destroyed: Option<i64>,
+    /// When the images were proved retired, `None` while owed or where no time was recorded.
+    images_retired: Option<i64>,
     /// What the last review found holding the frames, while they are not destroyed.
     found: Option<(i64, FramesHeld)>,
 }
@@ -277,14 +289,14 @@ struct MemberLog {
 impl MemberLog {
     fn read(progress: &EraseEvidence, database: Uuid, logged: bool) -> Self {
         Self {
-            logged, frames_destroyed: progress.frames_destroyed(database), images_retired: progress.images_retired(database),
+            logged, frames_destroyed: progress.frames_destroyed_at(database), images_retired: progress.images_retired_at(database),
             found: progress.frames_held(database),
         }
     }
 
     /// Why the log still holds the receipt's Log line, or `None` once it does not.
     fn hold(&self, database: DatabaseId) -> Option<LogHold> {
-        let (held, since) = match (self.frames_destroyed, self.found) {
+        let (held, since) = match (self.frames_destroyed.is_some(), self.found) {
             (true, _) if self.logged => return None,
             (true, _) => (FramesHeld::Unlogged, None),
             (false, Some((since, held))) => (held, Some(Timestamp(since))),
@@ -337,9 +349,9 @@ impl MemberPurge {
         for (database, log) in member.logs {
             self.logs.entry(database).and_modify(|held| {
                 held.logged &= log.logged;
-                held.frames_destroyed &= log.frames_destroyed;
+                held.frames_destroyed = held.frames_destroyed.zip(log.frames_destroyed).map(|(left, right)| left.max(right));
                 held.found = held.found.max(log.found);
-                held.images_retired &= log.images_retired;
+                held.images_retired = held.images_retired.zip(log.images_retired).map(|(left, right)| left.max(right));
             }).or_insert(log);
         }
         Ok(())
@@ -361,6 +373,8 @@ mod tests {
         progress.held_frames.insert(*db.as_bytes(), (5, FramesHeld::HistoryUnread));
         assert_eq!(hold(&progress, true), Some((FramesHeld::HistoryUnread, Some(Timestamp(5)))));
         progress.destroyed_frames.insert(*db.as_bytes(), 9);
+        assert_eq!(hold(&progress, true), Some((FramesHeld::HistoryUnread, Some(Timestamp(5)))), "a destruction with no time is owed");
+        progress.destroyed_frames_at.insert(*db.as_bytes(), 12);
         assert_eq!(hold(&progress, false), Some((FramesHeld::Unlogged, None)));
         assert_eq!(hold(&progress, true), None);
     }

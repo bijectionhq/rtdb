@@ -54,8 +54,9 @@ pub enum EraseProgress {
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
     RecoveryInStep { keyrings: [u8; 32], lease_until: i64 },
-    /// The issuer confirmed a router's retirement after replacing its sections and purging its model.
-    RouterRetired(RouterRetirement),
+    /// The issuer confirmed a router's retirement after replacing its sections and purging its model, by the
+    /// keeper-witnessed upper bound `at_micros` read after the confirmation.
+    RouterRetired { retirement: RouterRetirement, at_micros: i64 },
     /// Before rewriting, a pass records members whose reachable files may hold the erase's units.
     /// The claim also records clear members, previously named members whose roots are gone, and members with unresolved staging custody.
     /// The matching `Swept` record completes the claim.
@@ -74,14 +75,16 @@ pub enum EraseProgress {
     /// purge receipt.
     Disposed { db: [u8; 16], end: u64 },
     /// Every log frame of `db` at or before the erase's time lies at or below `through`, and each segment holding one is
-    /// dropped: its key tombstoned in both regions and its key leases past by keeper time.
-    FramesDestroyed { db: [u8; 16], through: u64 },
+    /// dropped: its key tombstoned in both regions and its key leases past by keeper time, judged at the
+    /// keeper-witnessed upper bound `at_micros`.
+    FramesDestroyed { db: [u8; 16], through: u64, at_micros: i64 },
     /// A review found `held` holding frames of `db`, first at the keeper-witnessed `since_micros`. Recorded again only when
     /// the reason changes. It is a report and evidence of nothing: `FramesDestroyed` alone ends it.
     FramesHeld { db: [u8; 16], held: rtdb_typed::purge::FramesHeld, since_micros: i64 },
     /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
     /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
-    ImagesRetired { db: [u8; 16], through: u64, keyrings: [u8; 32], lower: i64 },
+    /// `lower` and `at_micros` are the lower and upper bounds of the keeper witness that judged it.
+    ImagesRetired { db: [u8; 16], through: u64, keyrings: [u8; 32], lower: i64, at_micros: i64 },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
@@ -117,6 +120,8 @@ pub struct EraseEvidence {
     pub recovery_in_step: BTreeMap<[u8; 32], i64>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
     pub router_retirements: BTreeSet<RouterRetirement>,
+    /// When each router retirement was confirmed, by the latest record of it.
+    pub router_retired_at: BTreeMap<RouterRetirement, i64>,
     /// The owners each pass claimed to rewrite, by the pass.
     pub rewrite_claims: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
     /// The databases of the family window each pass's claim found to hold none of the erase's units in their live files, by
@@ -131,10 +136,14 @@ pub struct EraseEvidence {
     pub disposed: BTreeMap<[u8; 16], u64>,
     /// The databases whose frames at or before the erase are destroyed, with the log position that bounds them.
     pub destroyed_frames: BTreeMap<[u8; 16], u64>,
+    /// When each database's frame destruction was judged, by the latest record of it.
+    pub destroyed_frames_at: BTreeMap<[u8; 16], i64>,
     /// What the newest review to change its finding found holding each database's frames, with that review's time.
     pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_typed::purge::FramesHeld)>,
     /// The databases that store nothing from before the erase outside their data files, with the oldest root each keeps.
     pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
+    /// When each of those retirements was judged, by the upper bound of the witness that recorded its `lower`.
+    pub retired_images_at: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// Whether any audit of the erase failed, whatever a later one found.
     pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
@@ -187,6 +196,15 @@ impl EraseEvidence {
         self.destroyed_frames.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
     }
 
+    /// When `database`'s frames at or before the erase were proved destroyed: its recorded destruction's time, or for a
+    /// settled disposal the settlement the same pass recorded. `None` while owed or where no time was recorded.
+    pub fn frames_destroyed_at(&self, database: Uuid) -> Option<i64> {
+        match self.destroyed_frames_at.get(database.as_bytes()) {
+            Some(at) => Some(*at),
+            None => self.settled.filter(|_| self.disposed.contains_key(database.as_bytes())),
+        }
+    }
+
     /// What the last review found holding `database`'s frames, while their destruction is not recorded.
     pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed::purge::FramesHeld)> {
         self.held_frames.get(database.as_bytes()).copied().filter(|_| !self.frames_destroyed(database))
@@ -195,6 +213,16 @@ impl EraseEvidence {
     /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.
     pub fn images_retired(&self, database: Uuid) -> bool {
         self.images_retired_for(database, self.keyrings_digest())
+    }
+
+    /// When `database` was proved to store no image or upload from before the erase, as [`Self::images_retired`] judges
+    /// it. `None` while owed or where no time was recorded.
+    pub fn images_retired_at(&self, database: Uuid) -> Option<i64> {
+        if self.disposed.contains_key(database.as_bytes()) {
+            return self.settled;
+        }
+        let digest = self.keyrings_digest();
+        self.images_retired_for(database, digest).then(|| self.retired_images_at.get(&(*database.as_bytes(), digest)).copied()).flatten()
     }
 
     /// Use one digest computed from this fold across a whole membership check.
@@ -509,7 +537,10 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RecoveryInStep { keyrings, lease_until } => {
                     out.recovery_in_step.entry(keyrings).and_modify(|old| *old = (*old).max(lease_until)).or_insert(lease_until);
                 }
-                EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
+                EraseProgress::RouterRetired { retirement, at_micros } => {
+                    out.router_retirements.insert(retirement);
+                    out.router_retired_at.entry(retirement).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
+                }
                 EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
                     out.rewrite_claims.entry(pass).or_default().extend(owners);
                     out.rewrite_clear.entry(pass).or_default().extend(clear);
@@ -517,13 +548,17 @@ impl<'a> EraseProgressRecords<'a> {
                     if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
                 }
                 EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
-                EraseProgress::FramesDestroyed { db, through } => { out.destroyed_frames.insert(db, through); }
+                EraseProgress::FramesDestroyed { db, through, at_micros } => {
+                    out.destroyed_frames.insert(db, through);
+                    out.destroyed_frames_at.entry(db).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
+                }
                 EraseProgress::FramesHeld { db, held, since_micros } => {
                     let found = out.held_frames.entry(db).or_insert((since_micros, held));
                     *found = (*found).max((since_micros, held));
                 }
-                EraseProgress::ImagesRetired { db, through: _, keyrings, lower } => {
+                EraseProgress::ImagesRetired { db, through: _, keyrings, lower, at_micros } => {
                     out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
+                    out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
                 }
                 EraseProgress::AuditFailed { .. } => out.audit_failed = true,
             }
@@ -560,7 +595,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::AuditedBatch { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::SwapIntent { .. } | EraseProgress::RecoveryInStep { .. }
-                | EraseProgress::RouterRetired(_)
+                | EraseProgress::RouterRetired { .. }
                 | EraseProgress::RewriteClaimed { .. }
                 | EraseProgress::FramesDestroyed { .. }
                 | EraseProgress::FramesHeld { .. }
@@ -865,7 +900,7 @@ mod tests {
         assert!(recovered.reader_leases_expired(100));
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::ImagesRetired {
-            db: *issuer.as_bytes(), through: 7, keyrings: recovered.keyrings_digest(), lower: 100,
+            db: *issuer.as_bytes(), through: 7, keyrings: recovered.keyrings_digest(), lower: 100, at_micros: 101,
         }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(reader.evidence(issuer, 7).await.unwrap().images_retired(issuer));
@@ -947,7 +982,7 @@ mod tests {
         assert_eq!((evidence.covered[&issuer], evidence.covered_from[&issuer]), (19, 11));
 
         let (keys, sealing) = sealing_handle(&units, issuer).await;
-        EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::FramesDestroyed { db, through: 19 }).await.unwrap();
+        EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::FramesDestroyed { db, through: 19, at_micros: 30 }).await.unwrap();
         keys.publish().await.unwrap();
         assert_eq!(reader.evidence(issuer, 7).await.unwrap().frames_held(issuer), None);
     }

@@ -88,7 +88,7 @@ impl Collector {
         match self.images_through(member, issuer, position, now).await? {
             Ok(through) => {
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
-                    db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0,
+                    db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
                 }).await?;
                 let current = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
                     .evidence(issuer, position).await?;

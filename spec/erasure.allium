@@ -882,7 +882,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Objects and backups settle when all recorded landings are judged and every covered database has retired its images from before the erase (reclamation.allium EraseImageRetirement), and the backup count describes pins live at observation that cover pre-erase history.
 -- Replica requires the same and that every log puncture be recorded and binds the recovery evidence through the key posture.
 -- IndexSections counts rewritten sections, while IndexHead records the observed mask boundary.
--- Settled line times come from keeper-witnessed audit or the observation for log, index head and routers.
+-- Each settled line is dated by its own evidence: the keeper-witnessed audit, the upper bound of the witness that judged each database's frames destroyed or images retired, the witness read after each router retirement, and the erase commit for the index head.
+-- Objects, backups and Replica are dated no earlier than the audit and the last image retirement.
+-- The receipt is a record that waits for its evidence (Logkeeper.Settlement): the erase stays pending while any line is pending or settled without a recorded time, and the receipt is dated by its latest line, never before one.
 -- The key posture binds landed and judged objects, logged punctures and the settled keyring set.
 -- The receipt records the audit digest and the number of copies written to sys.held, which is zero when the batch is no longer retained.
 -- The pool signer authenticates the canonical receipt, including the mask digest, member discharges, surface lines and audit.
