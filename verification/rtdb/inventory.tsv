@@ -1986,3 +1986,26 @@ verification/rtdb/shells/xact-take-respects-global-gate.json	-	shell	retire	s3e	
 verification/rtdb/shells/xact-take-terminal-bounds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/xact-void-reader.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/selftest-stale.allow	-	shell	keep	r-w0-infra	Negative controls clear their stale exceptions when they bind again [RTDB shell gate]	design	active
+rust/crates/value/src/cut_selection.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs	witness_selection	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+rust/crates/fold-persisted/src/index/section_status.rs	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/cut_view/area.json	-	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/cut_view/area.json	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/cut_view/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/cut_view/laws.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/cut_view/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/cut_view/proof.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/section_status/area.json	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/section_status/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/section_status/laws.rs	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/section_status/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/section_status/proof.rs	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
+verification/verus/witness_selection/area.json	-	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/verus/witness_selection/area.json	witness_selection	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/verus/witness_selection/laws.rs	-	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/verus/witness_selection/laws.rs	witness_selection	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/verus/witness_selection/proof.rs	-	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/verus/witness_selection/proof.rs	witness_selection	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+verification/rtdb/RTDB/Read/CutView.lean	-	lean	keep	r-w4-query	RTDB.Read.CutView (select, select_admitted_iff, select_retired_iff, order_irrelevant, stricter_floor, longer_head, Controls.unordered_needs_wellformed) [rtdb-value cut_selection; read Link cut_view; Bijection.Laws.Boundary.CutView]	design	active
+verification/rtdb/RTDB/Read/SectionStatus.lean	-	lean	keep	r-w4-query	RTDB.Read.SectionStatus (status, missing_fails_closed, unknown_bound_missing, predates_monotone, Controls.optimistic_unknown_omits) [rtdb-fold-persisted index::section_status; Link section_status; Bijection.Laws.Boundary.Section]	design	active

@@ -29,7 +29,7 @@ impl HeldRead {
     /// Requires that this capture covers the session's database read floor.
     pub fn require_floor(&self, floor: rtdb_value::coord::Cut) -> Result<()> {
         let cut = self.cut().basis;
-        if floor.database_id() != cut.database_id() || floor.position() > cut.position() {
+        if floor.database_id() != cut.database_id() || rtdb_value::cut_selection::cut_ahead(cut.position(), floor.position()) {
             return Err(rtdb_fold_persisted::persisted::basis_ahead());
         }
         Ok(())

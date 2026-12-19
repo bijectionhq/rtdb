@@ -1,0 +1,29 @@
+[
+  {
+    "name": "floor_admits_the_cut_below_it",
+    "file": "rust/crates/value/src/cut_selection.rs",
+    "find": "pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {\n    position < floor",
+    "replace": "pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {\n    position + 1 < floor",
+    "theorem": "link_cut_retired_spec"
+  },
+  {
+    "name": "head_admits_the_cut_past_it",
+    "file": "rust/crates/value/src/cut_selection.rs",
+    "find": "pub open spec fn cut_ahead_spec(head: u64, position: u64) -> bool {\n    head < position",
+    "replace": "pub open spec fn cut_ahead_spec(head: u64, position: u64) -> bool {\n    head + 1 < position",
+    "theorem": "link_cut_ahead_spec"
+  },
+  {
+    "name": "selection_ignores_the_head",
+    "file": "rust/crates/value/src/cut_selection.rs",
+    "find": "    } else if cut_ahead_spec(head, position) {\n        CutSelection::Ahead",
+    "replace": "    } else if false {\n        CutSelection::Ahead",
+    "theorem": "link_select_cut_spec"
+  },
+  {
+    "name": "lean_retires_the_floor_itself",
+    "find": "theorem link_cut_retired_spec (floor position : Nat) :\n    cut_retired_spec floor position ↔ retired floor position = true",
+    "replace": "theorem link_cut_retired_spec (floor position : Nat) :\n    cut_retired_spec floor position ↔ retired (floor + 1) position = true",
+    "theorem": "link_cut_retired_spec"
+  }
+]

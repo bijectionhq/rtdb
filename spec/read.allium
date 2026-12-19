@@ -1156,6 +1156,7 @@ entity TypedChangeFeed {
     -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone, lapses nothing, and asks again after one second.
     -- The hosted feed sleeps on its node clock until it reads recheck_at plus the lead the node clock held over that lower bound, so a premise is rejudged once the keeper bound is expected to reach it.
     -- The keeper bound alone selects which premises are due: every stable witness whose recheck_at is at or below the bound is judged in that round, whether or not its node-clock wake has arrived.
+    -- The selection is `premise_selected`, Logkeeper's `Witness.passed` on the bound (Link and Verus area `witness_selection`); with no keeper answer it selects nothing.
     -- The node clock only schedules: a witness whose wake has passed but whose recheck_at the bound has not reached is judged at the bound, stays stable, and is rescheduled under the round's lead.
     -- A table-scoped router transition or calibration can select a router-dependent witness without a data-row touch.
     -- A calibration committed after a router-dependent vector witness invalidates it like an activation, in live and ordered judgments alike, because it changes how many cells an approximate read opens.
@@ -1492,6 +1493,7 @@ entity CutView {
     -- The pool, head scope, standing and the seat are checked and opened at one head-register version.
     -- Admission then reads the floor in force and the committed family masks afresh from that register, after the seat has replayed, so a raise between the observation and the replay end is seen before any row is read.
     -- The floor in force comes from the head register the database was opened or seated at, whatever the seat: writer, follower, view, recorded, sealed or ended-member reader.
+    -- One decision selects the cut: retired below the floor in force, ahead past the replayed head, otherwise admitted (`rtdb_value::cut_selection::select_cut`, Lean `RTDB.Read.CutView.select`, Link and Verus area `cut_view`); every floor and head check of a cut read calls it.
     -- A database opened at no head register has no floor to admit under and refuses `rtdb/floor-unread` (Unavailable); no handle admits every cut for want of a floor.
     -- A cut below the floor refuses CutRetired; a cut above the captured head refuses BasisAhead at once, and the caller retries with a new view.
     -- A commit acknowledged before the open is covered: Logkeeper acknowledges an append only once it is durable in the segment, and the seat replays to the segment end the observation names.

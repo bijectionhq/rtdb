@@ -1,0 +1,54 @@
+{
+  "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::cut_retired": "rust/crates/value/src/cut_selection.rs",
+    "proof::production::cut_ahead": "rust/crates/value/src/cut_selection.rs",
+    "proof::production::select_cut": "rust/crates/value/src/cut_selection.rs",
+    "proof::laws::below_the_floor_is_retired": "verification/verus/cut_view/laws.rs",
+    "proof::laws::past_the_head_is_ahead": "verification/verus/cut_view/laws.rs",
+    "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs"
+  },
+  "controls": {
+    "floor_admits_the_cut_below_it": {
+      "defect": "The floor check admits the cut just below the floor in force.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor",
+          "replace": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor && position + 1 < floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "cut_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_skips_the_head": {
+      "defect": "The selection admits a cut past the head the view replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "    } else if cut_ahead(head, position) {\n        CutSelection::Ahead",
+          "replace": "    } else if false {\n        CutSelection::Ahead"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -341,7 +341,7 @@ async fn open<'a>(
     ).await?;
     if let Some(floor) = selector.floor {
         require_database_id(current, floor)?;
-        if floor > opened.cut() {
+        if rtdb_value::cut_selection::cut_ahead(opened.cut().position(), floor.position()) {
             return Err(basis_ahead());
         }
     }

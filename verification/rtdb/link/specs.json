@@ -188,5 +188,22 @@
       "skips_code": "RTDB.Reclaim.Kernel.endingSkipsCoverage",
       "lost_code": "RTDB.Reclaim.Kernel.Ending.lost"
     }
+  },
+  "cut_view": {
+    "rust/crates/value/src/cut_selection.rs": {
+      "cut_retired_spec": "RTDB.Read.CutView.retired",
+      "cut_ahead_spec": "RTDB.Read.CutView.ahead",
+      "select_cut_spec": "RTDB.Read.CutView.select"
+    }
+  },
+  "witness_selection": {
+    "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs": {
+      "premise_selected_spec": "Logkeeper.WitnessedTime.Witness.passed"
+    }
+  },
+  "section_status": {
+    "rust/crates/fold-persisted/src/index/section_status.rs": {
+      "section_status_spec": "RTDB.Read.SectionStatus.status"
+    }
   }
 }

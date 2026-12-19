@@ -8,6 +8,8 @@ use super::read_capture::CapturedHead;
 use super::DatabaseHandle;
 use super::read_progress::{self, InflightBasis};
 
+use rtdb_value::cut_selection;
+
 
 /// The least cut a read must see, and until when a followed database may take to apply it.
 #[derive(Clone, Copy, Debug)]
@@ -17,9 +19,9 @@ pub struct MinCut {
 }
 
 impl MinCut {
-    /// Refuses `rtdb/basis-ahead` unless `head` is at or above the cut.
+    /// Refuses `rtdb/basis-ahead` unless `head` is at or above the cut ([`cut_selection::cut_ahead`]).
     pub fn admits(&self, head: &CapturedHead) -> Result<()> {
-        if head.cut().basis.position() < self.position {
+        if cut_selection::cut_ahead(head.cut().basis.position(), self.position) {
             return Err(basis_ahead(self.position));
         }
         Ok(())
@@ -53,8 +55,8 @@ pub enum ReplicaCut {
     Certified(Basis),
 }
 
-/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut:
-/// the admission half of a cut view (`CutView` CV1, CV5), shared by writers, followers and views.
+/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut,
+/// shared by writers, followers and views. Its floor check is [`cut_selection::cut_retired`].
 pub struct ReadAdmission {
     floor: u64,
     masks: Arc<LineageErasures>,
@@ -87,7 +89,7 @@ impl ReadAdmission {
 }
 
 fn require_floor(floor: u64, position: u64) -> Result<()> {
-    if position < floor {
+    if cut_selection::cut_retired(floor, position) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The read cut is below the floor in force")
             .with_context("position", position.into()).with_context("floor", floor.into()));
     }

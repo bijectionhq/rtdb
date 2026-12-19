@@ -6,12 +6,18 @@ carriers relate to the independently stated reference.
 
 from translate import ty
 
-IMPORTS = ("Logkeeper.Fold",)
+IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Read.CutView", "RTDB.Read.SectionStatus")
 
 SHAPES = {}
 
 
 ENUMS = {
+    "CutSelection": ("RTDB.Read.CutView.Selection", (), {
+        "Admitted": (".admitted", ()), "Retired": (".retired", ()), "Ahead": (".ahead", ()),
+    }),
+    "SectionStatus": ("RTDB.Read.SectionStatus.Status", (), {
+        "Advertised": (".advertised", ()), "Predates": (".predates", ()), "Missing": (".missing", ()),
+    }),
     "Comparison": ("Ordering", (), {
         "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
     }),

@@ -98,13 +98,13 @@ impl History {
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             ));
         }
-        if version < self.version_floor {
+        if rtdb_value::cut_selection::cut_retired(self.version_floor.0, version.0) {
             return Err(Anomaly::from_code(
                 Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)),
                 "The read cut is below the floor in force",
             ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into()));
         }
-        if version > self.head.version() {
+        if rtdb_value::cut_selection::cut_ahead(self.head.version().0, version.0) {
             return Err(basis_ahead());
         }
 

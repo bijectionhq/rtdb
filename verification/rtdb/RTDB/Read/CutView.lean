@@ -1,0 +1,101 @@
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.CutView
+
+The cut view's admission (`spec/read.allium`, `CutView` CV1, CV3) over log
+positions: a read selects a cut `c` of the retained interval `[floor, head]`.
+A cut below the floor in force is retired; a cut past the head the view
+replayed is ahead; every other cut is admitted.
+
+Rust owner: `rtdb_value::cut_selection::{cut_retired, cut_ahead, select_cut}`
+(RTDB Link area `cut_view`, Verus area `cut_view`). Every cut read's floor
+and head check calls it: `rtdb_database::read::{require_floor, MinCut::admits}`,
+`rtdb_history::basis` (`select_basis`), `rtdb_fold_persisted::history::retention`
+(`check_retained_version`), `rtdb_database::{held_read, read_capture, visibility}`.
+
+Bijection states the boundary law over this carrier
+(`Bijection.Laws.Boundary.CutView`): the view is a selection of a kernel `Cut`.
+
+Laws:
+* `select_admitted_iff`: admitted exactly inside `[floor, head]`;
+* `order_irrelevant`: on a well-formed interval (`floor ≤ head + 1`, every
+  retained interval), checking the head first gives the same verdict, so no
+  opener's order of checks is a decision;
+* `stricter_floor`: a higher floor admits only cuts a lower one admits, so a
+  floor re-read after the replay (`h' ≥ h`) can only refuse more (CV6);
+* `Controls.unordered_needs_wellformed`: on an inverted interval the two
+  orders disagree, so `order_irrelevant` needs its premise.
+-/
+
+namespace RTDB.Read.CutView
+
+/-- What a cut view decides of a requested cut (`CutSelection`). -/
+inductive Selection where
+  | admitted
+  | retired
+  | ahead
+  deriving DecidableEq, Repr
+
+/-- CV1 (`cut_retired_spec`). -/
+def retired (floor position : Nat) : Bool := decide (position < floor)
+
+/-- CV3 (`cut_ahead_spec`). -/
+def ahead (head position : Nat) : Bool := decide (head < position)
+
+/-- The one selection (`select_cut_spec`): retired first, then ahead. -/
+def select (floor head position : Nat) : Selection :=
+  if retired floor position then .retired else if ahead head position then .ahead else .admitted
+
+/-- The same checks, head first. -/
+def selectHeadFirst (floor head position : Nat) : Selection :=
+  if ahead head position then .ahead else if retired floor position then .retired else .admitted
+
+theorem select_admitted_iff (floor head position : Nat) :
+    select floor head position = .admitted ↔ floor ≤ position ∧ position ≤ head := by
+  unfold select retired ahead
+  by_cases a : position < floor
+  · simp [a] <;> omega
+  · by_cases b : head < position <;> simp [a, b] <;> omega
+
+theorem select_retired_iff (floor head position : Nat) :
+    select floor head position = .retired ↔ position < floor := by
+  unfold select retired ahead
+  by_cases a : position < floor
+  · simp [a]
+  · by_cases b : head < position <;> simp [a, b] <;> omega
+
+theorem order_irrelevant {floor head : Nat} (wf : floor ≤ head + 1) (position : Nat) :
+    select floor head position = selectHeadFirst floor head position := by
+  unfold select selectHeadFirst retired ahead
+  by_cases a : position < floor
+  · have b : ¬ head < position := by omega
+    simp [a, b]
+  · by_cases b : head < position <;> simp [a, b]
+
+theorem stricter_floor {floor floor' head position : Nat} (le : floor ≤ floor')
+    (h : select floor' head position = .admitted) : select floor head position = .admitted := by
+  rw [select_admitted_iff] at *
+  omega
+
+theorem longer_head {floor head head' position : Nat} (le : head ≤ head')
+    (h : select floor head position = .admitted) : select floor head' position = .admitted := by
+  rw [select_admitted_iff] at *
+  omega
+
+namespace Controls
+
+/-- On an inverted interval (floor 5 above head 2), cut 3 is retired by one
+order and ahead by the other. -/
+theorem unordered_needs_wellformed :
+    select 5 2 3 = .retired ∧ selectHeadFirst 5 2 3 = .ahead := by decide
+
+/-- Elaborated soundness: a cut below the floor refuses. -/
+theorem below_floor_retired : select 10 20 9 = .retired := by decide
+
+/-- Elaborated completeness: the floor itself and the head itself are admitted. -/
+theorem ends_admitted : select 10 20 10 = .admitted ∧ select 10 20 20 = .admitted := by decide
+
+end Controls
+
+end RTDB.Read.CutView

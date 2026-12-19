@@ -34,7 +34,7 @@ pub async fn admit_scoped(
         ReadPoint::Exact(projected) => {
             if let Some(floor) = at.floor {
                 storage.source_cut(head, memory, labels, floor).await?;
-                if floor > projected {
+                if rtdb_value::cut_selection::cut_ahead(projected.position(), floor.position()) {
                     return Err(basis_ahead());
                 }
             }
