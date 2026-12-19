@@ -560,6 +560,19 @@ invariant EncoderIdentity {
 -- X-17 to X-21 Dropped: see DueAction.WeakFairness, CapacityEnvelope.Available, ClockInterval.BoundedSkew and WitnessedInstant.EventuallyAdvances; without X-21 no round completes after a partition heals (ServiceProgress fails).
 -- Key uniqueness per segment gives epochs_unique for FencedLog; it never implies one live process per writer.
 
+---- Bijection boundary
+
+-- Bijection reaches RTDB through one Store port, and its owner page is Bijection llm-wiki/wiki/kernel/boundary.md ("The Store boundary").
+-- That page names the seven primitives Bijection holds across the port, with their state, operations, laws and composition; this section names each one's RTDB owner and restates no law.
+-- Lease: one live key of a database's pin register (history.allium FeedPin, EmbeddedCursorPin, DurableCursorPin); its one lapse law is the claim end in reclamation.allium.
+-- Budget: the register's read, durable and system classes and their occupancy (history.allium PinRegister, PinRegisterBudget, ReadPinRegister).
+-- Cut view: a taskless read at a fixed cut under the floor in force and a bounded permit (read.allium CutView).
+-- Section: one descriptor rule for hot and cold runs (index.allium ReadAtCut and its section coverage; catalog.allium cold section publications, which replace a cold manifest by its successor).
+-- Projection: the columns a read fetches (read.allium and typed query admission).
+-- Witnessed time: WitnessedInstant and premise X-7 above; Bijection judges every cross-host deadline at the same bounds and reads its own turn clock only inside a process.
+-- Settlement: C5 Outcome truth, KeyedRetryOnce and DefiniteOutcome, with Bijection crates/store as the X-22 caller; an unknown append settles by one resend under its retry key once the keeper-witnessed lower bound passes its before fence (writer.allium ReplayRecordedReceipt).
+-- A new RTDB operation that Bijection calls belongs to one of these primitives, or the boundary page names it first.
+
 ---- Shared semantic state
 
 value RetryNamespace {
