@@ -570,6 +570,7 @@ fn valid_select(valid: ValidSelect) -> proto::ValidSelect {
             ValidSelect::All => Kind::All(proto::Empty {}),
             ValidSelect::At(instant) => Kind::At(instant),
             ValidSelect::Overlaps(valid) => Kind::Overlaps(valid_time(valid)),
+            ValidSelect::Present(instant) => Kind::Present(instant),
         }),
     }
 }
@@ -580,6 +581,7 @@ fn valid_select_of(valid: proto::ValidSelect) -> Result<ValidSelect> {
         Kind::All(_) => ValidSelect::All,
         Kind::At(instant) => ValidSelect::At(instant),
         Kind::Overlaps(valid) => ValidSelect::Overlaps(valid_time_of(Some(valid))?),
+        Kind::Present(instant) => ValidSelect::Present(instant),
     })
 }
 

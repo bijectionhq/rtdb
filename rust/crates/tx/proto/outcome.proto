@@ -1043,6 +1043,7 @@ message ValidSelect {
     Empty all = 1;
     sint64 at = 2;
     TypedValidTime overlaps = 3;
+    sint64 present = 4;
   }
 }
 

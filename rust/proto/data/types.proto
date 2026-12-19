@@ -421,6 +421,8 @@ message ValidSelect {
     Empty all = 1;
     sint64 at_micros = 2;
     Range overlaps = 3;
+    // A guard of a read at the reader's present, judged at its commit's own instant.
+    sint64 present_micros = 4;
   }
 }
 

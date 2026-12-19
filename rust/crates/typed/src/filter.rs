@@ -510,13 +510,21 @@ pub enum ValidSelect {
     All,
     At(i64),
     Overlaps(ValidTime),
+    /// A guard of a read taken at the reader's present, this instant, judged at its commit's own instant (Bijection
+    /// `Laws.Storage.Absence.atCommit`): an `absent` guard at that instant alone ([`Self::at_commit`]), an `unchanged`
+    /// guard by every changed version that holds from the read's instant through it ([`Self::through_commit`]) and by
+    /// every stored version that holds at only one of the two ([`Self::moved`]).
+    /// No stored start needs a bound before the commit, and no version dated after the commit refuses it.
+    /// Only a guard carries it. Until the judge resolves it, it admits every valid time, so the evidence a predecessor
+    /// gathers for it covers both instants.
+    Present(i64),
 }
 
 impl ValidSelect {
     pub fn section_window(self) -> rtdb_index::section::ValidSlice {
         use rtdb_index::section::ValidSlice;
         match self {
-            Self::All => ValidSlice { from: i64::MIN, to: i64::MAX },
+            Self::All | Self::Present(_) => ValidSlice { from: i64::MIN, to: i64::MAX },
             Self::At(from) => ValidSlice { from, to: from.saturating_add(1) },
             Self::Overlaps(interval) => ValidSlice { from: interval.from, to: interval.to.unwrap_or(i64::MAX) },
         }
@@ -524,9 +532,53 @@ impl ValidSelect {
 
     pub fn admits(&self, valid: &ValidTime) -> bool {
         match self {
-            Self::All => true,
+            Self::All | Self::Present(_) => true,
             Self::At(instant) => valid.contains(*instant),
             Self::Overlaps(interval) => valid.overlaps(interval),
+        }
+    }
+
+    /// Every version `self` admits, `wider` admits.
+    pub fn within(&self, wider: &Self) -> bool {
+        match (*self, *wider) {
+            (_, Self::All) => true,
+            (Self::At(instant), Self::At(other)) => instant == other,
+            (Self::At(instant), Self::Overlaps(interval)) => interval.contains(instant),
+            (Self::Overlaps(inner), Self::Overlaps(outer)) => {
+                inner.from >= outer.from && outer.to.is_none_or(|end| inner.to.is_some_and(|to| to <= end))
+            }
+            (Self::All | Self::Present(_), _) | (_, Self::Present(_)) | (Self::Overlaps(_), Self::At(_)) => false,
+        }
+    }
+
+    pub fn is_present(&self) -> bool { matches!(self, Self::Present(_)) }
+
+    /// The selection an `absent` guard is judged with at a commit of time `commit`.
+    pub fn at_commit(self, commit: i64) -> Self {
+        match self {
+            Self::Present(_) => Self::At(commit),
+            other => other,
+        }
+    }
+
+    /// The selection whose changes an `unchanged` guard is judged with at a commit of time `commit`: every instant
+    /// from the read's present through the commit's.
+    pub fn through_commit(self, commit: i64) -> Self {
+        match self {
+            Self::Present(instant) => {
+                let (from, to) = (instant.min(commit), instant.max(commit));
+                ValidTime::new(from, to.checked_add(1)).map_or(Self::At(from), Self::Overlaps)
+            }
+            other => other,
+        }
+    }
+
+    /// Whether a stored version selected at the read's present and at the commit's instant `commit` differ: the
+    /// answer changed without a write. Only a present selection moves.
+    pub fn moved(&self, valid: &ValidTime, commit: i64) -> bool {
+        match self {
+            Self::Present(instant) => valid.contains(*instant) != valid.contains(commit),
+            _ => false,
         }
     }
 }

@@ -9,7 +9,7 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -164,8 +164,14 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// the guard, so only a matching version is required visible: a candidate outside the predicate's support never
     /// refuses it (trust.allium `DecisionClearance`).
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
+        self.visible_as(table, predicate, predicate)
+    }
+
+    /// [`Self::visible`] of the rows the predecessor read for `predicate`, matched as `judged`: the same predicate with
+    /// its present selection resolved at the commit ([`ValidSelect::at_commit`]).
+    fn visible_as(&self, table: &TableName, predicate: &Predicate, judged: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
-            .filter(|row| row.live_at(self.time) && predicate.matches(row)).collect();
+            .filter(|row| row.live_at(self.time) && judged.matches(row)).collect();
         for row in &rows { self.require_visible(table, row)?; }
         Ok(rows)
     }
@@ -205,6 +211,21 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
             }),
         };
         label.is_some_and(|label| !label.is_empty() && self.visibility.admits_write_label(label))
+    }
+
+    /// Whether a version the predecessor read for a present `predicate` lies in its answer at only one of the read's
+    /// present and the commit's time: its valid time starts or ends between them, so the answer changed without a
+    /// write. Only such a version is required visible.
+    fn moved_since(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
+        if !matches!(predicate.valid, ValidSelect::Present(_)) { return Ok(false); }
+        let mut moved = false;
+        for row in self.view.visible(&predicate.table, predicate)?.iter()
+            .filter(|row| row.live_at(self.time) && judged.matches(row) && predicate.valid.moved(&row.valid, self.time))
+        {
+            self.require_visible(&predicate.table, row)?;
+            moved = true;
+        }
+        Ok(moved)
     }
 
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
@@ -275,8 +296,10 @@ fn guard_conflict<V: Predecessor>(
                 let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };
                 data
             } else { predicate };
-            let visible = view.visible(&predicate.table, predicate)?;
-            Ok(visible.iter().any(|row| predicate.matches(row)).then_some(head.cut.through))
+            // A present selection is judged at the commit's own instant.
+            let judged = Predicate { valid: predicate.valid.at_commit(view.time), ..predicate.clone() };
+            let visible = view.visible_as(&predicate.table, predicate, &judged)?;
+            Ok((!visible.is_empty()).then_some(head.cut.through))
         }
         Guard::Unchanged { predicate, since } => {
             let since = Version(*since);
@@ -292,7 +315,11 @@ fn guard_conflict<V: Predecessor>(
                 let Some(data) = &selection.data else { return Ok(selection.registry_changed); };
                 (data, selection.registry_changed)
             } else { (predicate, None) };
-            let changes = view.view.changes(predicate, since).map_err(retired(index))?;
+            // A present selection is judged through the commit's own instant: a changed version that holds anywhere
+            // from the read's present to it, or a stored one that holds at only one of them.
+            let read = predicate;
+            let predicate = &Predicate { valid: read.valid.through_commit(view.time), ..read.clone() };
+            let changes = view.view.changes(read, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor)
                 || changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
             {
@@ -310,6 +337,7 @@ fn guard_conflict<V: Predecessor>(
                 .chain(changes.wholesale.filter(|at| since < *at))
                 .chain(registry_changed)
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
+                .chain(view.moved_since(read, predicate)?.then_some(predecessor))
                 .min();
             let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(known); };
             view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)

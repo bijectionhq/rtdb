@@ -773,6 +773,12 @@ impl ValidTime {
 
     pub fn new(from: i64, to: Option<i64>) -> Option<Self> { to.is_none_or(|to| to > from).then_some(Self { from, to }) }
 
+    /// The first instant the version holds.
+    pub fn from(&self) -> i64 { self.from }
+
+    /// The instant the version stops holding (`None`: never).
+    pub fn to(&self) -> Option<i64> { self.to }
+
     pub fn contains(&self, instant: i64) -> bool { self.from <= instant && self.to.is_none_or(|to| instant < to) }
 
     pub fn overlaps(&self, other: &Self) -> bool {
@@ -786,6 +792,10 @@ impl ValidTime {
         };
         Self::new(self.from.max(other.from), to)
     }
+}
+
+impl Default for ValidTime {
+    fn default() -> Self { Self::ALWAYS }
 }
 
 /// Whether a row expiring at `expires` (`None`: never) is live at `at` ([`Row::live_at`]).

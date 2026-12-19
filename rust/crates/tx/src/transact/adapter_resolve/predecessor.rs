@@ -55,6 +55,13 @@ pub(in crate::transact) fn read_keys(
                 let after = request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through);
                 keys.extend(change_keys(predicate, after));
                 keys.insert(ReadKey::BatchTime { pos: *since });
+                // A present selection is also judged over the stored versions whose valid time moves by the commit.
+                if predicate.valid.is_present() {
+                    match predicate.pinned_keys() {
+                        Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
+                        None => keys.extend(sought_keys(predicate)),
+                    }
+                }
             }
             adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => {}
         }
@@ -354,6 +361,14 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     },
                 },
                 adapter::Guard::Unchanged { since, .. } => {
+                    if predicate.valid.is_present() {
+                        match predicate.pinned_keys() {
+                            Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
+                            None => if !self.sought.contains_key(predicate) {
+                                self.sought.insert(predicate.clone(), sought_rows(view, def, predicate)?);
+                            },
+                        }
+                    }
                     let since = Version(*since);
                     if !self.changes.contains_key(&(predicate.clone(), since)) {
                         let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));

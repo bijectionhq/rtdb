@@ -8295,3 +8295,55 @@ mod costed_join_plan_stats {
         );
     }
 }
+
+/// A guard of a read at the reader's present is judged at its commit's own instant (Bijection
+/// `Laws.Storage.Absence.atCommit`). The read at 5 finds nothing. A version stored before the hold that starts at 7
+/// changes the answer by a commit at 9, so both guards refuse it; one that starts at 12, after the commit, leaves the
+/// answer unchanged, so neither refuses it (`openGuardRefusesFuture`, now a passing case). A version written after the
+/// hold and removed again refuses `unchanged`, never `absent` (`transientRow`).
+#[test]
+fn a_present_guard_is_judged_at_the_commits_instant() {
+    let visibility = DecisionVisibility::unrestricted();
+    let slice = |id, from: i64, to: Option<i64>| {
+        let Mutation::Put { table, mut row } = put(id, "fox", b"unit/subject") else { unreachable!() };
+        row.valid_from = Some(rtdb_typed::submit::Instant::At(from));
+        row.valid_to = to.map(rtdb_typed::submit::Instant::At);
+        Mutation::Put { table, row }
+    };
+    let present = Predicate {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::Present(5),
+        filter: None,
+    };
+    let fresh = |stored: Vec<Mutation>| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.valid_time = true;
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        if !stored.is_empty() { apply(&mut db, 2, stored); }
+        let since = db.cut().basis.position();
+        (db, since)
+    };
+    let judged = |db: &mut MemoryDatabase, guard: Guard| {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
+            guards: vec![guard], ops: vec![put(9, "decided", b"unit/decided")], alternative: None, within: None,
+        };
+        matches!(db.submit(&request, [4; 32], &visibility, Timestamp(9)), Ok(Evidence::Applied { .. }))
+    };
+    for (start, stands) in [(7, false), (12, true)] {
+        for absent in [true, false] {
+            let (mut db, since) = fresh(vec![slice(1, start, None)]);
+            let guard = if absent { Guard::Absent { predicate: present.clone() } }
+                else { Guard::Unchanged { predicate: present.clone(), since } };
+            assert_eq!(judged(&mut db, guard), stands, "a version from {start}, absent {absent}");
+        }
+    }
+    for absent in [true, false] {
+        let (mut db, since) = fresh(Vec::new());
+        apply(&mut db, 6, vec![slice(1, 6, None)]);
+        apply(&mut db, 7, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+        let guard = if absent { Guard::Absent { predicate: present.clone() } }
+            else { Guard::Unchanged { predicate: present.clone(), since } };
+        assert_eq!(judged(&mut db, guard), absent, "a transient version, absent {absent}");
+    }
+}

@@ -636,6 +636,7 @@ fn valid_select(select: Option<&proto::ValidSelect>) -> Result<ValidSelect, Stat
     Ok(match select.and_then(|select| select.select.as_ref()) {
         None | Some(Select::All(_)) => ValidSelect::All,
         Some(Select::AtMicros(at)) => ValidSelect::At(*at),
+        Some(Select::PresentMicros(at)) => ValidSelect::Present(*at),
         Some(Select::Overlaps(range)) => ValidSelect::Overlaps(
             ValidTime::new(range.from_micros, range.to_micros).ok_or_else(|| invalid("an empty valid-time range"))?,
         ),

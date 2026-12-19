@@ -163,6 +163,7 @@ fn valid_select_to_wire(valid: ValidSelect) -> proto::ValidSelect {
     let select = match valid {
         ValidSelect::All => Select::All(proto::Empty {}),
         ValidSelect::At(at) => Select::AtMicros(at),
+        ValidSelect::Present(at) => Select::PresentMicros(at),
         ValidSelect::Overlaps(range) => Select::Overlaps(Range {
             from_micros: range.from,
             to_micros: range.to,
