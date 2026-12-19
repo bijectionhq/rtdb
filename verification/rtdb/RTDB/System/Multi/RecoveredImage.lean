@@ -646,7 +646,7 @@ theorem Placement.sound (p : Placement line src store i n xs s) (binding : Bindi
     · unfold materialize at mat ⊢
       rw [Logkeeper.Fold.machine_checkpoint, mat]
       exact applied
-    · simp [rows, events, List.flatten_append, Retained.project, List.foldl_append]
+    · simp [rows, events, List.flatten_append, Retained.project, Logkeeper.Fold.machine_checkpoint]
 
 variable {a b : Image A}
 
@@ -745,7 +745,7 @@ private theorem replay_eq {m : Material}
   unfold materialize at folded
   simp only [Logkeeper.Fold.machine_checkpoint, folded]
   rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
-  simp [events, List.flatten_append, Retained.project, List.foldl_append]
+  simp [events, List.flatten_append, Retained.project, Logkeeper.Fold.machine_checkpoint]
 
 /-- The suffix starts at the selected checkpoint, not a cursor supplied by the
     caller. Its material commands and decisions come from that one response. -/

@@ -81,7 +81,7 @@ theorem extend_image (offset : Nat) (decode : R → Option (Retained.Tx A))
   simp only [List.append_nil, List.foldl_nil] at resumed
   rw [resumed]
   simp only [writes, order, previous, keyedFrames, List.filterMap_append, List.filter_append,
-    List.foldl_append]
+    Logkeeper.Fold.machine_checkpoint]
 
 def uninterrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) (n : Nat) : View R A :=
   image 40 decode (recordAt row (NativeHistory.frames.take n)) []
@@ -864,7 +864,7 @@ theorem warm_eq_cold (cached : Prefix (Token R A)) (won : Opening (Token R A))
     have bodies := zipped_records s.frames s.records length
     rw [split, List.map_append] at bodies
     have tail : (delta.map Prod.snd).foldl NativeHistory.link tip = s.tip := by
-      rw [← bound, ← List.foldl_append, bodies, chain]
+      rw [← bound, ← Logkeeper.Fold.machine_checkpoint, bodies, chain]
     unfold promote
     rw [ite_eq_left (And.intro allowed tail), decompose decode ledger s past owed tables opened chain ok,
       split, extend_image, extend_image, List.append_assoc]

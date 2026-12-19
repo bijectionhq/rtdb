@@ -26,7 +26,7 @@ def extend (checkpoint : Checkpoint K) (tail : List (Event K)) : Checkpoint K wh
   agrees := by
     intro systemAt validAt
     rw [replay_refines_table_from, checkpoint.agrees]
-    simp [tableAt, List.foldl_append]
+    simp [tableAt, Logkeeper.Fold.machine_checkpoint]
 
 def build (events : List (Event K)) : Checkpoint K where
   source := events

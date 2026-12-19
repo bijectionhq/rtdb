@@ -98,7 +98,7 @@ built, names the fence's epoch, which home answers. -/
 theorem a_reader_after_a_self_recovery_names_the_fence_s_epoch (e : Nat) (evs : List Ev) :
     let s := run (init e) (evs ++ [.fence, .hold])
     readerNames s = s.cur ∧ answered s (readerNames s) = true := by
-  simp [run, List.foldl_append, step, readerNames, answered]
+  simp [run, Logkeeper.Fold.machine_checkpoint, step, readerNames, answered]
 
 /-- Between the fence's commit and the hold, the writer's readers are refused, never answered under the fenced epoch. -/
 theorem between_the_fence_and_the_hold_a_round_is_refused (e : Nat) (evs : List Ev) :

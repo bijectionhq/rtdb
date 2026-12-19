@@ -1442,7 +1442,7 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
       | some tail =>
         simp [List.mapM_cons, h, rest] at opened
         subst groups
-        simpa [installed_cons, h, checkpoint, List.foldl_append] using ih (xs ++ es) tail rest
+        simpa [installed_cons, h, checkpoint, Logkeeper.Fold.machine_checkpoint] using ih (xs ++ es) tail rest
 
 /-- Scenario 1 at the frame replay: one unopened frame refuses the whole
     recovery, wherever it sits, because `installed` is a `machineM` run and a
