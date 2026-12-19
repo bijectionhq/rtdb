@@ -31,8 +31,7 @@ private theorem physical_piece_source {Value Image : Type}
     (present : piece ∈ physicalPieces decode first slots) :
     ∃ position frame batch, first ≤ position ∧ slots[position - first]? = some (some frame) ∧
       frame.stored.entry = .batch batch ∧ piece ∈ decode position batch := by
-  obtain ⟨⟨slot, position⟩, indexed, included⟩ := List.mem_flatMap.mp present
-  obtain ⟨within, stored⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp indexed
+  obtain ⟨position, slot, within, stored, included⟩ := (physicalPieces_reads decode).mem.mp present
   cases slot with
   | none =>
     change piece ∈ [] at included

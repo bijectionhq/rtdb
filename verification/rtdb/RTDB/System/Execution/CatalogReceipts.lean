@@ -96,8 +96,7 @@ theorem catalog_receipt_comes_from_checkpoint_or_physical_publication {Value : T
   have member : (position, Catalog.Record.publication publication) ∈ catalogRecords decode (page.after + 1) page.records := by
     rw [cut]
     exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨⟨slot, assigned⟩, indexed, included⟩ := List.mem_flatMap.mp member
-  obtain ⟨start, stored⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp indexed
+  obtain ⟨assigned, slot, start, stored, included⟩ := (catalogRecords_reads decode).mem.mp member
   cases slot with
   | none =>
     change (position, Catalog.Record.publication publication) ∈ [] at included
@@ -122,8 +121,7 @@ theorem catalog_receipt_comes_from_checkpoint_or_physical_publication {Value : T
 private theorem projected_record_position {Value : Type} {decode : Core.Entry Value → List Catalog.Record}
     {first : Nat} {slots : List (Compose.Database.Slot Value)} {record : Nat × Catalog.Record}
     (present : record ∈ catalogRecords decode first slots) : first ≤ record.1 ∧ record.1 < first + slots.length := by
-  obtain ⟨⟨slot, assigned⟩, indexed, included⟩ := List.mem_flatMap.mp present
-  obtain ⟨starts, stored⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp indexed
+  obtain ⟨assigned, slot, starts, stored, included⟩ := (catalogRecords_reads decode).mem.mp present
   cases slot with
   | none => exact False.elim (List.not_mem_nil included)
   | some frame =>
@@ -192,8 +190,8 @@ theorem catalog_receipt_uses_its_physical_predecessor {Value : Type}
       catalogRecords decode (page.after + 1) earlier ++ (position, .publication publication) ::
         catalogRecords decode (position + 1) later := by
     conv => lhs; rw [physicalSplit, (catalogRecords_reads decode).append, middlePos]
-    simp [catalogRecords, Logkeeper.Fold.positions, catalogEntry, List.zipIdx_cons, entry,
-      atomic source publication lowered]
+    rw [(catalogRecords_reads decode).cons]
+    simp [catalogEntry, entry, atomic source publication lowered]
   have samePrefix := unique_middle
     (fun present => Nat.not_lt_of_ge (Nat.le_of_eq middlePos) (projected_record_position present).2)
     (fun present => Nat.not_succ_le_self position (projected_record_position present).1)
